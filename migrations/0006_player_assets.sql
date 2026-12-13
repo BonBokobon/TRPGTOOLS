@@ -98,3 +98,36 @@ AFTER DELETE ON board_characters
 BEGIN
   DELETE FROM asset_references WHERE target_type = 'board_character' AND target_id = OLD.id;
 END;
+
+-- Reject dangling canonical portrait IDs instead of silently losing their derived index.
+CREATE TRIGGER library_character_portrait_asset_validate_insert
+BEFORE INSERT ON library_characters
+WHEN json_extract(NEW.data_json, '$.portraitAssetId') IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM player_assets WHERE id = json_extract(NEW.data_json, '$.portraitAssetId'))
+BEGIN
+  SELECT RAISE(ABORT, 'PORTRAIT_ASSET_NOT_FOUND');
+END;
+
+CREATE TRIGGER library_character_portrait_asset_validate_update
+BEFORE UPDATE OF data_json ON library_characters
+WHEN json_extract(NEW.data_json, '$.portraitAssetId') IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM player_assets WHERE id = json_extract(NEW.data_json, '$.portraitAssetId'))
+BEGIN
+  SELECT RAISE(ABORT, 'PORTRAIT_ASSET_NOT_FOUND');
+END;
+
+CREATE TRIGGER board_character_portrait_asset_validate_insert
+BEFORE INSERT ON board_characters
+WHEN NEW.portrait_asset_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM player_assets WHERE id = NEW.portrait_asset_id)
+BEGIN
+  SELECT RAISE(ABORT, 'PORTRAIT_ASSET_NOT_FOUND');
+END;
+
+CREATE TRIGGER board_character_portrait_asset_validate_update
+BEFORE UPDATE OF portrait_asset_id ON board_characters
+WHEN NEW.portrait_asset_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM player_assets WHERE id = NEW.portrait_asset_id)
+BEGIN
+  SELECT RAISE(ABORT, 'PORTRAIT_ASSET_NOT_FOUND');
+END;
