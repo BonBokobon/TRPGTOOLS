@@ -111,12 +111,12 @@ function fromRow(r:Row):LibraryCharacter{
  return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),visibility:r.visibility,data:normalizeLegacy(JSON.parse(r.data_json)),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
 }
 const allowedTop=new Set(["name","status","tags","visibility","isDraft","data"]);
-const forbidden=new Set(["id","ownerPlayerId","creatorPlayerId","revision","createdAt","updatedAt","lastUsedAt","automatic"]);
+const forbidden=new Set(["ownerPlayerId","creatorPlayerId","revision","createdAt","updatedAt","lastUsedAt","automatic"]);
 function deepMerge(target:any,patch:any):any{
  if(Array.isArray(patch))return patch;
  if(!isObject(patch))return patch;
  const out=isObject(target)?{...target}:{};
- for(const [k,v] of Object.entries(patch))out[k]=Array.isArray(v)?v:isObject(v)?deepMerge(out[k],v):v;
+ for(const [k,v] of Object.entries(patch))out[k]=k==="occupationPointsFormula"||Array.isArray(v)?v:isObject(v)?deepMerge(out[k],v):v;
  return out;
 }
 function validateIds(data:LibraryCharacterData):{code:string;path:string;itemId?:string}|null{
@@ -249,7 +249,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  for(const key of Object.keys(body.patch)){if(forbidden.has(key))return fail(400,"UNKNOWN_FIELD",`Field ${key} is server-managed.`);if(!allowedTop.has(key))return fail(400,"UNKNOWN_FIELD",`Unknown field: ${key}.`);}
  if(body.patch.data!==undefined&&!isObject(body.patch.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
  if(isObject(body.patch.data)){
-  const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||forbidden.has(k))return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
+  const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
   const forbiddenPath=scan(body.patch.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
  }
  if(body.patch.visibility!==undefined&&!["everyone","creator"].includes(body.patch.visibility))return fail(422,"VALIDATION_ERROR","visibility is invalid.");
@@ -262,7 +262,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(body.patch.isDraft!==undefined&&typeof body.patch.isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","isDraft must be boolean.");
  const dataError=validateData(next.data);if(dataError)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:dataError,code:"INVALID_VALUE",message:"Invalid field."}]);
  const idsError=validateIds(next.data);if(idsError)return fail(422,idsError.code,"Character contains duplicate or invalid item IDs.",[{path:idsError.path,code:idsError.code,message:"Invalid or duplicate item ID.",...(idsError.itemId?{itemId:idsError.itemId}:{})}]);
- recompute(next.data,before.data);
+ try{recompute(next.data,before.data);}catch(error){if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");throw error;}
  const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
  if(portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
  const nextVisibility=next.visibility;
