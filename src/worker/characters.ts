@@ -14,6 +14,10 @@ const ok = <T>(data:T,status=200,meta?:unknown) => Response.json({ok:true,data,.
 const fail = (status:number,code:string,message:string,fields?:unknown) =>
   Response.json({ok:false,error:{code,message,...(fields?{fields}:{})}},{status});
 const now=()=>new Date().toISOString();
+const uniqueTimestamp=()=>new Date().toISOString().replace(/\.(\d{3})Z$/u,(_match,ms:string)=>{
+ const suffix=String(Number.parseInt(crypto.randomUUID().replace(/-/g,"").slice(0,8),16)%1_000_000_000).padStart(9,"0");
+ return `.${ms}${suffix}Z`;
+});
 const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
 const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
