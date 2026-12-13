@@ -26,7 +26,7 @@ button.secondary{background:#4b5563}button.danger{background:#991b1b}button:disa
 <body>
 <h1>TRPGTOOLS — M0 接続テスト</h1>
 <p>招待認証・WebSocket・D1ログ保存の確認用ページである。通常のセッション用UIではない。</p>
-<div class="warning">テスト専用。Bootstrap Secretを他人に渡さないこと。入力した秘密情報はこのページから保存・送信ログ出力しない。</div>
+<div class="warning">テスト専用。Bootstrap Secretを他人に渡さないこと。Bootstrap Secretは保存しない。認証後のセッショントークンは再接続用にこのタブのsessionStorageだけに保持する。</div>
 
 <section>
 <h2>接続先</h2>
@@ -189,7 +189,8 @@ $("connect").onclick=async()=>{
   socket.onmessage=event=>{
    let data;try{data=JSON.parse(event.data);}catch{write("受信: "+event.data);return;}
    if(Number.isInteger(data.revision))state.revision=data.revision;
-   if(data.type==="room:snapshot")write("スナップショット受信: revision "+state.revision);
+   if(data.type==="room:snapshot")write("スナップショット受信: revision "+state.revision+" / 保存ログ "+((data.state?.logs||[]).length)+"件");
+   else if(data.type==="room:event"&&data.event.kind==="log:append")write("ログ受信: "+data.event.log.content+" / revision "+state.revision);
    else if(data.type==="room:event")write("イベント受信: "+data.event.kind+" / revision "+state.revision);
    else if(data.type==="room:presence")write("在席: "+(data.playerIds||[]).join(", "));
    else if(data.type==="room:ack")write("ACK: "+data.commandId);
