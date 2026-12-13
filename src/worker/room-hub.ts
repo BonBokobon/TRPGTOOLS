@@ -237,8 +237,8 @@ export class RoomHub {
     return {kind:"board-character:upsert",character,actorPlayerId:identity.playerId};
    }
    case "board-character:remove":{
-    const row=await db.prepare("SELECT creator_player_id,library_visibility FROM board_characters WHERE id=? AND room_id=? AND is_removed=0")
-     .bind(input.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string}>();
+    const row=await db.prepare("SELECT creator_player_id,library_visibility,secret_presentation FROM board_characters WHERE id=? AND room_id=? AND is_removed=0")
+     .bind(input.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string;secret_presentation:"name-and-portrait"|"anonymous"}>();
     if(!row)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
     if(row.library_visibility==="creator"&&row.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
     await db.batch([
