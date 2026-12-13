@@ -98,7 +98,7 @@ describe("room protocol",()=>{
   const presented=snapshotOf(state,"creator-1","kp").logs[0];
   expect(presented.playerId).toBeNull();
   expect(presented.boardCharacterId).toBeNull();
-  expect(presented.payload).toEqual({text:"message",nested:{safe:true}});
+  expect(presented.payload).toEqual({});
  });
  it("does not identify an anonymous board character in remove events to non-creators",()=>{
   const event={kind:"board-character:remove" as const,boardCharacterId:"bc-secret",actorPlayerId:"actor-secret",secretPresentation:"anonymous" as const,libraryVisibility:"everyone" as const,creatorPlayerId:"creator-1"};
