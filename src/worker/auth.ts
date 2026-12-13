@@ -99,18 +99,20 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
  if(roomInvites&&method==="POST"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
   if(auth.claims.role!=="kp"||roomInvites[1]!==auth.claims.roomId)return fail(403,"FORBIDDEN","Only the KP of this room can issue invites.");
-  const body=await request.json().catch(()=>null) as {displayName?:string;role?:string;expiresAt?:string|null}|null;
-  const name=body?.displayName?.trim();if(!name||name.length>40||body?.role!=="player")return fail(400,"INVALID_INPUT","displayName and role=player are required.");
-  const playerId=id(),inviteId=id(),token=randomToken(),timestamp=now(),expiresAt=body.expiresAt??null;
-  await env.DB.batch([
-   env.DB.prepare("INSERT INTO players(id,display_name,is_kp,created_at,updated_at) VALUES(?,?,0,?,?)").bind(playerId,name,timestamp,timestamp),
-   env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'player',?)").bind(roomInvites[1],playerId,timestamp),
-   env.DB.prepare("INSERT INTO invites(id,player_id,token_hash,version,expires_at,created_at,updated_at) VALUES(?,?,?,1,?,?,?)").bind(inviteId,playerId,await digest(token),expiresAt,timestamp,timestamp)
-  ]);
+  const body=await request.json().catch(()=>null) as {playerId?:string;displayName?:string;role?:string;expiresAt?:string|null}|null;
+  if(body?.role!=="player")return fail(400,"INVALID_INPUT","role=player is required.");
+  const timestamp=now(),existing=body.playerId?await env.DB.prepare("SELECT id FROM players WHERE id=? AND is_kp=0").bind(body.playerId).first<{id:string}>():null;
+  if(body.playerId&&!existing)return fail(404,"PLAYER_NOT_FOUND","Player not found.");
+  const name=body.displayName?.trim();
+  if(!body.playerId&&(!name||name.length>40))return fail(400,"INVALID_INPUT","displayName is required for a new player.");
+  const playerId=existing?.id??id(),inviteId=id(),token=randomToken(),expiresAt=body.expiresAt??null;
+  const statements=[];
+  if(!existing)statements.push(env.DB.prepare("INSERT INTO players(id,display_name,is_kp,created_at,updated_at) VALUES(?,?,0,?,?)").bind(playerId,name,timestamp,timestamp));
+  statements.push(env.DB.prepare("INSERT OR IGNORE INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'player',?)").bind(roomInvites[1],playerId,timestamp));
+  statements.push(env.DB.prepare("INSERT INTO invites(id,player_id,token_hash,version,expires_at,created_at,updated_at) VALUES(?,?,?,1,?,?,?)").bind(inviteId,playerId,await digest(token),expiresAt,timestamp,timestamp));
+  await env.DB.batch(statements);
   return ok({invite:{id:inviteId,playerId,tokenHash:"",version:1,revokedAt:null,expiresAt,createdAt:timestamp,updatedAt:timestamp},url:`${env.APP_ORIGIN.replace(/\/$/,"")}/#invite=${encodeURIComponent(token)}`},201);
  }
- const socketTicket=path.match(/^\/api\/rooms\/([^/]+)\/socket-ticket$/);
-
  const inviteAction=path.match(/^\/api\/invites\/([^/]+)\/(reissue|revoke)$/);
  if(inviteAction&&method==="POST"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
