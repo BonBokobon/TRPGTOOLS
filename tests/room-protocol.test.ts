@@ -5,7 +5,7 @@ import { portraitAssetIdFromData } from "../src/worker/room-hub";
 
 const baseLog=(overrides:Partial<Log>={}):Log=>({
  id:"log-1",roomId:"room-1",sequence:1,type:"chat",playerId:"player-1",boardCharacterId:null,
- content:"hello",visibility:"everyone",visibleToPlayerIds:[],payload:{},createdAt:"2026-12-13T00:00:00.000Z",...overrides
+ content:"hello",visibility:"everyone",visibleToPlayerIds:[],payload:{},createdAt:"2026-12-13T00:00:00.000Z",speakerDisplayName:"？？？",isAnonymous:false,...overrides
 });
 const character=(overrides:Partial<BoardCharacter>={}):BoardCharacter=>({
  id:"bc-1",roomId:"room-1",libraryCharacterId:"lc-1",name:"探索者",
