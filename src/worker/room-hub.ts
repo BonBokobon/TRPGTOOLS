@@ -8,6 +8,7 @@ const ATTACHMENT_VERSION = 1;
 export class RoomHub {
   private state: DurableObjectState;
   private roomId = "";
+  private commandQueue: Promise<void> = Promise.resolve();
   constructor(state: DurableObjectState, _env: RoomHubEnv) { this.state = state; }
 
   async fetch(request: Request): Promise<Response> {
@@ -27,7 +28,15 @@ export class RoomHub {
     return new Response(null,{status:101,webSocket:client});
   }
 
-  async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+  webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    // Durable Object event handlers may interleave at await points. Serialize commands
+    // explicitly so expectedRevision checks and writes form one ordered sequence.
+    const task = this.commandQueue.then(() => this.processMessage(socket, message));
+    this.commandQueue = task.catch(() => undefined);
+    return task;
+  }
+
+  private async processMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const identity = this.identity(socket);
     if (!identity) { socket.close(1008,"Invalid session"); return; }
     if (typeof message !== "string") { socket.send(this.error("INVALID_MESSAGE","Binary messages are not supported.")); return; }
