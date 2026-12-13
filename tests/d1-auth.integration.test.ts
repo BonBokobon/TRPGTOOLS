@@ -98,6 +98,7 @@ describe("D1-backed authentication integration", () => {
 
     revokeCalls = [];
     revokeStatuses = [];
+    failRoomHubNotifications = false;
     closedSockets = [];
     const ROOM_HUB = {
       idFromName: (name: string) => name,
