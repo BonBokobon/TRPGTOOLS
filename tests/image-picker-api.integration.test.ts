@@ -107,6 +107,9 @@ describe("image picker against the real Worker", () => {
     await pl.portrait.load(characterId);
     expect(pl.portrait.state).toMatchObject({ known: true, assetId: asset.id });
     expect((await pl.api.content(asset.id)).size).toBeGreaterThan(0);
+    const rawImage=await worker.fetch(new Request(BASE+"/api/assets/"+asset.id+"/content",{headers:{authorization:"Bearer "+kpToken}}),env,{} as ExecutionContext);
+    expect(rawImage.status).toBe(200);
+    expect(rawImage.headers.get("Cache-Control")).toBe("private, no-store");
     expect(await pl.api.list()).toEqual([]);
 
     await env.DB.prepare("UPDATE library_characters SET visibility='creator' WHERE id=?").bind(characterId).run();
@@ -133,6 +136,19 @@ describe("image picker against the real Worker", () => {
     const refreshed = setup().portrait;
     await refreshed.load(characterId);
     expect(refreshed.state).toMatchObject({ assetId: first.id, revision: 2, failed: false });
+  });
+
+  it("does not detach images referenced by visible or owner-created characters", async () => {
+    const asset = await setup().api.upload(png("visible.png"));
+    const { api } = setup();
+    await api.setPortrait(characterId, asset.id, (await api.character(characterId)).revision);
+    const response = await worker.fetch(new Request(BASE + "/api/assets/" + asset.id + "/references", {
+      method: "DELETE", headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: "ASSET_REFERENCE_NOT_FOUND" } });
+    const current = await api.character(characterId);
+    expect(current.data.portraitAssetId).toBe(asset.id);
   });
 
   it("detaches portrait references from creator-only characters including board tombstones", async () => {
