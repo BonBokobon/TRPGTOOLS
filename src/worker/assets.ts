@@ -121,8 +121,8 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     const auth = await authorised(request, env);
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
     const row = await env.DB.prepare(
-      "SELECT object_key, filename, content_type, size_bytes FROM player_assets WHERE id=? AND owner_player_id=?"
-    ).bind(contentMatch[1], auth.player.id).first<{ object_key: string; filename: string; content_type: AssetType; size_bytes: number }>();
+      "SELECT pa.object_key, pa.filename, pa.content_type, pa.size_bytes FROM player_assets pa WHERE pa.id=? AND (pa.owner_player_id=? OR EXISTS (SELECT 1 FROM asset_references ar JOIN board_characters bc ON ar.target_type='board_character' AND ar.target_id=bc.id JOIN room_players rp ON rp.room_id=bc.room_id WHERE ar.asset_id=pa.id AND bc.room_id=? AND rp.player_id=? AND (bc.library_visibility='everyone' OR bc.creator_player_id=?)))"
+    ).bind(contentMatch[1], auth.player.id, auth.claims.roomId, auth.player.id, auth.player.id).first<{ object_key: string; filename: string; content_type: AssetType; size_bytes: number }>();
     if (!row) return fail(404, "ASSET_NOT_FOUND", "Image not found.");
     const object = await env.ASSETS.get(row.object_key);
     if (!object) return fail(404, "ASSET_NOT_FOUND", "Image data is missing.");
