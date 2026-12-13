@@ -43,3 +43,14 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 The Worker accepts browser API requests only from the configured `APP_ORIGIN`. It answers `OPTIONS` preflights and allows the `Authorization`, `Content-Type`, and `x-bootstrap-secret` headers. WebSocket handshakes additionally require an exact matching `Origin`.
 
 Room-variable write authority is shared by all room participants, as decided in `SPEC.md`.
+
+## Player image library (M0 0-5)
+- Images belong to a Player, not a room. The same asset ID can be reused by that player across rooms and characters.
+- `GET /api/assets` lists only the authenticated player's image metadata.
+- `POST /api/assets` accepts `multipart/form-data` with one `image` file. Accepted formats are PNG, JPEG, WebP and GIF; the server detects the format from the file signature rather than trusting the submitted MIME type.
+- Stored images must be at most 10 MiB (10,485,760 bytes). PNG files larger than that are optimized server-side with OxiPNG (WASM, level 6) and accepted only if the optimized output is within the limit. Other formats above the limit return `413 IMAGE_TOO_LARGE`. Optimization failure returns `422 PNG_OPTIMIZATION_FAILED`; an optimized PNG that remains too large returns `413 IMAGE_TOO_LARGE`.
+- Incoming upload bodies are limited to 25 MiB for bounded Worker processing. This is an ingress safety limit; it does not change the 10 MiB stored-file limit.
+- `GET /api/assets/:id/content` streams the image to its owner only. Responses are private and set `X-Content-Type-Options: nosniff`.
+- `POST|DELETE /api/assets/:id/references` — `{ targetType: "library_character" | "board_character"; targetId: string }` registers or removes a use of an image. Targets must belong to the authenticated player; board-character references must also be in the active room.
+- `DELETE /api/assets/:id` deletes an image only when no references remain; otherwise it returns `409 ASSET_IN_USE`. The reference check and metadata deletion are atomic in D1.
+- R2 object keys are server-generated and are never accepted from clients. The Worker validates the actual image signature and final stored byte count.
