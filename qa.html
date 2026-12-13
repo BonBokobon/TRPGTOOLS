@@ -53,6 +53,7 @@ button.secondary{background:#4b5563}button.danger{background:#991b1b}button:disa
 <label for="inviteName">PL表示名</label>
 <input id="inviteName" value="PL">
 <button id="createInvite">招待リンクを発行</button>
+<button class="secondary" id="copyInvite" disabled>招待リンクをコピー</button>
 <button class="danger" id="revokeInvite" disabled>直近の招待を無効化</button>
 <p id="inviteLink"></p>
 </section>
@@ -82,7 +83,7 @@ button.secondary{background:#4b5563}button.danger{background:#991b1b}button:disa
 
 <script>
 const $=id=>document.getElementById(id);
-const state={token:"",roomId:"",role:"",playerId:"",socket:null,revision:0,inviteId:""};
+const state={token:"",roomId:"",role:"",playerId:"",socket:null,revision:0,inviteId:"",inviteUrl:""};
 function write(message){
  const line="["+new Date().toLocaleTimeString()+"] "+message;
  $("events").textContent=line+"\n"+$("events").textContent;
@@ -145,18 +146,25 @@ $("createInvite").onclick=async()=>{
    method:"POST",body:JSON.stringify({displayName:$("inviteName").value,role:"player"})
   });
   state.inviteId=data.invite.id;
+  const inviteUrl=new URL(data.url);inviteUrl.pathname="/qa.html";inviteUrl.search="";
+  state.inviteUrl=inviteUrl.href;
   $("inviteLink").innerHTML="";
-  const link=document.createElement("a");link.href=data.url;link.textContent=data.url;link.target="_blank";link.rel="noopener";
+  const link=document.createElement("a");link.href=state.inviteUrl;link.textContent=state.inviteUrl;link.target="_blank";link.rel="noopener";
   $("inviteLink").append(link);
+  $("copyInvite").disabled=false;
   $("revokeInvite").disabled=false;
   write("招待を発行した。PL側でURLを開いて利用すること。");
  }catch(e){write("招待発行失敗: "+e.message);}
+};
+$("copyInvite").onclick=async()=>{
+ try{if(!state.inviteUrl)throw new Error("招待リンクがない。");await navigator.clipboard.writeText(state.inviteUrl);write("招待リンクをコピーした。");}
+ catch(e){write("コピー失敗: "+e.message);}
 };
 $("revokeInvite").onclick=async()=>{
  try{
   if(!state.inviteId)throw new Error("無効化する招待がない。");
   await request("/api/invites/"+encodeURIComponent(state.inviteId)+"/revoke",{method:"POST",body:"{}"});
-  $("revokeInvite").disabled=true;write("直近の招待を無効化した。対象PLの接続は切断される。");
+  $("revokeInvite").disabled=true;$("copyInvite").disabled=true;write("直近の招待を無効化した。対象PLの接続は切断される。");
  }catch(e){write("無効化失敗: "+e.message);}
 };
 $("consumeInvite").onclick=async()=>{
