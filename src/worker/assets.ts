@@ -183,13 +183,16 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
       "SELECT object_key FROM player_assets WHERE id=? AND owner_player_id=?"
     ).bind(assetId, auth.player.id).first<{ object_key: string }>();
     if (!row) return fail(404, "ASSET_NOT_FOUND", "Image not found.");
-    const refs = await env.DB.prepare(
-      "SELECT COUNT(*) AS count FROM asset_references WHERE asset_id=?"
-    ).bind(assetId).first<{ count: number }>();
-    if ((refs?.count ?? 0) > 0) return fail(409, "ASSET_IN_USE", "This image is still referenced and cannot be deleted.");
-    await env.DB.prepare("DELETE FROM player_assets WHERE id=? AND owner_player_id=?")
-      .bind(assetId, auth.player.id).run();
-    await env.ASSETS.delete(row.object_key);
+    const deleted = await env.DB.prepare(
+      "DELETE FROM player_assets WHERE id=? AND owner_player_id=? AND NOT EXISTS (SELECT 1 FROM asset_references WHERE asset_id=?) RETURNING object_key"
+    ).bind(assetId, auth.player.id, assetId).first<{ object_key: string }>();
+    if (!deleted) {
+      const stillExists = await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?")
+        .bind(assetId, auth.player.id).first();
+      if (!stillExists) return fail(404, "ASSET_NOT_FOUND", "Image not found.");
+      return fail(409, "ASSET_IN_USE", "This image is still referenced and cannot be deleted.");
+    }
+    await env.ASSETS.delete(deleted.object_key);
     return json({ id: assetId, deleted: true });
   }
 
