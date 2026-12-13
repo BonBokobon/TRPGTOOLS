@@ -70,50 +70,146 @@ function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):voi
  data.derived.knowledge.automatic=edu===null?null:Math.min(edu*5,99);
  data.derived.damageBonus.automatic=str===null||siz===null?"":damageBonus(str+siz);
 }
-function normalizeLegacy(raw:unknown):LibraryCharacterData{
- const d=defaults();if(!isObject(raw))return d;
+function stableLegacyId(seed:string):string{
+ const hashes:number[]=[];
+ for(let round=0;round<4;round++){
+  let hash=(0x811c9dc5^(round*0x9e3779b9))>>>0;
+  for(let i=0;i<seed.length;i++){hash^=seed.charCodeAt(i);hash=Math.imul(hash,0x01000193)>>>0;}
+  hashes.push(hash);
+ }
+ const hex=hashes.map(x=>x.toString(16).padStart(8,"0")).join("").split("");
+ hex[12]="5";
+ hex[16]=((parseInt(hex[16],16)&3)|8).toString(16);
+ const value=hex.join("");
+ return `${value.slice(0,8)}-${value.slice(8,12)}-${value.slice(12,16)}-${value.slice(16,20)}-${value.slice(20)}`;
+}
+const standardSkillByName:Record<string,{key:string;category:SkillCategory}>={
+ "クトゥルフ神話":{key:"cthulhuMythos",category:"knowledge"},
+ "目星":{key:"spotHidden",category:"exploration"},"聞き耳":{key:"listen",category:"exploration"},
+ "図書館":{key:"libraryUse",category:"knowledge"},"回避":{key:"dodge",category:"combat"},
+ "応急手当":{key:"firstAid",category:"knowledge"},"医学":{key:"medicine",category:"knowledge"},
+ "鍵開け":{key:"locksmith",category:"action"},"隠れる":{key:"hide",category:"exploration"},
+ "忍び歩き":{key:"stealth",category:"exploration"},"追跡":{key:"track",category:"exploration"},
+ "登攀":{key:"climb",category:"exploration"},"跳躍":{key:"jump",category:"exploration"},
+ "水泳":{key:"swim",category:"exploration"},"ナビゲート":{key:"navigate",category:"exploration"},
+ "信用":{key:"creditRating",category:"social"},"説得":{key:"persuade",category:"social"},
+ "言いくるめ":{key:"fastTalk",category:"social"},"値切り":{key:"bargain",category:"social"},
+ "変装":{key:"disguise",category:"social"},"心理学":{key:"psychology",category:"knowledge"},
+ "オカルト":{key:"occult",category:"knowledge"},"歴史":{key:"history",category:"knowledge"},
+ "法律":{key:"law",category:"knowledge"},"経理":{key:"accounting",category:"knowledge"},
+ "生物学":{key:"biology",category:"knowledge"},"化学":{key:"chemistry",category:"knowledge"},
+ "地質学":{key:"geology",category:"knowledge"},"天文学":{key:"astronomy",category:"knowledge"},
+ "考古学":{key:"archaeology",category:"knowledge"},"人類学":{key:"anthropology",category:"knowledge"},
+ "博物学":{key:"naturalHistory",category:"knowledge"},"精神分析":{key:"psychoanalysis",category:"knowledge"},
+ "機械修理":{key:"mechanicalRepair",category:"action"},"電気修理":{key:"electricalRepair",category:"action"},
+ "重機械操作":{key:"operateHeavyMachinery",category:"action"},"写真術":{key:"photography",category:"action"},
+ "運転":{key:"driveAuto",category:"action"},"製作":{key:"craft",category:"action"},
+ "拳銃":{key:"handgun",category:"combat"},"ライフル":{key:"rifle",category:"combat"},
+ "ショットガン":{key:"shotgun",category:"combat"},"サブマシンガン":{key:"submachineGun",category:"combat"},
+ "マシンガン":{key:"machineGun",category:"combat"},"投擲":{key:"throw",category:"combat"},
+ "格闘":{key:"fighting",category:"combat"},"組み付き":{key:"grapple",category:"combat"}
+};
+function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
+ const d=defaults();
+ if(!isObject(raw))return d;
  const legacy=raw as Record<string,any>;
- for(const key of Object.keys(d) as (keyof LibraryCharacterData)[]){
-  if(own(legacy,key))(d as any)[key]=legacy[key];
- }
+ const text=(v:unknown,fallback="")=>typeof v==="string"?v:fallback;
+ const nullableText=(v:unknown)=>typeof v==="string"?v:null;
+ const nullableNum=(v:unknown)=>numeric(v)?v:null;
+ const list=(v:unknown)=>Array.isArray(v)?v:[];
+ const itemId=(item:any,kind:string,index:number)=>typeof item?.id==="string"&&idPattern.test(item.id)?item.id:stableLegacyId(`${stableKey}:${kind}:${index}`);
+ const normalizePair=(v:any)=>({
+  current:nullableNum(v?.current),
+  max:{automatic:nullableNum(isObject(v?.max)?v.max.automatic:typeof v?.max==="number"?v.max:null),
+       manualOverride:nullableNum(isObject(v?.max)?v.max.manualOverride:null)}
+ });
+ const oldAbilities=isObject(legacy.abilities)?legacy.abilities:{};
  for(const key of abilityKeys){
-  const v=legacy.abilities?.[key];
-  if(typeof v==="number"||v===null)d.abilities[key]={base:v,increase:0,temporaryChanges:[]};
-  else if(isObject(v))d.abilities[key]={base:typeof v.base==="number"?v.base:null,increase:numeric(v.increase)?v.increase:0,temporaryChanges:Array.isArray(v.temporaryChanges)?v.temporaryChanges:[]};
+  const value=oldAbilities[key];
+  if(typeof value==="number"||value===null)d.abilities[key]={base:nullableNum(value),increase:0,temporaryChanges:[]};
+  else if(isObject(value)){
+   d.abilities[key]={
+    base:nullableNum(value.base),increase:numeric(value.increase,0,999)?value.increase:0,
+    temporaryChanges:list(value.temporaryChanges).filter(isObject).map((item:any,index:number)=>({
+     id:itemId(item,`ability-${key}-temporary`,index),label:text(item.label),amount:numeric(item.amount,-999,999)?item.amount:0
+    }))
+   };
+  }
  }
- const oldDerived=legacy.derived??{};
- for(const key of ["hp","mp","san"] as const){
-  const v=oldDerived[key];
-  if(isObject(v)){if(!isObject(v.max))v.max={automatic:typeof v.max==="number"?v.max:null,manualOverride:null};}
-  else d.derived[key]={current:null,max:{automatic:null,manualOverride:null}};
- }
+ const oldDerived=isObject(legacy.derived)?legacy.derived:{};
+ for(const key of ["hp","mp","san"] as const)d.derived[key]=normalizePair(oldDerived[key]);
  for(const key of ["idea","luck","knowledge"] as const){
-  const v=oldDerived[key];if(typeof v==="number"||v===null)d.derived[key]={automatic:v,manualOverride:null};
-  else if(!isObject(v))d.derived[key]={automatic:null,manualOverride:null};
+  const value=oldDerived[key];
+  if(typeof value==="number"||value===null)d.derived[key]={automatic:nullableNum(value),manualOverride:null};
+  else if(isObject(value))d.derived[key]={automatic:nullableNum(value.automatic),manualOverride:nullableNum(value.manualOverride)};
  }
- if(typeof oldDerived.damageBonus==="string")d.derived.damageBonus={automatic:oldDerived.damageBonus,manualOverride:null};
- else if(!isObject(oldDerived.damageBonus))d.derived.damageBonus={automatic:"",manualOverride:null};
- d.skills=(Array.isArray(legacy.skills)?legacy.skills:[]).map((s:any)=>({
-  id:typeof s.id==="string"?s.id:crypto.randomUUID(),key:typeof s.key==="string"?s.key:null,name:String(s.name??""),
-  category:(["combat","exploration","action","social","knowledge"].includes(s.category)?s.category:"knowledge") as SkillCategory,
-  specialty:typeof s.specialty==="string"?s.specialty:null,baseValue:numeric(s.baseValue)?s.baseValue:0,
-  occupationPoints:numeric(s.occupationPoints)?s.occupationPoints:0,interestPoints:numeric(s.interestPoints)?s.interestPoints:0,
-  growthPoints:numeric(s.growthPoints)?s.growthPoints:0,otherPoints:numeric(s.otherPoints)?s.otherPoints:Math.max(0,(Number(s.currentValue)||0)-(Number(s.baseValue)||0)-(Number(s.occupationPoints)||0)-(Number(s.interestPoints)||0)-(Number(s.growthPoints)||0)),
-  growthChecked:!!s.growthChecked,isCustom:!!s.isCustom
- }));
- const arr=(v:unknown)=>Array.isArray(v)?v:[];
- d.inventory=arr(legacy.inventory).map((x:any)=>({...x,id:x.id??crypto.randomUUID(),quantity:numeric(x.quantity)?x.quantity:0,memo:x.memo??""}));
- d.weapons=arr(legacy.weapons).map((x:any)=>({...x,id:x.id??crypto.randomUUID(),attacksPerRound:x.attacksPerRound??"",durability:x.durability??{current:null,max:null},ammunition:isObject(x.ammunition)?x.ammunition:{current:numeric(Number(x.ammunition))?Number(x.ammunition):null,max:null},memo:x.memo??""}));
- d.realEstate=arr(d.realEstate);d.mythosItems=arr(d.mythosItems);d.freeFields=arr(d.freeFields);
- d.scars=typeof legacy.scars==="string"?(legacy.scars?[{id:crypto.randomUUID(),description:legacy.scars,createdAt:null,memo:""}]:[]):arr(d.scars);
- d.insanityRecords=typeof legacy.insanityRecords==="string"?(legacy.insanityRecords?[{id:crypto.randomUUID(),type:"",description:legacy.insanityRecords,startedAt:null,endedAt:null,memo:""}]:[]):arr(d.insanityRecords);
- d.displaySettings=isObject(legacy.displaySettings)?{hiddenFields:arr(legacy.displaySettings.hiddenFields) as CharacterFieldKey[],hiddenFreeFieldIds:arr(legacy.displaySettings.hiddenFreeFieldIds) as string[]}:{hiddenFields:[],hiddenFreeFieldIds:[]};
+ const oldDamage=oldDerived.damageBonus;
+ d.derived.damageBonus=typeof oldDamage==="string"?{automatic:oldDamage,manualOverride:null}:
+  {automatic:text(oldDamage?.automatic),manualOverride:nullableText(oldDamage?.manualOverride)};
+
+ const stringFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"] as const;
+ for(const key of stringFields)(d as any)[key]=text(legacy[key]);
+ d.age=legacy.age===null?null:nullableNum(legacy.age);
+ d.birthday=legacy.birthday===null?null:nullableText(legacy.birthday);
+ d.portraitAssetId=legacy.portraitAssetId===null?null:typeof legacy.portraitAssetId==="string"&&idPattern.test(legacy.portraitAssetId)?legacy.portraitAssetId:null;
+
+ d.skills=list(legacy.skills).map((source:any,index:number)=>{
+  const item=isObject(source)?source:{};
+  const name=text(item.name);
+  const standard=standardSkillByName[name];
+  const current=numeric(item.currentValue)?item.currentValue:0;
+  const baseValue=numeric(item.baseValue)?item.baseValue:0;
+  const occupationPoints=numeric(item.occupationPoints)?item.occupationPoints:0;
+  const interestPoints=numeric(item.interestPoints)?item.interestPoints:0;
+  const growthPoints=numeric(item.growthPoints)?item.growthPoints:0;
+  const otherPoints=numeric(item.otherPoints)?item.otherPoints:Math.max(0,current-baseValue-occupationPoints-interestPoints-growthPoints);
+  return {
+   id:itemId(item,"skill",index),key:typeof item.key==="string"?item.key:standard?.key??null,name,
+   category:(categoriesValid(item.category)?item.category:standard?.category??"knowledge") as SkillCategory,
+   specialty:nullableText(item.specialty),baseValue,occupationPoints,interestPoints,growthPoints,otherPoints,
+   growthChecked:typeof item.growthChecked==="boolean"?item.growthChecked:false,
+   isCustom:typeof item.isCustom==="boolean"?item.isCustom:!standard&&typeof item.key!=="string"
+  };
+ });
+ d.inventory=list(legacy.inventory).map((source:any,index:number)=>{
+  const x=isObject(source)?source:{};
+  return {id:itemId(x,"inventory",index),name:text(x.name),quantity:numeric(x.quantity)?x.quantity:0,memo:text(x.memo)};
+ });
+ d.weapons=list(legacy.weapons).map((source:any,index:number)=>{
+  const x=isObject(source)?source:{};
+  let ammunition=isObject(x.ammunition)?{current:nullableNum(x.ammunition.current),max:nullableNum(x.ammunition.max)}:{current:null,max:null};
+  let memo=text(x.memo);
+  if(!isObject(x.ammunition)&&x.ammunition!==undefined&&x.ammunition!==null){
+   const original=String(x.ammunition);
+   const numericAmmo=original.trim()===""?null:Number(original);
+   if(numericAmmo!==null&&Number.isFinite(numericAmmo)&&numericAmmo>=0)ammunition={current:numericAmmo,max:null};
+   else if(original.trim()!=="")memo=[memo,`旧弾薬数: ${original}`].filter(Boolean).join("\n");
+  }
+  const pair=(v:any)=>({current:nullableNum(v?.current),max:nullableNum(v?.max)});
+  return {id:itemId(x,"weapon",index),name:text(x.name),skill:text(x.skill),damage:text(x.damage),range:text(x.range),
+   attacksPerRound:text(x.attacksPerRound),durability:isObject(x.durability)?pair(x.durability):{current:null,max:null},
+   ammunition,malfunctionNumber:text(x.malfunctionNumber),memo};
+ });
+ d.realEstate=list(legacy.realEstate).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"realEstate",index),name:text(x.name),value:text(x.value),memo:text(x.memo)};});
+ d.mythosItems=list(legacy.mythosItems).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"mythosItem",index),name:text(x.name),type:x.type==="spellbook"?"spellbook":"artifact",memo:text(x.memo)};});
+ d.scars=typeof legacy.scars==="string"?(legacy.scars?[{id:stableLegacyId(`${stableKey}:scar:0`),description:legacy.scars,createdAt:null,memo:""}]:[]):list(legacy.scars).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"scar",index),description:text(x.description),createdAt:nullableText(x.createdAt),memo:text(x.memo)};});
+ d.insanityRecords=typeof legacy.insanityRecords==="string"?(legacy.insanityRecords?[{id:stableLegacyId(`${stableKey}:insanity:0`),type:"",description:legacy.insanityRecords,startedAt:null,endedAt:null,memo:""}]:[]):list(legacy.insanityRecords).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"insanity",index),type:text(x.type),description:text(x.description),startedAt:nullableText(x.startedAt),endedAt:nullableText(x.endedAt),memo:text(x.memo)};});
+ d.freeFields=list(legacy.freeFields).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"freeField",index),label:text(x.label),value:text(x.value)};});
+ const display=isObject(legacy.displaySettings)?legacy.displaySettings:{};
+ const hiddenSource=list(display.hiddenFields??legacy.hiddenFields);
+ const hiddenFields=hiddenSource.filter((v:any)=>typeof v==="string"&&fieldKeys.includes(v as CharacterFieldKey)) as CharacterFieldKey[];
+ const oldFreeIds=hiddenSource.filter((v:any)=>typeof v==="string"&&!fieldKeys.includes(v as CharacterFieldKey)&&idPattern.test(v)) as string[];
+ const explicitFreeIds=list(display.hiddenFreeFieldIds).filter((v:any)=>typeof v==="string"&&idPattern.test(v)) as string[];
+ d.displaySettings={hiddenFields:[...new Set(hiddenFields)],hiddenFreeFieldIds:[...new Set([...explicitFreeIds,...oldFreeIds])]};
  d.occupationPointsFormula=isObject(legacy.occupationPointsFormula)?legacy.occupationPointsFormula as OccupationPointsFormula:{type:"edu20"};
- recompute(d);
+ recompute(d,d);
  return d;
 }
+function categoriesValid(value:unknown):value is SkillCategory{
+ return ["combat","exploration","action","social","knowledge"].includes(String(value));
+}
 function fromRow(r:Row):LibraryCharacter{
- return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),visibility:r.visibility,data:normalizeLegacy(JSON.parse(r.data_json)),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
+ return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),visibility:r.visibility,data:normalizeLegacy(JSON.parse(r.data_json),r.id),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
 }
 const allowedTop=new Set(["name","status","tags","visibility","isDraft","data"]);
 const forbidden=new Set(["ownerPlayerId","creatorPlayerId","revision","createdAt","updatedAt","lastUsedAt","automatic"]);
