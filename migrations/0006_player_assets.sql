@@ -22,6 +22,19 @@ CREATE TABLE asset_references (
 CREATE INDEX asset_references_target_idx ON asset_references(target_type, target_id);
 CREATE INDEX asset_references_owner_idx ON asset_references(owner_player_id, asset_id);
 
+-- Backfill references for portrait IDs already stored before the image library migration.
+INSERT OR IGNORE INTO asset_references(asset_id, owner_player_id, target_type, target_id, created_at)
+SELECT pa.id, pa.owner_player_id, 'library_character', lc.id, lc.updated_at
+FROM library_characters lc
+JOIN player_assets pa ON pa.id = json_extract(lc.data_json, '$.portraitAssetId');
+
+INSERT OR IGNORE INTO asset_references(asset_id, owner_player_id, target_type, target_id, created_at)
+SELECT pa.id, pa.owner_player_id, 'board_character', bc.id, bc.updated_at
+FROM board_characters bc
+JOIN player_assets pa ON pa.id = bc.portrait_asset_id
+WHERE bc.is_removed = 0;
+
+
 -- Enforce the per-player quota atomically, including concurrent uploads.
 CREATE TRIGGER player_assets_quota_before_insert
 BEFORE INSERT ON player_assets
