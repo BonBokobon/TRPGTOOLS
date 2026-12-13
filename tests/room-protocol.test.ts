@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BoardCharacter, Log, RoomVariable } from "../src/shared/models";
 import { applyEvent, eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf } from "../src/worker/room-protocol";
+import { portraitAssetIdFromData } from "../src/worker/room-hub";
 
 const baseLog=(overrides:Partial<Log>={}):Log=>({
  id:"log-1",roomId:"room-1",sequence:1,type:"chat",playerId:"player-1",boardCharacterId:null,
@@ -15,6 +16,12 @@ const character=(overrides:Partial<BoardCharacter>={}):BoardCharacter=>({
 });
 
 describe("room protocol",()=>{
+ it("reads portrait asset IDs from library character data rather than a nonexistent SQL column",()=>{
+  expect(portraitAssetIdFromData({portraitAssetId:"portrait-1"})).toBe("portrait-1");
+  expect(portraitAssetIdFromData({portraitAssetId:null})).toBeNull();
+  expect(portraitAssetIdFromData({})).toBeNull();
+  expect(portraitAssetIdFromData(null)).toBeNull();
+ });
  it("rejects malformed, oversized, unsupported and sender-spoofing commands",()=>{
   expect(parseCommand("{")).toBeNull();
   expect(parseCommand(" ".repeat(64*1024+1))).toBeNull();
