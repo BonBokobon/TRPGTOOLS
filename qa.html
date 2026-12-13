@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRPGTOOLS - M0 接続テスト</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#e5e7eb}
+*{box-sizing:border-box}body{max-width:920px;margin:0 auto;padding:24px}
+h1{font-size:1.5rem;margin:0 0 8px}p{color:#9ca3af;line-height:1.6}
+.warning{border:1px solid #92400e;background:#451a03;padding:12px;border-radius:8px;color:#fde68a}
+section{border:1px solid #374151;background:#1f2937;border-radius:10px;padding:16px;margin:16px 0}
+h2{font-size:1rem;margin:0 0 12px}
+label{display:block;font-size:.9rem;color:#d1d5db;margin:10px 0 5px}
+input{width:100%;padding:10px;border:1px solid #4b5563;border-radius:6px;background:#111827;color:#f9fafb}
+button{border:0;border-radius:6px;background:#2563eb;color:white;padding:10px 14px;margin:8px 6px 0 0;cursor:pointer}
+button.secondary{background:#4b5563}button.danger{background:#991b1b}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#identity{font-family:ui-monospace,monospace;white-space:pre-wrap;color:#93c5fd}
+#events{height:260px;overflow:auto;background:#030712;border:1px solid #374151;border-radius:6px;padding:10px;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}
+#inviteLink{overflow-wrap:anywhere;color:#93c5fd}
+.small{font-size:.82rem;color:#9ca3af}
+@media(max-width:620px){body{padding:12px}.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<h1>TRPGTOOLS — M0 接続テスト</h1>
+<p>招待認証・WebSocket・D1ログ保存の確認用ページである。通常のセッション用UIではない。</p>
+<div class="warning">テスト専用。Bootstrap Secretを他人に渡さないこと。Bootstrap Secretは保存しない。認証後のセッショントークンは再接続用にこのタブのsessionStorageだけに保持する。</div>
+
+<section>
+<h2>接続先</h2>
+<label for="api">Worker API URL</label>
+<input id="api" placeholder="https://trpgtools-api.<your-subdomain>.workers.dev">
+<div class="small">PagesのURLではなく、WorkerのURLを入力する。</div>
+<div id="identity">未認証</div>
+<button class="secondary" id="restore">このタブのセッションを復元</button>
+</section>
+
+<section>
+<h2>初回セットアップ（KP用・一度だけ）</h2>
+<div class="row">
+<div><label for="roomName">ルーム名</label><input id="roomName" value="接続テスト卓"></div>
+<div><label for="kpName">KP表示名</label><input id="kpName" value="KP"></div>
+</div>
+<label for="bootstrapSecret">Bootstrap Secret</label>
+<input id="bootstrapSecret" type="password" autocomplete="off" placeholder="wrangler secret put BOOTSTRAP_SECRET で設定した値">
+<button id="bootstrap">KP・ルームを作成</button>
+</section>
+
+<section>
+<h2>招待リンク（KP用）</h2>
+<label for="inviteName">PL表示名</label>
+<input id="inviteName" value="PL">
+<button id="createInvite">招待リンクを発行</button>
+<button class="secondary" id="copyInvite" disabled>招待リンクをコピー</button>
+<button class="danger" id="revokeInvite" disabled>直近の招待を無効化</button>
+<p id="inviteLink"></p>
+</section>
+
+<section>
+<h2>招待の利用（PL用）</h2>
+<p class="small">招待URLの末尾にある #invite=... を読み取り、認証する。</p>
+<button id="consumeInvite">このURLの招待を利用</button>
+</section>
+
+<section>
+<h2>リアルタイム接続</h2>
+<button id="connect">WebSocket接続</button>
+<button class="secondary" id="disconnect">切断</button>
+<div class="row">
+<div><label for="message">テスト発言</label><input id="message" value="接続テスト"></div>
+<div><label for="visibility">公開範囲</label><select id="visibility" style="width:100%;padding:10px;background:#111827;color:#f9fafb;border:1px solid #4b5563;border-radius:6px"><option value="everyone">全員</option><option value="kp">KPのみ</option></select></div>
+</div>
+<button id="send" disabled>テストログを送信</button>
+<p class="small">2つのブラウザで接続し、片方から送信したログがもう片方に届くことを確認する。</p>
+</section>
+
+<section>
+<h2>イベントログ</h2>
+<div id="events"></div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const state={token:"",roomId:"",role:"",playerId:"",socket:null,revision:0,inviteId:"",inviteUrl:""};
+function write(message){
+ const line="["+new Date().toLocaleTimeString()+"] "+message;
+ $("events").textContent=line+"\n"+$("events").textContent;
+}
+function apiBase(){
+ const value=$("api").value.trim().replace(/\/+$/,"");
+ if(!/^https?:\/\//i.test(value))throw new Error("Worker API URLは https:// から入力すること。");
+ return value;
+}
+function setIdentity(){
+ $("identity").textContent=state.token
+  ? "playerId: "+state.playerId+"\nroomId: "+state.roomId+"\nrole: "+state.role+"\nrevision: "+state.revision
+  : "未認証";
+ $("send").disabled=!state.socket||state.socket.readyState!==WebSocket.OPEN;
+}
+function saveSession(){
+ sessionStorage.setItem("trpgtools.qa.session",JSON.stringify({
+  token:state.token,roomId:state.roomId,role:state.role,playerId:state.playerId
+ }));
+ setIdentity();
+}
+async function request(path,options={}){
+ const headers=new Headers(options.headers||{});
+ if(options.body!==undefined)headers.set("Content-Type","application/json");
+ if(state.token)headers.set("Authorization","Bearer "+state.token);
+ const response=await fetch(apiBase()+path,{...options,headers});
+ const payload=await response.json().catch(()=>({}));
+ if(!response.ok||payload.ok===false)throw new Error(payload.error?.message||("HTTP "+response.status));
+ return payload.data;
+}
+function setAuth(data){
+ state.token=data.sessionToken;
+ state.roomId=data.identity.roomId;
+ state.role=data.identity.role;
+ state.playerId=data.identity.player.id;
+ state.revision=0;
+ saveSession();
+ write("認証成功: "+state.role+" / "+state.roomId);
+}
+$("restore").onclick=()=>{
+ try{
+  const saved=JSON.parse(sessionStorage.getItem("trpgtools.qa.session")||"null");
+  if(!saved)throw new Error("このタブに保存済みセッションはない。");
+  Object.assign(state,saved);setIdentity();write("このタブのセッションを復元した。");
+ }catch(e){write("復元失敗: "+e.message);}
+};
+$("bootstrap").onclick=async()=>{
+ try{
+  const secret=$("bootstrapSecret").value;
+  const data=await request("/api/bootstrap",{method:"POST",headers:{"x-bootstrap-secret":secret},body:JSON.stringify({
+   roomName:$("roomName").value,displayName:$("kpName").value
+  })});
+  setAuth(data);$("bootstrapSecret").value="";
+ }catch(e){write("Bootstrap失敗: "+e.message);}
+};
+$("createInvite").onclick=async()=>{
+ try{
+  if(state.role!=="kp")throw new Error("KPとして認証してから実行すること。");
+  const data=await request("/api/rooms/"+encodeURIComponent(state.roomId)+"/invites",{
+   method:"POST",body:JSON.stringify({displayName:$("inviteName").value,role:"player"})
+  });
+  state.inviteId=data.invite.id;
+  const inviteUrl=new URL(data.url);inviteUrl.pathname="/qa.html";inviteUrl.search="";
+  state.inviteUrl=inviteUrl.href;
+  $("inviteLink").innerHTML="";
+  const link=document.createElement("a");link.href=state.inviteUrl;link.textContent=state.inviteUrl;link.target="_blank";link.rel="noopener";
+  $("inviteLink").append(link);
+  $("copyInvite").disabled=false;
+  $("revokeInvite").disabled=false;
+  write("招待を発行した。PL側でURLを開いて利用すること。");
+ }catch(e){write("招待発行失敗: "+e.message);}
+};
+$("copyInvite").onclick=async()=>{
+ try{if(!state.inviteUrl)throw new Error("招待リンクがない。");await navigator.clipboard.writeText(state.inviteUrl);write("招待リンクをコピーした。");}
+ catch(e){write("コピー失敗: "+e.message);}
+};
+$("revokeInvite").onclick=async()=>{
+ try{
+  if(!state.inviteId)throw new Error("無効化する招待がない。");
+  await request("/api/invites/"+encodeURIComponent(state.inviteId)+"/revoke",{method:"POST",body:"{}"});
+  $("revokeInvite").disabled=true;$("copyInvite").disabled=true;write("直近の招待を無効化した。対象PLの接続は切断される。");
+ }catch(e){write("無効化失敗: "+e.message);}
+};
+$("consumeInvite").onclick=async()=>{
+ try{
+  const params=new URLSearchParams(location.hash.replace(/^#/,""));
+  const token=params.get("invite");
+  if(!token)throw new Error("URLに #invite=... が見つからない。");
+  const data=await request("/api/invites/consume",{method:"POST",body:JSON.stringify({token})});
+  setAuth(data);
+  history.replaceState(null,"",location.pathname+location.search);
+ }catch(e){write("招待利用失敗: "+e.message);}
+};
+$("connect").onclick=async()=>{
+ try{
+  if(!state.token||!state.roomId)throw new Error("先にKP作成または招待利用を行うこと。");
+  if(state.socket)state.socket.close();
+  const ticketData=await request("/api/rooms/"+encodeURIComponent(state.roomId)+"/socket-ticket",{method:"POST",body:"{}"});
+  const wsBase=apiBase().replace(/^https:/i,"wss:").replace(/^http:/i,"ws:");
+  const socket=new WebSocket(wsBase+"/api/rooms/"+encodeURIComponent(state.roomId)+"/socket?ticket="+encodeURIComponent(ticketData.ticket));
+  state.socket=socket;
+  socket.onopen=()=>{write("WebSocket接続成功。");setIdentity();};
+  socket.onmessage=event=>{
+   let data;try{data=JSON.parse(event.data);}catch{write("受信: "+event.data);return;}
+   if(Number.isInteger(data.revision))state.revision=data.revision;
+   if(data.type==="room:snapshot")write("スナップショット受信: revision "+state.revision+" / 保存ログ "+((data.state?.logs||[]).length)+"件");
+   else if(data.type==="room:event"&&data.event.kind==="log:append")write("ログ受信: "+data.event.log.content+" / revision "+state.revision);
+   else if(data.type==="room:event")write("イベント受信: "+data.event.kind+" / revision "+state.revision);
+   else if(data.type==="room:presence")write("在席: "+(data.playerIds||[]).join(", "));
+   else if(data.type==="room:ack")write("ACK: "+data.commandId);
+   else if(data.type==="room:error")write("サーバーエラー: "+data.code+" "+data.message);
+   else write("受信: "+JSON.stringify(data));
+   setIdentity();
+  };
+  socket.onerror=()=>write("WebSocketエラー。Worker URL・APP_ORIGIN・チケットを確認すること。");
+  socket.onclose=event=>{write("WebSocket切断: "+event.code+" "+event.reason);setIdentity();};
+ }catch(e){write("接続失敗: "+e.message);}
+};
+$("disconnect").onclick=()=>{
+ if(state.socket)state.socket.close(1000,"QA disconnect");
+ state.socket=null;setIdentity();
+};
+$("send").onclick=()=>{
+ try{
+  if(!state.socket||state.socket.readyState!==WebSocket.OPEN)throw new Error("WebSocket未接続。");
+  const message=$("message").value.trim();if(!message)throw new Error("発言内容を入力すること。");
+  const command={
+   type:"room:command",commandId:crypto.randomUUID(),expectedRevision:state.revision,
+   event:{kind:"log:append",log:{
+    id:crypto.randomUUID(),type:"chat",boardCharacterId:null,content:message,
+    visibility:$("visibility").value,visibleToPlayerIds:[],payload:{qa:true}
+   }}
+  };
+  state.socket.send(JSON.stringify(command));write("送信: "+message);
+ }catch(e){write("送信失敗: "+e.message);}
+};
+setIdentity();
+if(location.hash.includes("invite="))write("招待URLを検出した。PLは「このURLの招待を利用」を押すこと。");
+</script>
+</body>
+</html>
