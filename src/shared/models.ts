@@ -99,7 +99,7 @@ export interface Log {
   id: Id; roomId: Id; sequence: number; type: "chat" | "dice" | "status" | "system";
   playerId: Id | null; boardCharacterId: Id | null; content: string;
   visibility: "everyone" | "kp" | "players"; visibleToPlayerIds: Id[];
-  payload: Record<string, unknown>; createdAt: ISODateTime;
+  payload: Record<string, unknown>; createdAt: ISODateTime; speakerDisplayName?: string; isAnonymous?: boolean;
 }
 export interface History {
   id: Id; entityType: "libraryCharacter" | "boardCharacter" | "player" | "room";
