@@ -138,7 +138,6 @@ describe("image picker against the real Worker", () => {
   it("detaches portrait references from creator-only characters including board tombstones", async () => {
     const asset = await setup().api.upload(png("private.png"));
     const plInvite = await invite("PL");
-    const pl = await consumeInvite(BASE, plInvite.token);
     const libraryId = crypto.randomUUID();
     const boardId = crypto.randomUUID();
     const at = new Date().toISOString();
