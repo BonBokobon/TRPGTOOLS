@@ -17,7 +17,7 @@ interface VariableRow { id:string; room_id:string; name:string; expression:strin
 interface LogRow {
  id:string; room_id:string; sequence:number; type:Log["type"]; player_id:string|null;
  board_character_id:string|null; content:string; visibility:Log["visibility"];
- visible_to_player_ids_json:string; payload_json:string; created_at:string;
+ visible_to_player_ids_json:string; payload_json:string; created_at:string; speaker_display_name:string; is_anonymous:number;
 }
 const ATTACHMENT_VERSION=2;
 
@@ -48,7 +48,7 @@ function logFromRow(row:LogRow):Log {
   id:row.id,roomId:row.room_id,sequence:Number(row.sequence),type:row.type,playerId:row.player_id,
   boardCharacterId:row.board_character_id,content:row.content,visibility:row.visibility,
   visibleToPlayerIds:parseJson(row.visible_to_player_ids_json,[] as string[]),
-  payload:parseJson(row.payload_json,{} as Record<string,unknown>),createdAt:row.created_at
+  payload:parseJson(row.payload_json,{} as Record<string,unknown>),createdAt:row.created_at,speakerDisplayName:row.speaker_display_name,isAnonymous:row.is_anonymous===1
  };
 }
 
@@ -60,6 +60,14 @@ export class RoomHub {
 
  async fetch(request:Request):Promise<Response>{
   const url=new URL(request.url);
+  if(url.pathname==="/internal/character-change"&&request.method==="POST"){
+   if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
+   // No character identifier is broadcast: a fresh snapshot re-evaluates recipient visibility.
+   for(const socket of this.state.getWebSockets()){
+    try{socket.send(JSON.stringify({type:"room:event",event:{kind:"room.sync-required"}}));}catch{}
+   }
+   return new Response(null,{status:204});
+  }
   if(url.pathname==="/internal/revoke-player"&&request.method==="POST"){
    if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
    const body=await request.json().catch(()=>null) as {playerId?:string;inviteId?:string}|null;
@@ -149,11 +157,18 @@ export class RoomHub {
   switch(input.kind){
    case "log:append":{
     const clientLog=input.log;
+    let speakerDisplayName="？？？";
+    let isAnonymous=false;
     if(clientLog.boardCharacterId){
-     const character=await db.prepare("SELECT creator_player_id,library_visibility FROM board_characters WHERE id=? AND room_id=? AND is_removed=0")
-      .bind(clientLog.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string}>();
+     const character=await db.prepare("SELECT creator_player_id,library_visibility,name,display_name_override,secret_presentation FROM board_characters WHERE id=? AND room_id=? AND is_removed=0")
+      .bind(clientLog.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string;name:string;display_name_override:string|null;secret_presentation:"name-and-portrait"|"anonymous"}>();
      if(!character)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
      if(character.library_visibility==="creator"&&character.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
+     isAnonymous=character.secret_presentation==="anonymous";
+     speakerDisplayName=isAnonymous?"？？？":(character.display_name_override?.trim()||character.name);
+    }else{
+     const player=await db.prepare("SELECT display_name FROM players WHERE id=?").bind(identity.playerId).first<{display_name:string}>();
+     speakerDisplayName=player?.display_name??"？？？";
     }
     const recipients=clientLog.visibleToPlayerIds??[];
     if(recipients.length){
@@ -165,10 +180,10 @@ export class RoomHub {
     const sequenceRow=await db.prepare("SELECT COALESCE(MAX(sequence),0)+1 AS next_sequence FROM logs WHERE room_id=?")
      .bind(roomId).first<{next_sequence:number}>();
     const sequence=Number(sequenceRow?.next_sequence??1);
-    const log:Log=withServerOwnedLogFields(clientLog,roomId,identity.playerId,sequence,timestamp);
+    const log:Log={...withServerOwnedLogFields(clientLog,roomId,identity.playerId,sequence,timestamp),speakerDisplayName,isAnonymous};
     await db.batch([
-     db.prepare("INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(log.id,roomId,sequence,log.type,identity.playerId,log.boardCharacterId,log.content,log.visibility,JSON.stringify(log.visibleToPlayerIds),JSON.stringify(log.payload),timestamp),
+     db.prepare("INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at,speaker_display_name,is_anonymous) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(log.id,roomId,sequence,log.type,identity.playerId,log.boardCharacterId,log.content,log.visibility,JSON.stringify(log.visibleToPlayerIds),JSON.stringify(log.payload),timestamp,speakerDisplayName,isAnonymous?1:0),
      db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
     ]);
     return {kind:"log:append",log,actorPlayerId:identity.playerId};
