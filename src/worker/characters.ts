@@ -146,7 +146,8 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  }
  const oldDamage=oldDerived.damageBonus;
  d.derived.damageBonus=typeof oldDamage==="string"?{automatic:oldDamage,manualOverride:null}:
-  {automatic:text(oldDamage?.automatic),manualOverride:nullableText(oldDamage?.manualOverride)};
+  isObject(oldDamage)?{automatic:text(oldDamage.automatic),manualOverride:nullableText(oldDamage.manualOverride)}:
+  {automatic:"",manualOverride:null};
 
  const stringFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"] as const;
  for(const key of stringFields)(d as any)[key]=text(legacy[key]);
