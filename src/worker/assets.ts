@@ -29,6 +29,7 @@ function detectType(bytes: Uint8Array): AssetType | null {
 
 function readDimensions(bytes: Uint8Array, type: AssetType): Dimensions | null {
   const u16 = (offset: number) => (bytes[offset] << 8) | bytes[offset + 1];
+  const u16le = (offset: number) => bytes[offset] | (bytes[offset + 1] << 8);
   const u24le = (offset: number) => bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16);
   const u32be = (offset: number) => bytes[offset] * 0x1000000 + (bytes[offset + 1] << 16) +
     (bytes[offset + 2] << 8) + bytes[offset + 3];
@@ -49,7 +50,7 @@ function readDimensions(bytes: Uint8Array, type: AssetType): Dimensions | null {
       };
     }
     if (chunk === "VP8 " && bytes.length >= 30 && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
-      return { width: u16(26) & 0x3fff, height: u16(28) & 0x3fff };
+      return { width: u16le(26) & 0x3fff, height: u16le(28) & 0x3fff };
     }
   }
   if (type === "image/jpeg") {
