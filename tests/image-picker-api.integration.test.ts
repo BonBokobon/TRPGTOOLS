@@ -159,6 +159,32 @@ describe("image picker against the real Worker", () => {
     await expect(consumeInvite(BASE, pl.token, "room-2")).resolves.toMatchObject({ identity: { roomId: "room-2" } });
   });
 
+  it("reuses one uploaded image from another room on another character", async () => {
+    const pl = await invite("PL");
+    const at = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES('room-2','2',?,?,?)")
+      .bind(kpId, at, at).run();
+    await env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES('room-2',?,'player',?)")
+      .bind(pl.playerId, at).run();
+    await env.DB.prepare("INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES('second',?,?,'二人目',?,?)")
+      .bind(pl.playerId, pl.playerId, at, at).run();
+
+    const first = setup((await consumeInvite(BASE, pl.token, roomId)).sessionToken);
+    const asset = await first.api.upload(png("shared.png"));
+    await first.portrait.load(characterId);
+    expect(await first.portrait.save(asset.id)).toBe(true);
+
+    const second = setup((await consumeInvite(BASE, pl.token, "room-2")).sessionToken);
+    expect((await second.api.session()).roomId).toBe("room-2");
+    expect((await second.api.list()).map((item) => item.id)).toEqual([asset.id]);
+    await second.portrait.load("second");
+    expect(await second.portrait.save(asset.id)).toBe(true);
+    expect(second.portrait.state.assetId).toBe(asset.id);
+    const rows = await env.DB.prepare("SELECT target_id FROM asset_references WHERE asset_id=? ORDER BY target_id")
+      .bind(asset.id).all<{ target_id: string }>();
+    expect(rows.results.map((row) => row.target_id)).toEqual([characterId, "second"].sort());
+  });
+
   it("reports an expired or forged session", async () => {
     const expired = vi.fn();
     await expect(createApi(BASE, "v1.bad.token", expired).list()).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
