@@ -88,6 +88,17 @@ describe("Library character contract API",()=>{
   expect(unrelated.status).toBe(200);
   expect(unrelated.body.data.data.derived.hp.current).toBeNull();
  });
+ it("does not allow the Cthulhu Mythos skill to be removed",async()=>{
+  const skill={id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false};
+  const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:{skills:[skill]}})});
+  expect(created.status).toBe(201);
+  const id=created.body.data.id;
+  const removed=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{data:{skills:[]}}})});
+  expect(removed.status).toBe(422);
+  expect(removed.body.error.fields[0].code).toBe("REQUIRED_SKILL");
+  const current=await call(`/api/characters/${id}`);
+  expect(current.body.data.data.skills).toHaveLength(1);
+ });
  it("deletes a character and preserves no dangling history or board row",async()=>{
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者"})});
   const id=created.body.data.id;
