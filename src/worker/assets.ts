@@ -193,7 +193,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     }, 201);
   }
 
-  const contentMatch = path.match(/^\\/api\\/assets\\/([^/]+)\\/content$/);
+  const contentMatch = path.match(/^\/api\/assets\/([^/]+)\/content$/);
   if (contentMatch && method === "GET") {
     const auth = await authenticate(request, env);
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
@@ -233,7 +233,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     return new Response(object.body, { headers });
   }
 
-  const assetMatch = path.match(/^\\/api\\/assets\\/([^/]+)$/);
+  const assetMatch = path.match(/^\/api\/assets\/([^/]+)$/);
   if (assetMatch && method === "DELETE") {
     const auth = await authenticate(request, env);
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
