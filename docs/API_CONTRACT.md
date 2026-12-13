@@ -12,7 +12,7 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 ## Authentication and invites
 - `POST /api/invites/consume` — `{ token: string; roomId?: string }` → `{ sessionToken; identity }`. If roomId is omitted, the server may select the sole membership; when multiple memberships exist the client must select a room.
 - `GET /api/session` → `SessionIdentity`; `PATCH /api/me` — `{ displayName }` → `Player`.
-- `POST /api/rooms/:roomId/invites` — creates a Player, adds its room membership, and issues that Player's first Invite. Later room access is granted by adding rows to `room_players`, not by creating a second Player.
+- `POST /api/rooms/:roomId/invites (new player or existing playerId)` — creates a Player, adds its room membership, and issues that Player's first Invite. Later room access is granted by adding rows to `room_players`, not by creating a second Player.
 - `POST /api/invites/:inviteId/reissue` rotates the token/version and clears expiry; `POST /api/invites/:inviteId/revoke` invalidates outstanding sessions for that invite.
 - Invite URLs carry the token in the URL fragment (`#invite=...`), not the query string. The browser reads the fragment and POSTs the token to the consume endpoint; fragments are not sent in HTTP requests or referrer headers.
 
