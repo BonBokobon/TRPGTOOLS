@@ -293,7 +293,7 @@ BoardCharacterは独立したrevisionを持つ。snapshot作成時は初期revis
 
 ### 4.5 発言者名の履歴保存
 
-ログテーブルに `speaker_display_name`（API表現 `speakerDisplayName`）と `is_anonymous`（API表現 `isAnonymous`）列を追加する。投稿時点でサーバーが匿名設定を確定する。isAnonymous=trueならspeakerDisplayNameは必ず「？？？」、falseなら投稿時点の表示名を保存する。後日のキャラクター名変更・削除・匿名設定変更で過去ログを再計算しない。既存ログは当時の匿名状態を復元できる場合はそれに従い、匿名または復元不能ならisAnonymous=true / speakerDisplayName=「？？？」とする。ログ本文はキャラクター削除後も保持する。
+ログテーブルに `speaker_display_name` と `is_anonymous` 列を追加する。投稿時点で匿名状態をサーバー側で確定する。isAnonymous=trueならspeakerDisplayNameは必ず「？？？」、falseなら投稿時点の表示名を保存する。後日の名前変更・削除・匿名設定変更で過去ログを再計算しない。既存ログは匿名状態を復元できる場合はそれに従い、匿名または復元不能ならisAnonymous=true / speakerDisplayName=「？？？」とする。
 
 ## 5. API契約
 
@@ -321,6 +321,8 @@ creator-onlyキャラクターはcreator以外の一覧に含めない。個別�
 `PATCH /api/characters/:id`
 
 ```ts
+type DeepPatch<T> = T extends readonly (infer U)[] ? U[] : T extends object ? { [K in keyof T]?: DeepPatch<T[K]> } : T;
+
 type DeepPatch<T> = T extends readonly (infer U)[] ? U[] : T extends object ? { [K in keyof T]?: DeepPatch<T[K]> } : T;
 
 interface PatchCharacterRequest {
@@ -368,38 +370,22 @@ interface PatchCharacterRequest {
 
 `DELETE /api/assets/:assetId/references`
 
-request: bodyなし（bodyless DELETE）。
+request: bodyなし。
 
-response:
+response: `{ ok: true, data: { detached: true } }`
 
-```ts
-interface DeleteAssetReferencesResponse {
-  detached: true;
-}
-```
-
-- 認証必須。操作対象画像の所有者本人だけが実行できる。
-- request bodyは持たない。assetIdを参照している全キャラクターのうち、実行者が閲覧できないcreator-onlyキャラクターに限り、Library側および関連BoardCharacter側の参照を解除する。閲覧可能なキャラクターは対象外とし、通常の編集権限経路で扱う。
-- 画像所有者がキャラクターの閲覧・編集・削除権限を持つことにはならない。
-- 対象キャラクターの名前・内容・存在・creator・room情報、参照数、Library ID、Board ID、room ID、revisionを画像所有者へ漏らさない。対象なし・権限外・参照なしは同じ404 `ASSET_REFERENCE_NOT_FOUND` とする。
-- 対象のrevision競合が一件でもある場合は全体をロールバックし409 `CHARACTER_REVISION_CONFLICT`。参照が既に外れている場合も対象情報を漏らさず404。
-- 参照解除はD1トランザクションで実行し、変更された各LibraryCharacter revision、BoardCharacter revision、room revisionを各1増加させる。画像ファイル本体は削除しない。
-- asset_referencesは正本portraitAssetIdからD1トリガーで自動同期する派生インデックスであり、クライアントから直接操作しない。
-- トランザクション成功後、受信者ごとに権限を再評価して通知する。画像所有者向け応答は `{ ok: true, data: { detached: true } }` のみとし、秘匿キャラクターの詳細・ID・件数・revisionを含めない。
+- 認証必須。対象assetの所有者本人のみ実行できる。
+- assetIdを参照するキャラクターのうち、実行者が閲覧できないcreator-onlyキャラクターだけを対象とし、Libraryと全関連Boardの参照を解除する。閲覧可能なキャラクターは対象外。
+- 対象キャラクターの存在・名前・内容・creator・Library ID・Board ID・room ID・参照数・revisionを漏らさない。対象なし・権限外・参照なしは同じ404 `ASSET_REFERENCE_NOT_FOUND`。
+- 競合が一件でもあれば全体をロールバックし409。変更されたLibrary/Board/room revisionはそれぞれ1増加。画像本体は削除しない。
+- `asset_references` はportraitAssetIdを正本とするD1トリガー派生インデックス。
+- 成功後の通知は受信者ごとに権限を再評価し、権限のない受信者にはresource IDを含めない。画像所有者向け応答はdetachedのみ。
 
 ### 5.6 creator-only切替応答
 
-visibilityをeveryoneからcreatorへ変更するPATCHはcreator本人またはownerが実行できる。owner≠creatorも切替可能だが、切替後はcreator本人だけが閲覧・編集でき、ownerは閲覧・編集できず削除のみ可能となる。
+everyoneからcreatorへの切替はcreator本人またはownerが実行できる。owner≠creatorも切替可能だが、切替後はcreator本人だけが閲覧・編集でき、owner本人は閲覧・編集できず削除のみ可能。
 
-```ts
-interface CharacterVisibilityUpdateMeta {
-  visibilityUpdate?: {
-    warning: "EXTERNAL_ASSET_OWNER_MUST_DETACH" | null;
-  };
-}
-```
-
-owner≠creatorが切り替えた場合は秘匿情報を返さず、最小応答 `{ ok: true, data: { id, visibility: "creator" } }` のみを返し、warning metaも付けない。creator本人が切り替えた場合は通常のLibraryCharacter応答を返す。画像所有者警告はcreator本人の操作時に限り、画像所有者ID・画像名・URLを含めずwarning codeのみを返す。画像所有者は5.5の解除操作だけ可能であり、他の編集権限は付与しない。owner向け削除対象一覧は1-5の責務とし、本PRでは定義しない。
+owner≠creatorによる切替成功時は秘匿情報を返さず、`{ ok: true, data: { id, visibility: "creator" } }` のみを返す。creator本人による切替では通常のLibraryCharacter応答を返す。画像所有者警告はcreator本人の操作時だけwarning codeで返し、所有者ID・画像名・URLを含めない。owner向け削除対象一覧は1-5の責務とし、本PRでは定義しない。
 
 ## 6. 権限表
 
@@ -424,14 +410,13 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 
 ### 7.2 配信手段
 
-永続化を先に完了し、同一トランザクション成功後に既存Durable Objectsのroom WebSocket配信経路でイベントを送る。イベントにはeventId、type、roomId、roomRevision、対象resourceId、resourceRevision、変更後の必要最小限データを含める。通知イベントは以下を扱う。
+永続化成功後、既存Durable Objectsのroom WebSocket経路で通知する。共通envelopeはeventId、type、roomId、roomRevision。resource IDと詳細dataは受信者の閲覧権限がある場合だけ含める。
 
-- `character.updated`: 通常のLibrary変更・snapshot関連変更
-- `character.visibility-changed`: creator-only切替と盤面表示権限の再評価
-- `character.portrait-removed`: 画像参照解除
-- `character.deleted`: キャラクター・盤面カード削除
+- `character.updated`: 権限のある受信者への変更通知
+- `character.visibility-changed`: creator本人など権限のある受信者への詳細通知。権限を失う受信者にはIDなしの `room.sync-required`
+- `character.portrait-removed` / `character.deleted`: 受信者ごとに権限を再評価して通知
 
-受信側はroomRevision/resourceRevisionで重複・順序逆転を検出し、古いイベントを破棄する。revisionに欠番があれば最新状態を再取得する。配信失敗時はDBをロールバックせず、再接続時のrevision付き再同期で収束させる。イベントに失敗したトランザクションの通知を送ってはならない。
+creator以外へLibraryCharacter ID（libraryCharacterId / characterId）を送信してはならない。creator以外にはroom単位の `room.sync-required` とroomRevisionのみを送る。revision欠番時は最新状態を再取得する。配信失敗時はDBをロールバックせず、再接続時のrevision付き再同期で収束させる。
 
 ### 7.3 D1 history・trigger前提
 
@@ -479,7 +464,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 
 ### 8.3 ログ移行
 
-ログにspeaker_display_name列を追加する。既存ログの発言者名が当時のデータから確定できる場合はその値を移行し、匿名発言または復元不能な場合は `？？？` を設定する。新規ログは投稿時点の表示名を必ず保存する。
+ログに `speaker_display_name` と `is_anonymous` を追加する。匿名状態を復元できない既存ログはis_anonymous=true / speaker_display_name="？？？"とする。非匿名と確定できる場合のみ当時の発言者名を保存し、後から再計算しない。
 
 ## 9. エラー契約
 
@@ -537,6 +522,8 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - 配信失敗後の再接続revision同期
 - 画像参照解除はbodylessで閲覧できないcreator-onlyキャラクターだけを対象とし、応答にID・件数・revisionを含まないこと
 - owner≠creatorのcreator-only切替後、owner本人も内容を閲覧できず、応答は最小形であること
+- 画像参照解除はbodylessで閲覧できないcreator-onlyキャラクターだけを対象とし、応答にID・件数・revisionを含まないこと
+- owner≠creatorのcreator-only切替後、owner本人も内容を閲覧できず、応答は最小形であること
 - 画像参照解除でLibrary/Board両方のportraitAssetIdが解除され、画像本体が残ること
 - `Cache-Control: private, no-store`
 - 発言者名列の追加と既存ログ移行
@@ -547,7 +534,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 
 - 1-1: 本文書で定義した型、CRUD/PATCH、削除、秘匿キャラクターの画像参照解除、権限、creator-only伝播、snapshot生成・保存、統合テスト。
 - 1-5: ownerが閲覧できないcreator-onlyキャラクターを削除対象として発見する一覧・導線。
-- 2-2: SyncCategoryに従う差分プレビューと手動反映。Library revision更新規則は4.3に従う。能力値base / increaseは持ち帰らず、一時変更temporaryChangesのみstatusとして持ち帰る。
+- 2-2: SyncCategoryに従う差分プレビューと手動反映。Library revision更新規則は4.3に従う。能力値base / increaseは持ち帰らず、一時変更temporaryChangesのみstatusとして持ち帰る。能力値base / increaseは持ち帰らず、一時変更temporaryChangesのみstatusとして持ち帰る。
 - 2-5: 盤面上の値編集、secretPresentation切替、盤面操作イベント。同期分類とrevision規則は4章に従う。
 - 1-6: 変更履歴機能。削除時の対象履歴削除は1-1。
 - TASKS.mdのタスク追加・担当整理は本PRでは行わない。2-5の追加と2-2の同期分類追記は、別途ぼんがTASKS.mdへ反映する。
@@ -574,5 +561,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 14. 自由項目にも表示切替を設ける。
 15. HP maxは端数切り上げ、Knowledgeは99上限。
 16. 配列要素IDはクライアント生成、サーバーは重複検証。
+17. 能力値baseとincreaseは2-2の反映対象外。一時変更temporaryChangesのみstatusとして持ち帰る。
+18. owner向け削除対象一覧は1-5へ移す。
 17. 能力値baseとincreaseは2-2の反映対象外。一時変更temporaryChangesのみstatusとして持ち帰る。
 18. owner向け削除対象一覧は1-5へ移す。
