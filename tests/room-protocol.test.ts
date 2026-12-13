@@ -86,7 +86,7 @@ describe("room protocol",()=>{
   for(const role of ["kp","player","spectator"] as const){
    expect(snapshotOf(state,"other",role).boardCharacters["bc-1"]).toEqual(hidden);
   }
-  expect(presentEvent(event,"other")).toEqual({kind:"board-character:upsert",actorPlayerId:"creator-1",character:hidden});
+  expect(presentEvent(event,"other")).toEqual({kind:"board-character:upsert",character:hidden});
   expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toEqual(anonymous);
   expect(presentEvent(event,"creator-1")).toEqual(event);
  });
