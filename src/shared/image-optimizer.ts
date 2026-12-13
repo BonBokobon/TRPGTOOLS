@@ -1,0 +1,59 @@
+import optimise, { init } from "@jsquash/oxipng/optimise";
+// @ts-expect-error The package exposes the WASM binary as a bundler asset.
+import OXIPNG_WASM from "@jsquash/oxipng/codec/pkg/squoosh_oxipng_bg.wasm";
+
+export const MAX_STORED_IMAGE_BYTES = 10_000_000;
+export const MAX_OPTIMIZATION_INPUT_BYTES = 25 * 1024 * 1024;
+export const DEFAULT_OPTIMIZATION_TIMEOUT_MS = 120_000;
+
+export type ImageOptimizationState = "optimizing" | "complete" | "failed";
+
+let initialized: Promise<void> | undefined;
+
+async function optimizeBytes(input: ArrayBuffer): Promise<ArrayBuffer> {
+  initialized ??= init(OXIPNG_WASM as unknown as WebAssembly.Module).then(() => undefined);
+  await initialized;
+  return optimise(input, { level: 6, interlace: false, optimiseAlpha: true });
+}
+
+/**
+ * Optimize an oversized PNG in the browser before upload.
+ * The caller should display the supplied state to the user. If optimization
+ * times out or the result remains too large, this function rejects before upload.
+ */
+export async function optimizePngForUpload(
+  file: File,
+  onState?: (state: ImageOptimizationState) => void,
+  timeoutMs = DEFAULT_OPTIMIZATION_TIMEOUT_MS,
+): Promise<File> {
+  if (file.type !== "image/png") {
+    if (file.size > MAX_STORED_IMAGE_BYTES) throw new Error("Only PNG images can be optimized; resize this image to 10 MB or less.");
+    return file;
+  }
+  if (file.size <= MAX_STORED_IMAGE_BYTES) return file;
+  if (file.size > MAX_OPTIMIZATION_INPUT_BYTES) {
+    throw new Error("This PNG exceeds the 25 MB optimization input limit. Resize it to 25 MB or less and retry.");
+  }
+
+  onState?.("optimizing");
+  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const input = await file.arrayBuffer();
+    const optimized = await Promise.race([
+      optimizeBytes(input),
+      new Promise<never>((_, reject) => {
+        timeoutHandle = setTimeout(() => reject(new Error("PNG optimization timed out.")), timeoutMs);
+      }),
+    ]);
+    if (optimized.byteLength > MAX_STORED_IMAGE_BYTES) {
+      throw new Error("The optimized PNG is still larger than 10 MB. Resize it and retry.");
+    }
+    onState?.("complete");
+    return new File([optimized], file.name, { type: "image/png", lastModified: file.lastModified });
+  } catch (error) {
+    onState?.("failed");
+    throw error;
+  } finally {
+    if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+  }
+}
