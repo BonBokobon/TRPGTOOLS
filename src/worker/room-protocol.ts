@@ -12,7 +12,7 @@ export type ClientRoomEvent =
 export type RoomEvent =
  | { kind:"log:append"; log:Log; actorPlayerId:string }
  | { kind:"board-character:upsert"; character:BoardCharacter; actorPlayerId:string }
- | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string; secretPresentation:"name-and-portrait"|"anonymous"; creatorPlayerId:string }
+ | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string; secretPresentation:"name-and-portrait"|"anonymous"; libraryVisibility:"everyone"|"creator"; creatorPlayerId:string }
  | { kind:"room:patch"; patch:Record<string,unknown>; actorPlayerId:string }
  | { kind:"room-variable:upsert"; variable:RoomVariable; actorPlayerId:string }
  | { kind:"room-variable:remove"; variableId:string; actorPlayerId:string };
@@ -161,7 +161,7 @@ export function presentEvent(event:RoomEvent,playerId:string,syncEnvelope?:{even
   if(character!==event.character)return event.character.secretPresentation==="anonymous"?{kind:event.kind,character}:{kind:event.kind,actorPlayerId:event.actorPlayerId,character};
  }
  if(event.kind==="board-character:remove"){
-  if(event.secretPresentation==="anonymous"&&event.creatorPlayerId!==playerId)return {
+  if((event.secretPresentation==="anonymous"||event.libraryVisibility==="creator")&&event.creatorPlayerId!==playerId)return {
     kind:"room.sync-required",eventId:syncEnvelope?.eventId??event.boardCharacterId,
     type:"room.sync-required",roomId:syncEnvelope?.roomId??"",roomRevision:syncEnvelope?.roomRevision??0
    };
