@@ -320,7 +320,7 @@ export class RoomHub {
      db.prepare("UPDATE board_characters SET is_removed=1,updated_at=? WHERE id=? AND room_id=? AND is_removed=0").bind(timestamp,input.boardCharacterId,roomId),
      db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
     ]);
-    return {kind:"board-character:remove",boardCharacterId:input.boardCharacterId,actorPlayerId:identity.playerId,secretPresentation:row.secret_presentation,creatorPlayerId:row.creator_player_id};
+    return {kind:"board-character:remove",boardCharacterId:input.boardCharacterId,actorPlayerId:identity.playerId,secretPresentation:row.secret_presentation,libraryVisibility:row.library_visibility as "everyone"|"creator",creatorPlayerId:row.creator_player_id};
    }
    case "room:patch":{
     if(identity.role!=="kp")throw new Error("ROOMHUB:FORBIDDEN");
