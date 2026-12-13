@@ -10,6 +10,16 @@ export type ImageOptimizationState = "optimizing" | "complete" | "failed";
 
 let initialized: Promise<void> | undefined;
 
+function assertSafePngDimensions(bytes: ArrayBuffer): void {
+  if (bytes.byteLength < 24) throw new Error("PNG header is incomplete.");
+  const view = new DataView(bytes);
+  const width = view.getUint32(16, false);
+  const height = view.getUint32(20, false);
+  if (!width || !height || Math.max(width, height) > 8192 || width * height > 40_000_000) {
+    throw new Error("PNG dimensions exceed 8192 px per side or 40 megapixels. Resize the image and retry.");
+  }
+}
+
 async function optimizeBytes(input: ArrayBuffer): Promise<ArrayBuffer> {
   initialized ??= init(OXIPNG_WASM as unknown as WebAssembly.Module).then(() => undefined);
   await initialized;
@@ -39,12 +49,14 @@ export async function optimizePngForUpload(
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   try {
     const input = await file.arrayBuffer();
+    assertSafePngDimensions(input);
     const optimized = await Promise.race([
       optimizeBytes(input),
       new Promise<never>((_, reject) => {
         timeoutHandle = setTimeout(() => reject(new Error("PNG optimization timed out.")), timeoutMs);
       }),
     ]);
+    assertSafePngDimensions(optimized);
     if (optimized.byteLength > MAX_STORED_IMAGE_BYTES) {
       throw new Error("The optimized PNG is still larger than 10 MB. Resize it and retry.");
     }
