@@ -323,8 +323,6 @@ creator-onlyキャラクターはcreator以外の一覧に含めない。個別�
 ```ts
 type DeepPatch<T> = T extends readonly (infer U)[] ? U[] : T extends object ? { [K in keyof T]?: DeepPatch<T[K]> } : T;
 
-type DeepPatch<T> = T extends readonly (infer U)[] ? U[] : T extends object ? { [K in keyof T]?: DeepPatch<T[K]> } : T;
-
 interface PatchCharacterRequest {
   revision: number;
   patch: {
