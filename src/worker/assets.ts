@@ -229,7 +229,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     headers.set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(row.filename ?? "image")}`);
     headers.set("Content-Type", row.content_type);
     headers.set("Content-Length", String(row.size_bytes));
-    headers.set("Cache-Control", "private, max-age=3600");
+    headers.set("Cache-Control", "private, no-store");
     headers.set("X-Content-Type-Options", "nosniff");
     return new Response(object.body, { headers });
   }
