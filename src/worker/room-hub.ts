@@ -131,7 +131,9 @@ export class RoomHub {
     :error instanceof Error&&error.message.includes("PORTRAIT_ASSET_NOT_FOUND")?"ASSET_NOT_FOUND"
     :"PERSISTENCE_ERROR";
    const message=code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
-    :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."\n    :code==="CHARACTER_REVISION_CONFLICT"?"The Library character changed. Reload and retry."\n    :code==="SECRET_PRESENTATION_CONFLICT"?"secretPresentation can only be changed through the dedicated operation."
+    :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."
+    :code==="CHARACTER_REVISION_CONFLICT"?"The Library character changed. Reload and retry."
+    :code==="SECRET_PRESENTATION_CONFLICT"?"secretPresentation can only be changed through the dedicated operation."
     :code==="CHARACTER_NOT_FOUND"?"Library character was not found."
     :code==="ASSET_NOT_FOUND"?"Character portrait asset was not found."
     :code==="FORBIDDEN"?"You are not allowed to use this character."
