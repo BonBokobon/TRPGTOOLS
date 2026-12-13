@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
+import worker from "../src/worker/index";
 
 function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];
@@ -67,7 +68,7 @@ function splitSqlStatements(sql: string): string[] {
 describe("D1-backed authentication integration", () => {
   let miniflare: Miniflare;
   let env: Env;
-  let revokeCalls: Array<{ playerId: string; inviteId: string }>;
+  let revokeCalls: Array<{ roomId: string; playerId: string; inviteId: string; authorized: boolean }>;
 
   beforeEach(async () => {
     miniflare = new Miniflare({
@@ -94,10 +95,15 @@ describe("D1-backed authentication integration", () => {
     revokeCalls = [];
     const ROOM_HUB = {
       idFromName: (name: string) => name,
-      get: () => ({
-        fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+      get: (roomId: string) => ({
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
           const body = typeof init?.body === "string" ? JSON.parse(init.body) as { playerId: string; inviteId: string } : null;
-          if (body) revokeCalls.push(body);
+          if (body) revokeCalls.push({
+            roomId,
+            ...body,
+            authorized: new Headers(init?.headers).get("x-internal-secret") === env.SESSION_SECRET,
+          });
+          expect(new URL(String(input)).pathname).toBe("/revoke-player");
           return new Response(null, { status: 204 });
         },
       }),
@@ -167,6 +173,25 @@ describe("D1-backed authentication integration", () => {
     if (!token) throw new Error("Invite URL did not contain an invite token");
     return { ...payload.data, token };
   }
+
+
+  it("routes health and bootstrap through the Worker entry point with CORS", async () => {
+    const context = {} as ExecutionContext;
+    const health = await worker.fetch(new Request("https://api.example.test/api/health", {
+      headers: { Origin: env.APP_ORIGIN },
+    }), env, context);
+    expect(health.status).toBe(200);
+    expect(health.headers.get("Access-Control-Allow-Origin")).toBe(env.APP_ORIGIN);
+    expect(await health.json()).toMatchObject({ ok: true, data: { status: "ok" } });
+
+    const bootstrapResponse = await worker.fetch(new Request("https://api.example.test/api/bootstrap", {
+      method: "POST",
+      headers: { Origin: env.APP_ORIGIN, "x-bootstrap-secret": env.BOOTSTRAP_SECRET, "content-type": "application/json" },
+      body: JSON.stringify({ roomName: "Worker Entry Room", displayName: "Worker KP" }),
+    }), env, context);
+    expect(bootstrapResponse.status).toBe(201);
+    expect(bootstrapResponse.headers.get("Access-Control-Allow-Origin")).toBe(env.APP_ORIGIN);
+  });
 
   it("persists the first KP, room, membership and bootstrap lock in D1", async () => {
     const created = await bootstrap();
@@ -239,7 +264,7 @@ describe("D1-backed authentication integration", () => {
       token: kp.token,
     });
     expect(revoked.status).toBe(200);
-    expect(revokeCalls).toContainEqual({ playerId: invite.invite.playerId, inviteId: invite.invite.id });
+    expect(revokeCalls).toContainEqual({ roomId: kp.roomId, playerId: invite.invite.playerId, inviteId: invite.invite.id, authorized: true });
 
     const oldSession = await send("/api/session", { token: consumedPayload.data.sessionToken });
     expect(oldSession.status).toBe(401);
