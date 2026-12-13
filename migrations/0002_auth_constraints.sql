@@ -1,2 +1,12 @@
--- The project currently has one KP identity for the initial room.
-CREATE UNIQUE INDEX players_single_kp_idx ON players(is_kp) WHERE is_kp = 1;
+-- Remove the former global single-KP restriction; KP identity is not globally unique.
+DROP INDEX IF EXISTS players_single_kp_idx;
+
+-- Short-lived, single-use credentials for browser WebSocket handshakes.
+CREATE TABLE IF NOT EXISTS socket_tickets (
+  token_hash TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('kp','player','spectator')),
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS socket_tickets_expiry_idx ON socket_tickets(expires_at);
