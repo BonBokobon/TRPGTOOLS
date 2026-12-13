@@ -1,5 +1,4 @@
 import { authenticate, handleAuth, type Env } from "./auth";
-export { RoomHub } from "./room-hub";
 
 function cors(response:Response,request:Request,env:Env):Response{
  const origin=request.headers.get("Origin");
