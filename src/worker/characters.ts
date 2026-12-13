@@ -474,18 +474,20 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(request.method==="GET")return visible?ok(fromRow(existing)):fail(404,"CHARACTER_NOT_FOUND","Character not found.");
  if(request.method==="DELETE"){
   if(existing.owner_player_id!==auth.player.id&&existing.creator_player_id!==auth.player.id)return fail(403,"FORBIDDEN","Only the owner or creator can delete this character.");
-  const boards=await env.DB.prepare("SELECT id,room_id FROM board_characters WHERE library_character_id=?").bind(characterId).all<{id:string;room_id:string}>();
-  const rooms=[...new Set((boards.results??[]).map(x=>x.room_id))];
-  const timestamp=now();
-  const stmts=[
+  const timestamp=uniqueTimestamp();
+  const statements=[
+   env.DB.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?").bind(characterId),
    env.DB.prepare("UPDATE logs SET board_character_id=NULL WHERE board_character_id IN (SELECT id FROM board_characters WHERE library_character_id=?)").bind(characterId),
    env.DB.prepare("DELETE FROM history WHERE entity_type='boardCharacter' AND entity_id IN (SELECT id FROM board_characters WHERE library_character_id=?)").bind(characterId),
    env.DB.prepare("DELETE FROM history WHERE entity_type='libraryCharacter' AND entity_id=?").bind(characterId),
+   env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=?)").bind(timestamp,characterId),
    env.DB.prepare("DELETE FROM board_characters WHERE library_character_id=?").bind(characterId),
-   env.DB.prepare("DELETE FROM library_characters WHERE id=?").bind(characterId)
+   env.DB.prepare("DELETE FROM library_characters WHERE id=? AND (owner_player_id=? OR creator_player_id=?)").bind(characterId,auth.player.id,auth.player.id)
   ];
-  for(const roomId of rooms)stmts.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId));
-  await env.DB.batch(stmts);
+  const results=await env.DB.batch(statements);
+  if(results[results.length-1]?.meta?.changes!==1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed while it was being deleted. Reload and retry.");
+  const roomRows=(results[0]?.results??[]) as Array<{room_id:string}>;
+  const rooms=[...new Set(roomRows.map(row=>row.room_id))];
   const revisions:Record<string,number>={};
   for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
   await publishCharacterChange(env,rooms,{type:"character.deleted",characterId,roomRevisions:revisions});
@@ -518,33 +520,40 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   return fail(422,"VALIDATION_ERROR","The Cthulhu Mythos skill cannot be removed.",[{path:"data.skills",code:"REQUIRED_SKILL",message:"cthulhuMythos must be retained."}]);
  if(portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId as string,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
  const nextVisibility=next.visibility;
- const timestamp=new Date().toISOString().replace(/\.(\d{3})Z$/,(_match,ms)=>"." + ms + Number.parseInt(crypto.randomUUID().slice(0,6),16).toString().padStart(7,"0") + "Z");
- const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
+ const timestamp=uniqueTimestamp();
+  const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
  if(same)return ok(before);
  const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
   !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first());
- const roomRows=await env.DB.prepare("SELECT id,room_id FROM board_characters WHERE library_character_id=?").bind(characterId).all<{id:string;room_id:string}>();
- const rooms=[...new Set((roomRows.results??[]).map(x=>x.room_id))];
- const statements:any[]=[
-  env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
-   .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,characterId,Number(body.revision),auth.player.id)
- ];
- if(nextVisibility!==before.visibility){
-  statements.push(env.DB.prepare("UPDATE board_characters SET library_visibility=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)").bind(nextVisibility,timestamp,characterId,characterId,Number(body.revision)+1,timestamp));
- }
- if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)").bind(next.data.portraitAssetId as string|null,timestamp,characterId,characterId,Number(body.revision)+1,timestamp));
- if(nextVisibility!==before.visibility||portraitChanged){
-  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)").bind(timestamp,roomId,characterId,Number(body.revision)+1,timestamp));
- }
- // D1 batch is a single transaction. Follow-up writes are guarded by the newly incremented
- // library revision, so a failed optimistic update cannot mutate board or room state.
- await env.DB.batch(statements);
- const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
- if(!update||update.revision!==Number(body.revision)+1||update.updated_at!==timestamp)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
- const revisions:Record<string,number>={};
- if(nextVisibility!==before.visibility||portraitChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
- await publishCharacterChange(env,rooms,{type:nextVisibility!==before.visibility?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
- if(!update)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+ const visibilityChanged=nextVisibility!==before.visibility;
+  const boardPresentationChanged=visibilityChanged||portraitChanged;
+  const statements:any[]=[
+   env.DB.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?").bind(characterId),
+   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
+    .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,characterId,Number(body.revision),auth.player.id)
+  ];
+  if(boardPresentationChanged){
+   const assignments:string[]=[];
+   const bindings:any[]=[];
+   if(visibilityChanged){assignments.push("library_visibility=?");bindings.push(nextVisibility);}
+   if(portraitChanged){assignments.push("portrait_asset_id=?");bindings.push(next.data.portraitAssetId as string|null);}
+   assignments.push("board_revision=board_revision+1","updated_at=?");
+   bindings.push(timestamp,characterId,characterId,Number(body.revision)+1,timestamp);
+   statements.push(env.DB.prepare(`UPDATE board_characters SET ${assignments.join(",")} WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)`).bind(...bindings));
+   statements.push(env.DB.prepare(
+    "UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=? AND updated_at=?) AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)"
+   ).bind(timestamp,characterId,timestamp,characterId,Number(body.revision)+1,timestamp));
+  }
+  // Read affected room IDs inside the same D1 batch as the Library and Board updates.
+  const batchResults=await env.DB.batch(statements);
+  const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
+  if(!update||update.revision!==Number(body.revision)+1||update.updated_at!==timestamp)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+  const roomRows=(batchResults[0]?.results??[]) as Array<{room_id:string}>;
+  const rooms=[...new Set(roomRows.map(row=>row.room_id))];
+  const revisions:Record<string,number>={};
+  if(boardPresentationChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
+  if(boardPresentationChanged)await publishCharacterChange(env,rooms,{type:visibilityChanged?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
+  if(!update)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
  const visibilityChanged=nextVisibility!==before.visibility;
  const meta=visibilityChanged&&nextVisibility==="creator"?{visibilityUpdate:{visibility:"creator",...(foreignPortrait?{warning:"FOREIGN_ASSET_WILL_BE_HIDDEN"}:{})}}:undefined;
  if(visibilityChanged&&nextVisibility==="creator"&&auth.player.id!==existing.creator_player_id)return ok({id:characterId,visibility:"creator"},200,meta);
