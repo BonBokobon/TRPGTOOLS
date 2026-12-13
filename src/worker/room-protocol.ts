@@ -28,11 +28,18 @@ const forbiddenKeys=new Set(["__proto__","prototype","constructor"]);
 export function isRecord(value:unknown):value is Record<string,unknown>{
  return value!==null&&typeof value==="object"&&!Array.isArray(value);
 }
+const privatePayloadKeys=new Set(["playerId","actorPlayerId","libraryCharacterId","characterId","creatorPlayerId","ownerPlayerId"]);
 function safeValue(value:unknown,depth=0):boolean{
  if(depth>8)return false;
  if(Array.isArray(value))return value.length<=500&&value.every(v=>safeValue(v,depth+1));
  if(isRecord(value))return Object.keys(value).length<=100&&Object.entries(value).every(([k,v])=>!forbiddenKeys.has(k)&&safeValue(v,depth+1));
  return value===null||["string","number","boolean"].includes(typeof value);
+}
+function hasPrivateIdentity(value:unknown,depth=0):boolean{
+ if(depth>8)return true;
+ if(Array.isArray(value))return value.some(v=>hasPrivateIdentity(v,depth+1));
+ if(isRecord(value))return Object.entries(value).some(([key,child])=>privatePayloadKeys.has(key)||hasPrivateIdentity(child,depth+1));
+ return false;
 }
 function shortString(v:unknown,max=200):v is string{return typeof v==="string"&&v.length>0&&v.length<=max;}
 function validLog(v:unknown):v is ClientLogInput{
