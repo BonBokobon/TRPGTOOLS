@@ -41,6 +41,8 @@ CREATE TABLE board_characters (
   portrait_asset_id TEXT, display_name_override TEXT,
   secret_presentation TEXT NOT NULL DEFAULT 'name-and-portrait'
     CHECK (secret_presentation IN ('name-and-portrait','anonymous')),
+  library_visibility TEXT NOT NULL DEFAULT 'everyone' CHECK (library_visibility IN ('everyone','creator')),
+  creator_player_id TEXT NOT NULL REFERENCES players(id),
   library_revision INTEGER NOT NULL, board_revision INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(room_id, library_character_id)
 );
