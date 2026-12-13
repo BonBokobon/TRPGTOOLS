@@ -52,59 +52,6 @@ function validBoardCharacter(v:unknown):v is {id:string;roomId:string;libraryCha
   Number.isSafeInteger(v.revision)&&Number(v.revision)>=0;
 }
 
-import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
-
-export type ClientLogInput = Pick<Log,"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
-export type ClientRoomEvent =
- | { kind:"log:append"; log:ClientLogInput }
- | { kind:"board-character:upsert"; character:{id:string;roomId:string;libraryCharacterId:string;secretPresentation?:"name-and-portrait"|"anonymous";displayNameOverride:string|null;revision:number} }
- | { kind:"board-character:remove"; boardCharacterId:string }
- | { kind:"room:patch"; patch:Record<string,unknown> }
- | { kind:"room-variable:upsert"; variable:Pick<RoomVariable,"id"|"name"|"expression"> }
- | { kind:"room-variable:remove"; variableId:string };
-
-export type RoomEvent =
- | { kind:"log:append"; log:Log; actorPlayerId:string }
- | { kind:"board-character:upsert"; character:BoardCharacter; actorPlayerId:string }
- | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string }
- | { kind:"room:patch"; patch:Record<string,unknown>; actorPlayerId:string }
- | { kind:"room-variable:upsert"; variable:RoomVariable; actorPlayerId:string }
- | { kind:"room-variable:remove"; variableId:string; actorPlayerId:string };
-
-export interface RoomSnapshot {
- roomId:string; revision:number; scene:Record<string,unknown>;
- boardCharacters:Record<string,unknown>; variables:Record<string,RoomVariable>; logs:Log[];
-}
-export interface StoredRoomState extends RoomSnapshot { recentCommandIds:string[]; }
-export interface ClientCommand { type:"room:command"; commandId:string; expectedRevision:number; event:ClientRoomEvent; }
-export const MAX_MESSAGE_BYTES=64*1024;
-const forbiddenKeys=new Set(["__proto__","prototype","constructor"]);
-export function isRecord(value:unknown):value is Record<string,unknown>{
- return value!==null&&typeof value==="object"&&!Array.isArray(value);
-}
-function safeValue(value:unknown,depth=0):boolean{
- if(depth>8)return false;
- if(Array.isArray(value))return value.length<=500&&value.every(v=>safeValue(v,depth+1));
- if(isRecord(value))return Object.keys(value).length<=100&&Object.entries(value).every(([k,v])=>!forbiddenKeys.has(k)&&safeValue(v,depth+1));
- return value===null||["string","number","boolean"].includes(typeof value);
-}
-function shortString(v:unknown,max=200):v is string{return typeof v==="string"&&v.length>0&&v.length<=max;}
-function validLog(v:unknown):v is ClientLogInput{
- if(!isRecord(v)||"playerId" in v||"roomId" in v||"sequence" in v||"createdAt" in v)return false;
- return shortString(v.id,100)&&
-  ["chat","dice","status","system"].includes(String(v.type))&&
-  (v.boardCharacterId===null||shortString(v.boardCharacterId,100))&&
-  typeof v.content==="string"&&v.content.length<=8000&&
-  ["everyone","kp","players"].includes(String(v.visibility))&&
-  Array.isArray(v.visibleToPlayerIds)&&v.visibleToPlayerIds.length<=50&&v.visibleToPlayerIds.every(x=>shortString(x,100))&&
-  isRecord(v.payload)&&safeValue(v.payload);
-}
-function validBoardCharacter(v:unknown):v is Pick<BoardCharacter,"id"|"roomId"|"libraryCharacterId"|"secretPresentation"|"displayNameOverride">{
- if(!isRecord(v)||!shortString(v.id,100)||!shortString(v.roomId,100)||!shortString(v.libraryCharacterId,100))return false;
- return ["name-and-portrait","anonymous"].includes(String(v.secretPresentation))&&
-  (v.displayNameOverride===null||shortString(v.displayNameOverride,200));
-}
-
 export function parseCommand(raw:string):ClientCommand|null{
  if(new TextEncoder().encode(raw).byteLength>MAX_MESSAGE_BYTES)return null;
  try{
@@ -176,6 +123,10 @@ export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player
  return true;
 }
 export function presentEvent(event:RoomEvent,playerId:string):unknown{
+ if(event.kind==="log:append"&&event.log.isAnonymous){
+  const {playerId:_playerId,boardCharacterId:_boardCharacterId,...safeLog}=event.log;
+  return {kind:event.kind,log:safeLog};
+ }
  if(event.kind==="board-character:upsert"){
   const character=presentCharacter(event.character,playerId);
   if(character!==event.character)return {kind:event.kind,actorPlayerId:event.actorPlayerId,character};
