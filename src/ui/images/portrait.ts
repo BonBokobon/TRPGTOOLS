@@ -35,14 +35,10 @@ export function createPortrait(api: Pick<Api, "character" | "setPortrait">, lock
       try {
         const character = await api.character(id);
         if (current !== generation) return;
-        update({ characterId: id, characterName: character.name ?? null, known: true, assetId: character.data?.portraitAssetId ?? null, phase: "idle" });
+        update({ characterId: id, characterName: character.name, known: true, assetId: character.data.portraitAssetId ?? null, phase: "idle" });
       } catch (error) {
         if (current !== generation) return;
         const failure = failureOf(error);
-        // 取得 API が無い間も、設定と解除はできる。
-        if (failure.code === "NOT_FOUND") {
-          return update({ characterId: id, phase: "idle", message: "現在の立ち絵は取得できません（取得APIが未実装）。設定と解除はできます。" });
-        }
         update({ phase: "idle", message: serverMessage(failure.code, failure.message), failed: true });
       }
     },

@@ -83,16 +83,36 @@ describe("image picker against the real Worker", () => {
     const { api, portrait } = setup();
     const asset = await api.upload(png("a.png"));
     await portrait.load(characterId);
-    // GET /api/characters/:id は未実装なので、現在値は「不明」から始まる。
-    expect(portrait.state).toMatchObject({ characterId, known: false });
+    expect(portrait.state).toMatchObject({ characterId, characterName: "探索者", known: true, assetId: null });
     expect(await portrait.save(asset.id)).toBe(true);
     expect(portrait.state).toMatchObject({ known: true, assetId: asset.id, failed: false });
     expect(await references()).toEqual([asset.id]);
+    // 画面を開き直しても、GET で現在の立ち絵が取れる。
+    const reopened = setup().portrait;
+    await reopened.load(characterId);
+    expect(reopened.state).toMatchObject({ known: true, assetId: asset.id });
     await expect(api.remove(asset.id)).rejects.toMatchObject({ code: "ASSET_IN_USE" });
     expect(await portrait.save(null)).toBe(true);
     expect(portrait.state).toMatchObject({ known: true, assetId: null });
     expect(await references()).toEqual([]);
     await api.remove(asset.id);
+  });
+
+  it("shows another player's portrait without listing it, and hides creator-only characters", async () => {
+    const asset = await setup().api.upload(png("kp.png"));
+    const kp = setup().portrait;
+    await kp.load(characterId);
+    await kp.save(asset.id);
+    const pl = setup((await consumeInvite(BASE, (await invite("PL")).token)).sessionToken);
+    await pl.portrait.load(characterId);
+    expect(pl.portrait.state).toMatchObject({ known: true, assetId: asset.id });
+    expect((await pl.api.content(asset.id)).size).toBeGreaterThan(0);
+    expect(await pl.api.list()).toEqual([]);
+
+    await env.DB.prepare("UPDATE library_characters SET visibility='creator' WHERE id=?").bind(characterId).run();
+    await pl.portrait.load(characterId);
+    expect(pl.portrait.state).toMatchObject({ characterId: null, assetId: null, failed: true });
+    await expect(pl.api.content(asset.id)).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
   });
 
   it("keeps the previous portrait when saving fails", async () => {

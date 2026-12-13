@@ -1,4 +1,4 @@
-import type { ApiResponse, SessionIdentity } from "../../shared/models";
+import type { ApiResponse, LibraryCharacter, SessionIdentity } from "../../shared/models";
 
 export interface AssetMeta {
   id: string; filename: string; contentType: string; sizeBytes: number;
@@ -64,8 +64,7 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
       return response.blob();
     },
     remove: (id: string) => json<unknown>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    /** API_CONTRACT にはあるが、PR #13 の時点では Worker に未実装（NOT_FOUND が返る）。 */
-    character: (id: string) => json<{ name?: string; data?: { portraitAssetId?: string | null } }>(characterPath(id)),
+    character: (id: string) => json<LibraryCharacter>(characterPath(id)),
     setPortrait: (id: string, portraitAssetId: string | null) => json<PortraitUpdate>(characterPath(id), {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ portraitAssetId }),
     }),
