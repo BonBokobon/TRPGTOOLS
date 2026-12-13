@@ -63,9 +63,14 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     },
     remove: (id: string) => json<unknown>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" }),
     character: (id: string) => json<LibraryCharacter>(characterPath(id)),
-    setPortrait: (id: string, portraitAssetId: string | null) => json<LibraryCharacter>(characterPath(id), {
-      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ portraitAssetId }),
-    }),
+    setPortrait: async (id: string, portraitAssetId: string | null) => {
+      const current = await json<LibraryCharacter>(characterPath(id));
+      const updated = await json<LibraryCharacter>(characterPath(id), {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision: current.revision, patch: { data: { portraitAssetId } } }),
+      });
+      return { data: updated };
+    },
   };
 }
 export type Api = ReturnType<typeof createApi>;
