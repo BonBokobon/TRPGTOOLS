@@ -43,7 +43,7 @@
   - [ ] 参照の正本はキャラクター側 portrait_asset_id / portraitAssetId。asset_references はサーバー管理の派生インデックス
   - [ ] B-1: creator + name-and-portrait / anonymous / removed の配信回帰テスト
   - [ ] M-1: プレイヤー単位1 GB目安の容量クォータ
-  - [ ] M-2: 長辺8192 px・総画素数上限の寸法検証（最適化前後）
+  - [ ] M-2: 長辺8192 px・総画素数40 MPの寸法検証（最適化前後）
   - [ ] M-3: Content-Length事前検査（本文ストリーミング化は後続）
   - [ ] M-4: 参照・削除競合を409等で処理
   - [ ] M-5: R2/D1不整合ログと孤児棚卸し運用メモ
