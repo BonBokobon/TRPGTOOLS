@@ -251,6 +251,25 @@ interface BoardCharacterSnapshot {
 }
 ```
 
+盤面投入APIのpayloadと成功dataは以下とする。
+
+```ts
+interface CreateBoardCharacterRequest {
+  libraryCharacterId: string;
+  revision: number;
+  secretPresentation?: "name-and-portrait" | "anonymous";
+}
+interface CreateBoardCharacterResponse {
+  boardCharacterId: string;
+  libraryCharacterId: string;
+  snapshot: BoardCharacterSnapshot;
+  secretPresentation: "name-and-portrait" | "anonymous";
+  revision: number;
+}
+```
+
+libraryCharacterIdとrevisionは必須。secretPresentation省略時はname-and-portrait。BoardCharacter ID、creatorPlayerId、roomId、snapshot、revisionはサーバーが確定する。作成者以外のupsertでsnapshotやsecretPresentationを更新できない。
+
 BoardCharacterはLibraryCharacterを盤面へ投入した時点でsnapshotを生成・保存する。snapshotは投入時点の値を保持し、Libraryの後続更新で無条件に上書きしない。盤面カードの初期表示は名前と立ち絵。投入時にcreatorは初期表示を `name-and-portrait` または `anonymous` から選べる。既定値は `name-and-portrait`。
 
 ### 4.2 SyncCategory全体対応
