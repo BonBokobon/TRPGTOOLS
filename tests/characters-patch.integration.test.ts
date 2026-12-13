@@ -6,7 +6,7 @@ import { applyMigrations } from "./helpers/migrations";
 
 const BASE="https://api.example.test";
 describe("Library character contract API",()=>{
- let miniflare:Miniflare;let env:Env;let token:string;let playerId:string;
+ let miniflare:Miniflare;let env:Env;let token:string;let playerId:string;let roomId:string;
  const call=async(path:string,init:RequestInit={})=>{
   const response=await worker.fetch(new Request(BASE+path,{...init,headers:{...(token?{authorization:`Bearer ${token}`}:{}),...init.headers as Record<string,string>}}),env,{} as ExecutionContext);
   return {status:response.status,body:await response.json() as any};
@@ -16,7 +16,7 @@ describe("Library character contract API",()=>{
   const DB=await miniflare.getD1Database("DB");await applyMigrations(DB as unknown as D1Database);
   env={DB:DB as unknown as D1Database,ASSETS:await miniflare.getR2Bucket("ASSETS") as unknown as R2Bucket,APP_ORIGIN:"https://app.example.test",SESSION_SECRET:"contract-secret",BOOTSTRAP_SECRET:"boot",ROOM_HUB:{} as DurableObjectNamespace};
   const boot=await call("/api/bootstrap",{method:"POST",headers:{"x-bootstrap-secret":"boot","content-type":"application/json"},body:JSON.stringify({roomName:"test",displayName:"KP"})});
-  token=boot.body.data.sessionToken;playerId=boot.body.data.identity.player.id;
+  token=boot.body.data.sessionToken;playerId=boot.body.data.identity.player.id;roomId=boot.body.data.identity.roomId;
  });
  afterEach(async()=>{await miniflare.dispose();});
  it("creates the complete normalized character from the minimal payload",async()=>{
@@ -98,6 +98,69 @@ describe("Library character contract API",()=>{
   expect(removed.body.error.fields[0].code).toBe("REQUIRED_SKILL");
   const current=await call(`/api/characters/${id}`);
   expect(current.body.data.data.skills).toHaveLength(1);
+ });
+ it("deletes Board references and history while retaining the historical log row",async()=>{
+  const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"ログ保持の探索者"})});
+  const id=created.body.data.id;
+  const boardId=crypto.randomUUID(),logId=crypto.randomUUID(),historyBoardId=crypto.randomUUID(),historyLibraryId=crypto.randomUUID(),at=new Date().toISOString();
+  await env.DB.prepare(
+   "INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,creator_player_id,library_revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).bind(boardId,roomId,id,"ログ保持の探索者","{}",playerId,1,at,at).run();
+  await env.DB.prepare(
+   "INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at,speaker_display_name,is_anonymous) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).bind(logId,roomId,1,"chat",playerId,boardId,"これは保持するログ","everyone","[]","{}",at,"ログ保持の探索者",0).run();
+  await env.DB.prepare(
+   "INSERT INTO history(id,entity_type,entity_id,actor_player_id,action,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  ).bind(historyBoardId,"boardCharacter",boardId,playerId,"create",null,"{}",at).run();
+  await env.DB.prepare(
+   "INSERT INTO history(id,entity_type,entity_id,actor_player_id,action,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  ).bind(historyLibraryId,"libraryCharacter",id,playerId,"create",null,"{}",at).run();
+  const before=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();
+  const notifications:Record<string,unknown>[]=[];
+  env.ROOM_HUB={
+   idFromName:(name:string)=>name,
+   get:()=>({fetch:async(_url:RequestInfo|URL,init?:RequestInit)=>{
+    notifications.push(JSON.parse(String(init?.body)) as Record<string,unknown>);
+    return new Response(null,{status:204});
+   }}),
+  } as unknown as DurableObjectNamespace;
+
+  const removed=await call(`/api/characters/${id}`,{method:"DELETE"});
+  expect(removed.status).toBe(200);
+  expect(removed.body.data).toMatchObject({id,deleted:true,affectedRoomRevisions:{[roomId]:(before?.revision??0)+1}});
+  const board=await env.DB.prepare("SELECT id FROM board_characters WHERE id=?").bind(boardId).first();
+  const library=await env.DB.prepare("SELECT id FROM library_characters WHERE id=?").bind(id).first();
+  const history=await env.DB.prepare("SELECT id FROM history WHERE entity_id IN (?,?)").bind(boardId,id).all();
+  const log=await env.DB.prepare("SELECT board_character_id,content,speaker_display_name,is_anonymous FROM logs WHERE id=?")
+   .bind(logId).first<{board_character_id:string|null;content:string;speaker_display_name:string;is_anonymous:number}>();
+  expect(board).toBeNull();
+  expect(library).toBeNull();
+  expect(history.results).toHaveLength(0);
+  expect(log).toEqual({board_character_id:null,content:"これは保持するログ",speaker_display_name:"ログ保持の探索者",is_anonymous:0});
+  expect(notifications).toHaveLength(1);
+  expect(notifications[0]).toMatchObject({type:"character.deleted",roomId,roomRevisions:{[roomId]:(before?.revision??0)+1}});
+ });
+
+ it("rejects every character and portrait write from a spectator session",async()=>{
+  const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"観戦拒否テスト"})});
+  const id=created.body.data.id;
+  const invite=await call(`/api/rooms/${roomId}/invites`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({displayName:"観戦者",role:"player"})});
+  expect(invite.status).toBe(201);
+  const player=invite.body.data.invite.playerId as string;
+  await env.DB.prepare("UPDATE room_players SET role='spectator' WHERE room_id=? AND player_id=?").bind(roomId,player).run();
+  const consumed=await worker.fetch(new Request(BASE+"/api/invites/consume",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token:decodeURIComponent(invite.body.data.url.split("#invite=")[1])})}),env,{} as ExecutionContext);
+  expect(consumed.status).toBe(200);
+  const session=await consumed.json() as {data:{sessionToken:string}};
+  const write=async(path:string,init:RequestInit={})=>{
+   const response=await worker.fetch(new Request(BASE+path,{...init,headers:{authorization:"Bearer "+session.data.sessionToken,...init.headers as Record<string,string>}}),env,{} as ExecutionContext);
+   return response.status;
+  };
+  expect(await write("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"不可"})})).toBe(403);
+  expect(await write(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{name:"不可"}})})).toBe(403);
+  expect(await write(`/api/characters/${id}`,{method:"DELETE"})).toBe(403);
+  expect(await write("/api/assets",{method:"POST",headers:{"content-type":"multipart/form-data"},body:new FormData()})).toBe(403);
+  expect(await write("/api/assets/"+crypto.randomUUID(),{method:"DELETE"})).toBe(403);
+  expect(await write("/api/assets/"+crypto.randomUUID()+"/references",{method:"DELETE"})).toBe(403);
  });
  it("deletes a character and preserves no dangling history or board row",async()=>{
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者"})});
