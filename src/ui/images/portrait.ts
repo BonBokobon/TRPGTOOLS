@@ -17,7 +17,7 @@ export interface PortraitState {
 /** 対象キャラと現在の立ち絵。表示を変えるのはサーバーが成功を返したときだけ。 */
 export function createPortrait(api: Pick<Api, "character" | "setPortrait">, lock: Lock, onChange: (state: PortraitState) => void) {
   let state: PortraitState = {
-    characterId: null, characterName: null, known: false, assetId: null, phase: "idle", message: "", failed: false,
+    characterId: null, characterName: null, known: false, assetId: null, revision: null, phase: "idle", message: "", failed: false,
   };
   let generation = 0;
   const update = (patch: Partial<PortraitState>) => { state = { ...state, ...patch }; onChange(state); };
