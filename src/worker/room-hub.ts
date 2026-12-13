@@ -119,7 +119,9 @@ export class RoomHub {
   let event:RoomEvent;
   try{event=await this.persistEvent(command.event,identity,room);}
   catch(error){
-   const code=error instanceof Error&&error.message.startsWith("ROOMHUB:")?error.message.slice(8):"PERSISTENCE_ERROR";
+   const code=error instanceof Error&&error.message.startsWith("ROOMHUB:")?error.message.slice(8)
+    :error instanceof Error&&error.message.includes("PORTRAIT_ASSET_NOT_FOUND")?"ASSET_NOT_FOUND"
+    :"PERSISTENCE_ERROR";
    const message=code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
     :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."
     :code==="CHARACTER_NOT_FOUND"?"Library character was not found."
