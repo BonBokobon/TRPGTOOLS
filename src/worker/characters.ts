@@ -90,29 +90,22 @@ function stableLegacyId(seed:string):string{
 }
 const standardSkillByName:Record<string,{key:string;category:SkillCategory}>={
  "クトゥルフ神話":{key:"cthulhuMythos",category:"knowledge"},
- "目星":{key:"spotHidden",category:"exploration"},"聞き耳":{key:"listen",category:"exploration"},
- "図書館":{key:"libraryUse",category:"knowledge"},"回避":{key:"dodge",category:"combat"},
- "応急手当":{key:"firstAid",category:"knowledge"},"医学":{key:"medicine",category:"knowledge"},
- "鍵開け":{key:"locksmith",category:"action"},"隠れる":{key:"hide",category:"exploration"},
- "忍び歩き":{key:"stealth",category:"exploration"},"追跡":{key:"track",category:"exploration"},
- "登攀":{key:"climb",category:"exploration"},"跳躍":{key:"jump",category:"exploration"},
- "水泳":{key:"swim",category:"exploration"},"ナビゲート":{key:"navigate",category:"exploration"},
- "信用":{key:"creditRating",category:"social"},"説得":{key:"persuade",category:"social"},
- "言いくるめ":{key:"fastTalk",category:"social"},"値切り":{key:"bargain",category:"social"},
- "変装":{key:"disguise",category:"social"},"心理学":{key:"psychology",category:"knowledge"},
- "オカルト":{key:"occult",category:"knowledge"},"歴史":{key:"history",category:"knowledge"},
- "法律":{key:"law",category:"knowledge"},"経理":{key:"accounting",category:"knowledge"},
- "生物学":{key:"biology",category:"knowledge"},"化学":{key:"chemistry",category:"knowledge"},
- "地質学":{key:"geology",category:"knowledge"},"天文学":{key:"astronomy",category:"knowledge"},
- "考古学":{key:"archaeology",category:"knowledge"},"人類学":{key:"anthropology",category:"knowledge"},
- "博物学":{key:"naturalHistory",category:"knowledge"},"精神分析":{key:"psychoanalysis",category:"knowledge"},
- "機械修理":{key:"mechanicalRepair",category:"action"},"電気修理":{key:"electricalRepair",category:"action"},
- "重機械操作":{key:"operateHeavyMachinery",category:"action"},"写真術":{key:"photography",category:"action"},
- "運転":{key:"driveAuto",category:"action"},"製作":{key:"craft",category:"action"},
- "拳銃":{key:"handgun",category:"combat"},"ライフル":{key:"rifle",category:"combat"},
- "ショットガン":{key:"shotgun",category:"combat"},"サブマシンガン":{key:"submachineGun",category:"combat"},
- "マシンガン":{key:"machineGun",category:"combat"},"投擲":{key:"throw",category:"combat"},
- "格闘":{key:"fighting",category:"combat"},"組み付き":{key:"grapple",category:"combat"}
+ "目星":{key:"spotHidden",category:"exploration"},"聞き耳":{key:"listen",category:"exploration"},"図書館":{key:"libraryUse",category:"knowledge"},
+ "回避":{key:"dodge",category:"combat"},"応急手当":{key:"firstAid",category:"knowledge"},"医学":{key:"medicine",category:"knowledge"},
+ "鍵開け":{key:"locksmith",category:"action"},"隠す":{key:"conceal",category:"exploration"},"隠れる":{key:"hide",category:"exploration"},
+ "忍び歩き":{key:"stealth",category:"exploration"},"追跡":{key:"track",category:"exploration"},"登攀":{key:"climb",category:"exploration"},
+ "跳躍":{key:"jump",category:"action"},"水泳":{key:"swim",category:"action"},"ナビゲート":{key:"navigate",category:"exploration"},"乗馬":{key:"ride",category:"action"},
+ "信用":{key:"creditRating",category:"social"},"説得":{key:"persuade",category:"social"},"言いくるめ":{key:"fastTalk",category:"social"},"値切り":{key:"bargain",category:"social"},
+ "変装":{key:"disguise",category:"social"},"心理学":{key:"psychology",category:"knowledge"},"オカルト":{key:"occult",category:"knowledge"},"歴史":{key:"history",category:"knowledge"},
+ "法律":{key:"law",category:"knowledge"},"経理":{key:"accounting",category:"knowledge"},"生物学":{key:"biology",category:"knowledge"},"化学":{key:"chemistry",category:"knowledge"},
+ "地質学":{key:"geology",category:"knowledge"},"天文学":{key:"astronomy",category:"knowledge"},"考古学":{key:"archaeology",category:"knowledge"},"人類学":{key:"anthropology",category:"knowledge"},
+ "博物学":{key:"naturalHistory",category:"knowledge"},"精神分析":{key:"psychoanalysis",category:"knowledge"},"機械修理":{key:"mechanicalRepair",category:"action"},"電気修理":{key:"electricalRepair",category:"action"},
+ "重機械操作":{key:"operateHeavyMachinery",category:"action"},"写真術":{key:"photography",category:"action"},"運転":{key:"driveAuto",category:"action"},"操縦":{key:"pilot",category:"action"},
+ "製作":{key:"craft",category:"action"},"コンピューター":{key:"computer",category:"knowledge"},"電子工学":{key:"electronics",category:"knowledge"},"物理学":{key:"physics",category:"knowledge"},
+ "薬学":{key:"pharmacy",category:"knowledge"},"他の言語":{key:"otherLanguage",category:"knowledge"},"母国語":{key:"nativeLanguage",category:"knowledge"},"芸術":{key:"art",category:"knowledge"},
+ "拳銃":{key:"handgun",category:"combat"},"ライフル":{key:"rifle",category:"combat"},"ショットガン":{key:"shotgun",category:"combat"},"サブマシンガン":{key:"submachineGun",category:"combat"},
+ "マシンガン":{key:"machineGun",category:"combat"},"投擲":{key:"throw",category:"combat"},"格闘":{key:"fighting",category:"combat"},"こぶし":{key:"fighting",category:"combat"},
+ "キック":{key:"kick",category:"combat"},"頭突き":{key:"headbutt",category:"combat"},"組み付き":{key:"grapple",category:"combat"},"マーシャルアーツ":{key:"martialArts",category:"combat"}
 };
 function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  const d=defaults();
@@ -161,8 +154,11 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
 
  d.skills=list(legacy.skills).map((source:any,index:number)=>{
   const item=isObject(source)?source:{};
-  const name=text(item.name);
+  const sourceName=text(item.name);
+  const specialtyMatch=sourceName.match(/^(.+?)[（(](.+?)[）)]$/u);
+  const name=specialtyMatch?.[1]?.trim()||sourceName;
   const standard=standardSkillByName[name];
+  const specialty=nullableText(item.specialty)??(specialtyMatch?.[2]?.trim()||null);
   const current=numeric(item.currentValue)?item.currentValue:0;
   const baseValue=numeric(item.baseValue)?item.baseValue:0;
   const occupationPoints=numeric(item.occupationPoints)?item.occupationPoints:0;
@@ -170,11 +166,11 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   const growthPoints=numeric(item.growthPoints)?item.growthPoints:0;
   const otherPoints=numeric(item.otherPoints)?item.otherPoints:Math.max(0,current-baseValue-occupationPoints-interestPoints-growthPoints);
   return {
-   id:itemId(item,"skill",index),key:typeof item.key==="string"?item.key:standard?.key??null,name,
+   id:itemId(item,"skill",index),key:typeof item.key==="string"&&item.key.trim()?item.key:standard?.key??null,name,
    category:(categoriesValid(item.category)?item.category:standard?.category??"knowledge") as SkillCategory,
-   specialty:nullableText(item.specialty),baseValue,occupationPoints,interestPoints,growthPoints,otherPoints,
+   specialty,baseValue,occupationPoints,interestPoints,growthPoints,otherPoints,
    growthChecked:typeof item.growthChecked==="boolean"?item.growthChecked:false,
-   isCustom:typeof item.isCustom==="boolean"?item.isCustom:!standard&&typeof item.key!=="string"
+   isCustom:typeof item.isCustom==="boolean"?item.isCustom:!standard&&!(typeof item.key==="string"&&item.key.trim())
   };
  });
  d.inventory=list(legacy.inventory).map((source:any,index:number)=>{
