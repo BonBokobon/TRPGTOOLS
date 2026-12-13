@@ -146,5 +146,8 @@ export function presentEvent(event:RoomEvent,playerId:string):unknown{
   const character=presentCharacter(event.character,playerId);
   if(character!==event.character)return event.character.secretPresentation==="anonymous"?{kind:event.kind,character}:{kind:event.kind,actorPlayerId:event.actorPlayerId,character};
  }
+ if(event.kind==="board-character:remove"){
+  return {kind:event.kind,boardCharacterId:event.boardCharacterId};
+ }
  return event;
 }
