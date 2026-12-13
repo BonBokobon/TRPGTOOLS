@@ -40,8 +40,9 @@
 - **Library正本**: `library_characters` のキャラクターデータ。
 - **Board snapshot**: 盤面へ投入した時点のLibraryデータの複製。
 - **revision**: 対象リソースの単調増加整数。更新が成功した場合にのみ1増加する。
-- 成功応答は既存の `ApiResponse<T>` envelope `{ ok: true, data: T }` を維持する。
+- 成功応答は既存の `ApiResponse<T>` envelope `{ ok: true, data: T }` を維持する。任意の `meta` を追加できる。
 - エラー応答は `{ ok: false, error: ApiError }` とする。
+- PATCHの通常応答dataは従来どおりLibraryCharacter。creator-only切替警告はenvelopeの `meta.visibilityUpdate` に載せ、data形状を変えない。
 - 既存APIのレスポンスenvelopeを外す一括変更は行わない。
 - パスIDの構文不正・不正なURLエンコードは400、形式が正しく存在しないIDは404。例外を500として返さない。
 
@@ -292,7 +293,7 @@ BoardCharacterは独立したrevisionを持つ。snapshot作成時は初期revis
 - サーバーは3.6の正規形と3.7の既定値に従い全フィールドを初期化する。
 - ownerPlayerId / creatorPlayerIdは認証済みプレイヤーから設定する。revisionは1。visibilityはeveryone、isDraftはtrue、statusはalive、tagsは空配列。
 - 作成者・所有者のIDをクライアント入力から受け取らない。
-- 盤面投入時のsecretPresentationは本APIではなくBoardCharacter作成payloadで指定する。
+- 盤面投入時のsecretPresentationは本APIではなく4.1のBoardCharacter作成payloadで指定する。
 - 成功時 `ApiResponse<LibraryCharacter>`。
 
 ### 5.2 一覧・取得
@@ -383,15 +384,17 @@ interface DeleteAssetReferencesResponse {
 
 ### 5.6 creator-only切替応答・警告
 
-visibilityをeveryoneからcreatorへ変更するPATCHは、他人所有画像が設定されている場合でも変更を拒否しない。応答には更新後LibraryCharacterに加え、警告表示用の最小情報を返す。
+visibilityをeveryoneからcreatorへ変更するPATCHは、他人所有画像が設定されている場合でも変更を拒否しない。通常のLibraryCharacter応答dataを維持し、envelopeのmetaに警告用の最小情報を返す。
 
 ```ts
 interface CharacterVisibilityUpdateMeta {
-  warning: "EXTERNAL_ASSET_OWNER_MUST_DETACH" | null;
+  visibilityUpdate?: {
+    warning: "EXTERNAL_ASSET_OWNER_MUST_DETACH" | null;
+  };
 }
 ```
 
-warningは、設定中portraitAssetIdの所有者が実行者以外の場合に限り返す。asset owner ID、画像名、画像URL、キャラクターの追加情報は返さない。画像所有者は5.5の解除操作だけ可能であり、他の編集権限は付与しない。所有者による削除の発見可能性は、一覧・詳細取得で内容を返さない場合も削除可能な最小アクション情報を返すか、専用の削除対象一覧APIで担保する。削除API自体はownerを認可する。
+warningは、設定中portraitAssetIdの所有者が実行者以外の場合に限り返す。asset owner ID、画像名、画像URL、キャラクターの追加情報は返さない。画像所有者は5.5の解除操作だけ可能であり、他の編集権限は付与しない。owner≠creatorのcreator-onlyキャラクターは通常一覧・詳細取得に含めない。一方、ownerが削除対象を発見できるよう、`GET /api/characters/deletable` を設ける。このAPIはowner本人に限り、削除可能なキャラクターの `{ id, canDelete: true }` のみを返す。名前・内容・立ち絵・creator・room情報は返さない。削除API自体もownerを認可する。
 
 ## 6. 権限表
 
