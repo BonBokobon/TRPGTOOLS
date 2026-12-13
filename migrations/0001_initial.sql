@@ -37,7 +37,7 @@ CREATE INDEX library_characters_owner_idx ON library_characters(owner_player_id)
 CREATE INDEX library_characters_visibility_idx ON library_characters(visibility);
 CREATE TABLE board_characters (
   id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
-  library_character_id TEXT NOT NULL REFERENCES library_characters(id), snapshot_json TEXT NOT NULL,
+  library_character_id TEXT NOT NULL REFERENCES library_characters(id), name TEXT NOT NULL, snapshot_json TEXT NOT NULL,
   portrait_asset_id TEXT, display_name_override TEXT,
   secret_presentation TEXT NOT NULL DEFAULT 'name-and-portrait'
     CHECK (secret_presentation IN ('name-and-portrait','anonymous')),
