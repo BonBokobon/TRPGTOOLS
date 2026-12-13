@@ -28,7 +28,14 @@ const forbiddenKeys=new Set(["__proto__","prototype","constructor"]);
 export function isRecord(value:unknown):value is Record<string,unknown>{
  return value!==null&&typeof value==="object"&&!Array.isArray(value);
 }
-const privatePayloadKeys=new Set(["playerId","actorPlayerId","libraryCharacterId","characterId","creatorPlayerId","ownerPlayerId"]);
+const privatePayloadKeys=new Set([
+ "playerId","actorPlayerId","libraryCharacterId","characterId","creatorPlayerId","ownerPlayerId",
+ "actorId","ownerId","creatorId","playerName","actorName","characterName","displayName","realName","speakerDisplayName","name"
+]);
+function isPrivatePayloadKey(key:string):boolean{
+ const normalized=key.replace(/[_-]/g,"").toLowerCase();
+ return [...privatePayloadKeys].some(value=>value.replace(/[_-]/g,"").toLowerCase()===normalized);
+}
 function safeValue(value:unknown,depth=0):boolean{
  if(depth>8)return false;
  if(Array.isArray(value))return value.length<=500&&value.every(v=>safeValue(v,depth+1));
@@ -38,7 +45,7 @@ function safeValue(value:unknown,depth=0):boolean{
 function hasPrivateIdentity(value:unknown,depth=0):boolean{
  if(depth>8)return true;
  if(Array.isArray(value))return value.some(v=>hasPrivateIdentity(v,depth+1));
- if(isRecord(value))return Object.entries(value).some(([key,child])=>privatePayloadKeys.has(key)||hasPrivateIdentity(child,depth+1));
+ if(isRecord(value))return Object.entries(value).some(([key,child])=>isPrivatePayloadKey(key)||hasPrivateIdentity(child,depth+1));
  return false;
 }
 function sanitizePrivatePayload(value:unknown,depth=0):unknown{
@@ -47,7 +54,7 @@ function sanitizePrivatePayload(value:unknown,depth=0):unknown{
  if(isRecord(value)){
   const safe:Record<string,unknown>={};
   for(const [key,child] of Object.entries(value)){
-   if(!privatePayloadKeys.has(key))safe[key]=sanitizePrivatePayload(child,depth+1);
+   if(!isPrivatePayloadKey(key))safe[key]=sanitizePrivatePayload(child,depth+1);
   }
   return safe;
  }
@@ -133,7 +140,7 @@ export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"play
   if(log.visibility==="kp")return role==="kp";
   return log.visibleToPlayerIds.includes(playerId);
  });
- const presentedLogs=logs.map(log=>log.isAnonymous?({...log,playerId:null,boardCharacterId:null}):log);
+ const presentedLogs=logs.map(log=>log.isAnonymous?({...log,playerId:null,boardCharacterId:null,payload:sanitizePrivatePayload(log.payload) as Record<string,unknown>}):log);
  return {roomId:state.roomId,revision:state.revision,scene:state.scene,boardCharacters,variables:state.variables,logs:presentedLogs};
 }
 export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player"|"spectator"):boolean{
