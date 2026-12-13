@@ -65,13 +65,22 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   if(!env.BOOTSTRAP_SECRET||request.headers.get("x-bootstrap-secret")!==env.BOOTSTRAP_SECRET)return fail(403,"FORBIDDEN","Bootstrap is not authorized.");
   const body=await request.json().catch(()=>null) as {roomName?:string;displayName?:string}|null;
   if(!body?.roomName?.trim()||!body?.displayName?.trim())return fail(400,"INVALID_INPUT","roomName and displayName are required.");
-  if(await env.DB.prepare("SELECT id FROM players WHERE is_kp=1 LIMIT 1").first())return fail(409,"ALREADY_BOOTSTRAPPED","A KP already exists.");
+  if(await env.DB.prepare("SELECT singleton FROM bootstrap_state WHERE singleton=1").first()||
+   await env.DB.prepare("SELECT id FROM players WHERE is_kp=1 LIMIT 1").first())
+   return fail(409,"ALREADY_BOOTSTRAPPED","A KP already exists.");
   const playerId=id(),roomId=id(),timestamp=now(),displayName=body.displayName.trim();
-  await env.DB.batch([
-   env.DB.prepare("INSERT INTO players(id,display_name,is_kp,created_at,updated_at) VALUES(?,?,1,?,?)").bind(playerId,displayName,timestamp,timestamp),
-   env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES(?,?,?,?,?)").bind(roomId,body.roomName.trim(),playerId,timestamp,timestamp),
-   env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'kp',?)").bind(roomId,playerId,timestamp)
-  ]);
+  try{
+   await env.DB.batch([
+    env.DB.prepare("INSERT INTO players(id,display_name,is_kp,created_at,updated_at) VALUES(?,?,1,?,?)").bind(playerId,displayName,timestamp,timestamp),
+    env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES(?,?,?,?,?)").bind(roomId,body.roomName.trim(),playerId,timestamp,timestamp),
+    env.DB.prepare("INSERT INTO bootstrap_state(singleton,player_id,room_id,created_at) VALUES(1,?,?,?)").bind(playerId,roomId,timestamp),
+    env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'kp',?)").bind(roomId,playerId,timestamp)
+   ]);
+  }catch(error){
+   const existing=await env.DB.prepare("SELECT singleton FROM bootstrap_state WHERE singleton=1").first();
+   if(existing)return fail(409,"ALREADY_BOOTSTRAPPED","A KP already exists.");
+   throw error;
+  }
   const player:Player={id:playerId,displayName,isKp:true,createdAt:timestamp,updatedAt:timestamp};
   const sessionToken=await issueSession(env,{sub:playerId,roomId,role:"kp"});
   return ok({sessionToken,identity:{player,roomId,role:"kp"} satisfies SessionIdentity},201);
@@ -133,7 +142,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
   if(auth.claims.role!=="kp")return fail(403,"FORBIDDEN","Only the KP can manage invites.");
   const inviteId=inviteAction[1],action=inviteAction[2];
-  const current=await env.DB.prepare("SELECT id,player_id,version,expires_at,created_at FROM invites WHERE id=?").bind(inviteId).first<any>();
+  const current=await env.DB.prepare("SELECT i.id,i.player_id,i.version,i.expires_at,i.created_at FROM invites i JOIN room_players rp ON rp.player_id=i.player_id AND rp.room_id=? WHERE i.id=?").bind(auth.claims.roomId,inviteId).first<any>();
   if(!current)return fail(404,"NOT_FOUND","Invite not found.");
   const timestamp=now();
   if(action==="revoke"){
