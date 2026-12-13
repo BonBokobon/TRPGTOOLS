@@ -47,7 +47,17 @@ npx wrangler d1 migrations apply trpgtools --remote
 
 The repository currently has migrations `0001` through `0006`. Check the migration list and confirm the expected files before approving the apply prompt. D1 records applied migrations and takes a backup when applying them.
 
-## 4. Create the R2 image bucket\n\nThe image library requires an R2 bucket named `trpgtools-assets`, matching the `ASSETS` binding in `wrangler.toml`. Create it once before deploying the Worker:\n\n```sh\nnpx wrangler r2 bucket create trpgtools-assets\n```\n\nThis bucket stores player-owned images. The Worker generates object keys; clients never choose R2 paths.\n\n## 5. Set Worker secrets and deploy
+## 4. Create the R2 image bucket
+
+The image library requires an R2 bucket named `trpgtools-assets`, matching the `ASSETS` binding in `wrangler.toml`. Create it once before deploying the Worker:
+
+```sh
+npx wrangler r2 bucket create trpgtools-assets
+```
+
+This bucket stores player-owned images. The Worker generates object keys; clients never choose R2 paths.
+
+## 5. Set Worker secrets and deploy
 
 Generate two independent random values locally (do not put them in Git):
 
@@ -101,7 +111,8 @@ Record the result, browser pair, and any console/network errors before treating 
 
 - `/qa.html` is a temporary backend smoke-test harness, not the final TRPG session UI.
 - The root `index.html` remains the legacy prototype and is not yet wired to the new API.
-- The API covers bootstrap, invite lifecycle, session identity, socket tickets, realtime room events, and the player-scoped image library. Full character CRUD and the final player-facing UI remain later tasks.\n- Image uploads accept PNG, JPEG, WebP and GIF up to 10 MiB after processing. PNG files over that size are passed through OxiPNG; incoming request files are capped at 25 MiB. Image metadata is in D1 and binary objects are in R2.
+- The API covers bootstrap, invite lifecycle, session identity, socket tickets, realtime room events, and the player-scoped image library. Full character CRUD and the final player-facing UI remain later tasks.
+- Image uploads accept PNG, JPEG, WebP and GIF up to 10 MiB after processing. PNG files over that size are passed through OxiPNG; incoming request files are capped at 25 MiB. Image metadata is in D1 and binary objects are in R2.
 - A green typecheck/test CI run is not a substitute for the D1-backed integration test and the two-browser live test.
 
 ## Official references
