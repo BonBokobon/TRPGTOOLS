@@ -5,6 +5,7 @@ export interface Env {
   APP_ORIGIN: string;
   SESSION_SECRET: string;
   BOOTSTRAP_SECRET: string;
+  ROOM_HUB: DurableObjectNamespace;
 }
 interface SessionClaims {
   sub: string; roomId: string; role: RoomRole; iat: number; exp: number;
