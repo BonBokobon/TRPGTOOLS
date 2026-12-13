@@ -46,7 +46,7 @@ Room-variable write authority is shared by all room participants, as decided in 
 
 ## Player image library (M0 0-5)
 - Assets belong to a Player, not a room. The same asset ID can be reused across rooms and characters.
-- `GET /api/assets` lists only the authenticated player's image metadata.
+- `GET /api/assets` lists only the authenticated player's image metadata. Cross-player asset-library listing/selection is intentionally pending a separate sharing-scope decision.
 - `POST /api/assets` accepts multipart/form-data with one `image` file. Supported formats are PNG, JPEG, WebP and GIF; the Worker detects the actual signature.
 - Stored images are limited to 10,000,000 bytes. The browser performs OxiPNG optimization for oversized PNGs before upload. The Worker never optimizes and rejects any file above 10,000,000 bytes, regardless of format.
 - The browser optimizer is shared logic, separate from UI integration. It must report progress/failure and reject a still-oversized result before sending. If optimization fails or times out, the UI advises resizing below 10 MB and retrying.
