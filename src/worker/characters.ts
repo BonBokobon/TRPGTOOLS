@@ -410,15 +410,13 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    `UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?) AND EXISTS (SELECT 1 FROM board_characters WHERE room_id=? AND library_character_id IN (${placeholders}) AND portrait_asset_id IS NULL AND updated_at=?)`
   ).bind(timestamp,roomId,assetId,auth.player.id,roomId,...ids,timestamp));
   try{
-   await env.DB.batch(statements);
+   const batchResults=await env.DB.batch(statements);
+   if(batchResults[0]?.meta?.changes!==1)return fail(409,"CHARACTER_REVISION_CONFLICT","The image or a character changed before references could be removed. Retry.");
   }catch(error){
    if(error instanceof Error&&/NOT NULL constraint failed:\s*player_assets\.filename/i.test(error.message))
     return fail(409,"CHARACTER_REVISION_CONFLICT","A character changed while its image reference was being removed. No references were changed. Retry.");
    throw error;
   }
-  const remaining=await env.DB.prepare("SELECT id FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>? LIMIT 1")
-   .bind(assetId,auth.player.id).first();
-  if(remaining)return fail(409,"CHARACTER_REVISION_CONFLICT","A character changed while its image reference was being removed. Retry.");
   const revisions:Record<string,number>={};
   for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
   await publishCharacterChange(env,rooms,{type:"character.portrait-removed",roomRevisions:revisions});
