@@ -50,7 +50,7 @@ function validBoardCharacter(v:unknown):v is {id:string;roomId:string;libraryCha
  return (v.secretPresentation===undefined||["name-and-portrait","anonymous"].includes(String(v.secretPresentation)))&&
   (v.displayNameOverride===null||typeof v.displayNameOverride==="string"&&v.displayNameOverride.length<=200)&&
   Number.isSafeInteger(v.revision)&&Number(v.revision)>=0;
-}mport type { BoardCharacter, Log, RoomVariable } from "../shared/models";
+}\n\nimport type { BoardCharacter, Log, RoomVariable } from "../shared/models";
 
 export type ClientLogInput = Pick<Log,"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
 export type ClientRoomEvent =
