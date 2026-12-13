@@ -1,0 +1,111 @@
+# Cloudflare deployment (M0 smoke test)
+
+This guide deploys the Worker API and a small Pages test site. It does **not** make the existing `index.html` prototype a finished client for the new API; use `/qa.html` only for the two-browser authentication and realtime smoke test.
+
+## 1. Log in and create the D1 database
+
+Run these commands from the repository root:
+
+```sh
+npx wrangler login
+npx wrangler d1 create trpgtools
+```
+
+Copy the `database_id` returned by Wrangler into `wrangler.toml`:
+
+```toml
+[[d1_databases]]
+binding = "DB"
+database_name = "trpgtools"
+database_id = "PASTE_THE_RETURNED_DATABASE_ID"
+migrations_dir = "migrations"
+```
+
+Do not commit API tokens or secrets. If you use more than one Cloudflare account, set the correct account in Wrangler or add the selected account's `account_id` to the config.
+
+## 2. Create the Pages project and set its exact origin
+
+```sh
+npx wrangler pages project create trpgtools --production-branch main
+```
+
+Wrangler prints the production `pages.dev` hostname. If the requested project name is already taken, Cloudflare may assign a hostname with a suffix. Use the **actual** hostname, without a trailing slash, for `APP_ORIGIN` in `wrangler.toml`:
+
+```toml
+[vars]
+APP_ORIGIN = "https://YOUR_ACTUAL_PAGES_HOSTNAME"
+```
+
+The value must exactly match the browser's Pages origin; CORS and WebSocket Origin validation are strict.
+
+## 3. Apply D1 migrations
+
+```sh
+npx wrangler d1 migrations list trpgtools --remote
+npx wrangler d1 migrations apply trpgtools --remote
+```
+
+The repository currently has migrations `0001` through `0005`. Check the migration list and confirm the expected files before approving the apply prompt. D1 records applied migrations and takes a backup when applying them.
+
+## 4. Set Worker secrets and deploy
+
+Generate two independent random values locally (do not put them in Git):
+
+```sh
+openssl rand -hex 32
+openssl rand -hex 32
+```
+
+Then run each command and paste one generated value at its prompt:
+
+```sh
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put BOOTSTRAP_SECRET
+npx wrangler deploy
+```
+
+Keep `BOOTSTRAP_SECRET` private. It is required only to create the initial KP and room. The D1 singleton lock prevents concurrent first-time bootstrap requests from creating multiple initial rooms.
+
+Use the Worker URL printed by `wrangler deploy` as the API URL in the QA page. Check:
+
+```sh
+curl https://YOUR_WORKER_HOST/api/health
+```
+
+Expected response includes `{"ok":true,"data":{"status":"ok"}}`.
+
+## 5. Build and deploy the Pages smoke-test site
+
+The build script copies only `index.html` and `qa.html` into `dist/`; it does not publish source files, migrations, or repository documentation.
+
+```sh
+npm run build:pages
+npx wrangler pages deploy dist --project-name=trpgtools --branch main
+```
+
+Open `https://YOUR_ACTUAL_PAGES_HOSTNAME/qa.html` in two separate browsers.
+
+## 6. Two-browser acceptance test
+
+1. In browser A, enter the Worker API URL and bootstrap secret. Create the initial KP and room.
+2. In browser A, issue a PL invite and copy the generated `/qa.html#invite=...` link.
+3. Open that link in browser B. Enter the same Worker API URL and consume the invite.
+4. Connect the WebSocket in both browsers. Each should receive a room snapshot.
+5. Send a test log from A and confirm it appears in B; send one from B and confirm it appears in A.
+6. Disconnect and reconnect one browser. Its snapshot should include the persisted logs and current room revision.
+7. In browser A, revoke the test invite. Browser B's active socket should close, and a fresh invite consume using the revoked token should fail.
+
+Record the result, browser pair, and any console/network errors before treating 0-3/0-4 as accepted.
+
+## Current scope and limitations
+
+- `/qa.html` is a temporary backend smoke-test harness, not the final TRPG session UI.
+- The root `index.html` remains the legacy prototype and is not yet wired to the new API.
+- The API currently covers bootstrap, invite lifecycle, session identity, socket tickets, and realtime room events. Full character CRUD, asset upload, and the final player-facing UI are later tasks.
+- A green typecheck/test CI run is not a substitute for the D1-backed integration test and the two-browser live test.
+
+## Official references
+
+- Wrangler D1 commands: https://developers.cloudflare.com/d1/cli-commands/
+- D1 migrations: https://developers.cloudflare.com/d1/reference/migrations/
+- Wrangler Pages commands: https://developers.cloudflare.com/workers/wrangler/commands/pages/
