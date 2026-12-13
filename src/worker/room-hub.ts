@@ -4,7 +4,7 @@ import {
 } from "./room-protocol";
 import type { BoardCharacter, Log, RoomRole, RoomVariable } from "../shared/models";
 
-interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; }
+interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; inviteId:string|null; }
 interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; }
 const ATTACHMENT_VERSION=2;
 
@@ -19,11 +19,11 @@ export class RoomHub {
   const url=new URL(request.url);
   if(url.pathname==="/internal/revoke-player"&&request.method==="POST"){
    if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
-   const body=await request.json().catch(()=>null) as {playerId?:string}|null;
-   if(!body?.playerId)return new Response("Bad request",{status:400});
+   const body=await request.json().catch(()=>null) as {playerId?:string;inviteId?:string}|null;
+   if(!body?.playerId||!body.inviteId)return new Response("Bad request",{status:400});
    for(const socket of this.state.getWebSockets()){
     const identity=this.identity(socket);
-    if(identity?.playerId===body.playerId){try{socket.close(4001,"Invite revoked or reissued");}catch{}}
+    if(identity?.playerId===body.playerId&&identity.inviteId===body.inviteId){try{socket.close(4001,"Invite revoked or reissued");}catch{}}
    }
    await this.broadcastPresence();return new Response(null,{status:204});
   }
@@ -33,7 +33,7 @@ export class RoomHub {
   this.roomId=roomId;
   const pair=new WebSocketPair(),client=pair[0],server=pair[1];
   this.state.acceptWebSocket(server);
-  server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role} satisfies SocketIdentity & {v:number});
+  server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
   const room=await this.getRoom();
   server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,playerId,role as RoomRole)}));
   await this.broadcastPresence();
@@ -115,7 +115,7 @@ export class RoomHub {
  private identity(socket:WebSocket):SocketIdentity|null{
   try{
    const a=socket.deserializeAttachment() as (SocketIdentity&{v:number})|null;
-   if(!a||a.v!==ATTACHMENT_VERSION||!a.roomId||!a.playerId||!["kp","player","spectator"].includes(a.role))return null;
+   if(!a||a.v!==ATTACHMENT_VERSION||!a.roomId||!a.playerId||!(a.inviteId===null||typeof a.inviteId==="string")||!["kp","player","spectator"].includes(a.role))return null;
    return a;
   }catch{return null;}
  }
