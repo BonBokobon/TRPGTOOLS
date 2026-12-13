@@ -61,13 +61,14 @@ describe("room protocol",()=>{
  });
  it("does not broadcast creator-only character sheets to other players",()=>{
   let state=initialRoomState("room-1");
-  state=applyEvent(state,{kind:"board-character:upsert",character:character(),actorPlayerId:"creator-1"});
+  const creatorOnly=character({secretPresentation:"name-and-portrait"});
+  state=applyEvent(state,{kind:"board-character:upsert",character:creatorOnly,actorPlayerId:"creator-1"});
   const outsider=snapshotOf(state,"player-2","player").boardCharacters["bc-1"] as Record<string,unknown>;
-  expect(outsider).toEqual({id:"bc-1",secret:true,displayName:"？？？"});
+  expect(outsider).toEqual({id:"bc-1",secret:true,displayName:"探索者",portraitAssetId:"asset-1"});
   expect(outsider).not.toHaveProperty("snapshot");
   expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toHaveProperty("snapshot");
-  const event={kind:"board-character:upsert" as const,character:character(),actorPlayerId:"creator-1"};
-  expect(presentEvent(event,"player-2")).toMatchObject({character:{id:"bc-1",secret:true,displayName:"？？？"}});
+  const event={kind:"board-character:upsert" as const,character:creatorOnly,actorPlayerId:"creator-1"};
+  expect(presentEvent(event,"player-2")).toMatchObject({character:{id:"bc-1",secret:true,displayName:"探索者",portraitAssetId:"asset-1"}});
   expect(eventVisibleTo({kind:"log:append",log:baseLog({visibility:"kp"}),actorPlayerId:"kp"}, "player-2","player")).toBe(false);
  });
  it("updates and removes room variables",()=>{
