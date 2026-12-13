@@ -64,7 +64,7 @@ export class RoomHub {
    socket.send(this.error("FORBIDDEN","Only the KP can change scene settings.",command.commandId));return;
   }
 
-  let event:RoomEvent;
+  let event:RoomEvent|null=null;
   const clientEvent=command.event;
   switch(clientEvent.kind){
    case "log:append":{
@@ -99,6 +99,7 @@ export class RoomHub {
    }
    case "room-variable:remove":event={...clientEvent,actorPlayerId:identity.playerId};break;
   }
+  if(!event)return;
   const next=applyEvent(room,event);
   next.recentCommandIds.push(command.commandId);
   if(next.recentCommandIds.length>500)next.recentCommandIds.splice(0,next.recentCommandIds.length-500);
