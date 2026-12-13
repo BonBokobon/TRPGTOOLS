@@ -1,11 +1,15 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
 import worker from "../src/worker/index";
 import { RoomHub } from "../src/worker/room-hub";
 import { handleAssets } from "../src/worker/assets";
+
+vi.mock("../src/worker/oxipng", () => ({
+  optimizePng: async () => new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1]),
+}));
 
 function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];
