@@ -41,6 +41,7 @@
 - **Board snapshot**: 盤面へ投入した時点のLibraryデータの複製。
 - **revision**: 対象リソースの単調増加整数。更新が成功した場合にのみ1増加する。
 - 成功応答は既存の `ApiResponse<T>` envelope `{ ok: true, data: T }` を維持する。必要な操作に限り `meta` を追加できる。
+- `meta.visibilityUpdate` の型は ` { visibility: "creator"; warning?: "FOREIGN_ASSET_WILL_BE_HIDDEN" }` とする。警告は他人所有画像が設定された状態でcreator-onlyへ切り替える場合に、切替者全員へ返す。
 - エラー応答は `{ ok: false, error: ApiError }` とする。
 - PATCHの通常応答dataは従来どおりLibraryCharacter。creator-only切替では、切替者がcreator本人ならLibraryCharacterを返し、それ以外は秘匿のため `data: { id, visibility }` の最小形を返す。いずれの場合も `meta.visibilityUpdate` に切替結果と必要な警告情報を載せる。
 - 既存APIのレスポンスenvelopeを外す一括変更は行わない。
@@ -156,9 +157,9 @@ type OccupationPointsFormula =
   | { type: "edu20" }
   | { type: "ability10Edu10"; ability: "str" | "con" | "pow" | "dex" | "app" | "siz" | "int" }
   | { type: "manual"; value: number };
+```
 
 作成時の既定値は `{ type: "edu20" }`（EDU×20）とする。名前だけの最小payloadでも職業ポイント方式はこの値で初期化する。PATCHで方式を変更する場合はoccupationPointsFormula全体を置換し、部分mergeしない。
-```
 
 方式はEDU×20、選択能力値×10+EDU×10、手動入力の3種。`occupationPointsFormula` をLibraryCharacterDataに保存し、方式2では選択能力値も保存する。恒久増加分を計算に含め、一時変更は含めない。
 
@@ -383,7 +384,7 @@ response: `{ ok: true, data: { detached: true } }`
 
 ### 5.6 creator-only切替応答
 
-everyoneからcreatorへの切替はspectator以外の全員が実行できる。creator以外が切り替えた場合、切替者本人も直後から対象キャラクターを閲覧・編集できず、削除のみ可能となる。creator以外による切替成功時は秘匿情報を返さず、`{ ok: true, data: { id, visibility: "creator" } }` の最小形を返す。creator本人による切替では通常のLibraryCharacter応答を返す。
+everyoneからcreatorへの切替はspectator以外の全員が実行できる。creator以外が切り替えた場合、切替者本人も直後から対象キャラクターを閲覧・編集できない。削除はownerまたはcreatorの権限に限る。creator以外による切替成功時は秘匿情報を返さず、`{ ok: true, data: { id, visibility: "creator" } }` の最小形を返す。creator本人による切替では通常のLibraryCharacter応答を返す。
 
 切替時に他人所有画像が設定されている場合、切替者全員に警告を返す。警告には所有者ID・画像名・URLを含めない。警告は `meta.visibilityUpdate` に載せ、`{ warning: "FOREIGN_ASSET_WILL_BE_HIDDEN" }` を含める。`meta.visibilityUpdate` は切替結果（visibility）とwarning codeのみを持つ。owner向け削除対象一覧は1-5の責務とし、本PRでは定義しない。
 
@@ -438,6 +439,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 - DerivedText: `{ automatic: "", manualOverride: null }`
 - Resource current: null（能力値入力時の初期化規則は3.2）
 - CharacterDisplaySettings: hiddenFields / hiddenFreeFieldIdsとも空配列
+- occupationPointsFormula: `{ type: "edu20" }`（EDU×20）
 - visibility=everyone、isDraft=true、status=alive、tags=[]
 - revision=1
 
@@ -457,7 +459,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 | 旧insanityRecords string | 空文字なら空配列、非空なら単一InsanityRecordへ変換 |
 | 旧hiddenFields | CharacterFieldKeyとして認識できる値をhiddenFieldsへ移行。自由項目識別子はhiddenFreeFieldIdsへ移行 |
 | 欠落配列 | 空配列 |
-| 旧 `ammunition`（文字列） | `weapons[].ammunition.current` へ数値変換できる場合はcurrentへ移し、maxはnull。数値化できない文字列は失わず、該当武器のmemoへ原文を追記する |
+| 旧 `ammunition`（文字列） | 旧武器レコードに属する場合、数値として解釈できる値は `weapons[].ammunition.current` へ移し、maxはnull。数値化できない値は原文を武器memoへ保持する。旧キャラクター直下の文字列の場合は、該当武器を特定できないため、移行時に独立した旧データ保持欄へ原文を残し、破棄しない |
 | 旧Skillでkey/category/specialty/isCustom/otherPointsが欠落 | 既知の標準技能名から固定keyとcategoryを付与し、専門技能はspecialtyへ移す。標準技能以外はkey=null、categoryは既存分類またはknowledge、specialty=null、isCustom=trueとする。旧「クトゥルフ神話」はkey=`cthulhuMythos` とする。otherPointsは既存currentValueと他の内訳の差分を格納する |
 | `occupationPointsFormula` 欠落 | `{ type: "edu20" }` を設定する（EDU×20）。
 | 欠落文字列 | 空文字 |
@@ -524,7 +526,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - visibility伝播、画像参照解除、削除のD1原子性・trigger整合性・room revision・WebSocket通知
 - 配信失敗後の再接続revision同期
 - 画像参照解除はbodylessで閲覧できないcreator-onlyキャラクターだけを対象とし、応答にID・件数・revisionを含まないこと
-- spectator以外のcreator-only切替、切替者本人の閲覧遮断、最小応答、切替者全員への他人所有画像警告とmeta.visibilityUpdate
+- spectator以外のcreator-only切替、creator以外の切替者本人の閲覧遮断、最小応答、切替者全員への他人所有画像警告とmeta.visibilityUpdate
 - 画像参照解除はbodylessで閲覧できないcreator-onlyキャラクターだけを対象とし、応答にID・件数・revisionを含まないこと
 - owner≠creatorのcreator-only切替後、owner本人も内容を閲覧できず、応答は最小形であること
 - 画像参照解除でLibrary/Board両方のportraitAssetIdが解除され、画像本体が残ること
