@@ -4,7 +4,6 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 type AssetType = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
-type ReferenceType = "library_character" | "board_character";
 
 const json = <T>(data: T, status = 200) =>
   Response.json({ ok: true, data }, { status });
