@@ -13,5 +13,8 @@
     "vitest": "3.2.4",
     "@types/node": "22.15.30",
     "miniflare": "3.20250718.2"
+  },
+  "dependencies": {
+    "@jsquash/oxipng": "2.3.0"
   }
 }
