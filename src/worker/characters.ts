@@ -475,14 +475,17 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(request.method==="DELETE"){
   if(existing.owner_player_id!==auth.player.id&&existing.creator_player_id!==auth.player.id)return fail(403,"FORBIDDEN","Only the owner or creator can delete this character.");
   const timestamp=uniqueTimestamp();
+  const libraryGuard="EXISTS(SELECT 1 FROM library_characters WHERE id=? AND revision=? AND owner_player_id=? AND creator_player_id=?)";
+  const guard=[characterId,existing.revision,existing.owner_player_id,existing.creator_player_id];
   const statements=[
-   env.DB.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?").bind(characterId),
-   env.DB.prepare("UPDATE logs SET board_character_id=NULL WHERE board_character_id IN (SELECT id FROM board_characters WHERE library_character_id=?)").bind(characterId),
-   env.DB.prepare("DELETE FROM history WHERE entity_type='boardCharacter' AND entity_id IN (SELECT id FROM board_characters WHERE library_character_id=?)").bind(characterId),
-   env.DB.prepare("DELETE FROM history WHERE entity_type='libraryCharacter' AND entity_id=?").bind(characterId),
-   env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=?)").bind(timestamp,characterId),
-   env.DB.prepare("DELETE FROM board_characters WHERE library_character_id=?").bind(characterId),
-   env.DB.prepare("DELETE FROM library_characters WHERE id=? AND (owner_player_id=? OR creator_player_id=?)").bind(characterId,auth.player.id,auth.player.id)
+   env.DB.prepare(`SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=? AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare(`UPDATE logs SET board_character_id=NULL WHERE board_character_id IN (SELECT id FROM board_characters WHERE library_character_id=?) AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare(`DELETE FROM history WHERE entity_type='boardCharacter' AND entity_id IN (SELECT id FROM board_characters WHERE library_character_id=?) AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare(`DELETE FROM history WHERE entity_type='libraryCharacter' AND entity_id=? AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare(`UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=?) AND ${libraryGuard}`).bind(timestamp,characterId,...guard),
+   env.DB.prepare(`DELETE FROM board_characters WHERE library_character_id=? AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare("DELETE FROM library_characters WHERE id=? AND revision=? AND owner_player_id=? AND creator_player_id=?")
+    .bind(characterId,existing.revision,existing.owner_player_id,existing.creator_player_id)
   ];
   const results=await env.DB.batch(statements);
   if(results[results.length-1]?.meta?.changes!==1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed while it was being deleted. Reload and retry.");
@@ -490,7 +493,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const rooms=[...new Set(roomRows.map(row=>row.room_id))];
   const revisions:Record<string,number>={};
   for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
-  await publishCharacterChange(env,rooms,{type:"character.deleted",characterId,roomRevisions:revisions});
+  await publishCharacterChange(env,rooms,{type:"character.deleted",roomRevisions:revisions});
   return ok({id:characterId,deleted:true,affectedRoomRevisions:revisions});
  }
  if(!visible)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
