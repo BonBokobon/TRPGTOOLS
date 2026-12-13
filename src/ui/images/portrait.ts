@@ -36,7 +36,7 @@ export function createPortrait(api: Pick<Api, "character" | "setPortrait">, lock
       try {
         const character = await api.character(id);
         if (current !== generation) return;
-        update({ characterId: id, characterName: character.name, known: true, assetId: character.data.portraitAssetId ?? null, phase: "idle" });
+        update({ characterId: id, characterName: character.name, known: true, assetId: character.data.portraitAssetId ?? null, revision: character.revision, phase: "idle" });
       } catch (error) {
         if (current !== generation) return;
         const failure = failureOf(error);
