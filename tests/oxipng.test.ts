@@ -48,10 +48,10 @@ describe("OxiPNG WebAssembly optimizer", () => {
     await init(wasmBytes);
 
     const input = oversizedCompressiblePng();
-    expect(input.byteLength).toBeGreaterThan(10 * 1024 * 1024);
+    expect(input.byteLength).toBeGreaterThan(10_000_000);
     const source = input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer;
     const output = await optimise(source, { level: 6, interlace: false, optimiseAlpha: true });
-    expect(output.byteLength).toBeLessThanOrEqual(10 * 1024 * 1024);
+    expect(output.byteLength).toBeLessThanOrEqual(10_000_000);
     expect(output.byteLength).toBeLessThan(input.byteLength);
   });
 });
