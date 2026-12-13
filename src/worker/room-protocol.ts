@@ -108,9 +108,6 @@ export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player
   return log.visibility==="everyone"||(log.visibility==="kp"&&role==="kp")||
    (log.visibility==="players"&&log.visibleToPlayerIds.includes(playerId));
  }
- if(event.kind==="board-character:upsert"){
-  const c=event.character;return c.libraryVisibility!=="creator"||c.creatorPlayerId===playerId;
- }
  return true;
 }
 export function presentEvent(event:RoomEvent,playerId:string):unknown{
