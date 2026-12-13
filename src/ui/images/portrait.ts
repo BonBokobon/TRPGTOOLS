@@ -52,7 +52,7 @@ export function createPortrait(api: Pick<Api, "character" | "setPortrait">, lock
         try {
           const result = await api.setPortrait(characterId, assetId);
           saved = true;
-          update({ known: true, assetId: result.data.portraitAssetId ?? null, phase: "idle", message: result.data.portraitAssetId ? "立ち絵を設定しました。" : "立ち絵を外しました。" });
+          update({ known: true, assetId: result.data.data.portraitAssetId ?? null, phase: "idle", message: result.data.data.portraitAssetId ? "立ち絵を設定しました。" : "立ち絵を外しました。" });
         } catch (error) {
           const failure = failureOf(error);
           const reason = failure.code === "NETWORK"
