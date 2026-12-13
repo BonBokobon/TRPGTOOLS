@@ -56,7 +56,18 @@ async function invalidatePlayerSockets(env:Env,playerId:string,inviteId:string):
  const rows=await env.DB.prepare("SELECT room_id FROM room_players WHERE player_id=?").bind(playerId).all<{room_id:string}>();
  await Promise.all((rows.results??[]).map(async row=>{
   const stub=env.ROOM_HUB.get(env.ROOM_HUB.idFromName(row.room_id));
-  await stub.fetch("https://internal/revoke-player",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify({playerId,inviteId})});
+  try{
+   const response=await stub.fetch("https://internal/internal/revoke-player",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify({playerId,inviteId})});
+   if(!response.ok){
+    console.error("[auth] RoomHub socket invalidation returned a non-2xx response",{
+     roomId:row.room_id,playerId,inviteId,status:response.status
+    });
+   }
+  }catch(error){
+   console.error("[auth] RoomHub socket invalidation request failed",{
+    roomId:row.room_id,playerId,inviteId,error
+   });
+  }
  }));
 }
 export async function handleAuth(request:Request,env:Env):Promise<Response|null>{

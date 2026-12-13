@@ -1,0 +1,387 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Miniflare } from "miniflare";
+import { handleAuth, type Env } from "../src/worker/auth";
+import worker from "../src/worker/index";
+import { RoomHub } from "../src/worker/room-hub";
+
+function splitSqlStatements(sql: string): string[] {
+  const statements: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | "`" | "]" | null = null;
+  let lineComment = false;
+  let blockComment = false;
+  let triggerBody = false;
+  let triggerBeginDepth = 0;
+
+  for (let i = 0; i < sql.length; i += 1) {
+    const char = sql[i];
+    const next = sql[i + 1];
+
+    if (lineComment) {
+      if (char === "\n") { lineComment = false; current += char; }
+      continue;
+    }
+    if (blockComment) {
+      if (char === "*" && next === "/") { blockComment = false; i += 1; }
+      continue;
+    }
+    if (quote) {
+      current += char;
+      if ((quote === "]" && char === "]") || (quote !== "]" && char === quote)) {
+        if (next === quote && quote !== "]") { current += next; i += 1; }
+        else quote = null;
+      }
+      continue;
+    }
+    if (char === "-" && next === "-") { lineComment = true; i += 1; continue; }
+    if (char === "/" && next === "*") { blockComment = true; i += 1; continue; }
+    if (char === "'" || char === '"' || char === "`") { quote = char; current += char; continue; }
+    if (char === "[") { quote = "]"; current += char; continue; }
+
+    current += char;
+    const wordMatch = sql.slice(i).match(/^[A-Za-z_]+/);
+    if (wordMatch) {
+      const word = wordMatch[0].toUpperCase();
+      if (!triggerBody && /\bCREATE\s+(TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(current)) {
+        triggerBody = true;
+      }
+      if (triggerBody && word === "BEGIN") triggerBeginDepth += 1;
+      if (triggerBody && word === "END") triggerBeginDepth -= 1;
+      i += wordMatch[0].length - 1;
+      current += wordMatch[0].slice(1);
+      continue;
+    }
+    if (char === ";" && (!triggerBody || triggerBeginDepth <= 0)) {
+      const statement = current.trim();
+      if (statement) statements.push(statement);
+      current = "";
+      triggerBody = false;
+      triggerBeginDepth = 0;
+    }
+  }
+  const tail = current.trim();
+  if (tail) statements.push(tail);
+  return statements;
+}
+
+describe("D1-backed authentication integration", () => {
+  let miniflare: Miniflare;
+  let env: Env;
+  let revokeCalls: Array<{ roomId: string; playerId: string; inviteId: string; authorized: boolean }>;
+  let revokeStatuses: number[];
+  let failRoomHubNotifications = false;
+  let closedSockets: string[];
+
+  beforeEach(async () => {
+    miniflare = new Miniflare({
+      modules: true,
+      script: "export default { fetch() { return new Response('ok'); } };",
+      d1Databases: { DB: "trpgtools-integration-test" },
+    });
+
+    const DB = await miniflare.getD1Database("DB");
+    const migrationsDirectory = resolve(process.cwd(), "migrations");
+    const migrationFiles = readdirSync(migrationsDirectory)
+      .filter((filename) => /^\d+.*\.sql$/.test(filename))
+      .sort();
+    for (const filename of migrationFiles) {
+      const sql = readFileSync(resolve(migrationsDirectory, filename), "utf8");
+      const statements = splitSqlStatements(sql).filter(
+        (statement) => !/^PRAGMA\s+foreign_keys\s*=\s*ON\s*$/i.test(statement.trim()),
+      );
+      for (const statement of statements) {
+        await DB.prepare(statement).run();
+      }
+    }
+
+    revokeCalls = [];
+    revokeStatuses = [];
+    failRoomHubNotifications = false;
+    closedSockets = [];
+    const ROOM_HUB = {
+      idFromName: (name: string) => name,
+      get: (roomId: string) => ({
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          const body = await request.clone().json().catch(() => null) as { playerId?: string; inviteId?: string } | null;
+          if (body?.playerId && body.inviteId) revokeCalls.push({
+            roomId,
+            playerId: body.playerId,
+            inviteId: body.inviteId,
+            authorized: request.headers.get("x-internal-secret") === env.SESSION_SECRET,
+          });
+          if (failRoomHubNotifications) {
+            const response = new Response("temporarily unavailable", { status: 503 });
+            revokeStatuses.push(response.status);
+            return response;
+          }
+          const socket = {
+            deserializeAttachment: () => ({ v: 2, roomId, playerId: body?.playerId, role: "player", inviteId: body?.inviteId }),
+            close: (_code: number, _reason: string) => { if (body?.playerId) closedSockets.push(body.playerId); },
+            send: (_message: string) => undefined,
+          };
+          const hub = new RoomHub({
+            getWebSockets: () => [socket],
+          } as unknown as DurableObjectState, { SESSION_SECRET: env.SESSION_SECRET } as never);
+          const response = await hub.fetch(request);
+          revokeStatuses.push(response.status);
+          return response;
+        },
+      }),
+    };
+
+    env = {
+      DB,
+      APP_ORIGIN: "https://trpgtools.example.test",
+      SESSION_SECRET: "integration-session-secret",
+      BOOTSTRAP_SECRET: "integration-bootstrap-secret",
+      ROOM_HUB,
+    } as unknown as Env;
+  });
+
+  afterEach(async () => {
+    await miniflare.dispose();
+  });
+
+  async function send(path: string, options: {
+    method?: string;
+    token?: string;
+    bootstrap?: boolean;
+    body?: unknown;
+  } = {}): Promise<Response> {
+    const headers = new Headers();
+    if (options.token) headers.set("authorization", `Bearer ${options.token}`);
+    if (options.bootstrap) headers.set("x-bootstrap-secret", env.BOOTSTRAP_SECRET);
+    if (options.body !== undefined) headers.set("content-type", "application/json");
+    const request = new Request(`https://api.example.test${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+    const response = await handleAuth(request, env);
+    if (!response) throw new Error(`No auth handler for ${path}`);
+    return response;
+  }
+
+  async function bootstrap(): Promise<{ token: string; playerId: string; roomId: string }> {
+    const response = await send("/api/bootstrap", {
+      method: "POST",
+      bootstrap: true,
+      body: { roomName: "Integration Room", displayName: "KP" },
+    });
+    expect(response.status).toBe(201);
+    const payload = await response.json() as {
+      data: { sessionToken: string; identity: { player: { id: string }; roomId: string } };
+    };
+    return {
+      token: payload.data.sessionToken,
+      playerId: payload.data.identity.player.id,
+      roomId: payload.data.identity.roomId,
+    };
+  }
+
+  async function issueInvite(kpToken: string, roomId: string, displayName = "PL") {
+    const response = await send(`/api/rooms/${roomId}/invites`, {
+      method: "POST",
+      token: kpToken,
+      body: { displayName, role: "player" },
+    });
+    expect(response.status).toBe(201);
+    const payload = await response.json() as {
+      data: { invite: { id: string; playerId: string }; url: string };
+    };
+    const token = new URLSearchParams(new URL(payload.data.url).hash.slice(1)).get("invite");
+    if (!token) throw new Error("Invite URL did not contain an invite token");
+    return { ...payload.data, token };
+  }
+
+
+  it("routes health and bootstrap through the Worker entry point with CORS", async () => {
+    const context = {} as ExecutionContext;
+    const health = await worker.fetch(new Request("https://api.example.test/api/health", {
+      headers: { Origin: env.APP_ORIGIN },
+    }), env, context);
+    expect(health.status).toBe(200);
+    expect(health.headers.get("Access-Control-Allow-Origin")).toBe(env.APP_ORIGIN);
+    expect(await health.json()).toMatchObject({ ok: true, data: { status: "ok" } });
+
+    const bootstrapResponse = await worker.fetch(new Request("https://api.example.test/api/bootstrap", {
+      method: "POST",
+      headers: { Origin: env.APP_ORIGIN, "x-bootstrap-secret": env.BOOTSTRAP_SECRET, "content-type": "application/json" },
+      body: JSON.stringify({ roomName: "Worker Entry Room", displayName: "Worker KP" }),
+    }), env, context);
+    expect(bootstrapResponse.status).toBe(201);
+    expect(bootstrapResponse.headers.get("Access-Control-Allow-Origin")).toBe(env.APP_ORIGIN);
+  });
+
+  it("persists the first KP, room, membership and bootstrap lock in D1", async () => {
+    const created = await bootstrap();
+
+    const player = await env.DB.prepare("SELECT id, display_name, is_kp FROM players WHERE id=?")
+      .bind(created.playerId).first<{ id: string; display_name: string; is_kp: number }>();
+    const room = await env.DB.prepare("SELECT id, name FROM rooms WHERE id=?")
+      .bind(created.roomId).first<{ id: string; name: string }>();
+    const membership = await env.DB.prepare("SELECT role FROM room_players WHERE room_id=? AND player_id=?")
+      .bind(created.roomId, created.playerId).first<{ role: string }>();
+    const lock = await env.DB.prepare("SELECT player_id, room_id FROM bootstrap_state WHERE singleton=1")
+      .first<{ player_id: string; room_id: string }>();
+
+    expect(player).toMatchObject({ id: created.playerId, display_name: "KP", is_kp: 1 });
+    expect(room).toMatchObject({ id: created.roomId, name: "Integration Room" });
+    expect(membership?.role).toBe("kp");
+    expect(lock).toMatchObject({ player_id: created.playerId, room_id: created.roomId });
+
+    const duplicate = await send("/api/bootstrap", {
+      method: "POST",
+      bootstrap: true,
+      body: { roomName: "Second Room", displayName: "Another KP" },
+    });
+    expect(duplicate.status).toBe(409);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM players").first<{ count: number }>())
+      .toMatchObject({ count: 1 });
+  });
+
+  it("stores only an invite token hash and consumes the invite into a D1-backed session", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+
+    const stored = await env.DB.prepare("SELECT token_hash FROM invites WHERE id=?")
+      .bind(invite.invite.id).first<{ token_hash: string }>();
+    expect(stored?.token_hash).toBeTruthy();
+    expect(stored?.token_hash).not.toBe(invite.token);
+
+    const consumed = await send("/api/invites/consume", {
+      method: "POST",
+      body: { token: invite.token },
+    });
+    expect(consumed.status).toBe(200);
+    const payload = await consumed.json() as {
+      data: { sessionToken: string; identity: { player: { id: string }; roomId: string; role: string } };
+    };
+    expect(payload.data.identity).toMatchObject({
+      player: { id: invite.invite.playerId },
+      roomId: kp.roomId,
+      role: "player",
+    });
+
+    const session = await send("/api/session", { token: payload.data.sessionToken });
+    expect(session.status).toBe(200);
+    expect(await session.json()).toMatchObject({
+      data: { player: { id: invite.invite.playerId, displayName: "PL" }, roomId: kp.roomId, role: "player" },
+    });
+  });
+
+
+  it("allows only one concurrent first bootstrap", async () => {
+    const attempt = () => send("/api/bootstrap", {
+      method: "POST",
+      bootstrap: true,
+      body: { roomName: "Race Room", displayName: "Race KP" },
+    });
+    const responses = await Promise.all([attempt(), attempt()]);
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM bootstrap_state").first<{ count: number }>())
+      .toMatchObject({ count: 1 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM players").first<{ count: number }>())
+      .toMatchObject({ count: 1 });
+  });
+
+  it("rejects invite management against a different room", async () => {
+    const kp = await bootstrap();
+    const otherRoomId = crypto.randomUUID();
+    const timestamp = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES(?,?,?,?,?)")
+        .bind(otherRoomId, "Other Room", kp.playerId, timestamp, timestamp),
+      env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'kp',?)")
+        .bind(otherRoomId, kp.playerId, timestamp),
+    ]);
+    const response = await send(`/api/rooms/${otherRoomId}/invites`, {
+      method: "POST",
+      token: kp.token,
+      body: { displayName: "Unauthorized PL", role: "player" },
+    });
+    expect(response.status).toBe(403);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM invites").first<{ count: number }>())
+      .toMatchObject({ count: 0 });
+  });
+
+  it("invalidates the previous invite token when reissued", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    const reissued = await send(`/api/invites/${invite.invite.id}/reissue`, {
+      method: "POST",
+      token: kp.token,
+    });
+    expect(reissued.status).toBe(200);
+    const oldToken = await send("/api/invites/consume", { method: "POST", body: { token: invite.token } });
+    expect(oldToken.status).toBe(401);
+    const newUrl = new URL((await reissued.json() as { data: { url: string } }).data.url);
+    const newToken = new URLSearchParams(newUrl.hash.slice(1)).get("invite");
+    expect(newToken).toBeTruthy();
+    const newInvite = await send("/api/invites/consume", { method: "POST", body: { token: newToken } });
+    expect(newInvite.status).toBe(200);
+  });
+
+  it("rejects an expired invite", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    await env.DB.prepare("UPDATE invites SET expires_at=? WHERE id=?")
+      .bind(new Date(Date.now() - 60_000).toISOString(), invite.invite.id).run();
+    const response = await send("/api/invites/consume", {
+      method: "POST",
+      body: { token: invite.token },
+    });
+    expect(response.status).toBe(401);
+  });
+
+  it("keeps invite revocation successful when RoomHub notification returns non-2xx", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    failRoomHubNotifications = true;
+
+    const revoked = await send(`/api/invites/${invite.invite.id}/revoke`, {
+      method: "POST",
+      token: kp.token,
+    });
+
+    expect(revoked.status).toBe(200);
+    expect(revokeStatuses).toEqual([503]);
+    const stored = await env.DB.prepare("SELECT revoked_at FROM invites WHERE id=?")
+      .bind(invite.invite.id).first<{ revoked_at: string | null }>();
+    expect(stored?.revoked_at).toBeTruthy();
+  });
+
+  it("rejects an invite and its already-issued session after revocation", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    const consumed = await send("/api/invites/consume", {
+      method: "POST",
+      body: { token: invite.token },
+    });
+    const consumedPayload = await consumed.json() as { data: { sessionToken: string } };
+
+    const revoked = await send(`/api/invites/${invite.invite.id}/revoke`, {
+      method: "POST",
+      token: kp.token,
+    });
+    expect(revoked.status).toBe(200);
+    expect(revokeCalls).toContainEqual({ roomId: kp.roomId, playerId: invite.invite.playerId, inviteId: invite.invite.id, authorized: true });
+    expect(revokeStatuses).toEqual([204]);
+    expect(closedSockets).toContain(invite.invite.playerId);
+
+    const oldSession = await send("/api/session", { token: consumedPayload.data.sessionToken });
+    expect(oldSession.status).toBe(401);
+
+    const reusedInvite = await send("/api/invites/consume", {
+      method: "POST",
+      body: { token: invite.token },
+    });
+    expect(reusedInvite.status).toBe(401);
+    expect(await env.DB.prepare("SELECT revoked_at, version FROM invites WHERE id=?")
+      .bind(invite.invite.id).first<{ revoked_at: string | null; version: number }>())
+      .toMatchObject({ version: 2 });
+  });
+});
