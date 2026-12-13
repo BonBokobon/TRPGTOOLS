@@ -130,6 +130,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     const auth = await authenticate(request, env);
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
     if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
+    if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
     const declaredLengthHeader = request.headers.get("content-length");
     if (declaredLengthHeader !== null) {
       const declaredLength = Number(declaredLengthHeader);
@@ -239,6 +240,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
   if (assetMatch && method === "DELETE") {
     const auth = await authenticate(request, env);
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
+    if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
     if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
     const assetId = assetMatch[1];
     const row = await env.DB.prepare(
