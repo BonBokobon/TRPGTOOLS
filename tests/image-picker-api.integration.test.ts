@@ -165,6 +165,37 @@ describe("image picker against the real Worker", () => {
     expect(after?.revision).toBe((before?.revision ?? 0) + 1);
   });
 
+  it("warns based on the character creator's asset ownership and only on visibility transition", async () => {
+    const asset = await setup().api.upload(png("owned-by-kp.png"));
+    const plInvite = await invite("PL");
+    const pl = await consumeInvite(BASE, plInvite.token);
+    const libraryId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+    ).bind(libraryId, plInvite.playerId, plInvite.playerId, "PL作成キャラ", "everyone", JSON.stringify({ portraitAssetId: asset.id }), at, at).run();
+
+    const switchResponse = await worker.fetch(new Request(BASE + "/api/characters/" + libraryId, {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + kpToken, "content-type": "application/json" },
+      body: JSON.stringify({ revision: 1, patch: { visibility: "creator" } }),
+    }), env, {} as ExecutionContext);
+    expect(switchResponse.status).toBe(200);
+    expect(await switchResponse.json()).toMatchObject({
+      data: { id: libraryId, visibility: "creator" },
+      meta: { visibilityUpdate: { visibility: "creator", warning: "FOREIGN_ASSET_WILL_BE_HIDDEN" } },
+    });
+
+    const ordinaryPatch = await worker.fetch(new Request(BASE + "/api/characters/" + libraryId, {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + pl.sessionToken, "content-type": "application/json" },
+      body: JSON.stringify({ revision: 2, patch: { name: "PL作成キャラ・更新" } }),
+    }), env, {} as ExecutionContext);
+    expect(ordinaryPatch.status).toBe(200);
+    const ordinaryBody = await ordinaryPatch.json() as { meta?: unknown };
+    expect(ordinaryBody.meta).toBeUndefined();
+  });
+
   it("denies spectator image upload and deletion", async () => {
     const spectatorInvite = await invite("観戦者", "spectator");
     const spectator = await consumeInvite(BASE, spectatorInvite.token);
