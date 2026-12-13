@@ -143,7 +143,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   }
   const token=randomToken(),nextVersion=current.version+1;
   await env.DB.prepare("UPDATE invites SET token_hash=?,version=?,revoked_at=NULL,expires_at=NULL,updated_at=? WHERE id=?").bind(await digest(token),nextVersion,timestamp,inviteId).run();
-  await invalidatePlayerSockets(env,current.player_id);
+  await invalidatePlayerSockets(env,current.player_id,inviteId);
   return ok({invite:{id:current.id,playerId:current.player_id,tokenHash:"",version:nextVersion,revokedAt:null,expiresAt:null,createdAt:current.created_at,updatedAt:timestamp},url:`${env.APP_ORIGIN.replace(/\/$/,"")}/#invite=${encodeURIComponent(token)}`});
  }
  return null;
