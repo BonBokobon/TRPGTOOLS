@@ -55,10 +55,10 @@ function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):voi
  const setMax=(key:"hp"|"mp"|"san",value:number|null)=>{
   const r=data.derived[key];
   const previousResource=previous?.derived[key];
-  const previousAutomatic=previousResource?.max.automatic??null;
+  const previousEffectiveMax=previousResource?.max.manualOverride??previousResource?.max.automatic??null;
   r.max.automatic=value;
   const effectiveMax=r.max.manualOverride??value;
-  const firstAvailableMaximum=previous===undefined||previousAutomatic===null;
+  const firstAvailableMaximum=previous===undefined||previousEffectiveMax===null;
   if(r.current===null&&effectiveMax!==null&&firstAvailableMaximum){
    r.current=key==="san"&&pow!==null?Math.min(pow*5,effectiveMax):effectiveMax;
   }
@@ -207,7 +207,10 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  if(isObject(formula)&&formula.type==="ability10Edu10"&&abilityKeys.includes(formula.ability as AbilityKey)&&formula.ability!=="edu")d.occupationPointsFormula={type:"ability10Edu10",ability:formula.ability as Exclude<AbilityKey,"edu">};
  else if(isObject(formula)&&formula.type==="manual"&&numeric(formula.value,0,100000))d.occupationPointsFormula={type:"manual",value:formula.value};
  else d.occupationPointsFormula={type:"edu20"};
- recompute(d,d);
+ try{recompute(d,d);}catch(error){
+  if(error instanceof Error&&error.message==="DB_RANGE")d.derived.damageBonus.automatic="";
+  else throw error;
+ }
  return d;
 }
 function categoriesValid(value:unknown):value is SkillCategory{
