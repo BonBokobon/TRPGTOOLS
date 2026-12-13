@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import type { BoardCharacter, Log, RoomVariable } from "../src/shared/models";
+import { applyEvent, eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf } from "../src/worker/room-protocol";
+import { portraitAssetIdFromData } from "../src/worker/room-hub";
+
+const baseLog=(overrides:Partial<Log>={}):Log=>({
+ id:"log-1",roomId:"room-1",sequence:1,type:"chat",playerId:"player-1",boardCharacterId:null,
+ content:"hello",visibility:"everyone",visibleToPlayerIds:[],payload:{},createdAt:"2026-12-13T00:00:00.000Z",...overrides
+});
+const character=(overrides:Partial<BoardCharacter>={}):BoardCharacter=>({
+ id:"bc-1",roomId:"room-1",libraryCharacterId:"lc-1",name:"探索者",
+ snapshot:{derived:{hp:{current:10,max:10},mp:{current:10,max:10},san:{current:50,max:50},idea:50,luck:50,knowledge:50,damageBonus:"0"},skills:[],inventory:[],status:"alive"},
+ portraitAssetId:"asset-1",displayNameOverride:null,secretPresentation:"anonymous",
+ libraryVisibility:"creator",creatorPlayerId:"creator-1",libraryRevision:1,boardRevision:1,
+ createdAt:"2026-12-13T00:00:00.000Z",updatedAt:"2026-12-13T00:00:00.000Z",...overrides
+});
+
+describe("room protocol",()=>{
+ it("reads portrait asset IDs from library character data rather than a nonexistent SQL column",()=>{
+  expect(portraitAssetIdFromData({portraitAssetId:"portrait-1"})).toBe("portrait-1");
+  expect(portraitAssetIdFromData({portraitAssetId:null})).toBeNull();
+  expect(portraitAssetIdFromData({})).toBeNull();
+  expect(portraitAssetIdFromData(null)).toBeNull();
+ });
+ it("rejects malformed, oversized, unsupported and sender-spoofing commands",()=>{
+  expect(parseCommand("{")).toBeNull();
+  expect(parseCommand(" ".repeat(64*1024+1))).toBeNull();
+  expect(parseCommand(JSON.stringify({type:"room:command",commandId:"1",expectedRevision:0,event:{kind:"unknown"}}))).toBeNull();
+  const spoof=baseLog() as Log & {playerId:string};
+  expect(parseCommand(JSON.stringify({type:"room:command",commandId:"2",expectedRevision:0,event:{kind:"log:append",log:spoof}}))).toBeNull();
+ });
+ it("applies typed events with monotonically increasing revisions",()=>{
+  const state=initialRoomState("room-1");
+  const next=applyEvent(state,{kind:"log:append",log:baseLog(),actorPlayerId:"player-1"});
+  expect(next.revision).toBe(1);expect(next.logs).toHaveLength(1);expect(state.logs).toHaveLength(0);
+ });
+ it("caps logs and filters them by recipient",()=>{
+  let state=initialRoomState("room-1");
+  for(let i=0;i<5002;i++)state=applyEvent(state,{kind:"log:append",log:baseLog({id:String(i),sequence:i}),actorPlayerId:"player-1"});
+  expect(state.logs).toHaveLength(5000);
+  const privateLog=baseLog({id:"private",visibility:"players",visibleToPlayerIds:["player-2"]});
+  state=applyEvent(state,{kind:"log:append",log:privateLog,actorPlayerId:"player-1"});
+  expect(snapshotOf(state,"player-1","player").logs.some(x=>x.id==="private")).toBe(false);
+  expect(snapshotOf(state,"player-2","player").logs.some(x=>x.id==="private")).toBe(true);
+ });
+ it("does not broadcast creator-only character sheets to other players",()=>{
+  let state=initialRoomState("room-1");
+  state=applyEvent(state,{kind:"board-character:upsert",character:character(),actorPlayerId:"creator-1"});
+  const outsider=snapshotOf(state,"player-2","player").boardCharacters["bc-1"] as Record<string,unknown>;
+  expect(outsider).toEqual({id:"bc-1",secret:true,displayName:"？？？"});
+  expect(outsider).not.toHaveProperty("snapshot");
+  expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toHaveProperty("snapshot");
+  const event={kind:"board-character:upsert" as const,character:character(),actorPlayerId:"creator-1"};
+  expect(presentEvent(event,"player-2")).toMatchObject({character:{id:"bc-1",secret:true,displayName:"？？？"}});
+  expect(eventVisibleTo({kind:"log:append",log:baseLog({visibility:"kp"}),actorPlayerId:"kp"}, "player-2","player")).toBe(false);
+ });
+ it("updates and removes room variables",()=>{
+  let state=initialRoomState("room-1");
+  const variable:RoomVariable={id:"v1",roomId:"room-1",name:"難易度",expression:"50",updatedByPlayerId:"kp",updatedAt:"2026-12-13T00:00:00.000Z"};
+  state=applyEvent(state,{kind:"room-variable:upsert",variable,actorPlayerId:"kp"});
+  expect(state.variables.v1).toBeTruthy();
+  state=applyEvent(state,{kind:"room-variable:remove",variableId:"v1",actorPlayerId:"kp"});
+  expect(state.variables.v1).toBeUndefined();
+ });
+});
