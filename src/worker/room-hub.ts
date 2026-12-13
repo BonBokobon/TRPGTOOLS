@@ -205,7 +205,8 @@ export class RoomHub {
     const sequenceRow=await db.prepare("SELECT COALESCE(MAX(sequence),0)+1 AS next_sequence FROM logs WHERE room_id=?")
      .bind(roomId).first<{next_sequence:number}>();
     const sequence=Number(sequenceRow?.next_sequence??1);
-    const log:Log={...withServerOwnedLogFields(clientLog,roomId,identity.playerId,sequence,timestamp),speakerDisplayName,isAnonymous};
+    const logInput=isAnonymous?{...clientLog,payload:{}}:clientLog;
+    const log:Log={...withServerOwnedLogFields(logInput,roomId,identity.playerId,sequence,timestamp),speakerDisplayName,isAnonymous};
     await db.batch([
      db.prepare("INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at,speaker_display_name,is_anonymous) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(log.id,roomId,sequence,log.type,identity.playerId,log.boardCharacterId,log.content,log.visibility,JSON.stringify(log.visibleToPlayerIds),JSON.stringify(log.payload),timestamp,speakerDisplayName,isAnonymous?1:0),
