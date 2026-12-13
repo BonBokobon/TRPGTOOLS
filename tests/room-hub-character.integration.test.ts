@@ -125,5 +125,53 @@ describe("RoomHub character protocol against D1",()=>{
     expect(JSON.stringify(outsiderSocket.messages)).not.toContain(creatorId);
     const afterRemove=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();
     expect(afterRemove?.revision).toBe(2);
+
+    creatorSocket.messages.length=0;
+    outsiderSocket.messages.length=0;
+    const notification=await hub.fetch(new Request("https://internal/character-change",{
+      method:"POST",
+      headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},
+      body:JSON.stringify({type:"character.deleted",roomId,characterId:library.id}),
+    }));
+    expect(notification.status).toBe(204);
+    for(const peer of [creatorSocket,outsiderSocket]){
+      expect(peer.messages).toHaveLength(1);
+      expect(peer.messages[0].event).toMatchObject({
+        kind:"room.sync-required",type:"character.deleted",roomId,roomRevision:2,
+      });
+      expect(peer.messages[0].event).toHaveProperty("eventId");
+      expect(JSON.stringify(peer.messages)).not.toContain(library.id);
+      expect(JSON.stringify(peer.messages)).not.toContain(creatorId);
+    }
+  });
+
+  it("normalizes legacy Library data through the RoomHub board-upsert path",async()=>{
+    const library=await createLibraryCharacter();
+    const legacy={
+      abilities:{str:10,con:10,siz:12,dex:11,app:10,int:15,pow:10,edu:12},
+      derived:{hp:{current:11,max:11},mp:{current:10,max:10},san:{current:50,max:50},idea:75,luck:50,knowledge:60,damageBonus:"0"},
+      skills:[{name:"クトゥルフ神話",baseValue:20,currentValue:20}],
+      weapons:[{name:"旧式拳銃",ammunition:"装填済み"}],
+    };
+    await env.DB.prepare("UPDATE library_characters SET data_json=? WHERE id=?").bind(JSON.stringify(legacy),library.id).run();
+    const creatorSocket=socket(creatorId,roomId,"kp");
+    const state={
+      storage:{get:async()=>undefined,put:async()=>undefined},
+      getWebSockets:()=>[creatorSocket],
+    } as unknown as DurableObjectState;
+    const hub=new RoomHub(state,{DB:env.DB,SESSION_SECRET:env.SESSION_SECRET} as never);
+    const boardId=crypto.randomUUID();
+    await hub.webSocketMessage(creatorSocket as unknown as WebSocket,JSON.stringify({
+      type:"room:command",commandId:"legacy-character-upsert",expectedRevision:0,
+      event:{kind:"board-character:upsert",character:{
+        id:boardId,roomId,libraryCharacterId:library.id,secretPresentation:"name-and-portrait",
+        displayNameOverride:null,revision:library.revision,
+      }},
+    }));
+    const row=await env.DB.prepare("SELECT snapshot_json FROM board_characters WHERE id=?").bind(boardId).first<{snapshot_json:string}>();
+    const snapshot=JSON.parse(row!.snapshot_json);
+    expect(snapshot.skills[0]).toMatchObject({key:"cthulhuMythos",category:"knowledge",isCustom:false});
+    expect(snapshot.weapons[0].ammunition).toEqual({current:null,max:null});
+    expect(snapshot.weapons[0].memo).toContain("旧弾薬数: 装填済み");
   });
 });
