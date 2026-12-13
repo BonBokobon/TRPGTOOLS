@@ -1,7 +1,8 @@
 import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
 
+export type ClientLogInput = Pick<Log,"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
 export type ClientRoomEvent =
- | { kind:"log:append"; log:Omit<Log,"playerId"> & {playerId?:never} }
+ | { kind:"log:append"; log:ClientLogInput }
  | { kind:"board-character:upsert"; character:Pick<BoardCharacter,"id"|"roomId"|"libraryCharacterId"|"secretPresentation"|"displayNameOverride"> }
  | { kind:"board-character:remove"; boardCharacterId:string }
  | { kind:"room:patch"; patch:Record<string,unknown> }
@@ -34,15 +35,15 @@ function safeValue(value:unknown,depth=0):boolean{
  return value===null||["string","number","boolean"].includes(typeof value);
 }
 function shortString(v:unknown,max=200):v is string{return typeof v==="string"&&v.length>0&&v.length<=max;}
-function validLog(v:unknown):v is Omit<Log,"playerId"> & {playerId?:never}{
- if(!isRecord(v)||"playerId" in v)return false;
- return shortString(v.id,100)&&Number.isSafeInteger(v.sequence)&&
+function validLog(v:unknown):v is ClientLogInput{
+ if(!isRecord(v)||"playerId" in v||"roomId" in v||"sequence" in v||"createdAt" in v)return false;
+ return shortString(v.id,100)&&
   ["chat","dice","status","system"].includes(String(v.type))&&
   (v.boardCharacterId===null||shortString(v.boardCharacterId,100))&&
   typeof v.content==="string"&&v.content.length<=8000&&
   ["everyone","kp","players"].includes(String(v.visibility))&&
   Array.isArray(v.visibleToPlayerIds)&&v.visibleToPlayerIds.length<=50&&v.visibleToPlayerIds.every(x=>shortString(x,100))&&
-  isRecord(v.payload)&&safeValue(v.payload)&&shortString(v.createdAt,40);
+  isRecord(v.payload)&&safeValue(v.payload);
 }
 function validBoardCharacter(v:unknown):v is Pick<BoardCharacter,"id"|"roomId"|"libraryCharacterId"|"secretPresentation"|"displayNameOverride">{
  if(!isRecord(v)||!shortString(v.id,100)||!shortString(v.roomId,100)||!shortString(v.libraryCharacterId,100))return false;
@@ -70,7 +71,7 @@ export function parseCommand(raw:string):ClientCommand|null{
   return v as unknown as ClientCommand;
  }catch{return null;}
 }
-export function withServerOwnedLogFields(input:Omit<Log,"playerId">,roomId:string,playerId:string,sequence:number,createdAt:string):Log{
+export function withServerOwnedLogFields(input:ClientLogInput,roomId:string,playerId:string,sequence:number,createdAt:string):Log{
  return {...input,roomId,playerId,sequence,createdAt};
 }
 export function initialRoomState(roomId:string):StoredRoomState{
