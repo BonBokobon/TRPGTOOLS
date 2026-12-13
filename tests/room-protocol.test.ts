@@ -78,17 +78,16 @@ describe("room protocol",()=>{
   state=applyEvent(state,{kind:"room-variable:remove",variableId:"v1",actorPlayerId:"kp"});
   expect(state.variables.v1).toBeUndefined();
  });
- it("hides an anonymous character from other players even when it is public in the library",()=>{
+ it("hides an anonymous character from every viewer, including its creator",()=>{
   const anonymous=character({libraryVisibility:"everyone",secretPresentation:"anonymous"});
   const state=applyEvent(initialRoomState("room-1"),{kind:"board-character:upsert",character:anonymous,actorPlayerId:"creator-1"});
   const hidden={id:"bc-1",secret:true,displayName:"？？？"};
   const event={kind:"board-character:upsert",character:anonymous,actorPlayerId:"creator-1"} as const;
-  for(const role of ["kp","player","spectator"] as const){
-   expect(snapshotOf(state,"other",role).boardCharacters["bc-1"]).toEqual(hidden);
+  for(const [playerId,role] of [["other","kp"],["other","player"],["other","spectator"],["creator-1","player"]] as const){
+   expect(snapshotOf(state,playerId,role).boardCharacters["bc-1"]).toEqual(hidden);
   }
   expect(presentEvent(event,"other")).toEqual({kind:"board-character:upsert",character:hidden});
-  expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toEqual(anonymous);
-  expect(presentEvent(event,"creator-1")).toEqual(event);
+  expect(presentEvent(event,"creator-1")).toEqual({kind:"board-character:upsert",character:hidden});
  });
  it("shows a public name-and-portrait character to everyone",()=>{
   const shown=character({libraryVisibility:"everyone",secretPresentation:"name-and-portrait"});
