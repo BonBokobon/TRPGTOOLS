@@ -123,6 +123,7 @@ export class RoomHub {
    const message=code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
     :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."
     :code==="CHARACTER_NOT_FOUND"?"Library character was not found."
+    :code==="ASSET_NOT_FOUND"?"Character portrait asset was not found."
     :code==="FORBIDDEN"?"You are not allowed to use this character."
     :code==="INVALID_CHARACTER"?"Stored character data is invalid."
     :code==="ROOM_NOT_FOUND"?"Room was not found."
