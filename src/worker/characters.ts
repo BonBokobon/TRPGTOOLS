@@ -157,7 +157,7 @@ async function publishCharacterChange(env:Env,roomIds:string[],event:Record<stri
 }
 export async function handleCharacters(request:Request,env:Env):Promise<Response|null>{
  const url=new URL(request.url),path=url.pathname;
- const detachMatch=path.match(/^\\/api\\/assets\\/([^/]+)\\/references$/);
+ const detachMatch=path.match(/^\/api\/assets\/([^/]+)\/references$/);
  if(detachMatch&&request.method==="DELETE"){
   const auth=await authenticate(request,env);
   if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
