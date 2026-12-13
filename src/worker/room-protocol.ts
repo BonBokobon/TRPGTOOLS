@@ -1,88 +1,128 @@
+import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
+
+export type ClientRoomEvent =
+ | { kind:"log:append"; log:Omit<Log,"playerId"> & {playerId?:never} }
+ | { kind:"board-character:upsert"; character:BoardCharacter }
+ | { kind:"board-character:remove"; boardCharacterId:string }
+ | { kind:"room:patch"; patch:Record<string,unknown> }
+ | { kind:"room-variable:upsert"; variable:Pick<RoomVariable,"id"|"name"|"expression"> }
+ | { kind:"room-variable:remove"; variableId:string };
+
 export type RoomEvent =
-  | { kind: "log:append"; log: Record<string, unknown> }
-  | { kind: "board-character:upsert"; character: Record<string, unknown> }
-  | { kind: "board-character:remove"; boardCharacterId: string }
-  | { kind: "room:patch"; patch: Record<string, unknown> }
-  | { kind: "room-variable:upsert"; variable: Record<string, unknown> }
-  | { kind: "room-variable:remove"; variableId: string };
+ | { kind:"log:append"; log:Log; actorPlayerId:string }
+ | { kind:"board-character:upsert"; character:BoardCharacter; actorPlayerId:string }
+ | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string }
+ | { kind:"room:patch"; patch:Record<string,unknown>; actorPlayerId:string }
+ | { kind:"room-variable:upsert"; variable:RoomVariable; actorPlayerId:string }
+ | { kind:"room-variable:remove"; variableId:string; actorPlayerId:string };
 
 export interface RoomSnapshot {
-  roomId: string;
-  revision: number;
-  scene: Record<string, unknown>;
-  boardCharacters: Record<string, Record<string, unknown>>;
-  variables: Record<string, Record<string, unknown>>;
-  logs: Record<string, unknown>[];
+ roomId:string; revision:number; scene:Record<string,unknown>;
+ boardCharacters:Record<string,unknown>; variables:Record<string,RoomVariable>; logs:Log[];
 }
-export interface StoredRoomState extends RoomSnapshot {
-  recentCommandIds: string[];
+export interface StoredRoomState extends RoomSnapshot { recentCommandIds:string[]; }
+export interface ClientCommand { type:"room:command"; commandId:string; expectedRevision:number; event:ClientRoomEvent; }
+export const MAX_MESSAGE_BYTES=64*1024;
+const forbiddenKeys=new Set(["__proto__","prototype","constructor"]);
+export function isRecord(value:unknown):value is Record<string,unknown>{
+ return value!==null&&typeof value==="object"&&!Array.isArray(value);
 }
-export interface ClientCommand {
-  type: "room:command";
-  commandId: string;
-  expectedRevision: number;
-  event: RoomEvent;
+function safeValue(value:unknown,depth=0):boolean{
+ if(depth>8)return false;
+ if(Array.isArray(value))return value.length<=500&&value.every(v=>safeValue(v,depth+1));
+ if(isRecord(value))return Object.keys(value).length<=100&&Object.entries(value).every(([k,v])=>!forbiddenKeys.has(k)&&safeValue(v,depth+1));
+ return value===null||["string","number","boolean"].includes(typeof value);
 }
-export const MAX_MESSAGE_BYTES = 64 * 1024;
-const forbiddenKeys = new Set(["__proto__", "prototype", "constructor"]);
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function shortString(v:unknown,max=200):v is string{return typeof v==="string"&&v.length>0&&v.length<=max;}
+function validLog(v:unknown):v is Omit<Log,"playerId"> & {playerId?:never}{
+ if(!isRecord(v)||"playerId" in v)return false;
+ return shortString(v.id,100)&&Number.isSafeInteger(v.sequence)&&
+  ["chat","dice","status","system"].includes(String(v.type))&&
+  (v.boardCharacterId===null||shortString(v.boardCharacterId,100))&&
+  typeof v.content==="string"&&v.content.length<=8000&&
+  ["everyone","kp","players"].includes(String(v.visibility))&&
+  Array.isArray(v.visibleToPlayerIds)&&v.visibleToPlayerIds.length<=50&&v.visibleToPlayerIds.every(x=>shortString(x,100))&&
+  isRecord(v.payload)&&safeValue(v.payload)&&shortString(v.createdAt,40);
 }
-function safeRecord(value: unknown): value is Record<string, unknown> {
-  return isRecord(value) && Object.keys(value).every(k => !forbiddenKeys.has(k));
+function validBoardCharacter(v:unknown):v is BoardCharacter{
+ if(!isRecord(v)||!shortString(v.id,100)||!shortString(v.roomId,100)||!shortString(v.libraryCharacterId,100)||!shortString(v.name,200))return false;
+ if(!isRecord(v.snapshot)||!isRecord(v.snapshot.derived)||!Array.isArray(v.snapshot.skills)||!Array.isArray(v.snapshot.inventory))return false;
+ return ["everyone","creator"].includes(String(v.libraryVisibility))&&
+  ["name-and-portrait","anonymous"].includes(String(v.secretPresentation))&&
+  shortString(v.creatorPlayerId,100)&&
+  Number.isSafeInteger(v.libraryRevision)&&Number.isSafeInteger(v.boardRevision)&&safeValue(v.snapshot);
 }
-export function parseCommand(raw: string): ClientCommand | null {
-  if (new TextEncoder().encode(raw).byteLength > MAX_MESSAGE_BYTES) return null;
-  try {
-    const value = JSON.parse(raw) as any;
-    if (value?.type !== "room:command" || typeof value.commandId !== "string" ||
-        value.commandId.length < 1 || value.commandId.length > 100 ||
-        !Number.isSafeInteger(value.expectedRevision) || value.expectedRevision < 0 ||
-        !isRecord(value.event) || typeof value.event.kind !== "string") return null;
-    const e = value.event;
-    switch (e.kind) {
-      case "log:append": if (!safeRecord(e.log)) return null; break;
-      case "board-character:upsert": if (!safeRecord(e.character) || typeof e.character.id !== "string") return null; break;
-      case "board-character:remove": if (typeof e.boardCharacterId !== "string") return null; break;
-      case "room:patch": if (!safeRecord(e.patch)) return null; break;
-      case "room-variable:upsert": if (!safeRecord(e.variable) || typeof e.variable.id !== "string") return null; break;
-      case "room-variable:remove": if (typeof e.variableId !== "string") return null; break;
-      default: return null;
-    }
-    return value as ClientCommand;
-  } catch { return null; }
-}
-export function initialRoomState(roomId: string): StoredRoomState {
-  return { roomId, revision: 0, scene: {}, boardCharacters: {}, variables: {}, logs: [], recentCommandIds: [] };
-}
-export function applyEvent(state: StoredRoomState, event: RoomEvent): StoredRoomState {
-  const next: StoredRoomState = { ...state, scene: { ...state.scene }, boardCharacters: { ...state.boardCharacters }, variables: { ...state.variables }, logs: [...state.logs], recentCommandIds: [...state.recentCommandIds] };
-  switch (event.kind) {
-    case "log:append":
-      next.logs.push(event.log);
-      if (next.logs.length > 5000) next.logs.splice(0, next.logs.length - 5000);
-      break;
-    case "board-character:upsert":
-      next.boardCharacters[String(event.character.id)] = event.character;
-      break;
-    case "board-character:remove":
-      delete next.boardCharacters[event.boardCharacterId];
-      break;
-    case "room:patch":
-      Object.assign(next.scene, event.patch);
-      break;
-    case "room-variable:upsert":
-      next.variables[String(event.variable.id)] = event.variable;
-      break;
-    case "room-variable:remove":
-      delete next.variables[event.variableId];
-      break;
+export function parseCommand(raw:string):ClientCommand|null{
+ if(new TextEncoder().encode(raw).byteLength>MAX_MESSAGE_BYTES)return null;
+ try{
+  const v=JSON.parse(raw) as unknown;
+  if(!isRecord(v)||v.type!=="room:command"||!shortString(v.commandId,100)||
+   !Number.isSafeInteger(v.expectedRevision)||Number(v.expectedRevision)<0||!isRecord(v.event))return null;
+  const e=v.event;
+  switch(e.kind){
+   case "log:append": if(!validLog(e.log))return null;break;
+   case "board-character:upsert": if(!validBoardCharacter(e.character))return null;break;
+   case "board-character:remove": if(!shortString(e.boardCharacterId,100))return null;break;
+   case "room:patch": if(!isRecord(e.patch)||!safeValue(e.patch))return null;break;
+   case "room-variable:upsert":
+    if(!isRecord(e.variable)||!shortString(e.variable.id,100)||!shortString(e.variable.name,100)||!shortString(e.variable.expression,1000))return null;break;
+   case "room-variable:remove": if(!shortString(e.variableId,100))return null;break;
+   default:return null;
   }
-  next.revision += 1;
-  return next;
+  return v as ClientCommand;
+ }catch{return null;}
 }
-export function snapshotOf(state: StoredRoomState): RoomSnapshot {
-  const { recentCommandIds: _ignored, ...snapshot } = state;
-  return snapshot;
+export function initialRoomState(roomId:string):StoredRoomState{
+ return {roomId,revision:0,scene:{},boardCharacters:{},variables:{},logs:[],recentCommandIds:[]};
+}
+export function applyEvent(state:StoredRoomState,event:RoomEvent):StoredRoomState{
+ const next:StoredRoomState={...state,scene:{...state.scene},boardCharacters:{...state.boardCharacters},variables:{...state.variables},logs:[...state.logs],recentCommandIds:[...state.recentCommandIds]};
+ switch(event.kind){
+  case "log:append":next.logs.push(event.log);if(next.logs.length>5000)next.logs.splice(0,next.logs.length-5000);break;
+  case "board-character:upsert":next.boardCharacters[event.character.id]=event.character;break;
+  case "board-character:remove":delete next.boardCharacters[event.boardCharacterId];break;
+  case "room:patch":Object.assign(next.scene,event.patch);break;
+  case "room-variable:upsert":next.variables[event.variable.id]=event.variable;break;
+  case "room-variable:remove":delete next.variables[event.variableId];break;
+ }
+ next.revision+=1;return next;
+}
+export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"player"|"spectator"):RoomSnapshot{
+ const boardCharacters:Record<string,unknown>={};
+ for(const [id,value] of Object.entries(state.boardCharacters)){
+  const c=value as BoardCharacter;
+  if(c.libraryVisibility!=="creator"||c.creatorPlayerId===playerId){boardCharacters[id]=c;continue;}
+  // Secret presentation is deliberately recipient-specific: never send sheet data to other players.
+  boardCharacters[id]=c.secretPresentation==="anonymous"
+   ? {id:c.id,secret:true,displayName:"？？？"}
+   : {id:c.id,secret:true,displayName:c.displayNameOverride??c.name,portraitAssetId:c.portraitAssetId};
+ }
+ const logs=state.logs.filter(log=>{
+  if(log.visibility==="everyone")return true;
+  if(log.visibility==="kp")return role==="kp";
+  return log.visibleToPlayerIds.includes(playerId);
+ });
+ return {roomId:state.roomId,revision:state.revision,scene:state.scene,boardCharacters,variables:state.variables,logs};
+}
+export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player"|"spectator"):boolean{
+ if(event.kind==="log:append"){
+  const log=event.log;
+  return log.visibility==="everyone"||(log.visibility==="kp"&&role==="kp")||
+   (log.visibility==="players"&&log.visibleToPlayerIds.includes(playerId));
+ }
+ if(event.kind==="board-character:upsert"){
+  const c=event.character;return c.libraryVisibility!=="creator"||c.creatorPlayerId===playerId;
+ }
+ return true;
+}
+export function presentEvent(event:RoomEvent,playerId:string):unknown{
+ if(event.kind==="board-character:upsert"){
+  const c=event.character;
+  if(c.libraryVisibility==="creator"&&c.creatorPlayerId!==playerId){
+   return {kind:event.kind,actorPlayerId:event.actorPlayerId,character:c.secretPresentation==="anonymous"
+    ? {id:c.id,secret:true,displayName:"？？？"}
+    : {id:c.id,secret:true,displayName:c.displayNameOverride??c.name,portraitAssetId:c.portraitAssetId}};
+  }
+ }
+ return event;
 }
