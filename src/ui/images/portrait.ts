@@ -51,9 +51,11 @@ export function createPortrait(api: Pick<Api, "character" | "setPortrait">, lock
       await lock.run(async () => {
         update({ phase: "saving", message: "保存しています…", failed: false });
         try {
-          const result = await api.setPortrait(characterId, assetId);
+          const revision = state.revision;
+          if (revision === null) throw new ApiFailure("CHARACTER_REVISION_CONFLICT", "キャラクターを読み直してください。");
+          const result = await api.setPortrait(characterId, assetId, revision);
           saved = true;
-          update({ known: true, assetId: result.data.data.portraitAssetId ?? null, phase: "idle", message: result.data.data.portraitAssetId ? "立ち絵を設定しました。" : "立ち絵を外しました。" });
+          update({ known: true, assetId: result.data.portraitAssetId ?? null, revision: result.revision, phase: "idle", message: result.data.portraitAssetId ? "立ち絵を設定しました。" : "立ち絵を外しました。" });
         } catch (error) {
           const failure = failureOf(error);
           const reason = failure.code === "NETWORK"
