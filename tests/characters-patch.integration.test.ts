@@ -176,6 +176,11 @@ describe("Library character contract API",()=>{
   expect(tooLongName.status).toBe(422);
   const tooOld=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:{age:201}})});
   expect(tooOld.status).toBe(422);
+  const overflow=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"探索者",data:{abilities:{pow:{base:Number.MAX_SAFE_INTEGER}}}})
+  });
+  expect(overflow.status).toBe(422);
 
   const temporaryId=crypto.randomUUID();
   const created=await call("/api/characters",{

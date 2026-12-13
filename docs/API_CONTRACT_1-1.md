@@ -515,6 +515,7 @@ HTTP statusとcode：
 | 409 | ASSET_IN_USE | 参照中アセットの削除競合 |
 | 422 | VALIDATION_ERROR | 型・値・組み合わせ不正 |
 | 422 | DUPLICATE_ITEM_ID | 配列内ID重複 |
+| 422 | INVALID_ITEM_ID | クライアント生成の配列要素ID形式不正 |
 | 422 | DUPLICATE_SKILL_KEY | 技能key重複 |
 | 422 | IMAGE_DIMENSIONS_INVALID | 画像寸法不正 |
 | 503 | ASSET_STORAGE_CLEANUP_PENDING | ストレージ後処理が未完了 |

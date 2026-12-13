@@ -56,6 +56,14 @@ function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):voi
  const maxHp=con===null||siz===null?null:Math.ceil((con+siz)/2);
  const maxMp=pow;
  const maxSan=pow===null?null:Math.max(0,99-(mythos?currentValue(mythos):0));
+ const effectiveValues=abilityKeys.map(key=>effective(a[key]));
+ const calculatedValues=[
+  ...effectiveValues,str===null||siz===null?null:str+siz,
+  maxHp,maxMp,maxSan,int===null?null:int*5,pow===null?null:pow*5,
+  edu===null?null:Math.min(edu*5,99)
+ ];
+ if(calculatedValues.some(value=>value!==null&&(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER)))
+  throw new Error("CALCULATED_VALUE_RANGE");
  const setMax=(key:"hp"|"mp"|"san",value:number|null)=>{
   const r=data.derived[key];
   const previousResource=previous?.derived[key];
@@ -461,7 +469,11 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);
    Object.assign(data,candidate);
   }
-  try{recompute(data);}catch(error){if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");throw error;}
+  try{recompute(data);}catch(error){
+   if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");
+   if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE")return fail(422,"VALIDATION_ERROR","A calculated value exceeds the supported numeric range.");
+   throw error;
+  }
   const status=body.status??"alive",tags=body.tags??[],visibility=body.visibility??"everyone",isDraft=body.isDraft??true;
   if(!["alive","dead","retired","missing"].includes(status as string)||!Array.isArray(tags)||!tags.every(t=>typeof t==="string")||!["everyone","creator"].includes(visibility as string)||typeof isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","Character metadata is invalid.");
   const dup=validateIds(data);if(dup)return fail(422,dup.code,"Character contains duplicate or invalid item IDs.",[{path:dup.path,code:dup.code,message:"Invalid or duplicate item ID.",...(dup.itemId?{itemId:dup.itemId}:{})}]);
@@ -523,7 +535,11 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const unknown=unknownDataField(next.data);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
  const dataError=validateData(next.data);if(dataError)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:dataError,code:"INVALID_VALUE",message:"Invalid field."}]);
  const idsError=validateIds(next.data);if(idsError)return fail(422,idsError.code,"Character contains duplicate or invalid item IDs.",[{path:idsError.path,code:idsError.code,message:"Invalid or duplicate item ID.",...(idsError.itemId?{itemId:idsError.itemId}:{})}]);
- try{recompute(next.data,before.data);}catch(error){if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");throw error;}
+ try{recompute(next.data,before.data);}catch(error){
+  if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");
+  if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE")return fail(422,"VALIDATION_ERROR","A calculated value exceeds the supported numeric range.");
+  throw error;
+ }
  const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
  if(before.data.skills.some(skill=>skill.key==="cthulhuMythos")&&!next.data.skills.some(skill=>skill.key==="cthulhuMythos"))
   return fail(422,"VALIDATION_ERROR","The Cthulhu Mythos skill cannot be removed.",[{path:"data.skills",code:"REQUIRED_SKILL",message:"cthulhuMythos must be retained."}]);
