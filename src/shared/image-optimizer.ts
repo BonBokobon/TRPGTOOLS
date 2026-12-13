@@ -1,4 +1,5 @@
 import optimise, { init } from "@jsquash/oxipng/optimise";
+import { ImageOptimizationError } from "./image-optimization-error";
 // @ts-expect-error The package exposes the WASM binary as a bundler asset.
 import OXIPNG_WASM from "@jsquash/oxipng/codec/pkg/squoosh_oxipng_bg.wasm";
 
@@ -11,12 +12,12 @@ export type ImageOptimizationState = "optimizing" | "complete" | "failed";
 let initialized: Promise<void> | undefined;
 
 function assertSafePngDimensions(bytes: ArrayBuffer): void {
-  if (bytes.byteLength < 24) throw new Error("PNG header is incomplete.");
+  if (bytes.byteLength < 24) throw new ImageOptimizationError("INVALID_PNG", "PNG header is incomplete.");
   const view = new DataView(bytes);
   const width = view.getUint32(16, false);
   const height = view.getUint32(20, false);
   if (!width || !height || Math.max(width, height) > 8192 || width * height > 40_000_000) {
-    throw new Error("PNG dimensions exceed 8192 px per side or 40 megapixels. Resize the image and retry.");
+    throw new ImageOptimizationError("DIMENSIONS_EXCEEDED", "PNG dimensions exceed 8192 px per side or 40 megapixels. Resize the image and retry.");
   }
 }
 
@@ -37,12 +38,12 @@ export async function optimizePngForUpload(
   timeoutMs = DEFAULT_OPTIMIZATION_TIMEOUT_MS,
 ): Promise<File> {
   if (file.type !== "image/png") {
-    if (file.size > MAX_STORED_IMAGE_BYTES) throw new Error("Only PNG images can be optimized; resize this image to 10 MB or less.");
+    if (file.size > MAX_STORED_IMAGE_BYTES) throw new ImageOptimizationError("UNSUPPORTED_FORMAT", "Only PNG images can be optimized; resize this image to 10 MB or less.");
     return file;
   }
   if (file.size <= MAX_STORED_IMAGE_BYTES) return file;
   if (file.size > MAX_OPTIMIZATION_INPUT_BYTES) {
-    throw new Error("This PNG exceeds the 25 MB optimization input limit. Resize it to 25 MB or less and retry.");
+    throw new ImageOptimizationError("INPUT_TOO_LARGE", "This PNG exceeds the 25 MB optimization input limit. Resize it to 25 MB or less and retry.");
   }
 
   onState?.("optimizing");
@@ -53,18 +54,19 @@ export async function optimizePngForUpload(
     const optimized = await Promise.race([
       optimizeBytes(input),
       new Promise<never>((_, reject) => {
-        timeoutHandle = setTimeout(() => reject(new Error("PNG optimization timed out.")), timeoutMs);
+        timeoutHandle = setTimeout(() => reject(new ImageOptimizationError("OPTIMIZATION_TIMEOUT", "PNG optimization timed out.")), timeoutMs);
       }),
     ]);
     assertSafePngDimensions(optimized);
     if (optimized.byteLength > MAX_STORED_IMAGE_BYTES) {
-      throw new Error("The optimized PNG is still larger than 10 MB. Resize it and retry.");
+      throw new ImageOptimizationError("OUTPUT_TOO_LARGE", "The optimized PNG is still larger than 10 MB. Resize it and retry.");
     }
     onState?.("complete");
     return new File([optimized], file.name, { type: "image/png", lastModified: file.lastModified });
   } catch (error) {
     onState?.("failed");
-    throw error;
+    if (error instanceof ImageOptimizationError) throw error;
+    throw new ImageOptimizationError("OPTIMIZATION_FAILED", "PNG optimization failed. Resize the image to 10 MB or less and retry.", { cause: error });
   } finally {
     if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
   }
