@@ -462,6 +462,29 @@ describe("D1-backed authentication integration", () => {
     expect(deleted?.status).toBe(200);
   });
 
+  it("rejects uploads with excessive image dimensions", async () => {
+    const kp = await bootstrap();
+    const oversizedDimensions = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0x20,0x01,0,0,0,1]);
+    const form = new FormData();
+    form.set("image", new File([oversizedDimensions], "too-wide.png"));
+    const response = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    expect(response?.status).toBe(422);
+    expect(await response!.json()).toMatchObject({ error: { code: "IMAGE_DIMENSIONS_INVALID" } });
+  });
+
+  it("rejects a declared oversized request before multipart parsing", async () => {
+    const kp = await bootstrap();
+    const response = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST",
+      headers: { authorization: `Bearer ${kp.token}`, "content-type": "multipart/form-data; boundary=x", "content-length": "999999999" },
+      body: "--x--",
+    }), env);
+    expect(response?.status).toBe(413);
+    expect(await response!.json()).toMatchObject({ error: { code: "UPLOAD_TOO_LARGE" } });
+  });
+
   it("rejects oversized PNGs at the Worker because optimization must happen in the browser", async () => {
     const kp = await bootstrap();
     const oversized = new Uint8Array(10_000_001);
@@ -485,7 +508,7 @@ describe("D1-backed authentication integration", () => {
 
     const createAsset = async (filename: string) => {
       const form = new FormData();
-      form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,1,0,0,0,1])], filename));
+      form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1])], filename));
       const response = await handleAssets(new Request("https://api.example.test/api/assets", {
         method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
       }), env);
