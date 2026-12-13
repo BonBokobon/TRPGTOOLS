@@ -361,7 +361,7 @@ function validateData(data:LibraryCharacterData):string|null{
 async function publishCharacterChange(env:Env,roomIds:string[],event:Record<string,unknown>):Promise<void>{
  // Durable Objects are notified only after D1 commits. A missed notification is repaired by room snapshot resync.
  await Promise.all(roomIds.map(async roomId=>{
-  try{await env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId)).fetch("https://internal/character-change",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify(event)});}catch(error){console.error("[characters] notification deferred to reconnect sync",{roomId,error});}
+  try{await env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId)).fetch("https://internal/character-change",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify({...event,roomId})});}catch(error){console.error("[characters] notification deferred to reconnect sync",{roomId,error});}
  }));
 }
 export async function handleCharacters(request:Request,env:Env):Promise<Response|null>{
