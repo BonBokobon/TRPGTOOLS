@@ -197,7 +197,9 @@ describe("image picker against the real Worker", () => {
   });
 
   it("denies spectator image upload and deletion", async () => {
-    const spectatorInvite = await invite("観戦者", "spectator");
+    const spectatorInvite = await invite("観戦者", "player");
+    await env.DB.prepare("UPDATE room_players SET role='spectator' WHERE room_id=? AND player_id=?")
+      .bind(roomId, spectatorInvite.playerId).run();
     const spectator = await consumeInvite(BASE, spectatorInvite.token);
     const spectatorApi = setup(spectator.sessionToken).api;
     await expect(spectatorApi.upload(png("blocked.png"))).rejects.toMatchObject({ code: "FORBIDDEN" });
