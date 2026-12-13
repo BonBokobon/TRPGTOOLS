@@ -388,4 +388,81 @@ describe("D1-backed authentication integration", () => {
       .bind(invite.invite.id).first<{ revoked_at: string | null; version: number }>())
       .toMatchObject({ version: 2 });
   });
+
+  it("stores an authenticated PNG in the player-scoped R2 library and serves it privately", async () => {
+    const kp = await bootstrap();
+    const png = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3]);
+    const form = new FormData();
+    form.set("image", new File([png], "portrait.png", { type: "image/png" }));
+    const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    expect(upload?.status).toBe(201);
+    const payload = await upload!.json() as { data: { id: string; sizeBytes: number; optimized: boolean } };
+    expect(payload.data).toMatchObject({ sizeBytes: png.length, optimized: false });
+
+    const listed = await handleAssets(new Request("https://api.example.test/api/assets", {
+      headers: { authorization: `Bearer ${kp.token}` },
+    }), env);
+    expect(await listed!.json()).toMatchObject({ data: [ { id: payload.data.id, filename: "portrait.png" } ] });
+
+    const content = await handleAssets(new Request(`https://api.example.test/api/assets/${payload.data.id}/content`, {
+      headers: { authorization: `Bearer ${kp.token}` },
+    }), env);
+    expect(content?.status).toBe(200);
+    expect(content?.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await content!.arrayBuffer())).toEqual(png);
+  });
+
+  it("rejects oversized non-PNG images and unsupported image signatures", async () => {
+    const kp = await bootstrap();
+    const oversized = new Uint8Array(10 * 1024 * 1024 + 1);
+    oversized.set([0xff,0xd8,0xff]);
+    const form = new FormData();
+    form.set("image", new File([oversized], "large.jpg", { type: "image/jpeg" }));
+    const tooLarge = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    expect(tooLarge?.status).toBe(413);
+    expect(await tooLarge!.json()).toMatchObject({ error: { code: "IMAGE_TOO_LARGE" } });
+
+    const invalid = new FormData();
+    invalid.set("image", new File([new Uint8Array([1,2,3])], "fake.png", { type: "image/png" }));
+    const unsupported = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: invalid,
+    }), env);
+    expect(unsupported?.status).toBe(415);
+  });
+
+  it("prevents deletion while an image is referenced and permits deletion after unlinking", async () => {
+    const kp = await bootstrap();
+    const timestamp = new Date().toISOString();
+    const characterId = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?)"
+    ).bind(characterId, kp.playerId, kp.playerId, "Asset Test", timestamp, timestamp).run();
+
+    const form = new FormData();
+    form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])], "portrait.png"));
+    const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    const assetId = ((await upload!.json()) as { data: { id: string } }).data.id;
+
+    const reference = (method: string) => handleAssets(new Request(`https://api.example.test/api/assets/${assetId}/references`, {
+      method, headers: { authorization: `Bearer ${kp.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "library_character", targetId: characterId }),
+    }), env);
+    expect((await reference("POST"))?.status).toBe(200);
+    const blocked = await handleAssets(new Request(`https://api.example.test/api/assets/${assetId}`, {
+      method: "DELETE", headers: { authorization: `Bearer ${kp.token}` },
+    }), env);
+    expect(blocked?.status).toBe(409);
+    expect((await reference("DELETE"))?.status).toBe(200);
+    const deleted = await handleAssets(new Request(`https://api.example.test/api/assets/${assetId}`, {
+      method: "DELETE", headers: { authorization: `Bearer ${kp.token}` },
+    }), env);
+    expect(deleted?.status).toBe(200);
+  });
+
 });
