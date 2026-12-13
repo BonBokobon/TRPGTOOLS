@@ -250,6 +250,70 @@ describe("D1-backed authentication integration", () => {
     });
   });
 
+
+  it("allows only one concurrent first bootstrap", async () => {
+    const attempt = () => send("/api/bootstrap", {
+      method: "POST",
+      bootstrap: true,
+      body: { roomName: "Race Room", displayName: "Race KP" },
+    });
+    const responses = await Promise.all([attempt(), attempt()]);
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM bootstrap_state").first<{ count: number }>())
+      .toMatchObject({ count: 1 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM players").first<{ count: number }>())
+      .toMatchObject({ count: 1 });
+  });
+
+  it("rejects invite management against a different room", async () => {
+    const kp = await bootstrap();
+    const otherRoomId = crypto.randomUUID();
+    const timestamp = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES(?,?,?,?,?)")
+        .bind(otherRoomId, "Other Room", kp.playerId, timestamp, timestamp),
+      env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'kp',?)")
+        .bind(otherRoomId, kp.playerId, timestamp),
+    ]);
+    const response = await send(`/api/rooms/${otherRoomId}/invites`, {
+      method: "POST",
+      token: kp.token,
+      body: { displayName: "Unauthorized PL", role: "player" },
+    });
+    expect(response.status).toBe(403);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM invites").first<{ count: number }>())
+      .toMatchObject({ count: 0 });
+  });
+
+  it("invalidates the previous invite token when reissued", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    const reissued = await send(`/api/invites/${invite.invite.id}/reissue`, {
+      method: "POST",
+      token: kp.token,
+    });
+    expect(reissued.status).toBe(200);
+    const oldToken = await send("/api/invites/consume", { method: "POST", body: { token: invite.token } });
+    expect(oldToken.status).toBe(401);
+    const newUrl = new URL((await reissued.json() as { data: { url: string } }).data.url);
+    const newToken = new URLSearchParams(newUrl.hash.slice(1)).get("invite");
+    expect(newToken).toBeTruthy();
+    const newInvite = await send("/api/invites/consume", { method: "POST", body: { token: newToken } });
+    expect(newInvite.status).toBe(200);
+  });
+
+  it("rejects an expired invite", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    await env.DB.prepare("UPDATE invites SET expires_at=? WHERE id=?")
+      .bind(new Date(Date.now() - 60_000).toISOString(), invite.invite.id).run();
+    const response = await send("/api/invites/consume", {
+      method: "POST",
+      body: { token: invite.token },
+    });
+    expect(response.status).toBe(401);
+  });
+
   it("rejects an invite and its already-issued session after revocation", async () => {
     const kp = await bootstrap();
     const invite = await issueInvite(kp.token, kp.roomId);
