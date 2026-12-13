@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
 import worker from "../src/worker/index";
+import { RoomHub } from "../src/worker/room-hub";
 
 function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];
@@ -69,6 +70,9 @@ describe("D1-backed authentication integration", () => {
   let miniflare: Miniflare;
   let env: Env;
   let revokeCalls: Array<{ roomId: string; playerId: string; inviteId: string; authorized: boolean }>;
+  let revokeStatuses: number[];
+  let failRoomHubNotifications = false;
+  let closedSockets: string[];
 
   beforeEach(async () => {
     miniflare = new Miniflare({
@@ -93,18 +97,36 @@ describe("D1-backed authentication integration", () => {
     }
 
     revokeCalls = [];
+    revokeStatuses = [];
+    closedSockets = [];
     const ROOM_HUB = {
       idFromName: (name: string) => name,
       get: (roomId: string) => ({
         fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-          const body = typeof init?.body === "string" ? JSON.parse(init.body) as { playerId: string; inviteId: string } : null;
-          if (body) revokeCalls.push({
+          const request = new Request(input, init);
+          const body = await request.clone().json().catch(() => null) as { playerId?: string; inviteId?: string } | null;
+          if (body?.playerId && body.inviteId) revokeCalls.push({
             roomId,
-            ...body,
-            authorized: new Headers(init?.headers).get("x-internal-secret") === env.SESSION_SECRET,
+            playerId: body.playerId,
+            inviteId: body.inviteId,
+            authorized: request.headers.get("x-internal-secret") === env.SESSION_SECRET,
           });
-          expect(new URL(String(input)).pathname).toBe("/revoke-player");
-          return new Response(null, { status: 204 });
+          if (failRoomHubNotifications) {
+            const response = new Response("temporarily unavailable", { status: 503 });
+            revokeStatuses.push(response.status);
+            return response;
+          }
+          const socket = {
+            deserializeAttachment: () => ({ v: 2, roomId, playerId: body?.playerId, role: "player", inviteId: body?.inviteId }),
+            close: (_code: number, _reason: string) => { if (body?.playerId) closedSockets.push(body.playerId); },
+            send: (_message: string) => undefined,
+          };
+          const hub = new RoomHub({
+            getWebSockets: () => [socket],
+          } as unknown as DurableObjectState, { SESSION_SECRET: env.SESSION_SECRET } as never);
+          const response = await hub.fetch(request);
+          revokeStatuses.push(response.status);
+          return response;
         },
       }),
     };
@@ -314,6 +336,23 @@ describe("D1-backed authentication integration", () => {
     expect(response.status).toBe(401);
   });
 
+  it("keeps invite revocation successful when RoomHub notification returns non-2xx", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    failRoomHubNotifications = true;
+
+    const revoked = await send(`/api/invites/${invite.invite.id}/revoke`, {
+      method: "POST",
+      token: kp.token,
+    });
+
+    expect(revoked.status).toBe(200);
+    expect(revokeStatuses).toEqual([503]);
+    const stored = await env.DB.prepare("SELECT revoked_at FROM invites WHERE id=?")
+      .bind(invite.invite.id).first<{ revoked_at: string | null }>();
+    expect(stored?.revoked_at).toBeTruthy();
+  });
+
   it("rejects an invite and its already-issued session after revocation", async () => {
     const kp = await bootstrap();
     const invite = await issueInvite(kp.token, kp.roomId);
@@ -329,6 +368,8 @@ describe("D1-backed authentication integration", () => {
     });
     expect(revoked.status).toBe(200);
     expect(revokeCalls).toContainEqual({ roomId: kp.roomId, playerId: invite.invite.playerId, inviteId: invite.invite.id, authorized: true });
+    expect(revokeStatuses).toEqual([204]);
+    expect(closedSockets).toContain(invite.invite.playerId);
 
     const oldSession = await send("/api/session", { token: consumedPayload.data.sessionToken });
     expect(oldSession.status).toBe(401);
