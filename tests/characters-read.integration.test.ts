@@ -53,9 +53,9 @@ describe("character read API", () => {
 
     const now = new Date().toISOString();
     await DB.prepare("INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
-      .bind("public-character", kpId, kpId, "公開キャラ", "everyone", JSON.stringify({ portraitAssetId: null }), now, now).run();
+      .bind("11111111-1111-4111-8111-111111111111", kpId, kpId, "公開キャラ", "everyone", JSON.stringify({ portraitAssetId: null }), now, now).run();
     await DB.prepare("INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
-      .bind("secret-character", kpId, kpId, "秘匿キャラ", "creator", JSON.stringify({ portraitAssetId: null }), now, now).run();
+      .bind("22222222-2222-4222-8222-222222222222", kpId, kpId, "秘匿キャラ", "creator", JSON.stringify({ portraitAssetId: null }), now, now).run();
   });
 
   afterEach(async () => { await miniflare.dispose(); });
@@ -71,12 +71,12 @@ describe("character read API", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
     const body = await response.json() as { data: Array<{ id: string; name: string; data: { portraitAssetId: string | null } }> };
-    expect(body.data.map((character) => character.id)).toEqual(["public-character"]);
+    expect(body.data.map((character) => character.id)).toEqual(["11111111-1111-4111-8111-111111111111"]);
     expect(body.data[0]).toMatchObject({ name: "公開キャラ", data: { portraitAssetId: null } });
   });
 
   it("returns CHARACTER_NOT_FOUND for missing and invisible characters", async () => {
-    for (const path of ["/api/characters/secret-character", "/api/characters/no-such-character"]) {
+    for (const path of ["/api/characters/22222222-2222-4222-8222-222222222222", "/api/characters/33333333-3333-4333-8333-333333333333"]) {
       const response = await request(path, plToken);
       expect(response.status).toBe(404);
       expect(await response.json()).toMatchObject({ error: { code: "CHARACTER_NOT_FOUND" } });
@@ -84,9 +84,9 @@ describe("character read API", () => {
   });
 
   it("allows the creator to retrieve their creator-only character", async () => {
-    const response = await request("/api/characters/secret-character", kpToken);
+    const response = await request("/api/characters/22222222-2222-4222-8222-222222222222", kpToken);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ data: { id: "secret-character", name: "秘匿キャラ" } });
+    expect(await response.json()).toMatchObject({ data: { id: "22222222-2222-4222-8222-222222222222", name: "秘匿キャラ" } });
   });
 
   it("rejects cross-origin preflight and allows the configured origin", async () => {
