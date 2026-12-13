@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS socket_tickets (
   room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
   player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
   role TEXT NOT NULL CHECK (role IN ('kp','player','spectator')),
+  invite_id TEXT REFERENCES invites(id) ON DELETE CASCADE,
+  invite_version INTEGER,
   expires_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS socket_tickets_expiry_idx ON socket_tickets(expires_at);
