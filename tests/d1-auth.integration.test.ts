@@ -519,4 +519,39 @@ describe("D1-backed authentication integration", () => {
     expect(result.data.sizeBytes).toBeLessThanOrEqual(10 * 1024 * 1024);
   });
 
+  it("serves an owner's image to room members when referenced by a visible board character", async () => {
+    const kp = await bootstrap();
+    const timestamp = new Date().toISOString();
+    const characterId = crypto.randomUUID();
+    const boardCharacterId = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?)"
+    ).bind(characterId, kp.playerId, kp.playerId, "Shared Portrait", timestamp, timestamp).run();
+    await env.DB.prepare(
+      "INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,secret_presentation,library_visibility,creator_player_id,library_revision,created_at,updated_at) VALUES(?,?,?,?,?,'name-and-portrait','everyone',?,1,?,?)"
+    ).bind(boardCharacterId, kp.roomId, characterId, "Shared Portrait", "{}", kp.playerId, timestamp, timestamp).run();
+
+    const form = new FormData();
+    form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])], "shared.png"));
+    const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    const assetId = ((await upload!.json()) as { data: { id: string } }).data.id;
+
+    const reference = await handleAssets(new Request(`https://api.example.test/api/assets/${assetId}/references`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${kp.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "board_character", targetId: boardCharacterId }),
+    }), env);
+    expect(reference?.status).toBe(200);
+
+    const invite = await issueInvite(kp.token, kp.roomId);
+    const consumed = await send("/api/invites/consume", { method: "POST", body: { token: invite.token } });
+    const sessionToken = ((await consumed.json()) as { data: { sessionToken: string } }).data.sessionToken;
+    const visible = await handleAssets(new Request(`https://api.example.test/api/assets/${assetId}/content`, {
+      headers: { authorization: `Bearer ${sessionToken}` },
+    }), env);
+    expect(visible?.status).toBe(200);
+  });
+
 });
