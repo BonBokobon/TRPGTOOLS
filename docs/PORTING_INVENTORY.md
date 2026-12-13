@@ -12,7 +12,7 @@
 | 場面名 `#scene` / `#sceneIn` | 改修 | `room.scene` → `rooms.scene_json`、`room:patch`（KPのみ。現行と同じ権限） | |
 | 背景・マップの表示と消去 | 改修 | `scene` に asset ID を持つ | **背景・マップ用の画像API**（SPEC 3.9 は立ち絵のみ。今の配信条件では他の人に表示できない） |
 | 背景・マップのアップロード | 作り直し | 画像ライブラリの選択UIへ | 同上 |
-| 立ち絵の横並び表示 `.portraits` | 改修 | `BoardCharacter.portraitAssetId` を fetch → Blob URL。秘匿 anonymous は画像なし | |
+| 立ち絵の横並び表示 `.portraits` | 改修 | 盤面に重ねず、盤面の外の欄へ分ける（3人以上を想定）。`portraitAssetId` を fetch → Blob URL。秘匿 anonymous は画像なし | 庫の差し替えを盤面へ自動反映する処理（GPT） |
 | 「立ち絵を舞台に表示」`c.stage` | 改修 | BoardCharacter に項目がないので `scene` に持つ | 現状 KP のみ変更可になる |
 | 駒の表示とドラッグ（% 座標、pointer events） | 改修 | ドラッグ処理は流用。座標は `scene["token:<boardCharacterId>"]`。`room:patch` は浅いマージなので駒ごとにキーを分ける | revision 競合時の再送（下記） |
 | PL が自分の駒を動かす（4-7） | 新規 | 現行にない | KP 限定でない駒用イベント（GPT） |
@@ -79,3 +79,9 @@
 3. 参加者一覧、ルーム一覧（契約の `GET /api/rooms` も未実装）
 4. KPメモの保存先
 5. 背景・マップ用の画像
+
+### 2026-12-13 の決定で追加
+
+- 庫の立ち絵を差し替えたら、盤面キャラも更新して全員へ配信する
+- 盤面スナップショットに武器（装弾数）、狂気の記録、傷跡を追加し、部分反映の対象にする
+- 「両方で変更」の印のため、連れてきた時点（または前回反映時点）の値を保存し、差分 API で返す
