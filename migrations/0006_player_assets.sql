@@ -4,7 +4,7 @@ CREATE TABLE player_assets (
   object_key TEXT NOT NULL UNIQUE,
   filename TEXT NOT NULL,
   content_type TEXT NOT NULL CHECK (content_type IN ('image/png','image/jpeg','image/webp','image/gif')),
-  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 10485760),
+  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 10000000),
   original_size_bytes INTEGER NOT NULL CHECK (original_size_bytes > 0),
   optimized INTEGER NOT NULL DEFAULT 0 CHECK (optimized IN (0,1)),
   created_at TEXT NOT NULL
