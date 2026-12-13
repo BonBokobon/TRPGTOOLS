@@ -99,6 +99,11 @@ describe("room protocol",()=>{
   expect(presented.playerId).toBeNull();
   expect(presented.boardCharacterId).toBeNull();
   expect(presented.payload).toEqual({});
+  const event=presentEvent({kind:"log:append",log:anonymousLog,actorPlayerId:"secret-player"},"creator-1") as {log:Record<string,unknown>};
+  expect(event.log.payload).toEqual({});
+  expect(event.log).not.toHaveProperty("playerId");
+  expect(event.log).not.toHaveProperty("boardCharacterId");
+  expect(JSON.stringify(event)).not.toContain("secret-library");
  });
  it("does not identify an anonymous board character in remove events to non-creators",()=>{
   const event={kind:"board-character:remove" as const,boardCharacterId:"bc-secret",actorPlayerId:"actor-secret",secretPresentation:"anonymous" as const,libraryVisibility:"everyone" as const,creatorPlayerId:"creator-1"};
