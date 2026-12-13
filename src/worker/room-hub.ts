@@ -256,11 +256,20 @@ export class RoomHub {
        Number(existing.library_revision)===character.libraryRevision;
       if(unchanged)return null;
      }
-     const insertSql="INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,is_removed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)";
-     let upsertSql=insertSql;
-     const bindings:any[]=[character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,character.libraryVisibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt];
+     const insertSql="INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,is_removed)";
+     const insertValues="SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,0";
+     const values:any[]=[character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,character.libraryVisibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt];
+     let upsertSql:string;
+     let bindings:any[];
      if(existing){
-      upsertSql+=` ON CONFLICT(room_id,library_character_id) DO UPDATE SET
+      // The SELECT guard prevents an existing row removed or changed after the read from being re-created.
+      upsertSql=insertSql+" "+insertValues+` FROM board_characters AS guard
+       WHERE guard.id=? AND guard.room_id=? AND guard.library_character_id=?
+       AND guard.board_revision=? AND guard.library_revision=? AND guard.secret_presentation=?
+       AND guard.library_visibility=? AND guard.creator_player_id=? AND guard.is_removed=?
+       AND guard.portrait_asset_id IS ?
+       AND EXISTS(SELECT 1 FROM library_characters WHERE id=? AND revision=? AND visibility=? AND creator_player_id=?)
+       ON CONFLICT(room_id,library_character_id) DO UPDATE SET
        name=excluded.name,snapshot_json=excluded.snapshot_json,portrait_asset_id=excluded.portrait_asset_id,
        display_name_override=excluded.display_name_override,secret_presentation=excluded.secret_presentation,
        library_visibility=excluded.library_visibility,creator_player_id=excluded.creator_player_id,
@@ -271,11 +280,21 @@ export class RoomHub {
        AND board_characters.creator_player_id=? AND board_characters.is_removed=?
        AND board_characters.portrait_asset_id IS ?
        AND EXISTS(SELECT 1 FROM library_characters WHERE id=? AND revision=? AND visibility=? AND creator_player_id=?)`;
-      bindings.push(Number(existing.board_revision),Number(existing.library_revision),existing.secret_presentation,existing.library_visibility,
+      bindings=[
+       ...values,
+       existing.id,roomId,library.id,Number(existing.board_revision),Number(existing.library_revision),existing.secret_presentation,
+       existing.library_visibility,existing.creator_player_id,Number(existing.is_removed),existing.portrait_asset_id,
+       library.id,Number(library.revision),library.visibility,library.creator_player_id,
+       Number(existing.board_revision),Number(existing.library_revision),existing.secret_presentation,existing.library_visibility,
        existing.creator_player_id,Number(existing.is_removed),existing.portrait_asset_id,
-       library.id,Number(library.revision),library.visibility,library.creator_player_id);
+       library.id,Number(library.revision),library.visibility,library.creator_player_id
+      ];
      }else{
-      upsertSql+=" ON CONFLICT(room_id,library_character_id) DO NOTHING";
+      // A new board row is inserted only while the Library row still has the revision and visibility read above.
+      upsertSql=insertSql+" "+insertValues+` FROM library_characters AS guard
+       WHERE guard.id=? AND guard.revision=? AND guard.visibility=? AND guard.creator_player_id=?
+       ON CONFLICT(room_id,library_character_id) DO NOTHING`;
+      bindings=[...values,library.id,Number(library.revision),library.visibility,library.creator_player_id];
      }
      const expectedBoardRevision=character.boardRevision;
      const batchResults=await db.batch([
