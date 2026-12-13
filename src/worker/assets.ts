@@ -127,7 +127,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     const object = await env.ASSETS.get(row.object_key);
     if (!object) return fail(404, "ASSET_NOT_FOUND", "Image data is missing.");
     const headers = new Headers();
-    object.writeHttpMetadata(headers);
+    headers.set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(row.filename ?? "image")}`);
     headers.set("Content-Type", row.content_type);
     headers.set("Content-Length", String(row.size_bytes));
     headers.set("Cache-Control", "private, max-age=3600");
