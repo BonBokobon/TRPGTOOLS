@@ -1,5 +1,5 @@
 import {
- applyEvent, eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
+ eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
  type RoomEvent, type StoredRoomState
 } from "./room-protocol";
 import type { BoardCharacter, Log, RoomRole, RoomVariable } from "../shared/models";
