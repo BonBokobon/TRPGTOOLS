@@ -52,11 +52,11 @@ export async function authenticate(request:Request,env:Env):Promise<{claims:Sess
  if(!membership||membership.role!==claims.role)return null;
  return {claims,player:{id:row.id,displayName:row.display_name,isKp:!!row.is_kp,createdAt:row.created_at,updatedAt:row.updated_at}};
 }
-async function invalidatePlayerSockets(env:Env,playerId:string):Promise<void>{
+async function invalidatePlayerSockets(env:Env,playerId:string,inviteId:string):Promise<void>{
  const rows=await env.DB.prepare("SELECT room_id FROM room_players WHERE player_id=?").bind(playerId).all<{room_id:string}>();
  await Promise.all((rows.results??[]).map(async row=>{
   const stub=env.ROOM_HUB.get(env.ROOM_HUB.idFromName(row.room_id));
-  await stub.fetch("https://internal/revoke-player",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify({playerId})});
+  await stub.fetch("https://internal/revoke-player",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify({playerId,inviteId})});
  }));
 }
 export async function handleAuth(request:Request,env:Env):Promise<Response|null>{
@@ -138,7 +138,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const timestamp=now();
   if(action==="revoke"){
    await env.DB.prepare("UPDATE invites SET version=version+1,revoked_at=?,updated_at=? WHERE id=?").bind(timestamp,timestamp,inviteId).run();
-   await invalidatePlayerSockets(env,current.player_id);
+   await invalidatePlayerSockets(env,current.player_id,inviteId);
    return ok({id:current.id,playerId:current.player_id,tokenHash:"",version:current.version+1,revokedAt:timestamp,expiresAt:current.expires_at,createdAt:current.created_at,updatedAt:timestamp});
   }
   const token=randomToken(),nextVersion=current.version+1;
