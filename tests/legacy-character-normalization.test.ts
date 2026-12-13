@@ -19,6 +19,18 @@ describe("legacy character normalization", () => {
     expect(first.skills.map((skill) => skill.id)).toEqual(second.skills.map((skill) => skill.id));
   });
 
+  it("extracts specialty from legacy parenthesized standard skill names and maps empty keys", () => {
+    const data = normalizeLegacyCharacterData({
+      skills: [
+        { name: "芸術（絵画）", key: "", currentValue: 60 },
+        { name: "キック", key: null, currentValue: 25 },
+      ],
+    }, "character-specialty");
+
+    expect(data.skills[0]).toMatchObject({ name: "芸術", key: "art", category: "knowledge", specialty: "絵画", isCustom: false });
+    expect(data.skills[1]).toMatchObject({ name: "キック", key: "kick", category: "combat", isCustom: false });
+  });
+
   it("preserves nonnumeric ammunition text in memo and treats blank ammunition as empty", () => {
     const data = normalizeLegacyCharacterData({
       weapons: [
