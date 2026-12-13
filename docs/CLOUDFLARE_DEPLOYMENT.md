@@ -45,9 +45,9 @@ npx wrangler d1 migrations list trpgtools --remote
 npx wrangler d1 migrations apply trpgtools --remote
 ```
 
-The repository currently has migrations `0001` through `0005`. Check the migration list and confirm the expected files before approving the apply prompt. D1 records applied migrations and takes a backup when applying them.
+The repository currently has migrations `0001` through `0006`. Check the migration list and confirm the expected files before approving the apply prompt. D1 records applied migrations and takes a backup when applying them.
 
-## 4. Set Worker secrets and deploy
+## 4. Create the R2 image bucket\n\nThe image library requires an R2 bucket named `trpgtools-assets`, matching the `ASSETS` binding in `wrangler.toml`. Create it once before deploying the Worker:\n\n```sh\nnpx wrangler r2 bucket create trpgtools-assets\n```\n\nThis bucket stores player-owned images. The Worker generates object keys; clients never choose R2 paths.\n\n## 5. Set Worker secrets and deploy
 
 Generate two independent random values locally (do not put them in Git):
 
@@ -74,7 +74,7 @@ curl https://YOUR_WORKER_HOST/api/health
 
 Expected response includes `{"ok":true,"data":{"status":"ok"}}`.
 
-## 5. Build and deploy the Pages smoke-test site
+## 6. Build and deploy the Pages smoke-test site
 
 The build script copies only `index.html` and `qa.html` into `dist/`; it does not publish source files, migrations, or repository documentation.
 
@@ -85,7 +85,7 @@ npx wrangler pages deploy dist --project-name=trpgtools --branch main
 
 Open `https://YOUR_ACTUAL_PAGES_HOSTNAME/qa.html` in two separate browsers.
 
-## 6. Two-browser acceptance test
+## 7. Two-browser acceptance test
 
 1. In browser A, enter the Worker API URL and bootstrap secret. Create the initial KP and room.
 2. In browser A, issue a PL invite and copy the generated `/qa.html#invite=...` link.
@@ -101,7 +101,7 @@ Record the result, browser pair, and any console/network errors before treating 
 
 - `/qa.html` is a temporary backend smoke-test harness, not the final TRPG session UI.
 - The root `index.html` remains the legacy prototype and is not yet wired to the new API.
-- The API currently covers bootstrap, invite lifecycle, session identity, socket tickets, and realtime room events. Full character CRUD, asset upload, and the final player-facing UI are later tasks.
+- The API covers bootstrap, invite lifecycle, session identity, socket tickets, realtime room events, and the player-scoped image library. Full character CRUD and the final player-facing UI remain later tasks.\n- Image uploads accept PNG, JPEG, WebP and GIF up to 10 MiB after processing. PNG files over that size are passed through OxiPNG; incoming request files are capped at 25 MiB. Image metadata is in D1 and binary objects are in R2.
 - A green typecheck/test CI run is not a substitute for the D1-backed integration test and the two-browser live test.
 
 ## Official references
