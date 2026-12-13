@@ -11,7 +11,7 @@ interface BoardRow {
  id:string; room_id:string; library_character_id:string; name:string; snapshot_json:string;
  portrait_asset_id:string|null; display_name_override:string|null; secret_presentation:"name-and-portrait"|"anonymous";
  library_visibility:"everyone"|"creator"; creator_player_id:string; library_revision:number;
- board_revision:number; created_at:string; updated_at:string;
+ board_revision:number; created_at:string; updated_at:string; is_removed:number;
 }
 interface VariableRow { id:string; room_id:string; name:string; expression:string; updated_by_player_id:string; updated_at:string; }
 interface LogRow {
@@ -145,7 +145,7 @@ export class RoomHub {
    case "log:append":{
     const clientLog=input.log;
     if(clientLog.boardCharacterId){
-     const character=await db.prepare("SELECT creator_player_id,library_visibility FROM board_characters WHERE id=? AND room_id=?")
+     const character=await db.prepare("SELECT creator_player_id,library_visibility FROM board_characters WHERE id=? AND room_id=? AND is_removed=0")
       .bind(clientLog.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string}>();
      if(!character)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
      if(character.library_visibility==="creator"&&character.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
@@ -191,7 +191,7 @@ export class RoomHub {
      boardRevision:Number(existing?.board_revision??0)+1,createdAt:existing?.created_at??timestamp,updatedAt:timestamp
     };
     await db.batch([
-     db.prepare("INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(room_id,library_character_id) DO UPDATE SET name=excluded.name,snapshot_json=excluded.snapshot_json,portrait_asset_id=excluded.portrait_asset_id,display_name_override=excluded.display_name_override,secret_presentation=excluded.secret_presentation,library_visibility=excluded.library_visibility,creator_player_id=excluded.creator_player_id,library_revision=excluded.library_revision,board_revision=excluded.board_revision,updated_at=excluded.updated_at")
+     db.prepare("INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,is_removed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0) ON CONFLICT(room_id,library_character_id) DO UPDATE SET name=excluded.name,snapshot_json=excluded.snapshot_json,portrait_asset_id=excluded.portrait_asset_id,display_name_override=excluded.display_name_override,secret_presentation=excluded.secret_presentation,library_visibility=excluded.library_visibility,creator_player_id=excluded.creator_player_id,library_revision=excluded.library_revision,board_revision=excluded.board_revision,updated_at=excluded.updated_at,is_removed=0")
       .bind(character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,character.libraryVisibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt),
      db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
     ]);
@@ -203,7 +203,7 @@ export class RoomHub {
     if(!row)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
     if(row.library_visibility==="creator"&&row.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
     await db.batch([
-     db.prepare("DELETE FROM board_characters WHERE id=? AND room_id=?").bind(input.boardCharacterId,roomId),
+     db.prepare("UPDATE board_characters SET is_removed=1,updated_at=? WHERE id=? AND room_id=? AND is_removed=0").bind(timestamp,input.boardCharacterId,roomId),
      db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
     ]);
     return {kind:"board-character:remove",boardCharacterId:input.boardCharacterId,actorPlayerId:identity.playerId};
@@ -257,7 +257,7 @@ export class RoomHub {
   const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,logRows,recent]=await Promise.all([
-   this.env.DB.prepare("SELECT * FROM board_characters WHERE room_id=? ORDER BY created_at,id").bind(roomId).all<BoardRow>(),
+   this.env.DB.prepare("SELECT * FROM board_characters WHERE room_id=? AND is_removed=0 ORDER BY created_at,id").bind(roomId).all<BoardRow>(),
    this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY name").bind(roomId).all<VariableRow>(),
    this.env.DB.prepare("SELECT * FROM (SELECT * FROM logs WHERE room_id=? ORDER BY sequence DESC LIMIT 5000) ORDER BY sequence ASC").bind(roomId).all<LogRow>(),
    this.state.storage.get<string[]>("recentCommandIds")
