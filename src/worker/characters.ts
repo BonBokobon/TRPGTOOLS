@@ -1,96 +1,258 @@
-import type { LibraryCharacter, LibraryCharacterData } from "../shared/models";
+import type {
+  AbilityKey, AbilityScores, CharacterFieldKey, CharacterStatus, CoC6Derived, LibraryCharacter,
+  LibraryCharacterData, OccupationPointsFormula, Skill, SkillCategory
+} from "../shared/models";
 import { authenticate, type Env } from "./auth";
 
-const ok = <T>(data: T, status = 200) => Response.json({ ok: true, data }, { status });
-const fail = (status: number, code: string, message: string) =>
-  Response.json({ ok: false, error: { code, message } }, { status });
-
-interface CharacterRow {
-  id: string; owner_player_id: string; creator_player_id: string; name: string;
-  status: LibraryCharacter["status"]; tags_json: string; visibility: LibraryCharacter["visibility"];
-  data_json: string; is_draft: number; revision: number; created_at: string;
-  updated_at: string; last_used_at: string | null;
+type Row = {
+  id:string; owner_player_id:string; creator_player_id:string; name:string; status:CharacterStatus;
+  tags_json:string; visibility:"everyone"|"creator"; data_json:string; is_draft:number;
+  revision:number; created_at:string; updated_at:string; last_used_at:string|null;
+};
+const columns = "id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at,last_used_at";
+const ok = <T>(data:T,status=200,meta?:unknown) => Response.json({ok:true,data,...(meta?{meta}:{})},{status});
+const fail = (status:number,code:string,message:string,fields?:unknown) =>
+  Response.json({ok:false,error:{code,message,...(fields?{fields}:{})}},{status});
+const now=()=>new Date().toISOString();
+const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
+const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
+const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const abilityKeys:AbilityKey[]=["str","con","pow","dex","app","siz","int","edu"];
+const fieldKeys:CharacterFieldKey[]=["furigana","occupation","age","gender","height","weight","origin","hairColor","eyeColor","skinColor","birthday","personality","abilities","derived","skills","inventory","weapons","assets","income","cash","realEstate","appearance","familyAndFriends","backstory","spells","mythosKnowledge","mythosItems","scars","insanityRecords","memo"];
+const alwaysVisible:CharacterFieldKey[]=["occupation","abilities","derived","skills"];
+const defaults=():LibraryCharacterData=>{
+ const abilities={} as AbilityScores;
+ for(const key of abilityKeys)abilities[key]={base:null,increase:0,temporaryChanges:[]};
+ const number=()=>({automatic:null,manualOverride:null});
+ const resource=()=>({current:null,max:number()});
+ const derived:CoC6Derived={hp:resource(),mp:resource(),san:resource(),idea:number(),luck:number(),knowledge:number(),damageBonus:{automatic:"",manualOverride:null}};
+ return {
+  furigana:"",occupation:"",age:null,gender:"",height:"",weight:"",origin:"",hairColor:"",eyeColor:"",skinColor:"",birthday:null,personality:"",
+  abilities,derived,skills:[],occupationPointsFormula:{type:"edu20"},inventory:[],weapons:[],
+  assets:"",income:"",cash:"",realEstate:[],appearance:"",familyAndFriends:"",backstory:"",spells:"",mythosKnowledge:"",
+  mythosItems:[],scars:[],insanityRecords:[],freeFields:[],displaySettings:{hiddenFields:[],hiddenFreeFieldIds:[]},memo:"",portraitAssetId:null
+ };
+};
+function numeric(v:unknown,min=0,max=100000):v is number{return typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;}
+function currentValue(s:Skill):number{return s.baseValue+s.occupationPoints+s.interestPoints+s.growthPoints+s.otherPoints;}
+function damageBonus(total:number):string{
+ if(total<2)throw new Error("DB_RANGE");
+ if(total<=12)return "-1D6";if(total<=16)return "-1D4";if(total<=24)return "0";
+ if(total<=32)return "+1D4";if(total<=40)return "+1D6";if(total<=56)return "+2D6";
+ if(total<=72)return "+3D6";if(total<=88)return "+4D6";
+ return `+${5+Math.floor((total-89)/16)}D6`;
 }
-function toLibraryCharacter(row: CharacterRow): LibraryCharacter {
-  return {
-    id: row.id, ownerPlayerId: row.owner_player_id, creatorPlayerId: row.creator_player_id,
-    name: row.name, status: row.status, tags: JSON.parse(row.tags_json) as string[],
-    visibility: row.visibility, data: JSON.parse(row.data_json) as LibraryCharacterData,
-    isDraft: row.is_draft === 1, revision: row.revision, createdAt: row.created_at,
-    updatedAt: row.updated_at, lastUsedAt: row.last_used_at,
-  };
+function effective(v:LibraryCharacterData["abilities"][AbilityKey]):number|null{
+ return v.base===null?null:v.base+v.increase+v.temporaryChanges.reduce((n,x)=>n+x.amount,0);
 }
-const CHARACTER_COLUMNS = `id, owner_player_id, creator_player_id, name, status,
-  tags_json, visibility, data_json, is_draft, revision, created_at, updated_at, last_used_at`;
-
-/** Character-library reads plus the narrow portrait update used by task 0-5. */
-export async function handleCharacters(request: Request, env: Env): Promise<Response | null> {
-  const path = new URL(request.url).pathname;
-  const collection = path === "/api/characters";
-  const item = path.match(/^\/api\/characters\/([^/]+)$/);
-  if (!collection && !item) return null;
-  if (collection && request.method !== "GET") return null;
-  if (item && request.method !== "GET" && request.method !== "PATCH") return null;
-
-  const auth = await authenticate(request, env);
-  if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
-
-  if (collection) {
-    const rows = await env.DB.prepare(
-      `SELECT ${CHARACTER_COLUMNS} FROM library_characters
-       WHERE visibility='everyone' OR creator_player_id=?
-       ORDER BY updated_at DESC, id ASC`
-    ).bind(auth.player.id).all<CharacterRow>();
-    return ok((rows.results ?? []).map(toLibraryCharacter));
+function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):void{
+ const a=data.abilities, e=(k:AbilityKey)=>effective(a[k]);
+ const str=e("str"),con=e("con"),pow=e("pow"),dex=e("dex"),siz=e("siz"),int=e("int"),edu=e("edu");
+ const mythos=data.skills.find(s=>s.key==="cthulhuMythos");
+ const maxHp=con===null||siz===null?null:Math.ceil((con+siz)/2);
+ const maxMp=pow;
+ const maxSan=pow===null?null:Math.max(0,99-(mythos?currentValue(mythos):0));
+ const setMax=(key:"hp"|"mp"|"san",value:number|null,initial:number|null)=>{
+  const r=data.derived[key];r.max.automatic=value;
+  const was=previous?.derived[key].current??null;
+  if(r.current===null&&value!==null&&was===null)r.current=initial;
+ };
+ setMax("hp",maxHp,maxHp);
+ setMax("mp",maxMp,maxMp);
+ setMax("san",maxSan,pow===null?null:Math.min(pow*5,maxSan??pow*5));
+ data.derived.idea.automatic=int===null?null:int*5;
+ data.derived.luck.automatic=pow===null?null:pow*5;
+ data.derived.knowledge.automatic=edu===null?null:Math.min(edu*5,99);
+ data.derived.damageBonus.automatic=str===null||siz===null?"":damageBonus(str+siz);
+}
+function normalizeLegacy(raw:unknown):LibraryCharacterData{
+ const d=defaults();if(!isObject(raw))return d;
+ const legacy=raw as Record<string,any>;
+ for(const key of Object.keys(d) as (keyof LibraryCharacterData)[]){
+  if(own(legacy,key))(d as any)[key]=legacy[key];
+ }
+ for(const key of abilityKeys){
+  const v=legacy.abilities?.[key];
+  if(typeof v==="number"||v===null)d.abilities[key]={base:v,increase:0,temporaryChanges:[]};
+  else if(isObject(v))d.abilities[key]={base:typeof v.base==="number"?v.base:null,increase:numeric(v.increase)?v.increase:0,temporaryChanges:Array.isArray(v.temporaryChanges)?v.temporaryChanges:[]};
+ }
+ const oldDerived=legacy.derived??{};
+ for(const key of ["hp","mp","san"] as const){
+  const v=oldDerived[key];
+  if(isObject(v)){if(!isObject(v.max))v.max={automatic:typeof v.max==="number"?v.max:null,manualOverride:null};}
+  else d.derived[key]={current:null,max:{automatic:null,manualOverride:null}};
+ }
+ for(const key of ["idea","luck","knowledge"] as const){
+  const v=oldDerived[key];if(typeof v==="number"||v===null)d.derived[key]={automatic:v,manualOverride:null};
+  else if(!isObject(v))d.derived[key]={automatic:null,manualOverride:null};
+ }
+ if(typeof oldDerived.damageBonus==="string")d.derived.damageBonus={automatic:oldDerived.damageBonus,manualOverride:null};
+ else if(!isObject(oldDerived.damageBonus))d.derived.damageBonus={automatic:"",manualOverride:null};
+ d.skills=(Array.isArray(legacy.skills)?legacy.skills:[]).map((s:any)=>({
+  id:typeof s.id==="string"?s.id:crypto.randomUUID(),key:typeof s.key==="string"?s.key:null,name:String(s.name??""),
+  category:(["combat","exploration","action","social","knowledge"].includes(s.category)?s.category:"knowledge") as SkillCategory,
+  specialty:typeof s.specialty==="string"?s.specialty:null,baseValue:numeric(s.baseValue)?s.baseValue:0,
+  occupationPoints:numeric(s.occupationPoints)?s.occupationPoints:0,interestPoints:numeric(s.interestPoints)?s.interestPoints:0,
+  growthPoints:numeric(s.growthPoints)?s.growthPoints:0,otherPoints:numeric(s.otherPoints)?s.otherPoints:Math.max(0,(Number(s.currentValue)||0)-(Number(s.baseValue)||0)-(Number(s.occupationPoints)||0)-(Number(s.interestPoints)||0)-(Number(s.growthPoints)||0)),
+  growthChecked:!!s.growthChecked,isCustom:!!s.isCustom
+ }));
+ const arr=(v:unknown)=>Array.isArray(v)?v:[];
+ d.inventory=arr(legacy.inventory).map((x:any)=>({...x,id:x.id??crypto.randomUUID(),quantity:numeric(x.quantity)?x.quantity:0,memo:x.memo??""}));
+ d.weapons=arr(legacy.weapons).map((x:any)=>({...x,id:x.id??crypto.randomUUID(),attacksPerRound:x.attacksPerRound??"",durability:x.durability??{current:null,max:null},ammunition:isObject(x.ammunition)?x.ammunition:{current:numeric(Number(x.ammunition))?Number(x.ammunition):null,max:null},memo:x.memo??""}));
+ d.realEstate=arr(d.realEstate);d.mythosItems=arr(d.mythosItems);d.freeFields=arr(d.freeFields);
+ d.scars=typeof legacy.scars==="string"?(legacy.scars?[{id:crypto.randomUUID(),description:legacy.scars,createdAt:null,memo:""}]:[]):arr(d.scars);
+ d.insanityRecords=typeof legacy.insanityRecords==="string"?(legacy.insanityRecords?[{id:crypto.randomUUID(),type:"",description:legacy.insanityRecords,startedAt:null,endedAt:null,memo:""}]:[]):arr(d.insanityRecords);
+ d.displaySettings=isObject(legacy.displaySettings)?{hiddenFields:arr(legacy.displaySettings.hiddenFields) as CharacterFieldKey[],hiddenFreeFieldIds:arr(legacy.displaySettings.hiddenFreeFieldIds) as string[]}:{hiddenFields:[],hiddenFreeFieldIds:[]};
+ d.occupationPointsFormula=isObject(legacy.occupationPointsFormula)?legacy.occupationPointsFormula as OccupationPointsFormula:{type:"edu20"};
+ recompute(d);
+ return d;
+}
+function fromRow(r:Row):LibraryCharacter{
+ return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),visibility:r.visibility,data:normalizeLegacy(JSON.parse(r.data_json)),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
+}
+const allowedTop=new Set(["name","status","tags","visibility","isDraft","data"]);
+const forbidden=new Set(["id","ownerPlayerId","creatorPlayerId","revision","createdAt","updatedAt","lastUsedAt","automatic"]);
+function deepMerge(target:any,patch:any):any{
+ if(Array.isArray(patch))return patch;
+ if(!isObject(patch))return patch;
+ const out=isObject(target)?{...target}:{};
+ for(const [k,v] of Object.entries(patch))out[k]=Array.isArray(v)?v:isObject(v)?deepMerge(out[k],v):v;
+ return out;
+}
+function validateIds(data:LibraryCharacterData):{code:string;path:string;itemId?:string}|null{
+ const arrays:[string,any[]][]=[
+  ["skills",data.skills],["inventory",data.inventory],["weapons",data.weapons],["realEstate",data.realEstate],
+  ["mythosItems",data.mythosItems],["scars",data.scars],["insanityRecords",data.insanityRecords],["freeFields",data.freeFields],
+  ...abilityKeys.map(k=>[`abilities.${k}.temporaryChanges`,data.abilities[k].temporaryChanges] as [string,any[]])
+ ];
+ const ids=new Set<string>();
+ for(const [path,items] of arrays){
+  if(!Array.isArray(items))return {code:"INVALID_ARRAY",path};
+  for(const item of items){
+   if(!isObject(item)||typeof item.id!=="string"||!idPattern.test(item.id))return {code:"INVALID_ITEM_ID",path};
+   if(ids.has(item.id))return {code:"DUPLICATE_ITEM_ID",path,itemId:item.id};
+   ids.add(item.id);
   }
-
-  const characterId = decodeURIComponent(item![1]);
-  if (request.method === "GET") {
-    const row = await env.DB.prepare(
-      `SELECT ${CHARACTER_COLUMNS} FROM library_characters
-       WHERE id=? AND (visibility='everyone' OR creator_player_id=?)`
-    ).bind(characterId, auth.player.id).first<CharacterRow>();
-    return row ? ok(toLibraryCharacter(row)) : fail(404, "CHARACTER_NOT_FOUND", "Character not found.");
+ }
+ const keys=new Set<string>();
+ for(const s of data.skills){if(s.key){if(keys.has(s.key))return {code:"DUPLICATE_SKILL_KEY",path:"skills",itemId:s.id};keys.add(s.key);}}
+ if(alwaysVisible.some(k=>data.displaySettings.hiddenFields.includes(k)))return {code:"ALWAYS_VISIBLE_FIELD",path:"displaySettings.hiddenFields"};
+ return null;
+}
+function validateData(data:LibraryCharacterData):string|null{
+ if(!isObject(data)||!isObject(data.abilities)||!isObject(data.derived))return "data";
+ for(const key of abilityKeys){const v=data.abilities[key];if(!isObject(v)||(v.base!==null&&!numeric(v.base,0,999))||!numeric(v.increase,0,999)||!Array.isArray(v.temporaryChanges))return `abilities.${key}`;}
+ const strings=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"];
+ for(const key of strings)if(typeof (data as any)[key]!=="string")return key;
+ if(data.age!==null&&!numeric(data.age,0,200))return "age";
+ if(data.birthday!==null&&typeof data.birthday!=="string")return "birthday";
+ if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";
+ return null;
+}
+async function publishCharacterChange(env:Env,roomIds:string[],event:Record<string,unknown>):Promise<void>{
+ // Durable Objects are notified only after D1 commits. A missed notification is repaired by room snapshot resync.
+ await Promise.all(roomIds.map(async roomId=>{
+  try{await env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId)).fetch("https://internal/character-change",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify(event)});}catch(error){console.error("[characters] notification deferred to reconnect sync",{roomId,error});}
+ }));
+}
+export async function handleCharacters(request:Request,env:Env):Promise<Response|null>{
+ const url=new URL(request.url),path=url.pathname,collection=path==="/api/characters";
+ const item=path.match(/^\/api\/characters\/([^/]+)$/);
+ if(!collection&&!item)return null;
+ if(collection&&request.method!=="GET"&&request.method!=="POST")return null;
+ if(item&&!["GET","PATCH","DELETE"].includes(request.method))return null;
+ const auth=await authenticate(request,env);
+ if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+ if(auth.claims.role==="spectator"&&request.method!=="GET")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
+ if(collection){
+  if(request.method==="GET"){
+   const rows=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE visibility='everyone' OR creator_player_id=? ORDER BY updated_at DESC,id ASC`).bind(auth.player.id).all<Row>();
+   const data=(rows.results??[]).map(fromRow);return ok(data);
   }
-
-  const body = await request.json().catch(() => null) as { portraitAssetId?: unknown } | null;
-  if (!body || !Object.prototype.hasOwnProperty.call(body, "portraitAssetId") ||
-      !(body.portraitAssetId === null ||
-        (typeof body.portraitAssetId === "string" && body.portraitAssetId.length > 0 && body.portraitAssetId.length <= 100))) {
-    return fail(400, "INVALID_INPUT", "portraitAssetId must be an asset ID or null.");
-  }
-
-  const existing = await env.DB.prepare(
-    "SELECT id, visibility, creator_player_id FROM library_characters WHERE id=?"
-  ).bind(characterId).first<{ id: string; visibility: "everyone" | "creator"; creator_player_id: string }>();
-  if (!existing || (existing.visibility === "creator" && existing.creator_player_id !== auth.player.id)) {
-    return fail(404, "CHARACTER_NOT_FOUND", "Character not found.");
-  }
-
-  const assetId = body.portraitAssetId;
-  if (assetId !== null) {
-    const asset = await env.DB.prepare(
-      "SELECT id FROM player_assets WHERE id=? AND owner_player_id=?"
-    ).bind(assetId, auth.player.id).first<{ id: string }>();
-    if (!asset) return fail(404, "ASSET_NOT_FOUND", "Image not found in your image library.");
-  }
-
-  const updatedAt = new Date().toISOString();
-  try {
-    const updated = await env.DB.prepare(
-      `UPDATE library_characters
-       SET data_json=json_set(data_json, '$.portraitAssetId', ?), revision=revision+1, updated_at=?
-       WHERE id=? AND (visibility='everyone' OR creator_player_id=?)
-         AND (? IS NULL OR EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?))
-       RETURNING ${CHARACTER_COLUMNS}`
-    ).bind(assetId, updatedAt, characterId, auth.player.id, assetId, assetId, auth.player.id)
-      .first<CharacterRow>();
-    if (!updated) return fail(409, "CHARACTER_UPDATE_CONFLICT", "Character or image changed. Reload and try again.");
-    return ok(toLibraryCharacter(updated));
-  } catch (error) {
-    if (error instanceof Error && /PORTRAIT_ASSET_NOT_FOUND/.test(error.message)) {
-      return fail(409, "ASSET_NOT_FOUND", "Image is no longer available in your library.");
-    }
-    throw error;
-  }
+  const body=await request.json().catch(()=>null);
+  if(!isObject(body)||typeof body.name!=="string"||!body.name.trim()||body.name.length>120)return fail(422,"VALIDATION_ERROR","name must be a non-empty string of at most 120 characters.");
+  const timestamp=now(),id=crypto.randomUUID(),data=defaults();
+  if(body.data!==undefined){if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");const candidate=deepMerge(data,body.data);const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);Object.assign(data,candidate);}
+  recompute(data);
+  const status=body.status??"alive",tags=body.tags??[],visibility=body.visibility??"everyone",isDraft=body.isDraft??true;
+  if(!["alive","dead","retired","missing"].includes(status as string)||!Array.isArray(tags)||!tags.every(t=>typeof t==="string")||!["everyone","creator"].includes(visibility as string)||typeof isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","Character metadata is invalid.");
+  const dup=validateIds(data);if(dup)return fail(422,dup.code,"Character contains duplicate or invalid item IDs.",[{path:dup.path,code:dup.code,message:"Invalid or duplicate item ID.",...(dup.itemId?{itemId:dup.itemId}:{})}]);
+  if(data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(data.portraitAssetId,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
+  await env.DB.prepare(`INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)`)
+   .bind(id,auth.player.id,auth.player.id,body.name.trim(),status,JSON.stringify(tags),visibility,JSON.stringify(data),isDraft?1:0,timestamp,timestamp).run();
+  const row=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(id).first<Row>();
+  return row?ok(fromRow(row),201):fail(500,"INTERNAL_ERROR","Character could not be loaded after creation.");
+ }
+ let characterId:string;
+ try{characterId=decodeURIComponent(item![1]);}catch{return fail(400,"INVALID_INPUT","Character ID encoding is invalid.");}
+ if(!idPattern.test(characterId))return fail(400,"INVALID_INPUT","Character ID is invalid.");
+ const existing=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
+ if(!existing)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+ const visible=existing.visibility==="everyone"||existing.creator_player_id===auth.player.id;
+ if(request.method==="GET")return visible?ok(fromRow(existing)):fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+ if(request.method==="DELETE"){
+  if(existing.owner_player_id!==auth.player.id&&existing.creator_player_id!==auth.player.id)return fail(403,"FORBIDDEN","Only the owner or creator can delete this character.");
+  const boards=await env.DB.prepare("SELECT id,room_id FROM board_characters WHERE library_character_id=?").bind(characterId).all<{id:string;room_id:string}>();
+  const rooms=[...new Set((boards.results??[]).map(x=>x.room_id))];
+  const timestamp=now();
+  const stmts=[
+   env.DB.prepare("UPDATE logs SET board_character_id=NULL WHERE board_character_id IN (SELECT id FROM board_characters WHERE library_character_id=?)").bind(characterId),
+   env.DB.prepare("DELETE FROM history WHERE entity_type='libraryCharacter' AND entity_id=?").bind(characterId),
+   env.DB.prepare("DELETE FROM board_characters WHERE library_character_id=?").bind(characterId),
+   env.DB.prepare("DELETE FROM library_characters WHERE id=?").bind(characterId)
+  ];
+  for(const roomId of rooms)stmts.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId) as any);
+  await env.DB.batch(stmts);
+  const revisions:Record<string,number>={};
+  for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
+  await publishCharacterChange(env,rooms,{type:"character.deleted",characterId,roomRevisions:revisions});
+  return ok({id:characterId,deleted:true,affectedRoomRevisions:revisions});
+ }
+ if(!visible)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+ const body=await request.json().catch(()=>null);
+ if(!isObject(body)||!Number.isSafeInteger(body.revision)||Number(body.revision)<0||!isObject(body.patch)||Object.keys(body.patch).length===0)return fail(400,"INVALID_INPUT","revision and a non-empty patch object are required.");
+ for(const key of Object.keys(body.patch)){if(forbidden.has(key))return fail(400,"UNKNOWN_FIELD",`Field ${key} is server-managed.`);if(!allowedTop.has(key))return fail(400,"UNKNOWN_FIELD",`Unknown field: ${key}.`);}
+ if(body.patch.data!==undefined&&!isObject(body.patch.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
+ if(isObject(body.patch.data)){
+  const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||forbidden.has(k))return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
+  const forbiddenPath=scan(body.patch.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
+ }
+ if(body.patch.visibility!==undefined&&!["everyone","creator"].includes(body.patch.visibility))return fail(422,"VALIDATION_ERROR","visibility is invalid.");
+ const before=fromRow(existing);
+ if(Number(body.revision)!==existing.revision)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+ const next={...before,...body.patch,data:body.patch.data?deepMerge(before.data,body.patch.data):before.data} as LibraryCharacter;
+ if(body.patch.name!==undefined&&(typeof body.patch.name!=="string"||!body.patch.name.trim()||body.patch.name.length>120))return fail(422,"VALIDATION_ERROR","name is invalid.");
+ if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
+ if(body.patch.tags!==undefined&&(!Array.isArray(body.patch.tags)||!body.patch.tags.every((x:unknown)=>typeof x==="string")))return fail(422,"VALIDATION_ERROR","tags must be strings.");
+ if(body.patch.isDraft!==undefined&&typeof body.patch.isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","isDraft must be boolean.");
+ const dataError=validateData(next.data);if(dataError)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:dataError,code:"INVALID_VALUE",message:"Invalid field."}]);
+ const idsError=validateIds(next.data);if(idsError)return fail(422,idsError.code,"Character contains duplicate or invalid item IDs.",[{path:idsError.path,code:idsError.code,message:"Invalid or duplicate item ID.",...(idsError.itemId?{itemId:idsError.itemId}:{})}]);
+ recompute(next.data,before.data);
+ const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
+ if(portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
+ const nextVisibility=next.visibility;
+ const timestamp=now();
+ const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
+ if(same)return ok(before);
+ const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
+  !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,auth.player.id).first());
+ const roomRows=await env.DB.prepare("SELECT id,room_id FROM board_characters WHERE library_character_id=?").bind(characterId).all<{id:string;room_id:string}>();
+ const rooms=[...new Set((roomRows.results??[]).map(x=>x.room_id))];
+ const update=await env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?) RETURNING ${columns}`)
+  .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,characterId,Number(body.revision),auth.player.id).first<Row>();
+ if(!update)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+ const statements:any[]=[];
+ if(nextVisibility!==before.visibility){
+  statements.push(env.DB.prepare("UPDATE board_characters SET library_visibility=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=?").bind(nextVisibility,timestamp,characterId));
+  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId));
+ }
+ if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=?").bind(next.data.portraitAssetId,timestamp,characterId));
+ if(statements.length)await env.DB.batch(statements);
+ const revisions:Record<string,number>={};
+ if(nextVisibility!==before.visibility||portraitChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
+ await publishCharacterChange(env,rooms,{type:nextVisibility!==before.visibility?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
+ if(!update)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+ const meta=nextVisibility==="creator"?{visibilityUpdate:{visibility:"creator",...(foreignPortrait?{warning:"FOREIGN_ASSET_WILL_BE_HIDDEN"}:{})}}:undefined;
+ if(nextVisibility==="creator"&&auth.player.id!==existing.creator_player_id)return ok({id:characterId,visibility:"creator"},200,meta);
+ return ok(fromRow(update),200,meta);
 }
