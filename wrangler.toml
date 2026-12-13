@@ -3,12 +3,12 @@ main = "src/worker/index.ts"
 compatibility_date = "2026-12-13"
 
 [vars]
-APP_ORIGIN = "https://YOUR_PAGES_DOMAIN"
+APP_ORIGIN = "https://trpgtools-a5j.pages.dev"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "trpgtools"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "98112023-db7d-4ee7-bc14-4e1c32a03b07"
 migrations_dir = "migrations"
 
 [[durable_objects.bindings]]
