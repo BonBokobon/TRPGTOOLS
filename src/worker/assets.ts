@@ -143,7 +143,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     const parsedRequest = new Request(request.url, {
       method: "POST",
       headers: request.headers,
-      body,
+      body: body as BodyInit,
     });
     const form = await parsedRequest.formData().catch(() => null);
     const file = form?.get("image");
