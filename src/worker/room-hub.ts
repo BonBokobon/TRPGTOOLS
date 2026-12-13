@@ -33,7 +33,7 @@ export class RoomHub {
   this.roomId=roomId;
   const pair=new WebSocketPair(),client=pair[0],server=pair[1];
   this.state.acceptWebSocket(server);
-  server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
+  server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role:role as RoomRole,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
   const room=await this.getRoom();
   server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,playerId,role as RoomRole)}));
   await this.broadcastPresence();
