@@ -21,6 +21,11 @@ interface LogRow {
  visible_to_player_ids_json:string; payload_json:string; created_at:string; speaker_display_name:string; is_anonymous:number;
 }
 const ATTACHMENT_VERSION=2;
+function uniqueRoomTimestamp():string{
+ const ms=new Date().toISOString().slice(0,23);
+ const suffix=String(Number.parseInt(crypto.randomUUID().replace(/-/g,"").slice(0,8),16)%1_000_000_000).padStart(9,"0");
+ return `${ms}${suffix}Z`;
+}
 
 export function portraitAssetIdFromData(data: unknown): string | null {
  if(!data || typeof data !== "object") return null;
@@ -172,7 +177,7 @@ export class RoomHub {
  }
 
  private async persistEvent(input:NonNullable<ReturnType<typeof parseCommand>>["event"],identity:SocketIdentity,room:StoredRoomState):Promise<RoomEvent|null>{
-  const db=this.env.DB,roomId=identity.roomId,timestamp=new Date().toISOString();
+  const db=this.env.DB,roomId=identity.roomId,timestamp=uniqueRoomTimestamp();
   switch(input.kind){
    case "log:append":{
     const clientLog=input.log;
@@ -269,13 +274,13 @@ export class RoomHub {
        AND guard.library_visibility=? AND guard.creator_player_id=? AND guard.is_removed=?
        AND guard.portrait_asset_id IS ?
        AND EXISTS(SELECT 1 FROM library_characters WHERE id=? AND revision=? AND visibility=? AND creator_player_id=?)
-       ON CONFLICT(room_id,library_character_id) DO UPDATE SET
+       ON CONFLICT DO UPDATE SET
        name=excluded.name,snapshot_json=excluded.snapshot_json,portrait_asset_id=excluded.portrait_asset_id,
        display_name_override=excluded.display_name_override,secret_presentation=excluded.secret_presentation,
        library_visibility=excluded.library_visibility,creator_player_id=excluded.creator_player_id,
        library_revision=excluded.library_revision,board_revision=excluded.board_revision,
        updated_at=excluded.updated_at,is_removed=0
-       WHERE board_characters.board_revision=? AND board_characters.library_revision=?
+       WHERE board_characters.id=? AND board_characters.board_revision=? AND board_characters.library_revision=?
        AND board_characters.secret_presentation=? AND board_characters.library_visibility=?
        AND board_characters.creator_player_id=? AND board_characters.is_removed=?
        AND board_characters.portrait_asset_id IS ?
@@ -285,7 +290,7 @@ export class RoomHub {
        existing.id,roomId,library.id,Number(existing.board_revision),Number(existing.library_revision),existing.secret_presentation,
        existing.library_visibility,existing.creator_player_id,Number(existing.is_removed),existing.portrait_asset_id,
        library.id,Number(library.revision),library.visibility,library.creator_player_id,
-       Number(existing.board_revision),Number(existing.library_revision),existing.secret_presentation,existing.library_visibility,
+       existing.id,Number(existing.board_revision),Number(existing.library_revision),existing.secret_presentation,existing.library_visibility,
        existing.creator_player_id,Number(existing.is_removed),existing.portrait_asset_id,
        library.id,Number(library.revision),library.visibility,library.creator_player_id
       ];
@@ -293,7 +298,7 @@ export class RoomHub {
       // A new board row is inserted only while the Library row still has the revision and visibility read above.
       upsertSql=insertSql+" "+insertValues+` FROM library_characters AS guard
        WHERE guard.id=? AND guard.revision=? AND guard.visibility=? AND guard.creator_player_id=?
-       ON CONFLICT(room_id,library_character_id) DO NOTHING`;
+       ON CONFLICT DO NOTHING`;
       bindings=[...values,library.id,Number(library.revision),library.visibility,library.creator_player_id];
      }
      const expectedBoardRevision=character.boardRevision;
