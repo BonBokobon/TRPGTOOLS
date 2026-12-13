@@ -15,7 +15,7 @@ const encoder = new TextEncoder();
 const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const fromB64url = (value: string) => Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0));
 const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "content-type":"application/json; charset=utf-8" } });
-const fail = (status:number, code:string, message:string) => json({ok:false,error:{code,message}}).then(r=>new Response(r.body,{status,headers:r.headers}));
+const fail = (status:number, code:string, message:string) => new Response(JSON.stringify({ok:false,error:{code,message}}), {status,headers:{"content-type":"application/json; charset=utf-8"}});
 const ok = <T>(data:T,status=200) => new Response(JSON.stringify({ok:true,data}),{status,headers:{"content-type":"application/json; charset=utf-8"}});
 const id = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
