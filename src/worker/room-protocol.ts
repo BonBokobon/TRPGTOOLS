@@ -2,7 +2,7 @@ import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
 
 export type ClientRoomEvent =
  | { kind:"log:append"; log:Omit<Log,"playerId"> & {playerId?:never} }
- | { kind:"board-character:upsert"; character:BoardCharacter }
+ | { kind:"board-character:upsert"; character:Pick<BoardCharacter,"id"|"roomId"|"libraryCharacterId"|"secretPresentation"|"displayNameOverride"> }
  | { kind:"board-character:remove"; boardCharacterId:string }
  | { kind:"room:patch"; patch:Record<string,unknown> }
  | { kind:"room-variable:upsert"; variable:Pick<RoomVariable,"id"|"name"|"expression"> }
@@ -44,14 +44,12 @@ function validLog(v:unknown):v is Omit<Log,"playerId"> & {playerId?:never}{
   Array.isArray(v.visibleToPlayerIds)&&v.visibleToPlayerIds.length<=50&&v.visibleToPlayerIds.every(x=>shortString(x,100))&&
   isRecord(v.payload)&&safeValue(v.payload)&&shortString(v.createdAt,40);
 }
-function validBoardCharacter(v:unknown):v is BoardCharacter{
- if(!isRecord(v)||!shortString(v.id,100)||!shortString(v.roomId,100)||!shortString(v.libraryCharacterId,100)||!shortString(v.name,200))return false;
- if(!isRecord(v.snapshot)||!isRecord(v.snapshot.derived)||!Array.isArray(v.snapshot.skills)||!Array.isArray(v.snapshot.inventory))return false;
- return ["everyone","creator"].includes(String(v.libraryVisibility))&&
-  ["name-and-portrait","anonymous"].includes(String(v.secretPresentation))&&
-  shortString(v.creatorPlayerId,100)&&
-  Number.isSafeInteger(v.libraryRevision)&&Number.isSafeInteger(v.boardRevision)&&safeValue(v.snapshot);
+function validBoardCharacter(v:unknown):v is Pick<BoardCharacter,"id"|"roomId"|"libraryCharacterId"|"secretPresentation"|"displayNameOverride">{
+ if(!isRecord(v)||!shortString(v.id,100)||!shortString(v.roomId,100)||!shortString(v.libraryCharacterId,100))return false;
+ return ["name-and-portrait","anonymous"].includes(String(v.secretPresentation))&&
+  (v.displayNameOverride===null||shortString(v.displayNameOverride,200));
 }
+
 export function parseCommand(raw:string):ClientCommand|null{
  if(new TextEncoder().encode(raw).byteLength>MAX_MESSAGE_BYTES)return null;
  try{
