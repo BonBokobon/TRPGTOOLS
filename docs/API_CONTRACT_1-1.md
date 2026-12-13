@@ -248,24 +248,28 @@ interface BoardCharacterSnapshot {
 }
 ```
 
-盤面投入APIのpayloadと成功dataは以下とする。
+既存WebSocketイベント `board-character:upsert` のpayload拡張と、既存 `room:event` に含める結果は以下とする。
 
 ```ts
-interface CreateBoardCharacterRequest {
+interface BoardCharacterUpsertPayload {
+  id: string;
+  roomId: string;
+  displayNameOverride?: string | null;
   libraryCharacterId: string;
   revision: number;
   secretPresentation?: "name-and-portrait" | "anonymous";
 }
-interface CreateBoardCharacterResponse {
+interface BoardCharacterUpsertResult {
   boardCharacterId: string;
   libraryCharacterId: string;
   snapshot: BoardCharacterSnapshot;
   secretPresentation: "name-and-portrait" | "anonymous";
-  revision: number;
+  libraryRevision: number;
+  boardRevision: number;
 }
 ```
 
-libraryCharacterIdとrevisionは必須。secretPresentation省略時はname-and-portrait。BoardCharacter ID、creatorPlayerId、roomId、snapshot、revisionはサーバーが確定する。作成者以外のupsertでsnapshotやsecretPresentationを更新できない。作成者以外が `anonymous` を指定した場合はサーバーが拒否し、既存値も変更しない。
+`id`、`roomId`、`displayNameOverride` は既存項目として維持する。`libraryCharacterId` とLibrary側 `revision` は必須。secretPresentation省略時はname-and-portrait。BoardCharacter ID、creatorPlayerId、snapshot、boardRevisionはサーバーが確定する。作成者以外のupsertでsnapshotやsecretPresentationを更新できない。作成者以外が `anonymous` を指定した場合はサーバーが拒否し、既存値も変更しない。
 
 BoardCharacterは既存WebSocketイベント `board-character:upsert` を通じてLibraryCharacterを投入した時点でsnapshotを生成・保存する。既存payloadの `id`、`roomId`、`displayNameOverride` を維持し、`libraryCharacterId` とLibrary側 `revision`、任意の `secretPresentation` を追加する。成功時は既存の `room:event` で結果を返し、CreateBoardCharacterResponse相当の情報を含める。snapshotは投入時点の値を保持し、Libraryの後続更新で無条件に上書きしない。盤面カードの初期表示は名前と立ち絵。投入時にcreatorは初期表示を `name-and-portrait` または `anonymous` から選べる。既定値は `name-and-portrait`。
 
@@ -296,7 +300,7 @@ BoardCharacterは独立したrevisionを持つ。snapshot作成時は初期revis
 
 ### 4.5 発言者名の履歴保存
 
-ログテーブルに `speaker_display_name` と `is_anonymous` 列を追加する。投稿時点で匿名状態をサーバー側で確定する。isAnonymous=trueならspeakerDisplayNameは必ず「？？？」、falseなら投稿時点の表示名を保存する。後日の名前変更・削除・匿名設定変更で過去ログを再計算しない。既存ログは匿名状態を復元できる場合はそれに従い、匿名または復元不能ならisAnonymous=true / speakerDisplayName=「？？？」とする。
+ログテーブルに `speaker_display_name` と `is_anonymous` 列を追加する。投稿時点で匿名状態をサーバー側で確定する。isAnonymous=trueならspeakerDisplayNameは必ず「？？？」、falseなら投稿時点の盤面表示名を保存する。盤面キャラクターがある場合は空でない `displayNameOverride` を優先し、未設定なら盤面キャラクター名を使う。盤面キャラクターがない場合は認証済みプレイヤーの表示名を使う。creator-onlyキャラクターの名前を閲覧できない受信者向けログでは「？？？」とし、秘匿名を保存・配信しない。後日の名前変更・削除・匿名設定変更で過去ログを再計算しない。既存ログは匿名状態を復元できる場合はそれに従い、匿名または復元不能ならisAnonymous=true / speakerDisplayName=「？？？」とする。
 
 ## 5. API契約
 
@@ -348,7 +352,7 @@ interface PatchCharacterRequest {
 - id、ownerPlayerId、creatorPlayerId、revision、createdAt、updatedAt、lastUsedAtはサーバー管理で更新不可。
 - portraitAssetIdは `patch.data.portraitAssetId`。値が現在値から変わる場合に限り、アセットの存在・所有権を検証する。同値PATCHでは再度の所有権検証を行わない。
 - 一時変更・技能等の配列ID重複、skill.key重複、常時表示項目の非表示指定は422。
-- spectatorは403。creator-onlyキャラクターを閲覧・編集できるのはcreatorのみ。owner≠creatorの場合、ownerはcreator-onlyへの切替と削除のみ可能。
+- spectatorは403。creator-onlyキャラクターを閲覧・編集できるのはcreatorのみ。creator以外が切り替えた場合も直後から閲覧・編集不可となる。削除できるのはownerまたはcreatorのみ。
 - revision不一致は409 `CHARACTER_REVISION_CONFLICT`。
 - 同値PATCHは保存値・revision・updatedAt・通知を変更せず、現在のLibraryCharacterを返す。
 - 値が変化した場合のみ1トランザクションで保存しrevisionを1増加、updatedAtを更新する。
@@ -461,7 +465,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 | 欠落配列 | 空配列 |
 | 旧 `ammunition`（文字列） | 旧武器レコードに属する場合、数値として解釈できる値は `weapons[].ammunition.current` へ移し、maxはnull。数値化できない値は原文を武器memoへ保持する。旧キャラクター直下の文字列の場合は、該当武器を特定できないため、移行時に独立した旧データ保持欄へ原文を残し、破棄しない |
 | 旧Skillでkey/category/specialty/isCustom/otherPointsが欠落 | 既知の標準技能名から固定keyとcategoryを付与し、専門技能はspecialtyへ移す。標準技能以外はkey=null、categoryは既存分類またはknowledge、specialty=null、isCustom=trueとする。旧「クトゥルフ神話」はkey=`cthulhuMythos` とする。otherPointsは既存currentValueと他の内訳の差分を格納する |
-| `occupationPointsFormula` 欠落 | `{ type: "edu20" }` を設定する（EDU×20）。
+| `occupationPointsFormula` 欠落 | `{ type: "edu20" }` を設定する（EDU×20）。 |
 | 欠落文字列 | 空文字 |
 | 欠落nullable項目 | null |
 
@@ -528,7 +532,6 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - 画像参照解除はbodylessで閲覧できないcreator-onlyキャラクターだけを対象とし、応答にID・件数・revisionを含まないこと
 - spectator以外のcreator-only切替、creator以外の切替者本人の閲覧遮断、最小応答、切替者全員への他人所有画像警告とmeta.visibilityUpdate
 - 画像参照解除はbodylessで閲覧できないcreator-onlyキャラクターだけを対象とし、応答にID・件数・revisionを含まないこと
-- owner≠creatorのcreator-only切替後、owner本人も内容を閲覧できず、応答は最小形であること
 - 画像参照解除でLibrary/Board両方のportraitAssetIdが解除され、画像本体が残ること
 - `Cache-Control: private, no-store`
 - 発言者名列の追加と既存ログ移行
