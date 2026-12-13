@@ -121,8 +121,8 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     const auth = await authorised(request, env);
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
     const row = await env.DB.prepare(
-      "SELECT object_key, content_type, size_bytes FROM player_assets WHERE id=? AND owner_player_id=?"
-    ).bind(contentMatch[1], auth.player.id).first<{ object_key: string; content_type: AssetType; size_bytes: number }>();
+      "SELECT object_key, filename, content_type, size_bytes FROM player_assets WHERE id=? AND owner_player_id=?"
+    ).bind(contentMatch[1], auth.player.id).first<{ object_key: string; filename: string; content_type: AssetType; size_bytes: number }>();
     if (!row) return fail(404, "ASSET_NOT_FOUND", "Image not found.");
     const object = await env.ASSETS.get(row.object_key);
     if (!object) return fail(404, "ASSET_NOT_FOUND", "Image data is missing.");
