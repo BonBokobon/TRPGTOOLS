@@ -151,7 +151,7 @@ export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player
  }
  return true;
 }
-export function presentEvent(event:RoomEvent,playerId:string):unknown{
+export function presentEvent(event:RoomEvent,playerId:string,syncEnvelope?:{eventId:string;roomId:string;roomRevision:number}):unknown{
  if(event.kind==="log:append"&&event.log.isAnonymous){
   const {playerId:_playerId,boardCharacterId:_boardCharacterId,...safeLog}=event.log;
   return {kind:event.kind,log:{...safeLog,payload:sanitizePrivatePayload(safeLog.payload)}};
@@ -161,7 +161,10 @@ export function presentEvent(event:RoomEvent,playerId:string):unknown{
   if(character!==event.character)return event.character.secretPresentation==="anonymous"?{kind:event.kind,character}:{kind:event.kind,actorPlayerId:event.actorPlayerId,character};
  }
  if(event.kind==="board-character:remove"){
-  if(event.secretPresentation==="anonymous"&&event.creatorPlayerId!==playerId)return {kind:"room.sync-required"};
+  if(event.secretPresentation==="anonymous"&&event.creatorPlayerId!==playerId)return {
+    kind:"room.sync-required",eventId:syncEnvelope?.eventId??event.boardCharacterId,
+    type:"room.sync-required",roomId:syncEnvelope?.roomId??"",roomRevision:syncEnvelope?.roomRevision??0
+   };
   return {kind:event.kind,boardCharacterId:event.boardCharacterId,actorPlayerId:event.actorPlayerId};
  }
  return event;
