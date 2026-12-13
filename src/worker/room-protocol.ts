@@ -67,7 +67,7 @@ export function parseCommand(raw:string):ClientCommand|null{
    case "room-variable:remove": if(!shortString(e.variableId,100))return null;break;
    default:return null;
   }
-  return v as ClientCommand;
+  return v as unknown as ClientCommand;
  }catch{return null;}
 }
 export function initialRoomState(roomId:string):StoredRoomState{
