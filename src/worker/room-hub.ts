@@ -33,7 +33,7 @@ function parseJson<T>(value:string|null|undefined,fallback:T):T {
 function boardFromRow(row:BoardRow):BoardCharacter {
  return {
   id:row.id,roomId:row.room_id,libraryCharacterId:row.library_character_id,name:row.name,
-  snapshot:parseJson(row.snapshot_json,{derived:{} as BoardCharacter["snapshot"]["derived"],skills:[],inventory:[],status:"alive"} as BoardCharacter["snapshot"]),
+  snapshot:parseJson(row.snapshot_json,{derived:{} as BoardCharacter["snapshot"]["derived"],skills:[],inventory:[],status:"alive"} as unknown as BoardCharacter["snapshot"]),
   portraitAssetId:row.portrait_asset_id,displayNameOverride:row.display_name_override,
   secretPresentation:row.secret_presentation,libraryVisibility:row.library_visibility,
   creatorPlayerId:row.creator_player_id,libraryRevision:Number(row.library_revision),
