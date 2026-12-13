@@ -36,6 +36,7 @@ describe("room protocol",()=>{
   expect(parseCommand(command({...log,roomId:"other-room"}))).toBeNull();
   expect(parseCommand(command({...log,sequence:999}))).toBeNull();
   expect(parseCommand(command({...log,createdAt:"2000-01-01T00:00:00.000Z"}))).toBeNull();
+  expect(parseCommand(command({...log,payload:{nested:{actorPlayerId:"spoof"}}}))).toBeNull();
  });
  it("overwrites client-controlled log room, sequence and timestamp with server values",()=>{
   const client=baseLog({roomId:"attacker-room",sequence:999,createdAt:"2000-01-01T00:00:00.000Z"});
@@ -90,6 +91,19 @@ describe("room protocol",()=>{
   expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toEqual(anonymous);
   expect(presentEvent(event,"other")).toEqual({kind:"board-character:upsert",character:hidden});
   expect(presentEvent(event,"creator-1")).toEqual(event);
+ });
+ it("redacts legacy anonymous log payload identifiers for every recipient",()=>{
+  const anonymousLog=baseLog({isAnonymous:true,playerId:"secret-player",boardCharacterId:"secret-board",payload:{text:"message",nested:{libraryCharacterId:"secret-library",safe:true}}});
+  const state=applyEvent(initialRoomState("room-1"),{kind:"log:append",log:anonymousLog,actorPlayerId:"secret-player"});
+  const presented=snapshotOf(state,"creator-1","kp").logs[0];
+  expect(presented.playerId).toBeNull();
+  expect(presented.boardCharacterId).toBeNull();
+  expect(presented.payload).toEqual({text:"message",nested:{safe:true}});
+ });
+ it("does not identify an anonymous board character in remove events to non-creators",()=>{
+  const event={kind:"board-character:remove" as const,boardCharacterId:"bc-secret",actorPlayerId:"actor-secret",secretPresentation:"anonymous" as const,creatorPlayerId:"creator-1"};
+  expect(presentEvent(event,"player-2")).toEqual({kind:"room.sync-required"});
+  expect(presentEvent(event,"creator-1")).toEqual({kind:"board-character:remove",boardCharacterId:"bc-secret",actorPlayerId:"actor-secret"});
  });
  it("shows a public name-and-portrait character to everyone",()=>{
   const shown=character({libraryVisibility:"everyone",secretPresentation:"name-and-portrait"});
