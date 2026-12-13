@@ -135,6 +135,37 @@ describe("image picker against the real Worker", () => {
     expect(refreshed.state).toMatchObject({ assetId: first.id, revision: 2, failed: false });
   });
 
+  it("detaches portrait references from creator-only characters including board tombstones", async () => {
+    const asset = await setup().api.upload(png("private.png"));
+    const plInvite = await invite("PL");
+    const pl = await consumeInvite(BASE, plInvite.token);
+    const libraryId = crypto.randomUUID();
+    const boardId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+    ).bind(libraryId, plInvite.playerId, plInvite.playerId, "秘匿キャラ", "creator", JSON.stringify({ portraitAssetId: asset.id }), at, at).run();
+    await env.DB.prepare(
+      "INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,is_removed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+    ).bind(boardId, roomId, libraryId, "秘匿キャラ", "{}", asset.id, "anonymous", "creator", plInvite.playerId, 1, 1, at, at).run();
+
+    const before = await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{ revision: number }>();
+    const response = await worker.fetch(new Request(BASE + "/api/assets/" + asset.id + "/references", {
+      method: "DELETE", headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, data: { detached: true } });
+
+    const library = await env.DB.prepare("SELECT json_extract(data_json,'$.portraitAssetId') AS portrait FROM library_characters WHERE id=?")
+      .bind(libraryId).first<{ portrait: string | null }>();
+    const board = await env.DB.prepare("SELECT portrait_asset_id,is_removed,board_revision FROM board_characters WHERE id=?")
+      .bind(boardId).first<{ portrait_asset_id: string | null; is_removed: number; board_revision: number }>();
+    const after = await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{ revision: number }>();
+    expect(library?.portrait).toBeNull();
+    expect(board).toEqual({ portrait_asset_id: null, is_removed: 1, board_revision: 2 });
+    expect(after?.revision).toBe((before?.revision ?? 0) + 1);
+  });
+
   it("denies spectator image upload and deletion", async () => {
     const spectatorInvite = await invite("観戦者", "spectator");
     const spectator = await consumeInvite(BASE, spectatorInvite.token);
