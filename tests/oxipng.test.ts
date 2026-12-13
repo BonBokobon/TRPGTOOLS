@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import optimise, { init } from "@jsquash/oxipng/optimise";
@@ -25,7 +26,6 @@ function oversizedCompressiblePng(): Buffer {
   const width = 1700;
   const height = 1600;
   const raw = Buffer.alloc(height * (width * 4 + 1));
-  const { deflateSync } = require("node:zlib") as typeof import("node:zlib");
   const compressed = deflateSync(raw, { level: 0 });
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
