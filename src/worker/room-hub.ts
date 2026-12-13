@@ -3,6 +3,7 @@ import {
  type RoomEvent, type StoredRoomState
 } from "./room-protocol";
 import type { BoardCharacter, Log, RoomRole, RoomVariable } from "../shared/models";
+import { normalizeLegacyCharacterData } from "./characters";
 
 interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; inviteId:string|null; }
 interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; }
@@ -197,8 +198,8 @@ export class RoomHub {
     if(!library)throw new Error("ROOMHUB:CHARACTER_NOT_FOUND");
     const isCreator=library.creator_player_id===identity.playerId;
     if(library.visibility==="creator"&&!isCreator)throw new Error("ROOMHUB:FORBIDDEN");
-    const data=parseJson<any>(library.data_json,null);
-    if(!data?.abilities||!data?.derived||!Array.isArray(data.skills)||!Array.isArray(data.inventory)||!Array.isArray(data.weapons)||!Array.isArray(data.scars)||!Array.isArray(data.insanityRecords))throw new Error("ROOMHUB:INVALID_CHARACTER");
+    const data=normalizeLegacyCharacterData(parseJson<unknown>(library.data_json,null),library.id);
+    if(!data.abilities||!data.derived||!Array.isArray(data.skills)||!Array.isArray(data.inventory)||!Array.isArray(data.weapons)||!Array.isArray(data.scars)||!Array.isArray(data.insanityRecords))throw new Error("ROOMHUB:INVALID_CHARACTER");
     if(Number(input.character.revision)!==Number(library.revision))throw new Error("ROOMHUB:CHARACTER_REVISION_CONFLICT");
     const existing=await db.prepare("SELECT * FROM board_characters WHERE room_id=? AND library_character_id=?")
      .bind(roomId,library.id).first<BoardRow>();
