@@ -236,7 +236,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    env.DB.prepare("DELETE FROM board_characters WHERE library_character_id=?").bind(characterId),
    env.DB.prepare("DELETE FROM library_characters WHERE id=?").bind(characterId)
   ];
-  for(const roomId of rooms)stmts.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(timestamp,roomId,characterId,Number(body.revision)+1) as any);
+  for(const roomId of rooms)stmts.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId));
   await env.DB.batch(stmts);
   const revisions:Record<string,number>={};
   for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
@@ -264,7 +264,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const idsError=validateIds(next.data);if(idsError)return fail(422,idsError.code,"Character contains duplicate or invalid item IDs.",[{path:idsError.path,code:idsError.code,message:"Invalid or duplicate item ID.",...(idsError.itemId?{itemId:idsError.itemId}:{})}]);
  try{recompute(next.data,before.data);}catch(error){if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");throw error;}
  const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
- if(portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
+ if(portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId as string,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
  const nextVisibility=next.visibility;
  const timestamp=now();
  const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
@@ -280,7 +280,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(nextVisibility!==before.visibility){
   statements.push(env.DB.prepare("UPDATE board_characters SET library_visibility=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(nextVisibility,timestamp,characterId,characterId,Number(body.revision)+1));
  }
- if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(next.data.portraitAssetId,timestamp,characterId,characterId,Number(body.revision)+1));
+ if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(next.data.portraitAssetId as string|null,timestamp,characterId,characterId,Number(body.revision)+1));
  if(nextVisibility!==before.visibility||portraitChanged){
   for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(timestamp,roomId,characterId,Number(body.revision)+1));
  }
