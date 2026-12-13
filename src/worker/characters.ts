@@ -381,17 +381,42 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const targets=rows.results??[];
   if(!targets.length)return fail(404,"ASSET_REFERENCE_NOT_FOUND","No removable reference was found.");
   const ids=targets.map(x=>x.id),placeholders=ids.map(()=>"?").join(",");
-  const boardRows=await env.DB.prepare(`SELECT id,room_id,library_character_id FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders}) AND is_removed=0`)
-   .bind(assetId,...ids).all<{id:string;room_id:string;library_character_id:string}>();
+  const boardRows=await env.DB.prepare(`SELECT id,room_id,library_character_id,board_revision FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders})`)
+   .bind(assetId,...ids).all<{id:string;room_id:string;library_character_id:string;board_revision:number}>();
   const boards=boardRows.results??[],rooms=[...new Set(boards.map(x=>x.room_id))],timestamp=now();
-  const statements:any[]=[];
-  for(const target of targets)statements.push(env.DB.prepare("UPDATE library_characters SET data_json=json_set(data_json,'$.portraitAssetId',NULL),revision=revision+1,updated_at=? WHERE id=? AND revision=? AND visibility='creator' AND creator_player_id<>? AND json_extract(data_json,'$.portraitAssetId')=?")
-   .bind(timestamp,target.id,target.revision,auth.player.id,assetId));
-  for(const board of boards)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=NULL,board_revision=board_revision+1,updated_at=? WHERE id=? AND portrait_asset_id=? AND is_removed=0 AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND json_extract(data_json,'$.portraitAssetId') IS NULL)")
-   .bind(timestamp,board.id,assetId,board.library_character_id));
-  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId));
-  await env.DB.batch(statements);
-  const remaining=await env.DB.prepare("SELECT id FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>?")
+  const libraryRevisionMatches=targets.map(()=>"(id=? AND revision=?)").join(" OR ");
+  const boardRevisionMatches=boards.length?boards.map(()=>"(id=? AND board_revision=?)").join(" OR "):"0";
+  const guardSql=`UPDATE player_assets SET filename=CASE WHEN
+   (SELECT COUNT(*) FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>?)=?
+   AND (SELECT COUNT(*) FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>? AND (${libraryRevisionMatches}))=?
+   AND (SELECT COUNT(*) FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders}))=?
+   AND (SELECT COUNT(*) FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders}) AND (${boardRevisionMatches}))=?
+   THEN filename ELSE NULL END WHERE id=? AND owner_player_id=?`;
+  const guardBindings:any[]=[
+   assetId,auth.player.id,targets.length,
+   assetId,auth.player.id,...targets.flatMap(x=>[x.id,x.revision]),targets.length,
+   assetId,...ids,boards.length,
+   assetId,...ids,...boards.flatMap(x=>[x.id,x.board_revision]),boards.length,
+   assetId,auth.player.id
+  ];
+  const statements:any[]=[env.DB.prepare(guardSql).bind(...guardBindings)];
+  for(const target of targets)statements.push(env.DB.prepare(
+   "UPDATE library_characters SET data_json=json_set(data_json,'$.portraitAssetId',NULL),revision=revision+1,updated_at=? WHERE id=? AND revision=? AND visibility='creator' AND creator_player_id<>? AND json_extract(data_json,'$.portraitAssetId')=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?)"
+  ).bind(timestamp,target.id,target.revision,auth.player.id,assetId,assetId,auth.player.id));
+  for(const board of boards)statements.push(env.DB.prepare(
+   "UPDATE board_characters SET portrait_asset_id=NULL,board_revision=board_revision+1,updated_at=? WHERE id=? AND portrait_asset_id=? AND board_revision=? AND library_character_id=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?)"
+  ).bind(timestamp,board.id,assetId,board.board_revision,board.library_character_id,assetId,auth.player.id));
+  for(const roomId of rooms)statements.push(env.DB.prepare(
+   `UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?) AND EXISTS (SELECT 1 FROM board_characters WHERE room_id=? AND library_character_id IN (${placeholders}) AND portrait_asset_id IS NULL AND updated_at=?)`
+  ).bind(timestamp,roomId,assetId,auth.player.id,roomId,...ids,timestamp));
+  try{
+   await env.DB.batch(statements);
+  }catch(error){
+   if(error instanceof Error&&/NOT NULL constraint failed:\s*player_assets\.filename/i.test(error.message))
+    return fail(409,"CHARACTER_REVISION_CONFLICT","A character changed while its image reference was being removed. No references were changed. Retry.");
+   throw error;
+  }
+  const remaining=await env.DB.prepare("SELECT id FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>? LIMIT 1")
    .bind(assetId,auth.player.id).first();
   if(remaining)return fail(409,"CHARACTER_REVISION_CONFLICT","A character changed while its image reference was being removed. Retry.");
   const revisions:Record<string,number>={};
