@@ -5,6 +5,7 @@ import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
 import worker from "../src/worker/index";
 import { RoomHub } from "../src/worker/room-hub";
+import { handleAssets } from "../src/worker/assets";
 
 function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];
@@ -79,9 +80,11 @@ describe("D1-backed authentication integration", () => {
       modules: true,
       script: "export default { fetch() { return new Response('ok'); } };",
       d1Databases: { DB: "trpgtools-integration-test" },
+      r2Buckets: { ASSETS: "trpgtools-assets-integration-test" },
     });
 
     const DB = await miniflare.getD1Database("DB");
+    const ASSETS = await miniflare.getR2Bucket("ASSETS");
     const migrationsDirectory = resolve(process.cwd(), "migrations");
     const migrationFiles = readdirSync(migrationsDirectory)
       .filter((filename) => /^\d+.*\.sql$/.test(filename))
@@ -134,6 +137,7 @@ describe("D1-backed authentication integration", () => {
 
     env = {
       DB,
+      ASSETS,
       APP_ORIGIN: "https://trpgtools.example.test",
       SESSION_SECRET: "integration-session-secret",
       BOOTSTRAP_SECRET: "integration-bootstrap-secret",
