@@ -5,7 +5,7 @@ import {
 import type { BoardCharacter, Log, RoomRole, RoomVariable } from "../shared/models";
 
 interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; }
-interface RoomHubEnv { SESSION_SECRET:string; }
+interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; }
 const ATTACHMENT_VERSION=2;
 
 export class RoomHub {
@@ -73,10 +73,22 @@ export class RoomHub {
    }
    case "board-character:upsert":{
     if(clientEvent.character.roomId!==identity.roomId){socket.send(this.error("ROOM_MISMATCH","Character belongs to another room.",command.commandId));return;}
+    const library=await this.env.DB.prepare("SELECT id,creator_player_id,visibility,name,status,data_json,revision,portrait_asset_id FROM library_characters WHERE id=?").bind(clientEvent.character.libraryCharacterId).first<any>();
+    if(!library){socket.send(this.error("CHARACTER_NOT_FOUND","Library character was not found.",command.commandId));return;}
+    if(library.visibility==="creator"&&library.creator_player_id!==identity.playerId){socket.send(this.error("FORBIDDEN","This character is private to its creator.",command.commandId));return;}
+    let data:any;
+    try{data=JSON.parse(library.data_json);}catch{socket.send(this.error("INVALID_CHARACTER","Stored character data is invalid.",command.commandId));return;}
+    if(!data?.derived||!Array.isArray(data.skills)||!Array.isArray(data.inventory)){socket.send(this.error("INVALID_CHARACTER","Stored character data is incomplete.",command.commandId));return;}
     const previous=room.boardCharacters[clientEvent.character.id] as BoardCharacter|undefined;
-    const character:BoardCharacter={...clientEvent.character,
-     creatorPlayerId:previous?.creatorPlayerId??identity.playerId,
-     libraryVisibility:previous?.libraryVisibility??clientEvent.character.libraryVisibility};
+    const timestamp=new Date().toISOString();
+    const character:BoardCharacter={
+     id:clientEvent.character.id,roomId:identity.roomId,libraryCharacterId:library.id,name:library.name,
+     snapshot:{derived:data.derived,skills:data.skills,inventory:data.inventory,status:library.status},
+     portraitAssetId:library.portrait_asset_id??null,displayNameOverride:clientEvent.character.displayNameOverride,
+     secretPresentation:clientEvent.character.secretPresentation,libraryVisibility:library.visibility,
+     creatorPlayerId:library.creator_player_id,libraryRevision:library.revision,
+     boardRevision:(previous?.boardRevision??0)+1,createdAt:previous?.createdAt??timestamp,updatedAt:timestamp
+    };
     event={kind:"board-character:upsert",character,actorPlayerId:identity.playerId};break;
    }
    case "board-character:remove":event={...clientEvent,actorPlayerId:identity.playerId};break;
