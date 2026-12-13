@@ -166,7 +166,7 @@ describe("image picker against the real Worker", () => {
       .bind(kpId, at, at).run();
     await env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES('room-2',?,'player',?)")
       .bind(pl.playerId, at).run();
-    await env.DB.prepare("INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES('second',?,?,'二人目',?,?)")
+    await env.DB.prepare("INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES('44444444-4444-4444-8444-444444444444',?,?,'二人目',?,?)")
       .bind(pl.playerId, pl.playerId, at, at).run();
 
     const first = setup((await consumeInvite(BASE, pl.token, roomId)).sessionToken);
@@ -177,12 +177,12 @@ describe("image picker against the real Worker", () => {
     const second = setup((await consumeInvite(BASE, pl.token, "room-2")).sessionToken);
     expect((await second.api.session()).roomId).toBe("room-2");
     expect((await second.api.list()).map((item) => item.id)).toEqual([asset.id]);
-    await second.portrait.load("44444444-4444-4444-8444-444444444444);
+    await second.portrait.load("44444444-4444-4444-8444-444444444444");
     expect(await second.portrait.save(asset.id)).toBe(true);
     expect(second.portrait.state.assetId).toBe(asset.id);
     const rows = await env.DB.prepare("SELECT target_id FROM asset_references WHERE asset_id=? ORDER BY target_id")
       .bind(asset.id).all<{ target_id: string }>();
-    expect(rows.results.map((row) => row.target_id)).toEqual([characterId, "44444444-4444-4444-8444-444444444444].sort());
+    expect(rows.results.map((row) => row.target_id)).toEqual([characterId, "44444444-4444-4444-8444-444444444444"].sort());
   });
 
   it("reports an expired or forged session", async () => {
