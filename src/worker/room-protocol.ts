@@ -50,7 +50,7 @@ function validLog(v:unknown):v is ClientLogInput{
   typeof v.content==="string"&&v.content.length<=8000&&
   ["everyone","kp","players"].includes(String(v.visibility))&&
   Array.isArray(v.visibleToPlayerIds)&&v.visibleToPlayerIds.length<=50&&v.visibleToPlayerIds.every(x=>shortString(x,100))&&
-  isRecord(v.payload)&&safeValue(v.payload);
+  isRecord(v.payload)&&safeValue(v.payload)&&!hasPrivateIdentity(v.payload);
 }
 function validBoardCharacter(v:unknown):v is {id:string;roomId:string;libraryCharacterId:string;secretPresentation?:"name-and-portrait"|"anonymous";displayNameOverride:string|null;revision:number}{
  if(!isRecord(v)||!shortString(v.id,100)||!shortString(v.roomId,100)||!shortString(v.libraryCharacterId,100))return false;
