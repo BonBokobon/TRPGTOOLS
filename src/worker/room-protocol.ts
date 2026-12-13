@@ -110,7 +110,8 @@ export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"play
   if(log.visibility==="kp")return role==="kp";
   return log.visibleToPlayerIds.includes(playerId);
  });
- return {roomId:state.roomId,revision:state.revision,scene:state.scene,boardCharacters,variables:state.variables,logs};
+ const presentedLogs=logs.map(log=>log.isAnonymous?({...log,playerId:null,boardCharacterId:null}):log);
+ return {roomId:state.roomId,revision:state.revision,scene:state.scene,boardCharacters,variables:state.variables,logs:presentedLogs};
 }
 export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player"|"spectator"):boolean{
  if(event.kind==="log:append"){
