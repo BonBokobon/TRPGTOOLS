@@ -455,7 +455,7 @@ describe("D1-backed authentication integration", () => {
       body: JSON.stringify({ portraitAssetId: assetId }),
     }), env, context);
     expect(patch.status).toBe(200);
-    expect(await patch.json()).toMatchObject({ ok: true, data: { id: characterId, portraitAssetId: assetId, revision: 2 } });
+    expect(await patch.json()).toMatchObject({ ok: true, data: { id: characterId, data: { portraitAssetId: assetId }, revision: 2 } });
     expect(await env.DB.prepare("SELECT asset_id FROM asset_references WHERE target_type='library_character' AND target_id=?")
       .bind(characterId).first()).toMatchObject({ asset_id: assetId });
 

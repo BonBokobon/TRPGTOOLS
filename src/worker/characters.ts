@@ -82,12 +82,11 @@ export async function handleCharacters(request: Request, env: Env): Promise<Resp
        SET data_json=json_set(data_json, '$.portraitAssetId', ?), revision=revision+1, updated_at=?
        WHERE id=? AND (visibility='everyone' OR creator_player_id=?)
          AND (? IS NULL OR EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?))
-       RETURNING id, data_json, revision, updated_at`
+       RETURNING ${CHARACTER_COLUMNS}`
     ).bind(assetId, updatedAt, characterId, auth.player.id, assetId, assetId, auth.player.id)
-      .first<{ id: string; data_json: string; revision: number; updated_at: string }>();
+      .first<CharacterRow>();
     if (!updated) return fail(409, "CHARACTER_UPDATE_CONFLICT", "Character or image changed. Reload and try again.");
-    const data = JSON.parse(updated.data_json) as { portraitAssetId?: string | null };
-    return ok({ id: updated.id, portraitAssetId: data.portraitAssetId ?? null, revision: updated.revision, updatedAt: updated.updated_at });
+    return ok(toLibraryCharacter(updated));
   } catch (error) {
     if (error instanceof Error && /PORTRAIT_ASSET_NOT_FOUND/.test(error.message)) {
       return fail(409, "ASSET_NOT_FOUND", "Image is no longer available in your library.");

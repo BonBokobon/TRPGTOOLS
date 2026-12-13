@@ -54,7 +54,7 @@
   - [x] `GET /api/characters`・`GET /api/characters/:id` の読み取りAPI（creator-only秘匿、404 `CHARACTER_NOT_FOUND`）
   - 完了条件: 一度上げた画像を別ルーム・別キャラで再利用できる
   - 完了判定（2026-12-13 決定）: 自動テストとレビューで完了にする。本番での確認は 1-1（キャラ作成）の後に行う
-  - [ ] `PATCH /api/characters/:id` の応答を `LibraryCharacter` にそろえる（2026-12-13 決定。画面側の読み取りも同時に直す）
+  - [x] `PATCH /api/characters/:id` の応答を `LibraryCharacter` にそろえる（2026-12-13 決定。画面側の読み取りも同時に直す）
 - [ ] 0-6 エクスポート保険（担当: GPT）
   - キャラ庫とルームデータの JSON エクスポート/インポート
   - 完了条件: 出力した JSON を空の環境へ読み込んで復元できる

@@ -4,8 +4,6 @@ export interface AssetMeta {
   id: string; filename: string; contentType: string; sizeBytes: number;
   originalSizeBytes: number; optimized: boolean; createdAt: string;
 }
-export interface PortraitUpdate { id: string; portraitAssetId: string | null; revision: number; updatedAt: string }
-
 export class ApiFailure extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
@@ -65,7 +63,7 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     },
     remove: (id: string) => json<unknown>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" }),
     character: (id: string) => json<LibraryCharacter>(characterPath(id)),
-    setPortrait: (id: string, portraitAssetId: string | null) => json<PortraitUpdate>(characterPath(id), {
+    setPortrait: (id: string, portraitAssetId: string | null) => json<LibraryCharacter>(characterPath(id), {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ portraitAssetId }),
     }),
   };

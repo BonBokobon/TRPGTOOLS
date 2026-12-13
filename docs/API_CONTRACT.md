@@ -22,7 +22,7 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 - `LibraryCharacter.revision` is the monotonically increasing revision of the library source and is copied into `BoardCharacter.libraryRevision`.
 - `GET /api/characters` → visible `LibraryCharacter[]`; `GET /api/characters/:id` → visible `LibraryCharacter`.
 - Creator-only characters are omitted from another player's list and return `404 CHARACTER_NOT_FOUND` on individual retrieval.
-- `GET|PATCH|DELETE /api/characters/:id` is the general contract and currently describes a `LibraryCharacter` response. The 0-5 portrait-only PATCH implementation currently returns `{ id, portraitAssetId, revision, updatedAt }`; this response-shape discrepancy remains open for a decision. Its request accepts only `{ portraitAssetId: string | null }`, checks character edit permission and requires a non-null asset ID to belong to the authenticated player. D1 triggers synchronize `asset_references`.
+- `GET|PATCH|DELETE /api/characters/:id` uses the `LibraryCharacter` response contract. The 0-5 portrait-only PATCH accepts only `{ portraitAssetId: string | null }`, checks character edit permission and requires a non-null asset ID to belong to the authenticated player. D1 triggers synchronize `asset_references`.
 - `POST /api/characters` and full character CRUD are part of task 1-1; they are not implemented by the 0-5 portrait endpoint.
 - `POST /api/rooms/:roomId/board-characters` — `{ libraryCharacterId }` → `BoardCharacter`.
 - `POST /api/board-characters/:id/sync-preview` and `/sync` provide category-based manual synchronization.
