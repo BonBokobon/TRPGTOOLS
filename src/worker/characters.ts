@@ -557,8 +557,6 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const revisions:Record<string,number>={};
   if(boardPresentationChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
   if(boardPresentationChanged)await publishCharacterChange(env,rooms,{type:visibilityChanged?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
-  if(!update)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
- const visibilityChanged=nextVisibility!==before.visibility;
  const meta=visibilityChanged&&nextVisibility==="creator"?{visibilityUpdate:{visibility:"creator",...(foreignPortrait?{warning:"FOREIGN_ASSET_WILL_BE_HIDDEN"}:{})}}:undefined;
  if(visibilityChanged&&nextVisibility==="creator"&&auth.player.id!==existing.creator_player_id)return ok({id:characterId,visibility:"creator"},200,meta);
  return ok(fromRow(update),200,meta);
