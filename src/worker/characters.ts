@@ -52,14 +52,19 @@ function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):voi
  const maxHp=con===null||siz===null?null:Math.ceil((con+siz)/2);
  const maxMp=pow;
  const maxSan=pow===null?null:Math.max(0,99-(mythos?currentValue(mythos):0));
- const setMax=(key:"hp"|"mp"|"san",value:number|null,initial:number|null)=>{
-  const r=data.derived[key];r.max.automatic=value;
-  const was=previous?.derived[key].current??null;
-  if(r.current===null&&value!==null&&was===null)r.current=initial;
+ const setMax=(key:"hp"|"mp"|"san",value:number|null)=>{
+  const r=data.derived[key];
+  const previousResource=previous?.derived[key];
+  r.max.automatic=value;
+  const effectiveMax=r.max.manualOverride??value;
+  const firstAvailableMaximum=previous===undefined||previousResource?.max.automatic===null;
+  if(r.current===null&&effectiveMax!==null&&firstAvailableMaximum){
+   r.current=key==="san"&&pow!==null?Math.min(pow*5,effectiveMax):effectiveMax;
+  }
  };
- setMax("hp",maxHp,maxHp);
- setMax("mp",maxMp,maxMp);
- setMax("san",maxSan,pow===null?null:Math.min(pow*5,maxSan??pow*5));
+ setMax("hp",maxHp);
+ setMax("mp",maxMp);
+ setMax("san",maxSan);
  data.derived.idea.automatic=int===null?null:int*5;
  data.derived.luck.automatic=pow===null?null:pow*5;
  data.derived.knowledge.automatic=edu===null?null:Math.min(edu*5,99);
@@ -305,10 +310,22 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    const data=(rows.results??[]).map(fromRow);return ok(data);
   }
   const body=await request.json().catch(()=>null);
-  if(!isObject(body)||typeof body.name!=="string"||!body.name.trim()||body.name.length>120)return fail(422,"VALIDATION_ERROR","name must be a non-empty string of at most 120 characters.");
+  if(!isObject(body))return fail(400,"INVALID_INPUT","A JSON object is required.");
+  const allowedPostKeys=["name","data","status","tags","visibility","isDraft"];
+  const unknownPostKey=Object.keys(body).find(key=>!allowedPostKeys.includes(key));
+  if(unknownPostKey)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknownPostKey}.`);
+  if(typeof body.name!=="string"||!body.name.trim()||body.name.length>120)return fail(422,"VALIDATION_ERROR","name must be a non-empty string of at most 120 characters.");
   const timestamp=now(),id=crypto.randomUUID(),data=defaults();
-  if(body.data!==undefined){if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");const unknown=unknownDataField(deepMerge(data,body.data));if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);const candidate=deepMerge(data,body.data);const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);Object.assign(data,candidate);}
-  recompute(data);
+  if(body.data!==undefined){
+   if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
+   const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
+   const forbiddenPath=scan(body.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
+   const candidate=deepMerge(data,body.data);
+   const unknown=unknownDataField(candidate);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
+   const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);
+   Object.assign(data,candidate);
+  }
+  try{recompute(data);}catch(error){if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");throw error;}
   const status=body.status??"alive",tags=body.tags??[],visibility=body.visibility??"everyone",isDraft=body.isDraft??true;
   if(!["alive","dead","retired","missing"].includes(status as string)||!Array.isArray(tags)||!tags.every(t=>typeof t==="string")||!["everyone","creator"].includes(visibility as string)||typeof isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","Character metadata is invalid.");
   const dup=validateIds(data);if(dup)return fail(422,dup.code,"Character contains duplicate or invalid item IDs.",[{path:dup.path,code:dup.code,message:"Invalid or duplicate item ID.",...(dup.itemId?{itemId:dup.itemId}:{})}]);
