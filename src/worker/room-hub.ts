@@ -170,9 +170,10 @@ export class RoomHub {
   const nextRecent=[...recent,command.commandId].slice(-500);
   await this.state.storage.put("recentCommandIds",nextRecent);
   next.recentCommandIds=nextRecent;
+  const eventId=crypto.randomUUID();
   for(const peer of this.state.getWebSockets()){
    const recipient=this.identity(peer);if(!recipient||!eventVisibleTo(event,recipient.playerId,recipient.role))continue;
-   try{peer.send(JSON.stringify({type:"room:event",revision:next.revision,commandId:command.commandId,event:presentEvent(event,recipient.playerId)}));}catch{}
+   try{peer.send(JSON.stringify({type:"room:event",revision:next.revision,commandId:command.commandId,event:presentEvent(event,recipient.playerId,{eventId,roomId:next.roomId,roomRevision:next.revision})}));}catch{}
   }
  }
 
