@@ -87,7 +87,7 @@ describe("RoomHub character protocol against D1",()=>{
       }},
     });
 
-    await hub.webSocketMessage(creatorSocket,upsert("anonymous-upsert",0));
+    await hub.webSocketMessage(creatorSocket as unknown as WebSocket,upsert("anonymous-upsert",0));
     expect(creatorSocket.messages).toHaveLength(1);
     expect(outsiderSocket.messages).toHaveLength(1);
     const creatorEvent=creatorSocket.messages[0].event;
@@ -102,7 +102,7 @@ describe("RoomHub character protocol against D1",()=>{
 
     creatorSocket.messages.length=0;
     outsiderSocket.messages.length=0;
-    await hub.webSocketMessage(creatorSocket,upsert("anonymous-upsert-same",1));
+    await hub.webSocketMessage(creatorSocket as unknown as WebSocket,upsert("anonymous-upsert-same",1));
     const afterSame=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();
     expect(afterSame?.revision).toBe(1);
     expect(creatorSocket.messages).toEqual([{type:"room:ack",commandId:"anonymous-upsert-same",revision:1}]);
@@ -110,7 +110,7 @@ describe("RoomHub character protocol against D1",()=>{
 
     creatorSocket.messages.length=0;
     outsiderSocket.messages.length=0;
-    await hub.webSocketMessage(creatorSocket,JSON.stringify({
+    await hub.webSocketMessage(creatorSocket as unknown as WebSocket,JSON.stringify({
       type:"room:command",commandId:"anonymous-remove",expectedRevision:1,
       event:{kind:"board-character:remove",boardCharacterId:boardId},
     }));
