@@ -45,7 +45,7 @@
 - エラー応答は `{ ok: false, error: ApiError }` とする。
 - PATCHの通常応答dataは従来どおりLibraryCharacter。creator-only切替では、切替者がcreator本人ならLibraryCharacterを返し、それ以外は秘匿のため `data: { id, visibility }` の最小形を返す。いずれの場合も `meta.visibilityUpdate` に切替結果と必要な警告情報を載せる。
 - 既存APIのレスポンスenvelopeを外す一括変更は行わない。
-- パスIDの構文不正・不正なURLエンコードは400、形式が正しく存在しないIDは404。例外を500として返さない。
+- パスIDの構文不正・不正なURLエンコードは400、形式が正しく存在しないIDは404。キャラクターAPIに限らず `/api/assets/:assetId/content`、`DELETE /api/assets/:assetId`、参照解除APIにも適用する。例外を500として返さない。
 
 ## 3. キャラクターデータ型
 
@@ -73,6 +73,8 @@ type AbilityScores = Record<AbilityKey, AbilityValue>;
 
 有効能力値は `base + increase + sum(temporaryChanges.amount)`。baseがnullの場合は未入力であり、派生値計算は未算出（null）とする。temporaryChangesは能力値ごとの配列で対象能力値を暗黙に決定する。期限・自動失効は設けず、項目は後から編集・削除できる。一時変更はLibraryへ持ち帰り、恒久増加分へ統合しない。
 
+数値フィールドはJSON numberとして有限であり、絶対値は `Number.MAX_SAFE_INTEGER` 以下とする。能力値base/increase、派生値current/max/manualOverride、技能ポイント各項目、所持品quantity、武器のdurability/ammunition各値、手動職業ポイントは0以上とする。`temporaryChanges[].amount` のみ負数を許容し、範囲は `-Number.MAX_SAFE_INTEGER` 以上 `Number.MAX_SAFE_INTEGER` 以下とする。999等のゲーム上の上限は設けない。計算結果が有限値の範囲を超える入力は422とする。
+
 ### 3.2 派生値
 
 ```ts
@@ -99,7 +101,7 @@ interface CoC6Derived {
 }
 ```
 
-`automatic` はサーバー専用フィールドであり、PATCH入力で指定・上書きできない。サーバーは能力値・技能の変更時に再計算する。表示・ゲーム上の有効値はmanualOverrideがnullでなければmanualOverride、それ以外はautomaticとする。手動修正中もautomaticは常に最新値へ更新する。
+`automatic` はサーバー専用フィールドであり、PATCH入力で指定・上書きできない。サーバーは能力値・技能の変更時に再計算する。表示・ゲーム上の有効値はmanualOverrideがnullでなければmanualOverride、それ以外はautomaticとする。手動修正中もautomaticは常に最新値へ更新する。数値制約は3.1に従い、能力値から算出される派生値に999等の上限を設けない。
 
 計算式（入力値は有効能力値）：
 
@@ -229,7 +231,7 @@ interface LibraryCharacter {
 
 ### 3.7 ID生成・配列規則
 
-配列要素IDはクライアントが生成する。サーバーはID形式を検証し、同一リクエスト内および置換対象の保存済み配列内で重複があれば422 `DUPLICATE_ITEM_ID` とする。サーバー生成IDとクライアント生成IDを混在させない。技能keyの重複も別途検証する。サーバー管理ID（LibraryCharacter.id等）はサーバーが生成する。
+配列要素ID、`portraitAssetId`、`displaySettings.hiddenFreeFieldIds`、アセットID、およびLibraryCharacter等のサーバー管理IDは、ハイフン付きUUID形式（`8-4-4-4-12`、version nibbleは1〜8、variant nibbleは8/9/a/b）とする。配列要素IDはクライアントが生成し、その他のサーバー管理IDはサーバーが生成する。サーバーはID形式を検証し、同一リクエスト内および置換対象の保存済み配列内で重複があれば422 `DUPLICATE_ITEM_ID` とする。サーバー生成IDとクライアント生成IDを混在させない。技能keyの重複も別途検証する。`/api/characters/:id`、`/api/assets/:assetId/content`、`DELETE /api/assets/:assetId`、`DELETE /api/assets/:assetId/references` のパスIDにも同じUUID形式を適用する。
 
 ## 4. 盤面snapshotと同期
 
@@ -548,6 +550,11 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - 発言者名列の追加と既存ログ移行
 - 削除時の履歴削除とログ保持
 - 不正URLエンコードIDが500にならないこと
+- `POST /api/characters` のnameは空白のみを不可とし、1〜120文字。ageは0〜200。境界値と境界超過を検証すること
+- 数値フィールドは3.1の有限値・`Number.MAX_SAFE_INTEGER` 範囲に従い、999を超える能力値・派生値が作成後の無関係なPATCHでも422にならず保持されること
+- 配列要素ID、portraitAssetId、hiddenFreeFieldIds、アセットIDのUUID形式を検証し、不正形式は契約どおり400または422とすること
+- `GET /api/assets/:assetId/content` と `DELETE /api/assets/:assetId` の不正ID形式・不正URLエンコードが400 `INVALID_INPUT` になること
+- weaponの `durability` / `ammunition` 内部に未知フィールドがあるPOST/PATCHを400 `UNKNOWN_FIELD` として拒否すること
 
 ## 11. タスク境界・実装時対応
 

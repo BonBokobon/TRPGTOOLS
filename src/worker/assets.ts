@@ -3,6 +3,7 @@ import { authenticate, type Env } from "./auth";
 const MAX_BYTES = 10_000_000;
 const MAX_MULTIPART_BYTES = MAX_BYTES + 1024 * 1024;
 const PLAYER_QUOTA_BYTES = 1_000_000_000;
+const ASSET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_LONG_EDGE = 8192;
 const MAX_TOTAL_PIXELS = 40_000_000;
 
@@ -12,6 +13,13 @@ type Dimensions = { width: number; height: number };
 const json = <T>(data: T, status = 200) => Response.json({ ok: true, data }, { status });
 const fail = (status: number, code: string, message: string) =>
   Response.json({ ok: false, error: { code, message } }, { status });
+
+function decodeAssetId(raw: string): string | null {
+  let decoded: string;
+  try { decoded = decodeURIComponent(raw); }
+  catch { return null; }
+  return ASSET_ID_PATTERN.test(decoded) ? decoded : null;
+}
 
 function detectType(bytes: Uint8Array): AssetType | null {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e &&
@@ -199,6 +207,8 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
   if (contentMatch && method === "GET") {
     const auth = await authenticate(request, env);
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
+    const assetId = decodeAssetId(contentMatch[1]);
+    if (!assetId) return fail(400, "INVALID_INPUT", "Asset ID is invalid.");
     const row = await env.DB.prepare(
       `SELECT pa.object_key, pa.filename, pa.content_type, pa.size_bytes
        FROM player_assets pa
@@ -221,7 +231,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
              AND (lc.visibility='everyone' OR lc.creator_player_id=?)
          )
        )`
-    ).bind(contentMatch[1], auth.player.id, auth.claims.roomId, auth.player.id, auth.player.id, auth.player.id)
+    ).bind(assetId, auth.player.id, auth.claims.roomId, auth.player.id, auth.player.id, auth.player.id)
       .first<{ object_key: string; filename: string; content_type: AssetType; size_bytes: number }>();
     if (!row) return fail(404, "ASSET_NOT_FOUND", "Image not found.");
     const object = await env.ASSETS.get(row.object_key);
@@ -240,7 +250,8 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     const auth = await authenticate(request, env);
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
     if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
-    const assetId = assetMatch[1];
+    const assetId = decodeAssetId(assetMatch[1]);
+    if (!assetId) return fail(400, "INVALID_INPUT", "Asset ID is invalid.");
     const row = await env.DB.prepare(
       "SELECT object_key FROM player_assets WHERE id=? AND owner_player_id=?"
     ).bind(assetId, auth.player.id).first<{ object_key: string }>();

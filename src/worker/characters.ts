@@ -37,7 +37,7 @@ const defaults=():LibraryCharacterData=>{
   mythosItems:[],scars:[],insanityRecords:[],freeFields:[],displaySettings:{hiddenFields:[],hiddenFreeFieldIds:[]},memo:"",portraitAssetId:null
  };
 };
-function numeric(v:unknown,min=0,max=100000):v is number{return typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;}
+function numeric(v:unknown,min=0,max=Number.MAX_SAFE_INTEGER):v is number{return typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;}
 function currentValue(s:Skill):number{return s.baseValue+s.occupationPoints+s.interestPoints+s.growthPoints+s.otherPoints;}
 function damageBonus(total:number):string{
  if(total<2)throw new Error("DB_RANGE");
@@ -127,9 +127,9 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   if(typeof value==="number"||value===null)d.abilities[key]={base:nullableNum(value),increase:0,temporaryChanges:[]};
   else if(isObject(value)){
    d.abilities[key]={
-    base:nullableNum(value.base),increase:numeric(value.increase,0,999)?value.increase:0,
+    base:nullableNum(value.base),increase:numeric(value.increase,0)?value.increase:0,
     temporaryChanges:list(value.temporaryChanges).filter(isObject).map((item:any,index:number)=>({
-     id:itemId(item,`ability-${key}-temporary`,index),label:text(item.label),amount:numeric(item.amount,-999,999)?item.amount:0
+     id:itemId(item,`ability-${key}-temporary`,index),label:text(item.label),amount:numeric(item.amount,-Number.MAX_SAFE_INTEGER)?item.amount:0
     }))
    };
   }
@@ -148,7 +148,7 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
 
  const stringFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"] as const;
  for(const key of stringFields)(d as any)[key]=text(legacy[key]);
- d.age=legacy.age===null?null:nullableNum(legacy.age);
+ d.age=legacy.age===null?null:(numeric(legacy.age,0,200)?legacy.age:null);
  d.birthday=legacy.birthday===null?null:nullableText(legacy.birthday);
  d.portraitAssetId=legacy.portraitAssetId===null?null:typeof legacy.portraitAssetId==="string"&&idPattern.test(legacy.portraitAssetId)?legacy.portraitAssetId:null;
 
@@ -273,20 +273,26 @@ function unknownDataField(data:unknown):string|null{
  }
  const arrayShapes:Record<string,string[]>={skills:["id","key","name","category","specialty","baseValue","occupationPoints","interestPoints","growthPoints","otherPoints","growthChecked","isCustom"],inventory:["id","name","quantity","memo"],weapons:["id","name","skill","damage","range","attacksPerRound","durability","ammunition","malfunctionNumber","memo"],realEstate:["id","name","value","memo"],mythosItems:["id","name","type","memo"],scars:["id","description","createdAt","memo"],insanityRecords:["id","type","description","startedAt","endedAt","memo"],freeFields:["id","label","value"]};
  for(const [key,allowed] of Object.entries(arrayShapes))if(Array.isArray(data[key]))for(let i=0;i<(data[key] as unknown[]).length;i++){bad=check((data[key] as unknown[])[i],allowed,`data.${key}[${i}]`);if(bad)return bad;}
+ if(Array.isArray(data.weapons))for(let i=0;i<data.weapons.length;i++){
+  const weapon=data.weapons[i];
+  if(isObject(weapon))for(const field of ["durability","ammunition"]){
+   bad=check(weapon[field],["current","max"],`data.weapons[${i}].${field}`);if(bad)return bad;
+  }
+ }
  bad=check(data.displaySettings,["hiddenFields","hiddenFreeFieldIds"],"data.displaySettings");if(bad)return bad;
  bad=check(data.occupationPointsFormula,["type","ability","value"],"data.occupationPointsFormula");if(bad)return bad;
  return null;
 }
 function validateData(data:LibraryCharacterData):string|null{
- const nullableNumber=(v:unknown,min=0,max=999)=>v===null||numeric(v,min,max);
+ const nullableNumber=(v:unknown,min=0)=>v===null||numeric(v,min);
  const stringOrNull=(v:unknown)=>v===null||typeof v==="string";
  if(!isObject(data)||!isObject(data.abilities)||!isObject(data.derived))return "data";
  for(const key of abilityKeys){
   const value=data.abilities[key];
-  if(!isObject(value)||(value.base!==null&&!numeric(value.base,0,999))||!numeric(value.increase,0,999)||!Array.isArray(value.temporaryChanges))return `abilities.${key}`;
+  if(!isObject(value)||(value.base!==null&&!numeric(value.base,0))||!numeric(value.increase,0)||!Array.isArray(value.temporaryChanges))return `abilities.${key}`;
   for(let i=0;i<value.temporaryChanges.length;i++){
    const item=value.temporaryChanges[i];
-   if(!isObject(item)||typeof item.label!=="string"||item.label.length>120||!numeric(item.amount,-999,999))return `abilities.${key}.temporaryChanges[${i}]`;
+   if(!isObject(item)||typeof item.label!=="string"||!numeric(item.amount,-Number.MAX_SAFE_INTEGER))return `abilities.${key}.temporaryChanges[${i}]`;
   }
  }
  const textFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"];
@@ -358,7 +364,7 @@ function validateData(data:LibraryCharacterData):string|null{
  }else if(formula.type==="ability10Edu10"){
   if(!abilityKeys.includes(formula.ability as AbilityKey)||formula.ability==="edu"||Object.keys(formula).some(k=>k!=="type"&&k!=="ability"))return "occupationPointsFormula";
  }else if(formula.type==="manual"){
-  if(!numeric(formula.value,0,100000)||Object.keys(formula).some(k=>k!=="type"&&k!=="value"))return "occupationPointsFormula";
+  if(!numeric(formula.value,0)||Object.keys(formula).some(k=>k!=="type"&&k!=="value"))return "occupationPointsFormula";
  }else return "occupationPointsFormula";
  return null;
 }

@@ -171,4 +171,92 @@ describe("Library character contract API",()=>{
   const get=await call(`/api/characters/${id}`);
   expect(get.status).toBe(404);
  });
+ it("enforces documented name and age limits while preserving values above 999",async()=>{
+  const tooLongName=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"N".repeat(121)})});
+  expect(tooLongName.status).toBe(422);
+  const tooOld=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:{age:201}})});
+  expect(tooOld.status).toBe(422);
+
+  const temporaryId=crypto.randomUUID();
+  const created=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({
+    name:"N".repeat(120),
+    data:{
+     age:200,
+     abilities:{
+      str:{base:1000,increase:1000,temporaryChanges:[{id:temporaryId,label:"一時強化",amount:1000}]},
+      con:{base:1000},pow:{base:1000},siz:{base:1000},int:{base:1000},edu:{base:1000}
+     },
+     derived:{hp:{max:{manualOverride:1200}}},
+     occupationPointsFormula:{type:"manual",value:120001}
+    }
+   })
+  });
+  expect(created.status).toBe(201);
+  expect(created.body.data.name).toBe("N".repeat(120));
+  expect(created.body.data.data).toMatchObject({
+   age:200,
+   abilities:{str:{base:1000,increase:1000,temporaryChanges:[{id:temporaryId,amount:1000}]}},
+   derived:{hp:{current:1200,max:{automatic:1000,manualOverride:1200}},mp:{current:1000,max:{automatic:1000}},idea:{automatic:5000},luck:{automatic:5000},knowledge:{automatic:99}},
+   occupationPointsFormula:{type:"manual",value:120001}
+  });
+
+  const updated=await call(`/api/characters/${created.body.data.id}`,{
+   method:"PATCH",headers:{"content-type":"application/json"},
+   body:JSON.stringify({revision:1,patch:{name:"高数値を保持"}})
+  });
+  expect(updated.status).toBe(200);
+  expect(updated.body.data.data).toMatchObject({
+   abilities:{str:{base:1000,increase:1000,temporaryChanges:[{id:temporaryId,amount:1000}]}},
+   derived:{hp:{current:1200,max:{automatic:1000,manualOverride:1200}},idea:{automatic:5000},luck:{automatic:5000}},
+   occupationPointsFormula:{type:"manual",value:120001}
+  });
+ });
+
+ it("rejects non-UUID client-generated array IDs",async()=>{
+  const response=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"探索者",data:{skills:[{
+    id:"skill-id",key:null,name:"自由技能",category:"knowledge",specialty:null,
+    baseValue:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,
+    growthChecked:false,isCustom:true
+   }]}})
+  });
+  expect(response.status).toBe(422);
+  expect(response.body.error.code).toBe("INVALID_ITEM_ID");
+ });
+
+ it("rejects unknown keys inside weapon durability and ammunition pairs on create and patch",async()=>{
+  const weapon={
+   id:crypto.randomUUID(),name:"武器",skill:"拳銃",damage:"1D6",range:"10m",
+   attacksPerRound:"1",durability:{current:5,max:10},ammunition:{current:6,max:12},
+   malfunctionNumber:"100",memo:""
+  };
+  const invalidCreate=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"探索者",data:{weapons:[{
+    ...weapon,durability:{...weapon.durability,unknownDurabilityFlag:true}
+   }]}})
+  });
+  expect(invalidCreate.status).toBe(400);
+  expect(invalidCreate.body.error.code).toBe("UNKNOWN_FIELD");
+
+  const created=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"探索者",data:{weapons:[weapon]}})
+  });
+  expect(created.status).toBe(201);
+  const invalidPatch=await call(`/api/characters/${created.body.data.id}`,{
+   method:"PATCH",headers:{"content-type":"application/json"},
+   body:JSON.stringify({revision:1,patch:{data:{weapons:[{
+    ...weapon,ammunition:{...weapon.ammunition,unknownAmmoFlag:true}
+   }]}}})
+  });
+  expect(invalidPatch.status).toBe(400);
+  expect(invalidPatch.body.error.code).toBe("UNKNOWN_FIELD");
+  const unchanged=await call(`/api/characters/${created.body.data.id}`);
+  expect(unchanged.body.data.revision).toBe(1);
+ });
+
 });

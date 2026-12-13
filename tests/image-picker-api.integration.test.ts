@@ -342,6 +342,34 @@ describe("image picker against the real Worker", () => {
     expect(rows.results.map((row) => row.target_id)).toEqual([characterId, "44444444-4444-4444-8444-444444444444"].sort());
   });
 
+  it("rejects malformed asset IDs on content and delete routes", async () => {
+    const malformedPaths = [
+      { method: "GET", path: "/api/assets/not-a-uuid/content" },
+      { method: "DELETE", path: "/api/assets/not-a-uuid" },
+      { method: "GET", path: "/api/assets/%E0%A4%A/content" },
+      { method: "DELETE", path: "/api/assets/%E0%A4%A" },
+    ] as const;
+
+    for (const item of malformedPaths) {
+      const response = await worker.fetch(new Request(BASE + item.path, {
+        method: item.method,
+        headers: { authorization: "Bearer " + kpToken },
+      }), env, {} as ExecutionContext);
+      expect(response.status, item.path).toBe(400);
+      expect(await response.json(), item.path).toMatchObject({ error: { code: "INVALID_INPUT" } });
+    }
+
+    const missingId = "55555555-5555-4555-8555-555555555555";
+    const missingContent = await worker.fetch(new Request(BASE + "/api/assets/" + missingId + "/content", {
+      headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    const missingDelete = await worker.fetch(new Request(BASE + "/api/assets/" + missingId, {
+      method: "DELETE", headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    expect(missingContent.status).toBe(404);
+    expect(missingDelete.status).toBe(404);
+  });
+
   it("reports an expired or forged session", async () => {
     const expired = vi.fn();
     await expect(createApi(BASE, "v1.bad.token", expired).list()).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
