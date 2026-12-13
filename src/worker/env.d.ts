@@ -4,3 +4,9 @@ declare global {
   interface Env extends AuthEnv {}
 }
 export {};
+
+
+declare module "*.wasm" {
+  const module: WebAssembly.Module;
+  export default module;
+}
