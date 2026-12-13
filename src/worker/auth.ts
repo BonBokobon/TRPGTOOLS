@@ -121,7 +121,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
   if(socketTicket[1]!==auth.claims.roomId)return fail(403,"FORBIDDEN","Room access denied.");
   const token=randomToken(),ticketHash=await digest(token),expiresAt=new Date(Date.now()+30_000).toISOString();
-  await env.DB.prepare("INSERT INTO socket_tickets(token_hash,room_id,player_id,role,expires_at) VALUES(?,?,?,?,?)").bind(ticketHash,auth.claims.roomId,auth.player.id,auth.claims.role,expiresAt).run();
+  await env.DB.prepare("INSERT INTO socket_tickets(token_hash,room_id,player_id,role,invite_id,invite_version,expires_at) VALUES(?,?,?,?,?,?,?)").bind(ticketHash,auth.claims.roomId,auth.player.id,auth.claims.role,auth.claims.inviteId??null,auth.claims.inviteVersion??null,expiresAt).run();
   return ok({ticket:token,expiresAt});
  }
  const inviteAction=path.match(/^\/api\/invites\/([^/]+)\/(reissue|revoke)$/);
