@@ -531,7 +531,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - spectatorのLibrary書き込み・作成・画像変更拒否
 - creator-onlyの一覧・取得・編集・owner削除・creator削除
 - secretPresentation初期値選択、creator-only切替、upsertによる変更拒否
-- `secretPresentation=anonymous` の盤面キャラはcreator本人には全表示し、creator以外（KP・PL・観戦者を含む）には「？？？」とし、名前・立ち絵・snapshot・Library ID等を配信しないこと。ログの発言者名はcreator画面でも「？？？」のまま、投稿時点の `speaker_display_name="？？？”` / `is_anonymous=true` で固定し、受信者ごとに再計算しないこと。`name-and-portrait` はcreator-onlyを含め盤面表示名をspeaker_display_nameへ保存すること。盤面キャラなしは認証済みプレイヤー表示名を保存すること
+- `secretPresentation=anonymous` の盤面キャラはcreator本人には全表示し、creator以外（KP・PL・観戦者を含む）には「？？？」とし、名前・立ち絵・snapshot・Library ID等を配信しないこと。ログの発言者名はcreator画面でも「？？？」のまま、投稿時点の `speaker_display_name="？？？"` / `is_anonymous=true` で固定し、受信者ごとに再計算しないこと。`name-and-portrait` はcreator-onlyを含め盤面表示名をspeaker_display_nameへ保存すること。盤面キャラなしは認証済みプレイヤー表示名を保存すること
 - 匿名キャラをsecretPresentation省略で再投入してもanonymousのまま維持されること
 - 既存値と異なるsecretPresentationをupsertで指定すると拒否され、既存値が変わらないこと
 - 作成者以外の新規投入で `anonymous` を指定すると拒否され、BoardCharacterが作成されないこと
