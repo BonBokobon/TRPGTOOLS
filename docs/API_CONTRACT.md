@@ -10,6 +10,8 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 - `GET /api/rooms/:roomId` requires membership in that room.
 
 ## Authentication and invites
+- Initial KP/room bootstrap is protected by a singleton D1 lock; concurrent first-time requests cannot create multiple initial rooms.
+- Invite reissue/revoke is restricted to a KP managing an invitee who is a member of that KP's room.
 - `POST /api/invites/consume` — `{ token: string; roomId?: string }` → `{ sessionToken; identity }`. If roomId is omitted, the server may select the sole membership; when multiple memberships exist the client must select a room.
 - `GET /api/session` → `SessionIdentity`; `PATCH /api/me` — `{ displayName }` → `Player`.
 - `POST /api/rooms/:roomId/invites` — `{ displayName?: string; playerId?: string; role: "player" }` creates a new Player when playerId is omitted, or issues another invite to an existing Player when playerId is supplied. The room membership is inserted independently in `room_players`.
