@@ -41,7 +41,7 @@ export default {
      return cors(jsonError(401,"INVITE_REVOKED","Invite is no longer valid."),request,env);
    }
    const stub=env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId)),headers=new Headers();
-   headers.set("Upgrade","websocket");headers.set("x-room-id",roomId);headers.set("x-player-id",ticketRow.player_id);headers.set("x-player-role",ticketRow.role);
+   headers.set("Upgrade","websocket");headers.set("x-room-id",roomId);headers.set("x-player-id",ticketRow.player_id);headers.set("x-player-role",ticketRow.role);if(ticketRow.invite_id)headers.set("x-invite-id",ticketRow.invite_id);
    return stub.fetch(new Request("https://room-hub/socket",{method:"GET",headers}));
   }
   if(url.pathname==="/api/health")return cors(Response.json({ok:true,data:{status:"ok"}}),request,env);
