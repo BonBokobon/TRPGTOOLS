@@ -54,7 +54,6 @@ function logFromRow(row:LogRow):Log {
 
 export class RoomHub {
  private state:DurableObjectState;
- private roomId="";
  private commandQueue:Promise<void>=Promise.resolve();
  private env:RoomHubEnv;
  constructor(state:DurableObjectState,env:RoomHubEnv){this.state=state;this.env=env;}
@@ -74,13 +73,17 @@ export class RoomHub {
   if(request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return new Response("WebSocket upgrade required",{status:426});
   const roomId=request.headers.get("x-room-id"),playerId=request.headers.get("x-player-id"),role=request.headers.get("x-player-role");
   if(!roomId||!playerId||!["kp","player","spectator"].includes(role??""))return new Response("Unauthorized",{status:401});
-  let room:StoredRoomState;
-  try{room=await this.enqueue(()=>this.getRoom(roomId));}
-  catch{return new Response("Room not found or unavailable",{status:404});}
-  const pair=new WebSocketPair(),client=pair[0],server=pair[1];
-  this.state.acceptWebSocket(server);
-  server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role:role as RoomRole,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
-  server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,playerId,role as RoomRole)}));
+  let client:WebSocket;
+  try{
+   client=await this.enqueue(async()=>{
+    const room=await this.getRoom(roomId);
+    const pair=new WebSocketPair(),socketClient=pair[0],server=pair[1];
+    this.state.acceptWebSocket(server);
+    server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role:role as RoomRole,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
+    server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,playerId,role as RoomRole)}));
+    return socketClient;
+   });
+  }catch{return new Response("Room not found or unavailable",{status:404});}
   await this.broadcastPresence();
   return new Response(null,{status:101,webSocket:client});
  }
@@ -96,7 +99,6 @@ export class RoomHub {
  private async processMessage(socket:WebSocket,message:string|ArrayBuffer):Promise<void>{
   const identity=this.identity(socket);
   if(!identity){socket.close(1008,"Invalid session");return;}
-  this.roomId=identity.roomId;
   if(typeof message!=="string"){socket.send(this.error("INVALID_MESSAGE","Binary messages are not supported."));return;}
   const command=parseCommand(message);
   if(!command){socket.send(this.error("INVALID_MESSAGE","Malformed or unsupported room command."));return;}
