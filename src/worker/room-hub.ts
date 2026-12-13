@@ -1,5 +1,5 @@
 import {
- applyEvent, eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf,
+ applyEvent, eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
  type RoomEvent, type StoredRoomState
 } from "./room-protocol";
 import type { BoardCharacter, Log, RoomRole, RoomVariable } from "../shared/models";
@@ -125,6 +125,7 @@ export class RoomHub {
     :code==="INVALID_CHARACTER"?"Stored character data is invalid."
     :code==="ROOM_NOT_FOUND"?"Room was not found."
     :code==="VARIABLE_NAME_CONFLICT"?"A room variable with that name already exists."
+    :code==="ROOM_VARIABLE_NOT_FOUND"?"Room variable was not found."
     :"The room change could not be saved.";
    socket.send(this.error(code,message,command.commandId));return;
   }
@@ -159,7 +160,7 @@ export class RoomHub {
     const sequenceRow=await db.prepare("SELECT COALESCE(MAX(sequence),0)+1 AS next_sequence FROM logs WHERE room_id=?")
      .bind(roomId).first<{next_sequence:number}>();
     const sequence=Number(sequenceRow?.next_sequence??1);
-    const log:Log={...clientLog,roomId,playerId:identity.playerId,sequence,createdAt:timestamp};
+    const log:Log=withServerOwnedLogFields(clientLog,roomId,identity.playerId,sequence,timestamp);
     await db.batch([
      db.prepare("INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
       .bind(log.id,roomId,sequence,log.type,identity.playerId,log.boardCharacterId,log.content,log.visibility,JSON.stringify(log.visibleToPlayerIds),JSON.stringify(log.payload),timestamp),
@@ -232,7 +233,7 @@ export class RoomHub {
    }
    case "room-variable:remove":{
     const row=await db.prepare("SELECT id FROM room_variables WHERE id=? AND room_id=?").bind(input.variableId,roomId).first<{id:string}>();
-    if(!row)throw new Error("ROOMHUB:VARIABLE_NAME_CONFLICT");
+    if(!row)throw new Error("ROOMHUB:ROOM_VARIABLE_NOT_FOUND");
     await db.batch([
      db.prepare("DELETE FROM room_variables WHERE id=? AND room_id=?").bind(input.variableId,roomId),
      db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
