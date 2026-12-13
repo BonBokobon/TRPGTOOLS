@@ -139,6 +139,32 @@ function validateIds(data:LibraryCharacterData):{code:string;path:string;itemId?
  if(alwaysVisible.some(k=>data.displaySettings.hiddenFields.includes(k)))return {code:"ALWAYS_VISIBLE_FIELD",path:"displaySettings.hiddenFields"};
  return null;
 }
+function unknownDataField(data:unknown):string|null{
+ if(!isObject(data))return "data";
+ const root=new Set(Object.keys(defaults()));
+ const check=(value:unknown,allowed:string[],path:string):string|null=>{
+  if(!isObject(value))return null;
+  for(const key of Object.keys(value))if(!allowed.includes(key))return `${path}.${key}`;
+  return null;
+ };
+ for(const key of Object.keys(data))if(!root.has(key))return `data.${key}`;
+ let bad=check(data.abilities,abilityKeys,"data.abilities");if(bad)return bad;
+ if(isObject(data.abilities))for(const key of abilityKeys){
+  const v=data.abilities[key];bad=check(v,["base","increase","temporaryChanges"],`data.abilities.${key}`);if(bad)return bad;
+  if(isObject(v)&&Array.isArray(v.temporaryChanges))for(let i=0;i<v.temporaryChanges.length;i++){bad=check(v.temporaryChanges[i],["id","label","amount"],`data.abilities.${key}.temporaryChanges[${i}]`);if(bad)return bad;}
+ }
+ bad=check(data.derived,["hp","mp","san","idea","luck","knowledge","damageBonus"],"data.derived");if(bad)return bad;
+ if(isObject(data.derived))for(const [key,value] of Object.entries(data.derived)){
+  const resource=["hp","mp","san"].includes(key);
+  bad=check(value,resource?["current","max"]:["automatic","manualOverride"],`data.derived.${key}`);if(bad)return bad;
+  if(resource&&isObject(value)){bad=check(value.max,["automatic","manualOverride"],`data.derived.${key}.max`);if(bad)return bad;}
+ }
+ const arrayShapes:Record<string,string[]>={skills:["id","key","name","category","specialty","baseValue","occupationPoints","interestPoints","growthPoints","otherPoints","growthChecked","isCustom"],inventory:["id","name","quantity","memo"],weapons:["id","name","skill","damage","range","attacksPerRound","durability","ammunition","malfunctionNumber","memo"],realEstate:["id","name","value","memo"],mythosItems:["id","name","type","memo"],scars:["id","description","createdAt","memo"],insanityRecords:["id","type","description","startedAt","endedAt","memo"],freeFields:["id","label","value"]};
+ for(const [key,allowed] of Object.entries(arrayShapes))if(Array.isArray(data[key]))for(let i=0;i<(data[key] as unknown[]).length;i++){bad=check((data[key] as unknown[])[i],allowed,`data.${key}[${i}]`);if(bad)return bad;}
+ bad=check(data.displaySettings,["hiddenFields","hiddenFreeFieldIds"],"data.displaySettings");if(bad)return bad;
+ bad=check(data.occupationPointsFormula,["type","ability","value"],"data.occupationPointsFormula");if(bad)return bad;
+ return null;
+}
 function validateData(data:LibraryCharacterData):string|null{
  if(!isObject(data)||!isObject(data.abilities)||!isObject(data.derived))return "data";
  for(const key of abilityKeys){const v=data.abilities[key];if(!isObject(v)||(v.base!==null&&!numeric(v.base,0,999))||!numeric(v.increase,0,999)||!Array.isArray(v.temporaryChanges))return `abilities.${key}`;}
@@ -206,7 +232,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const body=await request.json().catch(()=>null);
   if(!isObject(body)||typeof body.name!=="string"||!body.name.trim()||body.name.length>120)return fail(422,"VALIDATION_ERROR","name must be a non-empty string of at most 120 characters.");
   const timestamp=now(),id=crypto.randomUUID(),data=defaults();
-  if(body.data!==undefined){if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");const candidate=deepMerge(data,body.data);const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);Object.assign(data,candidate);}
+  if(body.data!==undefined){if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");const unknown=unknownDataField(deepMerge(data,body.data));if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);const candidate=deepMerge(data,body.data);const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);Object.assign(data,candidate);}
   recompute(data);
   const status=body.status??"alive",tags=body.tags??[],visibility=body.visibility??"everyone",isDraft=body.isDraft??true;
   if(!["alive","dead","retired","missing"].includes(status as string)||!Array.isArray(tags)||!tags.every(t=>typeof t==="string")||!["everyone","creator"].includes(visibility as string)||typeof isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","Character metadata is invalid.");
@@ -261,7 +287,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
  if(body.patch.tags!==undefined&&(!Array.isArray(body.patch.tags)||!body.patch.tags.every((x:unknown)=>typeof x==="string")))return fail(422,"VALIDATION_ERROR","tags must be strings.");
  if(body.patch.isDraft!==undefined&&typeof body.patch.isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","isDraft must be boolean.");
- const dataError=validateData(next.data);if(dataError)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:dataError,code:"INVALID_VALUE",message:"Invalid field."}]);
+ const unknown=unknownDataField(next.data);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);\n const dataError=validateData(next.data);if(dataError)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:dataError,code:"INVALID_VALUE",message:"Invalid field."}]);
  const idsError=validateIds(next.data);if(idsError)return fail(422,idsError.code,"Character contains duplicate or invalid item IDs.",[{path:idsError.path,code:idsError.code,message:"Invalid or duplicate item ID.",...(idsError.itemId?{itemId:idsError.itemId}:{})}]);
  try{recompute(next.data,before.data);}catch(error){if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");throw error;}
  const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
