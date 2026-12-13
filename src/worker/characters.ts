@@ -248,7 +248,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  }
  if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(next.data.portraitAssetId,timestamp,characterId,characterId,Number(body.revision)+1));
  if(nextVisibility!==before.visibility||portraitChanged){
-  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId));
+  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(timestamp,roomId,characterId,Number(body.revision)+1));
  }
  // D1 batch is a single transaction. Follow-up writes are guarded by the newly incremented\n // library revision, so a failed optimistic update cannot mutate board or room state.\n await env.DB.batch(statements);\n const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
  if(!update||update.revision!==Number(body.revision)+1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
