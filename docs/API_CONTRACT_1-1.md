@@ -429,3 +429,227 @@ owner/creatorが異なる場合のcreator-only閲覧と通常編集の関係、�
 - `TASKS.md` は変更しない。
 - PR #15〜17は独立しており、この作業でマージしない。
 - 契約レビュー完了後に、型・API・DB変更を別タスクとして実装する。
+
+---
+
+## 10. 第3回レビュー反映・確定契約（2026-12-13）
+
+本節は第1〜9節のレビュー用記述を更新する。**本節と第1〜9節に矛盾がある場合、本節を優先する。** 本PRの範囲は契約文書のみであり、実装・TASKS.md変更は行わない。
+
+### 10.1 レビュー反映の基本方針
+
+ClaudeのF-1〜F-17は、F-13の権限提案の一部と、既に決定済みの傷跡・狂気形式、画像キャッシュ、履歴削除に関する未決扱いを除き、現行コード・SPECとの不整合として採用する。ぼんの独立検証で裏付けられた指摘を以下の契約に反映する。
+
+### 10.2 能力値・一時変更・派生値（F-3、F-5）
+
+一時変更は能力値ごとの配列で保持する。期限・自動失効は設けず、作成後も自由に編集・削除できる。対象能力値は配列を所有するAbilityKey自身であり、別能力値を指定するtargetフィールドは持たない。
+
+```ts
+type AbilityKey = "str" | "con" | "pow" | "dex" | "app" | "siz" | "int" | "edu";
+interface TemporaryAbilityChange {
+  id: string;
+  label: string;
+  amount: number;
+}
+interface AbilityValue {
+  base: number | null;
+  increase: number; // 恒久増加分
+  temporaryChanges: TemporaryAbilityChange[];
+}
+type AbilityScores = Record<AbilityKey, AbilityValue>;
+```
+
+有効能力値は `base + increase + sum(temporaryChanges.amount)` とする。baseがnullの場合は未入力として扱い、派生値計算に0として投入しない（必要入力不足として派生値を未算出にする）。
+
+派生値は次のとおり再計算する。
+- Idea = INT有効値 × 5
+- Luck = POW有効値 × 5
+- Knowledge = EDU有効値 × 5
+- HP max = floor((CON有効値 + SIZ有効値) / 2)
+- MP max = POW有効値
+- Damage Bonus = STR有効値 + SIZ有効値によるCoC6標準表
+- SAN max = 99 - Cthulhu Mythos技能のcurrentValue
+
+自動計算値と手動修正値は別々に保持する。手動修正値がある場合、表示・ゲーム上の有効値は手動修正値を優先するが、自動計算値も常に更新して保持する。手動修正値を解除すれば最新の自動計算値へ戻る。HP/MP/SANのcurrentはプレイ中の現在値であり、maxの自動計算・手動修正とは独立する。currentがmaxを超えた場合に自動切り下げはしない。
+
+一時変更は派生値の計算に含める。一方、職業ポイントの計算および技能初期値には含めない。恒久増加分は能力値の有効値として職業ポイント・技能初期値の計算に含める。
+
+### 10.3 SAN最大値と神話技能の識別（F-4）
+
+技能には安定した `key` を持たせる。CoC6標準技能「クトゥルフ神話」は `cthulhuMythos` を固定キーとし、表示名変更ではキーを変更しない。SAN maxは `99 - currentValue`。該当技能が存在しない場合は0として扱い、SAN maxは99とする。標準技能の削除は許可せず、名称変更は表示名だけに適用する。
+
+### 10.4 技能の完全型と計算（F-1、F-14）
+
+```ts
+type SkillCategory = "combat" | "exploration" | "action" | "social" | "knowledge";
+interface Skill {
+  id: string;
+  key: string | null; // 標準技能は固定キー、自由追加技能はnull
+  name: string;
+  category: SkillCategory;
+  specialty: string | null;
+  baseValue: number;
+  occupationPoints: number;
+  interestPoints: number;
+  growthPoints: number;
+  otherPoints: number;
+  growthChecked: boolean;
+  isCustom: boolean;
+}
+```
+
+`currentValue` は保存せず、`baseValue + occupationPoints + interestPoints + growthPoints + otherPoints` から導出する。旧データにcurrentValueがあれば移行時の照合にのみ使用し、内訳合計を正とする。新規項目のidはサーバーが生成する。技能配列のPATCHは配列全体置換とし、要素の追加・削除は置換配列で表現する。
+
+### 10.5 LibraryCharacterData・追加項目の完全形（F-1）
+
+```ts
+interface CharacterFreeField { id: string; label: string; value: string; }
+interface CharacterDisplaySettings { hiddenFields: string[]; }
+interface DerivedNumber { automatic: number | null; manualOverride: number | null; }
+interface DerivedResource { current: number; max: DerivedNumber; }
+interface CoC6Derived {
+  hp: DerivedResource; mp: DerivedResource; san: DerivedResource;
+  idea: DerivedNumber; luck: DerivedNumber; knowledge: DerivedNumber;
+  damageBonus: { automatic: string; manualOverride: string | null };
+}
+interface Weapon {
+  id: string; name: string; skill: string; damage: string; range: string;
+  attacksPerRound: string; durability: { current: number | null; max: number | null };
+  ammunition: { current: number | null; max: number | null };
+  malfunctionNumber: string; memo: string;
+}
+interface RealEstate { id: string; name: string; value: string; memo: string; }
+interface MythosItem { id: string; name: string; type: "spellbook" | "artifact"; memo: string; }
+interface ScarRecord { id: string; description: string; createdAt: string | null; memo: string; }
+interface InsanityRecord { id: string; type: string; description: string; startedAt: string | null; endedAt: string | null; memo: string; }
+interface LibraryCharacterData {
+  furigana: string; occupation: string; age: number | null; gender: string;
+  height: string; weight: string; origin: string; hairColor: string;
+  eyeColor: string; skinColor: string; birthday: string | null; personality: string;
+  abilities: AbilityScores; derived: CoC6Derived; skills: Skill[];
+  inventory: InventoryItem[]; weapons: Weapon[];
+  cash: string; realEstate: RealEstate[];
+  appearance: string; familyAndFriends: string; backstory: string;
+  spells: string; mythosKnowledge: string; mythosItems: MythosItem[];
+  scars: ScarRecord[]; insanityRecords: InsanityRecord[];
+  freeFields: CharacterFreeField[];
+  displaySettings: CharacterDisplaySettings;
+  memo: string; portraitAssetId: string | null;
+}
+```
+
+`scars` と `insanityRecords` は別々のレコード配列であり、文字列へ統合しない。武器の技能・ダメージ・射程・攻撃回数・耐久力・装弾数・故障ナンバー・メモを一つのWeapon要素として保持する。武器と所持品は `inventory` 同期分類に含め、傷跡・狂気は `status` に含める。不動産・魔導書・アーティファクト・自由項目はキャラ庫正本の情報であり、1-1では盤面からの反映対象にしない。
+
+`hiddenFields` は固定フィールドキーのみを受け付ける。自由項目は安定IDを持ち、固定フィールドのhiddenFieldsには含めない。常時表示項目の非表示指定は422で拒否する。
+
+### 10.6 盤面snapshotと1-1の境界（F-1、F-6、F-10）
+
+```ts
+interface BoardCharacterSnapshot {
+  abilities: AbilityScores;
+  derived: CoC6Derived;
+  skills: Skill[];
+  inventory: InventoryItem[];
+  weapons: Weapon[];
+  scars: ScarRecord[];
+  insanityRecords: InsanityRecord[];
+  status: CharacterStatus;
+}
+```
+
+snapshotには能力値（基本値・恒久増加分・一時変更）、派生値、技能、所持品、武器、傷跡、狂気、生存状態を含める。キャラ庫から盤面へ連れてきた時点のデータをsnapshotとして保存する。1-1はこの型とsnapshotの生成・保存までを定義する。盤面上での編集操作・イベント・持ち帰り処理は1-1に含めない。
+
+盤面編集操作は新設タスク **2-5「盤面キャラクターの値・表示操作」** とする。キャラ庫と盤面の差分プレビューおよび手動反映は既存の2-2を担当とする。2-5は2-1の盤面キャラクター作成に依存し、2-2の反映ロジックと契約を共有する。TASKS.md自体は本PRでは変更しない。
+
+### 10.7 PATCH契約（F-2）
+
+`PATCH /api/characters/:id` のbodyは次の形に固定する。
+
+```ts
+interface PatchCharacterRequest {
+  revision: number;
+  patch: Partial<Pick<LibraryCharacter,
+    "name" | "status" | "tags" | "visibility" | "isDraft">> & {
+      data?: Partial<LibraryCharacterData>;
+    };
+}
+```
+
+- revisionは必須。欠落・非整数・負数は400 `INVALID_INPUT`。
+- patchは必須の非空object。未知フィールドは400 `UNKNOWN_FIELD`。
+- data内の通常オブジェクトはフィールド単位でmergeする。配列（skills、inventory、weapons、realEstate、mythosItems、scars、insanityRecords、freeFields）は配列単位で置換する。
+- id、ownerPlayerId、creatorPlayerId、revision、createdAt、updatedAt、lastUsedAtはサーバー管理であり更新不可。
+- portraitAssetIdは `patch.data.portraitAssetId`。画像の所有権・存在確認を行う。
+- revision不一致は409 `CHARACTER_REVISION_CONFLICT`。成功時だけrevisionを1増やす。
+- 配列要素の新規idはクライアントが生成し、同一PATCH内・保存済み配列内で重複を拒否する。
+- 0-5の旧画像UIは `{ portraitAssetId }`・revisionなしである。1-1 APIへの切替と同じ変更単位でUIを更新する。旧形式を黙って受理する互換期間は設けない。移行中のUIが残る場合は旧専用エンドポイントを維持し、新PATCHへ段階移行する。
+
+### 10.8 role・権限（F-7、F-13、観戦者の見落とし）
+
+権限は認証済みセッションの `roomId` と `role` で判定する。roleは部屋単位であり、プレイヤーの恒久属性として扱わない。観戦者招待機能の実装前であっても、APIは将来の `spectator` roleを拒否できるようにする。観戦roleのセッションではキャラ庫を含む全書き込みを403で拒否し、読み取りのみ許可する。
+
+- creator-onlyキャラクターは作成者のみ閲覧・編集できる。ownerがcreatorと異なる場合も同じ。
+- ownerは作成者でなくても削除できる。creatorも削除できる。
+- ownerでないcreator-onlyキャラクターについて、ownerには内容を閲覧・編集させない。削除だけ許可する。
+- KP roleは観戦者と同一視しない。KPであることだけではキャラクターの閲覧・編集・表示切替権限を付与しない。
+- 観戦者によるキャラクター作成は403 `FORBIDDEN`。
+- 盤面のsecretPresentation切替はBoardCharacterのcreatorPlayerIdと実行者を照合し、作成者本人だけに許可する。upsertイベントでsecretPresentationを更新させない。専用操作を2-5で設ける。
+
+### 10.9 盤面表示・ログ（F-7、F-8）
+
+盤面にキャラクターを初めて追加したときのsecretPresentationは `name-and-portrait`（名前と立ち絵）とする。以後の切替は作成者のみ可能。所有者、KP、その他参加者、観戦者は切替不可。表示切替はキャラクターのsnapshotやHP等を上書きせず、専用操作として即時配信する。
+
+ログには投稿時点の発言者表示名をサーバー側で確定して保存する。匿名表示（`anonymous`／「？？？」）の投稿は、作成者を含む全閲覧者に「？？？」を表示し、後から本名へ復元しない。ログのactorPlayerId等の内部識別子を画面表示名として使わない。匿名イベントのactorPlayerIdが残ることは内部監査情報として許容するが、表示・公開payloadから本人を推定できる形で漏らさない。
+
+### 10.10 creator-only伝播・画像参照解除・キャッシュ（F-9、F-11、F-12）
+
+creator-onlyへの変更はLibraryCharacterの正本だけでなく、関連するBoardCharacterの `libraryVisibility` へ同一トランザクションで反映し、room revisionを増加させた後に参加者へ再配信する。既存snapshotの古いvisibilityを公開判定に使わない。名前と立ち絵の表示を選んだcreator-onlyキャラクターは、SPEC 3.9どおり盤面で名前・立ち絵のみを表示できる。anonymousは立ち絵を配信せず「？？？」とする。
+
+画像参照解除は画像所有者が自分の画像について行える専用操作とする。キャラ庫側portraitAssetIdと盤面側portraitAssetIdの双方を解除し、盤面revision更新・再配信を行う。解除対象キャラクターの内容や存在を画像所有者へ漏らさない。画像本体は削除しない。
+
+画像配信のCache-Controlは `private, no-store` とする。非公開化・匿名化・参照解除・削除後に、ブラウザキャッシュから古い画像が再表示されることを防ぐ。
+
+キャラクター削除は原子的に行う。ログのboardCharacterId参照を先にNULL化し、盤面キャラクターとキャラ庫キャラクターを削除し、関連room revisionを更新する。全処理が成功した場合のみリアルタイム配信する。ログ本文と投稿時点のspeakerDisplayNameは保持する。
+
+### 10.11 エラー契約（F-16）
+
+```ts
+interface ApiFieldError {
+  path: string;
+  code: string;
+  message: string;
+  itemId?: string;
+}
+interface ApiError {
+  code: string;
+  message: string;
+  fields?: ApiFieldError[];
+}
+```
+
+- 400: `INVALID_INPUT`、`UNKNOWN_FIELD`。fieldsを必要に応じて含める。
+- 401: `UNAUTHENTICATED`。
+- 403: `FORBIDDEN`。
+- 404: `CHARACTER_NOT_FOUND`、`ASSET_NOT_FOUND`。閲覧不可と不存在は区別しない。
+- 409: `CHARACTER_REVISION_CONFLICT`、`CHARACTER_UPDATE_CONFLICT`、`ASSET_IN_USE`、`ASSET_NOT_FOUND`（更新時の参照競合）。
+- 422: `VALIDATION_ERROR`、`IMAGE_DIMENSIONS_INVALID`。
+- 503: `ASSET_STORAGE_CLEANUP_PENDING`。
+
+fields.pathはドット区切り。配列要素の問題はitemIdを含め、配列indexだけに依存しない。既存の`CHARACTER_UPDATE_CONFLICT`は0-5の旧画像更新競合に残し、新PATCHのrevision不一致には`CHARACTER_REVISION_CONFLICT`を用いる。
+
+### 10.12 旧データと初期値（F-15）
+
+キャラクター作成時は全フィールドを正規形の既定値で初期化する。文字列は空文字、nullable数値・日付はnull、配列は空配列、数値の恒久増加分は0、手動修正値はnullとする。HP/MP/SANのcurrentは0で開始し、maxは入力済み能力値から自動計算する。能力値が不足して自動計算できない場合はautomaticをnullとする。既存データはAPI境界で正規形へ変換し、欠落配列を空配列、欠落文字列を空文字、旧scars/insanityRecordsの文字列を単一レコードへ変換する。実データの有無に依存して変換を省略しない。
+
+### 10.13 その他の確定事項（F-17）
+
+- 生存状態の型名は現行共有型どおり `CharacterStatus` とし、`CharacterSurvivalStatus` は導入しない。
+- PATCHを含む更新APIではrevisionを必須とする。
+- TASKS.mdの担当表は本PRでは変更しない。タスク分担の修正は別途ぼんと確認する。
+- 変更履歴の削除済みキャラクター記録の扱いは、最新決定に従いキャラクター削除時に当該キャラクターの履歴も削除する。ログは別扱いで保持する。
+- F-10の盤面操作・反映範囲は10.6のとおり分離する。
+- F-17の能力値尺度例はCoC6標準尺度を前提にし、上限・下限を契約で新設しない。入力値の整数検証のみを行う。
+
+### 10.14 実装開始条件
+
+本契約のレビュー後に実装へ進む。1-1の実装範囲はLibraryCharacterの完全型、CRUD/PATCH、削除・画像参照解除、creator-only権限と伝播、BoardCharacter snapshotの型・生成・保存、および統合テストである。盤面上の値編集・secretPresentation操作は2-5、手動反映は2-2で実装する。
