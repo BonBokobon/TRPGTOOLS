@@ -201,12 +201,18 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  const oldFreeIds=hiddenSource.filter((v:any)=>typeof v==="string"&&!fieldKeys.includes(v as CharacterFieldKey)&&idPattern.test(v)) as string[];
  const explicitFreeIds=list(display.hiddenFreeFieldIds).filter((v:any)=>typeof v==="string"&&idPattern.test(v)) as string[];
  d.displaySettings={hiddenFields:[...new Set(hiddenFields)],hiddenFreeFieldIds:[...new Set([...explicitFreeIds,...oldFreeIds])]};
- d.occupationPointsFormula=isObject(legacy.occupationPointsFormula)?legacy.occupationPointsFormula as OccupationPointsFormula:{type:"edu20"};
+ const formula=legacy.occupationPointsFormula;
+ if(isObject(formula)&&formula.type==="ability10Edu10"&&abilityKeys.includes(formula.ability as AbilityKey)&&formula.ability!=="edu")d.occupationPointsFormula={type:"ability10Edu10",ability:formula.ability as Exclude<AbilityKey,"edu">};
+ else if(isObject(formula)&&formula.type==="manual"&&numeric(formula.value,0,100000))d.occupationPointsFormula={type:"manual",value:formula.value};
+ else d.occupationPointsFormula={type:"edu20"};
  recompute(d,d);
  return d;
 }
 function categoriesValid(value:unknown):value is SkillCategory{
  return ["combat","exploration","action","social","knowledge"].includes(String(value));
+}
+export function normalizeLegacyCharacterData(raw:unknown,stableKey:string):LibraryCharacterData{
+ return normalizeLegacy(raw,stableKey);
 }
 function fromRow(r:Row):LibraryCharacter{
  return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),visibility:r.visibility,data:normalizeLegacy(JSON.parse(r.data_json),r.id),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
