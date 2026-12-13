@@ -31,7 +31,7 @@ export function createPortrait(api: Pick<Api, "character" | "setPortrait">, lock
       if (state.phase === "saving") return;
       const current = ++generation;
       const id = characterId.trim();
-      update({ characterId: null, characterName: null, known: false, assetId: null, phase: id ? "loading" : "idle", message: "", failed: false });
+      update({ characterId: null, characterName: null, known: false, assetId: null, revision: null, phase: id ? "loading" : "idle", message: "", failed: false });
       if (!id) return;
       try {
         const character = await api.character(id);
