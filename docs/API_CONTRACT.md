@@ -38,4 +38,4 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 ## Cross-origin requests
 The Worker accepts browser API requests only from the configured `APP_ORIGIN`. It answers `OPTIONS` preflights and allows the `Authorization`, `Content-Type`, and `x-bootstrap-secret` headers. WebSocket handshakes additionally require an exact matching `Origin`.
 
-Room-variable write authority remains unresolved in `SPEC.md`; until that decision is made, the realtime implementation does not impose a KP-only restriction on room variables.
+Room-variable write authority is shared by all room participants, as decided in `SPEC.md`.
