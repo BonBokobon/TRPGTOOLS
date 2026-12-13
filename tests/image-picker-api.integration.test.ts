@@ -22,10 +22,10 @@ describe("image picker against the real Worker", () => {
 
   const call = async (path: string, init: RequestInit) =>
     (await (await worker.fetch(new Request(BASE + path, init), env, {} as ExecutionContext)).json() as { data: any }).data;
-  const invite = async (name: string) => {
+  const invite = async (name: string, role: "player" | "spectator" = "player") => {
     const data = await call(`/api/rooms/${roomId}/invites`, {
       method: "POST", headers: { authorization: `Bearer ${kpToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ displayName: name, role: "player" }),
+      body: JSON.stringify({ displayName: name, role }),
     });
     return { token: decodeURIComponent(data.url.split("#invite=")[1]), playerId: data.invite.playerId as string };
   };
@@ -113,6 +113,34 @@ describe("image picker against the real Worker", () => {
     await pl.portrait.load(characterId);
     expect(pl.portrait.state).toMatchObject({ characterId: null, assetId: null, failed: true });
     await expect(pl.api.content(asset.id)).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+  });
+
+  it("does not silently overwrite a portrait changed after the editor was loaded", async () => {
+    const { api, portrait } = setup();
+    const first = await api.upload(png("first.png"));
+    const second = await api.upload(png("second.png"));
+    await portrait.load(characterId);
+    const staleRevision = portrait.state.revision;
+    expect(staleRevision).toBe(1);
+
+    const latest = await api.character(characterId);
+    await api.setPortrait(characterId, first.id, latest.revision);
+
+    expect(await portrait.save(second.id)).toBe(false);
+    expect(portrait.state).toMatchObject({ assetId: null, revision: staleRevision, failed: true });
+    expect(portrait.state.message).toContain("読み直してから保存してください");
+
+    const refreshed = setup().portrait;
+    await refreshed.load(characterId);
+    expect(refreshed.state).toMatchObject({ assetId: first.id, revision: 2, failed: false });
+  });
+
+  it("denies spectator image upload and deletion", async () => {
+    const spectatorInvite = await invite("観戦者", "spectator");
+    const spectator = await consumeInvite(BASE, spectatorInvite.token);
+    const spectatorApi = setup(spectator.sessionToken).api;
+    await expect(spectatorApi.upload(png("blocked.png"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(spectatorApi.remove(crypto.randomUUID())).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("keeps the previous portrait when saving fails", async () => {
