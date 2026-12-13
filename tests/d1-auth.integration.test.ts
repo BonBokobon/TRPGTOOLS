@@ -87,7 +87,7 @@ describe("D1-backed authentication integration", () => {
     const DB = await miniflare.getD1Database("DB");
     for (const filename of migrationFiles) {
       const sql = readFileSync(resolve(process.cwd(), "migrations", filename), "utf8")
-        .replace(/^\\s*PRAGMA\\s+foreign_keys\\s*=\\s*ON\\s*;\\s*/gim, "");
+        .replace(/PRAGMA foreign_keys\s*=\s*ON\s*;/gi, "");
       await DB.exec(sql);
     }
 
