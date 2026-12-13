@@ -272,6 +272,10 @@ interface BoardCharacterUpsertPayload {
 
 BoardCharacterは既存WebSocketイベント `board-character:upsert` を通じてLibraryCharacterを投入した時点でsnapshotを生成・保存する。成功時は既存 `room:event` の `event.character: BoardCharacter` を返し、既存BoardCharacterの全項目を維持したうえでsnapshot型を `BoardCharacterSnapshot` に拡張する。受信者ごとに `presentCharacter` 相当の秘匿加工を必ず通し、未加工の独立したresultを送信しない。snapshotは投入時点の値を保持し、Libraryの後続更新で無条件に上書きしない。盤面カードの初期表示は名前と立ち絵。投入時にcreatorは初期表示を `name-and-portrait` または `anonymous` から選べる。既定値は新規投入時のみ `name-and-portrait`。
 
+作成者以外による新規投入で `secretPresentation="anonymous"` が指定された場合は拒否し、BoardCharacterを作成しない。作成者以外による、盤面上に存在する既存BoardCharacter（`is_removed=0`）へのupsertでは、snapshotおよび `libraryRevision` を更新できない。要求されたsnapshotまたは `libraryRevision` が既存値と異なる場合は拒否し、既存値を変更しない。作成者本人によるupsertは、他の規則とrevision検証に従って処理する。
+
+`is_removed=1` のBoardCharacter tombstoneも、`secretPresentation` の再投入判定では既存として扱う。省略時は保存済みの値を維持し、異なる値の指定は拒否する。tombstoneの再有効化時はLibraryの現行データからsnapshotと `libraryRevision` を再生成する。この再生成は、盤面上に存在する既存BoardCharacterへの通常upsertに対する「作成者以外はsnapshotを更新できない」規則とは区別する。
+
 ### 4.2 SyncCategory全体対応
 
 `SyncCategory = "currentValues" | "skills" | "inventory" | "status"` を維持し、以下の全項目を分類する。
@@ -530,6 +534,9 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - `secretPresentation=anonymous` の盤面キャラはcreator-onlyを含め全員に「？？？」、`name-and-portrait` はcreator-onlyを含め盤面表示名をspeaker_display_nameへ保存すること。盤面キャラなしは認証済みプレイヤー表示名を保存すること
 - 匿名キャラをsecretPresentation省略で再投入してもanonymousのまま維持されること
 - 既存値と異なるsecretPresentationをupsertで指定すると拒否され、既存値が変わらないこと
+- 作成者以外の新規投入で `anonymous` を指定すると拒否され、BoardCharacterが作成されないこと
+- 作成者以外の既存BoardCharacterへのupsertでsnapshotまたは `libraryRevision` が変わる要求は拒否され、既存値が変わらないこと
+- `is_removed=1` のtombstone再投入ではsecretPresentation省略時に保存値を維持し、再有効化時のsnapshot / `libraryRevision` はLibrary現行データから再生成すること
 - 匿名ログ・イベント・応答からplayerId/actorPlayerIdが除かれ、is_anonymous=true / speaker_display_name="？？？"で固定されること
 - 閲覧権限のない受信者および匿名/非公開盤面キャラの通知に識別可能なLibraryCharacter IDが含まれず、公開キャラ更新は閲覧権限のある参加者へ届くこと
 - visibility伝播、画像参照解除、削除のD1原子性・trigger整合性・room revision・WebSocket通知
