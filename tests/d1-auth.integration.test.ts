@@ -462,6 +462,22 @@ describe("D1-backed authentication integration", () => {
     expect(deleted?.status).toBe(200);
   });
 
+  it("enforces the per-player 1 GB image library quota", async () => {
+    const kp = await bootstrap();
+    await env.DB.prepare(
+      "INSERT INTO player_assets(id,owner_player_id,object_key,filename,content_type,size_bytes,original_size_bytes,optimized,created_at) VALUES(?,?,?,?,?,?,?,?,?)"
+    ).bind(crypto.randomUUID(), kp.playerId, `players/${kp.playerId}/assets/quota-seed`, "quota.bin", "image/png", 1_000_000_000, 1_000_000_000, 0, new Date().toISOString()).run();
+
+    const png = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1]);
+    const form = new FormData();
+    form.set("image", new File([png], "over-quota.png"));
+    const response = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    expect(response?.status).toBe(413);
+    expect(await response!.json()).toMatchObject({ error: { code: "PLAYER_QUOTA_EXCEEDED" } });
+  });
+
   it("rejects uploads with excessive image dimensions", async () => {
     const kp = await bootstrap();
     const oversizedDimensions = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0x20,0x01,0,0,0,1]);
