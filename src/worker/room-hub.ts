@@ -63,10 +63,20 @@ export class RoomHub {
   const url=new URL(request.url);
   if(url.pathname==="/internal/character-change"&&request.method==="POST"){
    if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
-   // No character identifier is broadcast: a fresh snapshot re-evaluates recipient visibility.
-   for(const socket of this.state.getWebSockets()){
-    try{socket.send(JSON.stringify({type:"room:event",event:{kind:"room.sync-required"}}));}catch{}
-   }
+   const body=await request.json().catch(()=>({})) as {type?:string;roomId?:string};
+   await this.enqueue(async()=>{
+    const sockets=this.state.getWebSockets();
+    const firstIdentity=sockets.map(socket=>this.identity(socket)).find((value):value is SocketIdentity=>!!value);
+    const roomId=body.roomId??firstIdentity?.roomId;
+    if(!roomId)return;
+    const room=await this.getRoom(roomId);
+    const eventId=crypto.randomUUID();
+    // Send only a generic resync signal. Recipients receive no resource identifier or actor data.
+    for(const socket of sockets){
+     if(!this.identity(socket))continue;
+     try{socket.send(JSON.stringify({type:"room:event",revision:room.revision,event:{kind:"room.sync-required",eventId,type:body.type??"room.sync-required",roomId,roomRevision:room.revision}}));}catch{}
+    }
+   });
    return new Response(null,{status:204});
   }
   if(url.pathname==="/internal/revoke-player"&&request.method==="POST"){
