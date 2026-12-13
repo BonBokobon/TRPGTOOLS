@@ -33,3 +33,9 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 - Client command envelopes are validated against discriminated event schemas. The server attaches sender identity; clients cannot assert playerId.
 - The server filters snapshots/events by recipient. Creator-only character data and private logs are never broadcast to unauthorized sockets.
 - Invite revoke/reissue invalidates current sessions and causes active sockets to be closed after revalidation.
+
+
+## Cross-origin requests
+The Worker accepts browser API requests only from the configured `APP_ORIGIN`. It answers `OPTIONS` preflights and allows the `Authorization`, `Content-Type`, and `x-bootstrap-secret` headers. WebSocket handshakes additionally require an exact matching `Origin`.
+
+Room-variable write authority remains unresolved in `SPEC.md`; until that decision is made, the realtime implementation does not impose a KP-only restriction on room variables.
