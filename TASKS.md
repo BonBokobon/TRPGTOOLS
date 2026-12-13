@@ -51,6 +51,7 @@
   - [x] Worker統合テスト、OxiPNGブラウザ共通ロジック、CI通過
   - [x] Claude: 画像選択UIへ共通最適化ロジックを接続し、最適化中・失敗・再試行案内を表示
   - [x] 画像ライブラリはプレイヤー単位の非公開。他プレイヤー所有画像の一覧・選択・割当は禁止
+  - [x] `GET /api/characters`・`GET /api/characters/:id` の読み取りAPI（creator-only秘匿、404 `CHARACTER_NOT_FOUND`）
   - 完了条件: 一度上げた画像を別ルーム・別キャラで再利用できる
 - [ ] 0-6 エクスポート保険（担当: GPT）
   - キャラ庫とルームデータの JSON エクスポート/インポート
