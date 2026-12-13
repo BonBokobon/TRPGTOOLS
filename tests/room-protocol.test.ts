@@ -101,11 +101,14 @@ describe("room protocol",()=>{
   expect(presented.payload).toEqual({text:"message",nested:{safe:true}});
  });
  it("does not identify an anonymous board character in remove events to non-creators",()=>{
-  const event={kind:"board-character:remove" as const,boardCharacterId:"bc-secret",actorPlayerId:"actor-secret",secretPresentation:"anonymous" as const,creatorPlayerId:"creator-1"};
+  const event={kind:"board-character:remove" as const,boardCharacterId:"bc-secret",actorPlayerId:"actor-secret",secretPresentation:"anonymous" as const,libraryVisibility:"everyone" as const,creatorPlayerId:"creator-1"};
   expect(presentEvent(event,"player-2",{eventId:"event-1",roomId:"room-1",roomRevision:3})).toEqual({
    kind:"room.sync-required",eventId:"event-1",type:"room.sync-required",roomId:"room-1",roomRevision:3,
   });
   expect(presentEvent(event,"creator-1")).toEqual({kind:"board-character:remove",boardCharacterId:"bc-secret",actorPlayerId:"actor-secret"});
+  expect(presentEvent({...event,secretPresentation:"name-and-portrait",libraryVisibility:"creator"},"player-2",{eventId:"event-2",roomId:"room-1",roomRevision:4})).toMatchObject({
+   kind:"room.sync-required",eventId:"event-2",roomRevision:4,
+  });
  });
  it("shows a public name-and-portrait character to everyone",()=>{
   const shown=character({libraryVisibility:"everyone",secretPresentation:"name-and-portrait"});
