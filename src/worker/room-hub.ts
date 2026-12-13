@@ -131,7 +131,7 @@ export class RoomHub {
     :error instanceof Error&&error.message.includes("PORTRAIT_ASSET_NOT_FOUND")?"ASSET_NOT_FOUND"
     :"PERSISTENCE_ERROR";
    const message=code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
-    :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."
+    :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."\n    :code==="CHARACTER_REVISION_CONFLICT"?"The Library character changed. Reload and retry."\n    :code==="SECRET_PRESENTATION_CONFLICT"?"secretPresentation can only be changed through the dedicated operation."
     :code==="CHARACTER_NOT_FOUND"?"Library character was not found."
     :code==="ASSET_NOT_FOUND"?"Character portrait asset was not found."
     :code==="FORBIDDEN"?"You are not allowed to use this character."
@@ -193,11 +193,17 @@ export class RoomHub {
     const library=await db.prepare("SELECT id,creator_player_id,visibility,name,status,data_json,revision FROM library_characters WHERE id=?")
      .bind(input.character.libraryCharacterId).first<any>();
     if(!library)throw new Error("ROOMHUB:CHARACTER_NOT_FOUND");
-    if(library.visibility==="creator"&&library.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
+    const isCreator=library.creator_player_id===identity.playerId;
+    if(library.visibility==="creator"&&!isCreator)throw new Error("ROOMHUB:FORBIDDEN");
     const data=parseJson<any>(library.data_json,null);
-    if(!data?.derived||!Array.isArray(data.skills)||!Array.isArray(data.inventory))throw new Error("ROOMHUB:INVALID_CHARACTER");
+    if(!data?.abilities||!data?.derived||!Array.isArray(data.skills)||!Array.isArray(data.inventory)||!Array.isArray(data.weapons)||!Array.isArray(data.scars)||!Array.isArray(data.insanityRecords))throw new Error("ROOMHUB:INVALID_CHARACTER");
+    if(Number(input.character.revision)!==Number(library.revision))throw new Error("ROOMHUB:CHARACTER_REVISION_CONFLICT");
     const existing=await db.prepare("SELECT * FROM board_characters WHERE room_id=? AND library_character_id=?")
      .bind(roomId,library.id).first<BoardRow>();
+    const isTombstone=!!existing&&existing.is_removed===1;
+    if(existing&&input.character.secretPresentation!==undefined&&input.character.secretPresentation!==existing.secret_presentation)throw new Error("ROOMHUB:SECRET_PRESENTATION_CONFLICT");
+    if(!existing&&!isCreator&&input.character.secretPresentation==="anonymous")throw new Error("ROOMHUB:FORBIDDEN");
+    if(existing&&!isCreator&&!isTombstone&&Number(existing.library_revision)!==Number(input.character.revision))throw new Error("ROOMHUB:CHARACTER_REVISION_CONFLICT");
     const requestedId=existing?.id??input.character.id;
     const idCollision=await db.prepare("SELECT id,room_id,library_character_id FROM board_characters WHERE id=?")
      .bind(requestedId).first<{id:string;room_id:string;library_character_id:string}>();
@@ -207,12 +213,18 @@ export class RoomHub {
      const asset=await db.prepare("SELECT id FROM player_assets WHERE id=?").bind(portraitAssetId).first<{id:string}>();
      if(!asset)throw new Error("ROOMHUB:ASSET_NOT_FOUND");
     }
+    const secretPresentation=existing?.secret_presentation??input.character.secretPresentation??"name-and-portrait";
+    const preserveExisting=!isCreator&&!!existing&&!isTombstone;
+    const snapshot=preserveExisting?parseJson<BoardCharacter["snapshot"]>(existing!.snapshot_json as string,{} as BoardCharacter["snapshot"]):{
+     abilities:data.abilities,derived:data.derived,skills:data.skills,inventory:data.inventory,weapons:data.weapons,
+     scars:data.scars,insanityRecords:data.insanityRecords,status:library.status
+    };
     const character:BoardCharacter={
-     id:requestedId,roomId,libraryCharacterId:library.id,name:library.name,
-     snapshot:{derived:data.derived,skills:data.skills,inventory:data.inventory,status:library.status},
-     portraitAssetId,displayNameOverride:input.character.displayNameOverride,
-     secretPresentation:input.character.secretPresentation,libraryVisibility:library.visibility,
-     creatorPlayerId:library.creator_player_id,libraryRevision:Number(library.revision),
+     id:requestedId,roomId,libraryCharacterId:library.id,name:library.name,snapshot,
+     portraitAssetId:preserveExisting?existing!.portrait_asset_id:portraitAssetId,
+     displayNameOverride:input.character.displayNameOverride,secretPresentation,
+     libraryVisibility:library.visibility,creatorPlayerId:library.creator_player_id,
+     libraryRevision:preserveExisting?Number(existing!.library_revision):Number(library.revision),
      boardRevision:Number(existing?.board_revision??0)+1,createdAt:existing?.created_at??timestamp,updatedAt:timestamp
     };
     await db.batch([
