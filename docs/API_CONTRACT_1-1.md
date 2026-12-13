@@ -252,26 +252,25 @@ interface BoardCharacterSnapshot {
 
 ```ts
 interface BoardCharacterUpsertPayload {
+  // 既存 event.character の項目を維持する
   id: string;
   roomId: string;
-  displayNameOverride?: string | null;
   libraryCharacterId: string;
-  revision: number;
   secretPresentation?: "name-and-portrait" | "anonymous";
+  displayNameOverride: string | null;
+  // 今回追加するLibrary側の楽観ロックrevision
+  revision: number;
 }
-interface BoardCharacterUpsertResult {
-  boardCharacterId: string;
-  libraryCharacterId: string;
-  snapshot: BoardCharacterSnapshot;
-  secretPresentation: "name-and-portrait" | "anonymous";
-  libraryRevision: number;
-  boardRevision: number;
-}
+// room:event の event.character は既存 BoardCharacter を維持し、
+// snapshot のみ BoardCharacterSnapshot に拡張する。
+// 独立した BoardCharacterUpsertResult は送信しない。
 ```
 
-`id`、`roomId`、`displayNameOverride` は既存項目として維持する。`libraryCharacterId` とLibrary側 `revision` は必須。secretPresentation省略時はname-and-portrait。BoardCharacter ID、creatorPlayerId、snapshot、boardRevisionはサーバーが確定する。作成者以外のupsertでsnapshotやsecretPresentationを更新できない。作成者以外が `anonymous` を指定した場合はサーバーが拒否し、既存値も変更しない。
+`id`、`roomId`、`libraryCharacterId`、`secretPresentation`、`displayNameOverride` は既存 `event.character` の項目として維持し、`displayNameOverride` は必須の `string | null` とする。Library側 `revision` を必須項目として追加する。snapshot、BoardCharacter ID、creatorPlayerId、boardRevisionはサーバーが確定する。
 
-BoardCharacterは既存WebSocketイベント `board-character:upsert` を通じてLibraryCharacterを投入した時点でsnapshotを生成・保存する。既存payloadの `id`、`roomId`、`displayNameOverride` を維持し、`libraryCharacterId` とLibrary側 `revision`、任意の `secretPresentation` を追加する。成功時は既存の `room:event` で結果を返し、CreateBoardCharacterResponse相当の情報を含める。snapshotは投入時点の値を保持し、Libraryの後続更新で無条件に上書きしない。盤面カードの初期表示は名前と立ち絵。投入時にcreatorは初期表示を `name-and-portrait` または `anonymous` から選べる。既定値は `name-and-portrait`。
+新規投入でsecretPresentationが省略された場合のみ `name-and-portrait` を既定値とする。同じroom内の既存盤面キャラクターへの再投入で省略された場合は現在値を維持する。既存値と異なるsecretPresentationをupsertで指定した場合、creatorを含む全員の要求を拒否し、既存値を変更しない。secretPresentationの変更は2-5の専用操作でのみ行う。
+
+BoardCharacterは既存WebSocketイベント `board-character:upsert` を通じてLibraryCharacterを投入した時点でsnapshotを生成・保存する。成功時は既存 `room:event` の `event.character: BoardCharacter` を返し、既存BoardCharacterの全項目を維持したうえでsnapshot型を `BoardCharacterSnapshot` に拡張する。受信者ごとに `presentCharacter` 相当の秘匿加工を必ず通し、未加工の独立したresultを送信しない。snapshotは投入時点の値を保持し、Libraryの後続更新で無条件に上書きしない。盤面カードの初期表示は名前と立ち絵。投入時にcreatorは初期表示を `name-and-portrait` または `anonymous` から選べる。既定値は新規投入時のみ `name-and-portrait`。
 
 ### 4.2 SyncCategory全体対応
 
@@ -300,7 +299,7 @@ BoardCharacterは独立したrevisionを持つ。snapshot作成時は初期revis
 
 ### 4.5 発言者名の履歴保存
 
-ログテーブルに `speaker_display_name` と `is_anonymous` 列を追加する。投稿時点で匿名状態をサーバー側で確定する。isAnonymous=trueならspeakerDisplayNameは必ず「？？？」、falseなら投稿時点の盤面表示名を保存する。盤面キャラクターがある場合は空でない `displayNameOverride` を優先し、未設定なら盤面キャラクター名を使う。盤面キャラクターがない場合は認証済みプレイヤーの表示名を使う。creator-onlyキャラクターの名前を閲覧できない受信者向けログでは「？？？」とし、秘匿名を保存・配信しない。後日の名前変更・削除・匿名設定変更で過去ログを再計算しない。既存ログは匿名状態を復元できる場合はそれに従い、匿名または復元不能ならisAnonymous=true / speakerDisplayName=「？？？」とする。
+ログテーブルに `speaker_display_name` と `is_anonymous` 列を追加する。投稿時点で盤面キャラクターの `secretPresentation` を確認し、`anonymous` ならvisibility・creatorかどうか・displayNameOverrideに関係なく `is_anonymous=true` / `speaker_display_name="？？？"` を保存する。`name-and-portrait` ならcreator-onlyでも `is_anonymous=false` とし、空でない `displayNameOverride`、なければ盤面キャラクター名を保存する。盤面キャラクターがない場合は認証済みプレイヤーの表示名を保存し、`is_anonymous=false` とする。保存後に受信者ごとに再計算しない。後日の名前変更・削除・匿名設定変更で過去ログを再計算しない。既存ログは匿名状態を復元できる場合はそれに従い、匿名または復元不能ならis_anonymous=true / speaker_display_name="？？？"とする。
 
 ## 5. API契約
 
@@ -528,13 +527,15 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - spectatorのLibrary書き込み・作成・画像変更拒否
 - creator-onlyの一覧・取得・編集・owner削除・creator削除
 - secretPresentation初期値選択、creator-only切替、upsertによる変更拒否
-- 匿名ログ・イベント・応答からplayerId/actorPlayerIdが除かれ、isAnonymous=true / speakerDisplayName=「？？？」で固定されること
+- `secretPresentation=anonymous` の盤面キャラはcreator-onlyを含め全員に「？？？」、`name-and-portrait` はcreator-onlyを含め盤面表示名をspeaker_display_nameへ保存すること。盤面キャラなしは認証済みプレイヤー表示名を保存すること
+- 匿名キャラをsecretPresentation省略で再投入してもanonymousのまま維持されること
+- 既存値と異なるsecretPresentationをupsertで指定すると拒否され、既存値が変わらないこと
+- 匿名ログ・イベント・応答からplayerId/actorPlayerIdが除かれ、is_anonymous=true / speaker_display_name="？？？"で固定されること
 - 閲覧権限のない受信者および匿名/非公開盤面キャラの通知に識別可能なLibraryCharacter IDが含まれず、公開キャラ更新は閲覧権限のある参加者へ届くこと
 - visibility伝播、画像参照解除、削除のD1原子性・trigger整合性・room revision・WebSocket通知
 - 配信失敗後の再接続revision同期
 - 画像参照解除はbodylessで閲覧できないcreator-onlyキャラクターだけを対象とし、応答にID・件数・revisionを含まないこと
 - spectator以外のcreator-only切替、creator以外の切替者本人の閲覧遮断、最小応答、切替者全員への他人所有画像警告とmeta.visibilityUpdate
-- 画像参照解除はbodylessで閲覧できないcreator-onlyキャラクターだけを対象とし、応答にID・件数・revisionを含まないこと
 - 画像参照解除でLibrary/Board両方のportraitAssetIdが解除され、画像本体が残ること
 - `Cache-Control: private, no-store`
 - 発言者名列の追加と既存ログ移行
