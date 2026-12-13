@@ -129,7 +129,7 @@ export function presentEvent(event:RoomEvent,playerId:string):unknown{
  }
  if(event.kind==="board-character:upsert"){
   const character=presentCharacter(event.character,playerId);
-  if(character!==event.character)return {kind:event.kind,actorPlayerId:event.actorPlayerId,character};
+  if(character!==event.character)return event.character.secretPresentation==="anonymous"?{kind:event.kind,character}:{kind:event.kind,actorPlayerId:event.actorPlayerId,character};
  }
  return event;
 }
