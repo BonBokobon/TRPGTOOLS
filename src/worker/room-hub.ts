@@ -1,4 +1,3 @@
-import type { DurableObjectState } from "@cloudflare/workers-types";
 import { applyEvent, initialRoomState, isRecord, parseCommand, snapshotOf, type RoomEvent, type StoredRoomState } from "./room-protocol";
 
 interface SocketIdentity { playerId: string; role: "kp" | "player" | "spectator"; }
