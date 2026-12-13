@@ -420,7 +420,7 @@ describe("D1-backed authentication integration", () => {
 
   it("rejects oversized non-PNG images and unsupported image signatures", async () => {
     const kp = await bootstrap();
-    const oversized = new Uint8Array(10 * 1024 * 1024 + 1);
+    const oversized = new Uint8Array(10_000_000 + 1);
     oversized.set([0xff,0xd8,0xff]);
     const form = new FormData();
     form.set("image", new File([oversized], "large.jpg", { type: "image/jpeg" }));
@@ -505,7 +505,7 @@ describe("D1-backed authentication integration", () => {
       chunk("IDAT", compressed),
       chunk("IEND", new Uint8Array()),
     ]);
-    expect(png.byteLength).toBeGreaterThan(10 * 1024 * 1024);
+    expect(png.byteLength).toBeGreaterThan(10_000_000);
 
     const form = new FormData();
     form.set("image", new File([png], "large.png", { type: "image/png" }));
@@ -516,7 +516,7 @@ describe("D1-backed authentication integration", () => {
     const result = await upload!.json() as { data: { sizeBytes: number; originalSizeBytes: number; optimized: boolean } };
     expect(result.data.optimized).toBe(true);
     expect(result.data.originalSizeBytes).toBe(png.byteLength);
-    expect(result.data.sizeBytes).toBeLessThanOrEqual(10 * 1024 * 1024);
+    expect(result.data.sizeBytes).toBeLessThanOrEqual(10_000_000);
   });
 
   it("serves an owner's image to room members when referenced by a visible board character", async () => {
