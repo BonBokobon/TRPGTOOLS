@@ -1,4 +1,5 @@
-import { authenticate, handleAuth, type Env } from "./auth";
+import { handleAuth, type Env } from "./auth";
+import type { RoomRole } from "../shared/models";
 export { RoomHub } from "./room-hub";
 
 function cors(response:Response,request:Request,env:Env):Response{
@@ -28,7 +29,7 @@ export default {
   const url=new URL(request.url);
   if(url.pathname.startsWith("/api/rooms/")&&url.pathname.endsWith("/socket")){
    const roomId=url.pathname.split("/")[3],ticket=url.searchParams.get("ticket");
-   if(request.headers.get("Upgrade")?.toLowerCase()!=="websocket"||!ticket)return cors(jsonError(401,"INVALID_TICKET","A one-time socket ticket is required."),request,env);
+   if(request.headers.get("Origin")!==env.APP_ORIGIN||request.headers.get("Upgrade")?.toLowerCase()!=="websocket"||!ticket)return cors(jsonError(401,"INVALID_TICKET","A one-time socket ticket is required."),request,env);
    const ticketRow=await env.DB.prepare("DELETE FROM socket_tickets WHERE token_hash=? AND room_id=? AND expires_at>? RETURNING player_id,role,invite_id,invite_version")
     .bind(await sha256(ticket),roomId,new Date().toISOString()).first<{player_id:string;role:RoomRole;invite_id:string|null;invite_version:number|null}>();
    if(!ticketRow)return cors(jsonError(401,"INVALID_TICKET","Socket ticket is invalid, expired or already used."),request,env);
