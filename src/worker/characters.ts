@@ -197,6 +197,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const timestamp=now();
   const stmts=[
    env.DB.prepare("UPDATE logs SET board_character_id=NULL WHERE board_character_id IN (SELECT id FROM board_characters WHERE library_character_id=?)").bind(characterId),
+   env.DB.prepare("DELETE FROM history WHERE entity_type='boardCharacter' AND entity_id IN (SELECT id FROM board_characters WHERE library_character_id=?)").bind(characterId),
    env.DB.prepare("DELETE FROM history WHERE entity_type='libraryCharacter' AND entity_id=?").bind(characterId),
    env.DB.prepare("DELETE FROM board_characters WHERE library_character_id=?").bind(characterId),
    env.DB.prepare("DELETE FROM library_characters WHERE id=?").bind(characterId)
@@ -238,16 +239,30 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,auth.player.id).first());
  const roomRows=await env.DB.prepare("SELECT id,room_id FROM board_characters WHERE library_character_id=?").bind(characterId).all<{id:string;room_id:string}>();
  const rooms=[...new Set((roomRows.results??[]).map(x=>x.room_id))];
- const update=await env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?) RETURNING ${columns}`)
-  .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,characterId,Number(body.revision),auth.player.id).first<Row>();
- if(!update)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
- const statements:any[]=[];
+ const statements:any[]=[
+  env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
+   .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,characterId,Number(body.revision),auth.player.id)
+ ];
  if(nextVisibility!==before.visibility){
   statements.push(env.DB.prepare("UPDATE board_characters SET library_visibility=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=?").bind(nextVisibility,timestamp,characterId));
-  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId));
  }
  if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=?").bind(next.data.portraitAssetId,timestamp,characterId));
- if(statements.length)await env.DB.batch(statements);
+ if(nextVisibility!==before.visibility||portraitChanged){
+  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId));
+ }
+ // D1 batch is a single transaction. Follow-up writes are guarded by the new revision,
+ // so a failed optimistic update cannot mutate board state or room revisions.
+ for(let i=1;i<statements.length;i++){
+  const guard=statements[i];
+  // The library row update is statement zero; SQLite's changes() is transaction-local.
+  statements[i]=env.DB.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE RAISE(ABORT,'CHARACTER_REVISION_CONFLICT') END");
+ }
+ try{await env.DB.batch(statements);}catch(error){
+  if(error instanceof Error&&/CHARACTER_REVISION_CONFLICT/.test(error.message))return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+  throw error;
+ }
+ const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
+ if(!update||update.revision!==Number(body.revision)+1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
  const revisions:Record<string,number>={};
  if(nextVisibility!==before.visibility||portraitChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
  await publishCharacterChange(env,rooms,{type:nextVisibility!==before.visibility?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
