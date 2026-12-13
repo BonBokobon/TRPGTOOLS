@@ -520,7 +520,7 @@ describe("D1-backed authentication integration", () => {
       const libraryId = crypto.randomUUID();
       const boardId = crypto.randomUUID();
       await env.DB.prepare(
-        "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?)"
+        "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,created_at,updated_at) VALUES(?,?,?,?, 'creator',?,?)"
       ).bind(libraryId, kp.playerId, kp.playerId, "Secret Portrait", timestamp, timestamp).run();
       await env.DB.prepare(
         "INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,secret_presentation,library_visibility,creator_player_id,library_revision,created_at,updated_at,is_removed) VALUES(?,?,?,?,?,?,?,'creator',?,1,?,?,?)"
