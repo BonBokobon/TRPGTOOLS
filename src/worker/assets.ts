@@ -1,6 +1,6 @@
 import { authenticate, type Env } from "./auth";
 
-const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = 10_000_000;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 type AssetType = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
