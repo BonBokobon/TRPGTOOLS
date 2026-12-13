@@ -299,7 +299,7 @@ BoardCharacterは独立したrevisionを持つ。snapshot作成時は初期revis
 
 `secretPresentation` は `"name-and-portrait" | "anonymous"`。盤面投入時にcreatorが初期値を選択できる。以後の変更もcreator本人だけが可能。owner、KP、その他参加者、spectatorは変更できない。upsertでsecretPresentationを更新してはならない。操作API・イベントは2-5で実装するが、1-1の作成payload・保存フィールド・権限条件は本契約に含む。
 
-匿名時は全閲覧者（creatorを含む）に「？？？」を表示する。匿名イベントの配信payloadおよびログ取得応答から `playerId`、`actorPlayerId` 等の操作者識別子を除外する。内部DBに監査用識別子を保存することは許容するが、公開・参加者向けpayloadへ含めない。
+`secretPresentation="anonymous"` の盤面表示・立ち絵取得はcreator本人に限り全データを表示する。creator以外（KP・PL・観戦者を含む）には「？？？」を表示し、名前・立ち絵・snapshot・Library ID等を配信しない。匿名イベントおよびログ応答では、creator以外への配信payloadから `playerId`、`actorPlayerId` 等の操作者識別子を除外する。内部DBに監査用識別子を保存することは許容するが、公開・参加者向けpayloadへ含めない。ログの発言者名はcreatorの画面でも「？？？」のままとし、投稿時点の `speaker_display_name="？？？"` / `is_anonymous=true` を保存して受信者ごとに再計算しない。
 
 ### 4.5 発言者名の履歴保存
 
@@ -531,7 +531,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - spectatorのLibrary書き込み・作成・画像変更拒否
 - creator-onlyの一覧・取得・編集・owner削除・creator削除
 - secretPresentation初期値選択、creator-only切替、upsertによる変更拒否
-- `secretPresentation=anonymous` の盤面キャラはcreator-onlyを含め全員に「？？？」、`name-and-portrait` はcreator-onlyを含め盤面表示名をspeaker_display_nameへ保存すること。盤面キャラなしは認証済みプレイヤー表示名を保存すること
+- `secretPresentation=anonymous` の盤面キャラはcreator本人には全表示し、creator以外（KP・PL・観戦者を含む）には「？？？」とし、名前・立ち絵・snapshot・Library ID等を配信しないこと。ログの発言者名はcreator画面でも「？？？」のまま、投稿時点の `speaker_display_name="？？？”` / `is_anonymous=true` で固定し、受信者ごとに再計算しないこと。`name-and-portrait` はcreator-onlyを含め盤面表示名をspeaker_display_nameへ保存すること。盤面キャラなしは認証済みプレイヤー表示名を保存すること
 - 匿名キャラをsecretPresentation省略で再投入してもanonymousのまま維持されること
 - 既存値と異なるsecretPresentationをupsertで指定すると拒否され、既存値が変わらないこと
 - 作成者以外の新規投入で `anonymous` を指定すると拒否され、BoardCharacterが作成されないこと
