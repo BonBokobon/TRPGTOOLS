@@ -166,13 +166,88 @@ function unknownDataField(data:unknown):string|null{
  return null;
 }
 function validateData(data:LibraryCharacterData):string|null{
+ const nullableNumber=(v:unknown,min=0,max=999)=>v===null||numeric(v,min,max);
+ const stringOrNull=(v:unknown)=>v===null||typeof v==="string";
  if(!isObject(data)||!isObject(data.abilities)||!isObject(data.derived))return "data";
- for(const key of abilityKeys){const v=data.abilities[key];if(!isObject(v)||(v.base!==null&&!numeric(v.base,0,999))||!numeric(v.increase,0,999)||!Array.isArray(v.temporaryChanges))return `abilities.${key}`;}
- const strings=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"];
- for(const key of strings)if(typeof (data as any)[key]!=="string")return key;
+ for(const key of abilityKeys){
+  const value=data.abilities[key];
+  if(!isObject(value)||(value.base!==null&&!numeric(value.base,0,999))||!numeric(value.increase,0,999)||!Array.isArray(value.temporaryChanges))return `abilities.${key}`;
+  for(let i=0;i<value.temporaryChanges.length;i++){
+   const item=value.temporaryChanges[i];
+   if(!isObject(item)||typeof item.label!=="string"||item.label.length>120||!numeric(item.amount,-999,999))return `abilities.${key}.temporaryChanges[${i}]`;
+  }
+ }
+ const textFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"];
+ for(const key of textFields)if(typeof (data as any)[key]!=="string")return key;
  if(data.age!==null&&!numeric(data.age,0,200))return "age";
  if(data.birthday!==null&&typeof data.birthday!=="string")return "birthday";
  if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";
+ for(const key of ["hp","mp","san"] as const){
+  const resource=data.derived[key];
+  if(!isObject(resource)||!nullableNumber(resource.current)||!isObject(resource.max)||!nullableNumber(resource.max.automatic)||!nullableNumber(resource.max.manualOverride))return `derived.${key}`;
+ }
+ for(const key of ["idea","luck","knowledge"] as const){
+  const value=data.derived[key];
+  if(!isObject(value)||!nullableNumber(value.automatic)||!nullableNumber(value.manualOverride))return `derived.${key}`;
+ }
+ if(!isObject(data.derived.damageBonus)||typeof data.derived.damageBonus.automatic!=="string"||!stringOrNull(data.derived.damageBonus.manualOverride))return "derived.damageBonus";
+ if(!Array.isArray(data.skills))return "skills";
+ const categories=["combat","exploration","action","social","knowledge"];
+ for(let i=0;i<data.skills.length;i++){
+  const skill=data.skills[i] as unknown;
+  if(!isObject(skill)||!(skill.key===null||typeof skill.key==="string")||typeof skill.name!=="string"||!categories.includes(String(skill.category))||!stringOrNull(skill.specialty)||!numeric(skill.baseValue)||!numeric(skill.occupationPoints)||!numeric(skill.interestPoints)||!numeric(skill.growthPoints)||!numeric(skill.otherPoints)||typeof skill.growthChecked!=="boolean"||typeof skill.isCustom!=="boolean")return `skills[${i}]`;
+ }
+ if(!Array.isArray(data.inventory))return "inventory";
+ for(let i=0;i<data.inventory.length;i++){
+  const item=data.inventory[i] as unknown;
+  if(!isObject(item)||typeof item.name!=="string"||!numeric(item.quantity)||typeof item.memo!=="string")return `inventory[${i}]`;
+ }
+ if(!Array.isArray(data.weapons))return "weapons";
+ for(let i=0;i<data.weapons.length;i++){
+  const item=data.weapons[i] as unknown;
+  if(!isObject(item)||["name","skill","damage","range","attacksPerRound","malfunctionNumber","memo"].some(k=>typeof item[k]!=="string"))return `weapons[${i}]`;
+  for(const field of ["durability","ammunition"]){
+   const value=item[field];
+   if(!isObject(value)||!nullableNumber(value.current)||!nullableNumber(value.max))return `weapons[${i}].${field}`;
+  }
+ }
+ if(!Array.isArray(data.realEstate))return "realEstate";
+ for(let i=0;i<data.realEstate.length;i++){
+  const item=data.realEstate[i] as unknown;
+  if(!isObject(item)||typeof item.name!=="string"||typeof item.value!=="string"||typeof item.memo!=="string")return `realEstate[${i}]`;
+ }
+ if(!Array.isArray(data.mythosItems))return "mythosItems";
+ for(let i=0;i<data.mythosItems.length;i++){
+  const item=data.mythosItems[i] as unknown;
+  if(!isObject(item)||typeof item.name!=="string"||!["spellbook","artifact"].includes(String(item.type))||typeof item.memo!=="string")return `mythosItems[${i}]`;
+ }
+ if(!Array.isArray(data.scars))return "scars";
+ for(let i=0;i<data.scars.length;i++){
+  const item=data.scars[i] as unknown;
+  if(!isObject(item)||typeof item.description!=="string"||!stringOrNull(item.createdAt)||typeof item.memo!=="string")return `scars[${i}]`;
+ }
+ if(!Array.isArray(data.insanityRecords))return "insanityRecords";
+ for(let i=0;i<data.insanityRecords.length;i++){
+  const item=data.insanityRecords[i] as unknown;
+  if(!isObject(item)||typeof item.type!=="string"||typeof item.description!=="string"||!stringOrNull(item.startedAt)||!stringOrNull(item.endedAt)||typeof item.memo!=="string")return `insanityRecords[${i}]`;
+ }
+ if(!Array.isArray(data.freeFields))return "freeFields";
+ for(let i=0;i<data.freeFields.length;i++){
+  const item=data.freeFields[i] as unknown;
+  if(!isObject(item)||typeof item.label!=="string"||typeof item.value!=="string")return `freeFields[${i}]`;
+ }
+ if(!isObject(data.displaySettings)||!Array.isArray(data.displaySettings.hiddenFields)||!Array.isArray(data.displaySettings.hiddenFreeFieldIds))return "displaySettings";
+ if(!data.displaySettings.hiddenFields.every((v:unknown)=>typeof v==="string"&&fieldKeys.includes(v as CharacterFieldKey)))return "displaySettings.hiddenFields";
+ if(!data.displaySettings.hiddenFreeFieldIds.every((v:unknown)=>typeof v==="string"&&idPattern.test(v)))return "displaySettings.hiddenFreeFieldIds";
+ const formula=data.occupationPointsFormula as unknown;
+ if(!isObject(formula))return "occupationPointsFormula";
+ if(formula.type==="edu20"){
+  if(Object.keys(formula).some(k=>k!=="type"))return "occupationPointsFormula";
+ }else if(formula.type==="ability10Edu10"){
+  if(!abilityKeys.includes(formula.ability as AbilityKey)||formula.ability==="edu"||Object.keys(formula).some(k=>k!=="type"&&k!=="ability"))return "occupationPointsFormula";
+ }else if(formula.type==="manual"){
+  if(!numeric(formula.value,0,100000)||Object.keys(formula).some(k=>k!=="type"&&k!=="value"))return "occupationPointsFormula";
+ }else return "occupationPointsFormula";
  return null;
 }
 async function publishCharacterChange(env:Env,roomIds:string[],event:Record<string,unknown>):Promise<void>{
