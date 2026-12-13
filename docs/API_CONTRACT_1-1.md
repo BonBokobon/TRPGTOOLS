@@ -465,7 +465,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 | 旧insanityRecords string | 空文字なら空配列、非空なら単一InsanityRecordへ変換 |
 | 旧hiddenFields | CharacterFieldKeyとして認識できる値をhiddenFieldsへ移行。自由項目識別子はhiddenFreeFieldIdsへ移行 |
 | 欠落配列 | 空配列 |
-| 旧 `ammunition`（文字列） | 旧武器レコードに属する場合、数値として解釈できる値は `weapons[].ammunition.current` へ移し、maxはnull。数値化できない値は原文を武器memoへ保持する。旧キャラクター直下の文字列の場合は、該当武器を特定できないため、移行時に独立した旧データ保持欄へ原文を残し、破棄しない |
+| 旧 `ammunition`（文字列） | 旧武器レコードに属する場合、数値として解釈できる値は `weapons[].ammunition.current` へ移し、maxはnull。数値化できない値は原文を武器memoへ保持する。 |
 | 旧Skillでkey/category/specialty/isCustom/otherPointsが欠落 | 既知の標準技能名から固定keyとcategoryを付与し、専門技能はspecialtyへ移す。標準技能以外はkey=null、categoryは既存分類またはknowledge、specialty=null、isCustom=trueとする。旧「クトゥルフ神話」はkey=`cthulhuMythos` とする。otherPointsは既存currentValueと他の内訳の差分を格納する |
 | `occupationPointsFormula` 欠落 | `{ type: "edu20" }` を設定する（EDU×20）。 |
 | 欠落文字列 | 空文字 |
