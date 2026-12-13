@@ -52,15 +52,16 @@
 
 技能の内訳「その他」は技能値の内訳であり、任意技能の追加とは別概念である。
 
-### 2.2 能力値と派生値
+### 2.2 能力値と派生値（2026-12-13 閑決定）
 
-- 能力値の増加分は派生値計算に含める。例：STR基本値50＋増加分10＝計算用STR60。
-- 一時的な数値変更は任意の欄を作成して入力できる。
-- 一時的変更はセッション終了後も保管庫へ持ち帰る。
-- 一時的変更は恒久的な増加分へ統合せず、一時的な変更として保持する。
+- 派生値計算には、能力値の基本値・恒久的な増加分・一時的変更のすべてを含める。
+- 例：STR基本値50＋増加分10＋適用中の一時変更5なら、計算用STRは65。
+- 一時的変更は任意の項目を追加して入力できる。
+- セッション終了後、一時的変更はキャラ庫へ持ち帰る。
+- キャラ庫でも一時的数値として保持し、恒久的な増加分へ統合しない。
 - 派生値は自動計算値と手動修正値を区別する。
 
-**未決:** 一時的変更を派生値計算へ反映する規則の詳細（どの派生値にどう反映するか）。基本値＋恒久増加分を計算用能力値とする点は確定。
+**未決:** 一時的変更の有効期間・適用対象の選択・複数変更の合算規則。
 
 ### 2.3 職業ポイント
 
@@ -90,34 +91,12 @@
 
 ## 3. API共通ルール
 
-### 3.1 レスポンス envelope
+### 3.1 成功レスポンスと既存API互換
 
-成功：
-
-```json
-{ "ok": true, "data": {} }
-```
-
-失敗：
-
-```json
-{ "ok": false, "error": { "code": "ERROR_CODE", "message": "説明" } }
-```
-
-フィールド単位の検証エラーは、フィールドパスを返す。提案形式：
-
-```json
-{
-  "ok": false,
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "入力内容を確認してください。",
-    "fields": [
-      { "path": "data.abilities.str", "code": "OUT_OF_RANGE", "message": "値が範囲外です。" }
-    ]
-  }
-}
-```
+- キャラクターのGET／PATCH成功レスポンスは、既存実装・TASKS.mdの決定に従い、envelopeで包まずLibraryCharacterを直接返す。
+- 新規APIも既存キャラクターAPIと同じ成功レスポンス形式に統一する。
+- エラー形式は既存Workerの形式を維持する。フィールド検証エラーの構造は3.3で定義する。
+- {ok:true,data}形式への一括変更はこのタスクでは行わない。
 
 ### 3.2 HTTPステータス（確定）
 
@@ -132,9 +111,16 @@
 
 不正なパスIDは安全に検証し、例外を500として漏らさない。パスIDの構文不正は400、存在しないIDは404とする案。
 
-### 3.3 PATCHの未知フィールド
+### 3.3 フィールドエラーとPATCH未知フィールド
 
-未知フィールドは無視せず400で拒否する。エラーには該当フィールド名を含める。
+検証エラーはHTTP 422で返し、fields配列に項目単位の情報を含める。未知フィールドによる400でも同じfields形式を使う。
+
+- pathはドット区切りのデータパス。
+- 配列要素に関するエラーは、不安定なindexだけに依存せず、可能な場合はitemIdを含める。
+- 未知PATCHフィールドも該当pathをfieldsに含める。
+- fieldsの厳密な型名・エラーコード命名は実装前に最終確認する。
+
+未知フィールドは無視せず400で拒否する。
 
 ## 4. データモデル案
 
@@ -163,44 +149,25 @@ type AbilityScores = Record<AbilityKey, AbilityValue>;
 - 計算用の恒久能力値は `base + increase`。
 - 一時変更の実効値への反映規則は未決。
 
-### 4.2 自動計算値と手動修正値
+### 4.2 HP／MP／SANと派生値
 
-提案：
+HP／MP／SANの現在値はプレイ中に増減するため、手動／自動の派生値表現に埋め込まない。最大値と現在値を分離する。
 
-```ts
-type DerivedValue =
-  | { mode: "auto"; calculated: number | string | null }
-  | { mode: "manual"; value: number | string | null; calculated?: number | string | null };
-```
+- hp／mp／sanは { current: number, max: DerivedValue } とする。
+- currentは現在値であり、自動計算／手動修正の切替対象ではない。
+- maxは自動計算値または手動修正値を保持する。
+- 古い保存データもAPI境界で新しい正規形に変換して返し、UIに旧新2形式を扱わせない。
+- SAN最大値の計算式（例：99−クトゥルフ神話技能値）および既存データの変換規則は未決。
 
-派生値（HP／MP／SAN、アイデア／幸運／知識、ダメージボーナス等）について、自動計算結果と手動値を混同しない。既存UI・仕様と整合する具体的な共通表現はレビューで確定する。
+その他の派生値は自動計算値と手動修正値を区別する。
 
 ### 4.3 技能
 
-```ts
-type SkillCategory = "combat" | "exploration" | "action" | "social" | "knowledge";
-
-interface SkillBreakdown {
-  initial: number;
-  occupation: number;
-  interest: number;
-  growth: number;
-  other: number;
-}
-
-interface CharacterSkill {
-  id: string;
-  name: string;
-  category: SkillCategory;
-  specialtyName: string | null;
-  breakdown: SkillBreakdown;
-  growthChecked: boolean;
-  currentValue: number;
-  isCustom: boolean;
-}
-```
-
-「その他」は `breakdown.other`。任意技能の追加・削除は技能レコードの追加・削除で表す。カテゴリ名称の表示ラベルは日本語UI側で管理する。
+- SkillBreakdownはinitial、occupation、interest、growth、otherを持つ。
+- 技能の現在値はbreakdownの合計から導出する案とし、保存値としてのcurrentValueとの二重管理は避ける。
+- 既存データがcurrentValueを保存している場合の移行・互換は未決。
+- 専門名を含む技能の同一性、任意技能以外の削除可否、削除時の参照影響は未決。
+- 「その他」はbreakdownの内訳であり、任意技能とは別。
 
 ### 4.4 職業ポイント
 
@@ -213,78 +180,40 @@ type OccupationPointsFormula =
 
 ### 4.5 追加データ群
 
-```ts
-interface CharacterWeapon {
-  id: string;
-  name: string;
-  skill: string;
-  damage: string;
-  range: string;
-  attacksPerRound: number | null;
-  durability: number | null;
-  ammoCapacity: { max: number | null; current: number | null };
-  malfunctionNumber: string;
-  memo: string;
-}
+基本項目：furigana、height、weight、origin、hairColor、eyeColor、skinColor、birthday、personality。
+財産：cashOnHand、不動産リスト。
+魔導書・アーティファクトは呪文とは別のコレクションとして保持する。
+傷跡と狂気はそれぞれ独立したコレクションとして保持する。
 
-interface NamedValue {
-  id: string;
-  name: string;
-  value: string;
-}
-
-interface CharacterFreeField {
-  id: string;
-  name: string;
-  value: string;
-}
-
-interface CharacterDisplaySettings {
-  hiddenFields: string[];
-}
-```
-
-基本項目・財産・魔導書・アーティファクトについては、既存データとの互換性を確認したうえで `LibraryCharacterData` に追加する。魔導書・アーティファクトは呪文とは別の配列または項目として保持する。
+- hiddenFieldsは定義済みフィールドキーのみを許可する。自由項目はfreeFields.<id>等の安定IDで指定する案。
+- 常時表示項目の指定は422とする。
+- 非表示設定は値を消さず、閲覧権限のある閲覧者に同じ表示設定を適用する。
+- NamedValueとCharacterFreeFieldの統合・使い分け、厳密な型・null許容、傷跡／狂気／魔導書／アーティファクトのレコード形式は未決。
+- 武器耐久力はcurrent/maxを持つ案。攻撃回数の意味（数値・文字列表現等）は未決。
 
 ### 4.6 生存状態と同期分類
 
-```ts
-type CharacterSurvivalStatus = "alive" | "dead" | "retired" | "missing";
-type SyncCategory = "currentValues" | "skills" | "inventory" | "status";
-```
+生存状態のプロパティ名はsurvivalStatusを提案する。既存のstatusからの読み替え・移行が必要。実際のenum値は既存型と照合して確定する。
 
-生存状態は `CharacterSurvivalStatus` とし、同期分類の `status` と名前を分ける。
+SyncCategoryはcurrentValues | skills | inventory | status。生存状態プロパティとSyncCategory.statusは別名にする。
 
 ### 4.7 盤面snapshot
 
-`BoardCharacter.snapshot` は、盤面で編集・差分表示・持ち帰りが必要なデータを含む。少なくとも以下を追加対象とする。
+BoardCharacter.snapshotには盤面表示・差分・反映に必要なデータを含める。追加対象は武器（攻撃回数・耐久力を含む）、装弾数の最大・現在、scars、insanityRecordsである。傷跡と狂気は別プロパティとする。
 
-- 武器（攻撃回数・耐久力を含む）
-- 装弾数の最大・現在
-- `scars`
-- `insanityRecords`
-
-傷跡と狂気は別プロパティとし、どちらも部分同期分類 `status` に属する。既存の `derived`・`skills`・`inventory` は維持する。snapshot全体の具体的なPick／型構成と武器・所持品の同期境界はレビュー対象。
+能力値の一時的変更を含めるか、その同期分類と持ち帰り時の競合処理は未決。同期カテゴリごとの反映対象・マージ規則・snapshotに表示設定や手動修正値を含めるか、連れてきた時点の基準値をどこに保持するかも未決。
 
 ## 5. エンドポイント契約案
 
 ### 5.1 作成
 
-`POST /api/characters`
+POST /api/characters
 
 - 認証必須。
-- 最小リクエストは名前のみで作成可能。
-- 省略された項目はサーバー側の既定値で初期化する。
-- 作成結果は `LibraryCharacter` を返す。
-- revisionの初期値は現行モデルに合わせる（現行読み取りモデルはrevisionを持つ）。
-
-例：
-
-```json
-{ "name": "探索者" }
-```
-
-**未決:** 作成時にownerとcreatorをどの条件で同一／別にするか、isDraftの既定値、作成者以外が作成する経路の有無。
+- 最小リクエストは名前のみ。
+- 省略項目はサーバー側の既定値で初期化する。
+- 成功時はenvelopeなしのLibraryCharacterを返す。
+- owner／creatorの既定値とisDraftの既定値は未決。現行の招待・Playerモデルに合わせて確定する。
 
 ### 5.2 一覧・取得
 
@@ -295,53 +224,58 @@ type SyncCategory = "currentValues" | "skills" | "inventory" | "status";
 
 ### 5.3 部分更新
 
-`PATCH /api/characters/:id`
+PATCH /api/characters/:id
 
-- 認証・更新権限必須。
-- `revision`を必須とする。
-- `revision`以外の指定フィールドだけを更新する。
-- 未知フィールドは400。
-- revision不一致は409。
-- 検証エラーは422とし、フィールドパスを返す。
-- 成功時はrevisionを1増やし、更新後の完全な `LibraryCharacter` を返す。
-- 省略フィールドは変更しない。nullを許可するフィールドではnullを明示的な更新値として扱う。
-
-例（形の提案）：
-
-```json
-{
-  "revision": 5,
-  "patch": {
-    "name": "新しい名前",
-    "data": {
-      "occupation": "探偵"
-    }
-  }
-}
-```
-
-**レビュー要確認:** 既存UIのPATCH payloadとの互換性、`patch`ラッパーを採用するかフラット形式にするか、ネストしたオブジェクトを置換するか再帰的マージするか。部分更新であることとrevision必須は決定事項。
+- 認証必須。通常のキャラクター編集は全員可。ただし観戦者は書き込み不可。
+- revision必須。指定フィールドだけを更新する。
+- 未知フィールドは400、値・組み合わせの不正は422。
+- revision不一致は409 CHARACTER_REVISION_CONFLICT。
+- 成功時はrevisionを1増やし、envelopeなしの更新後LibraryCharacterを返す。
+- 配列は原則その配列単位で置換。オブジェクトの項目単位更新か再帰的マージかは未決。
+- 更新可能フィールド一覧（name、status/survivalStatus、tags、visibility、isDraft、data.*、portraitAssetId等）とサーバー管理フィールド一覧を実装前に明記する。
+- payloadのpatchラッパー有無は未決。
+- 現行UIの立ち絵更新はrevisionなしの{portraitAssetId}を送るため、revision必須化と同時にClaude側の画像UIを更新する。APIだけを先行リリースして既存UIを壊さない。互換期間またはAPI・UI同時リリースの手順を実装計画に明記する。
 
 ### 5.4 削除
 
-`DELETE /api/characters/:id`
+DELETE /api/characters/:id
 
-- 認証・削除権限必須。
-- 成功時の応答形式・削除時の参照掃除の対象はSPEC 3.9に従う。
-- 参照掃除は実装漏れを防ぐため、DBトランザクションまたは整合性を保証する同等の処理で行う。
-- 不存在・閲覧不可の扱いは404に統一する案。削除権限とowner／creatorの関係はレビューで照合する。
+- 認証必須。所有者または作成者のみ削除可能。その他は403。
+- 成功応答は{ id, deleted: true }を提案。
+- キャラクター側の立ち絵参照とasset_referencesは同一処理で整合させる（SPEC 3.9）。
+- board_characters・logs等の参照が存在する場合の削除方式は未決。物理削除、論理削除、参照解除・snapshot保持、使用中409のいずれにするかを決めるまで削除処理を実装しない。
+- 既存DBの外部キー制約を確認し、削除対象・保持対象・掃除対象テーブルを列挙する。削除はトランザクションで一貫性を保証する。
 
-### 5.5 画像取り外し
+### 5.5 画像参照解除
 
-画像所有者がキャラクターから画像参照を取り外せる機能は決定済み。API形状は未決。
+画像ファイル削除とキャラクターからの参照解除は別操作とする。
 
-既存実装には `PATCH /api/characters/:id` の `portraitAssetId: null` がある。一般PATCHへ統合するか、専用操作にするかをレビュー対象とする。画像ファイル自体の削除と、キャラクターからの参照解除を混同しない。
+- 画像所有者が、他人のcreator-onlyキャラクターに設定した自分の画像を外す操作を許可する。
+- 解除以外のキャラクター編集権限は与えない。
+- 非公開キャラクターの名前・内容・存在を画像所有者へ漏らさない。
+- 画像側から操作できる専用API（例：DELETE /api/assets/:id/references）を提案する。対象参照を解除し、画像本体は削除しない。
+- 参照解除APIのURL・対象指定・複数参照時の扱いは未決。解除対象のキャラクター情報を応答に含めない。
 
 ### 5.6 作成者のみ閲覧への切り替え
 
-- `visibility: "creator"` への変更をAPIで受け付ける。
-- 以降、作成者以外には一覧・取得でキャラクターを見せず、404で応答する。
-- 警告UIは1-4。APIは警告表示のためのフラグや追加応答が必要か、既存UI設計と合わせてレビューする。
+- visibility: "creator"への変更を受け付ける。
+- 変更後はキャラ庫一覧・取得で作成者以外にキャラクターを見せない。
+- 既存BoardCharacterの配信・画像配信にも公開範囲変更を即時反映する。盤面snapshotに古いlibraryVisibilityが残る場合も、それだけを根拠に公開しない。
+- 他人所有の画像が設定されている場合、画面が警告できる最小限の情報を返す案（portraitOwner: "self" | "other" | null）。creator-only切り替え後に画像所有者へキャラ情報を漏らさない。
+- 警告の応答形と盤面への伝播方法は実装前に確定する。
+
+### 5.7 操作権限表
+
+| 操作 | 所有者 | 作成者 | その他編集者 | 観戦者 | 画像所有者（他人のcreator-onlyキャラ） |
+|---|---|---|---|---|---|
+| 公開キャラ閲覧 | 可 | 可 | 可 | 可 | 閲覧権限に従う |
+| creator-only閲覧 | 権限に従う | 可 | 不可（404） | 不可（404） | 不可（404） |
+| 通常編集 | 可 | 可 | 可 | 403 | 不可 |
+| 削除 | 可 | 可 | 403 | 403 | 403 |
+| 画像追加・立ち絵変更 | 自分所有画像のみ | 自分所有画像のみ | 自分所有画像のみ | 403 | 不可 |
+| 自分が設定した画像の参照解除 | 通常権限に従う | 通常権限に従う | 通常権限に従う | 403 | 可（解除のみ） |
+
+owner/creator以外の編集者の定義、KP roleとの関係、判定順序は既存Player/Room role実装と照合する。
 
 ## 6. revision競合の動作
 
@@ -369,22 +303,33 @@ type SyncCategory = "currentValues" | "skills" | "inventory" | "status";
 - 能力値の増加分が派生値計算に含まれる
 - 一時的変更が独立した一時データとして保管庫へ持ち帰られる
 - 職業ポイント3方式の保存と計算
+- HP／MP／SANの現在値・最大値の分離と旧データ変換
+- 観戦者の書き込み・画像追加・立ち絵変更が403
+- owner／creator以外の削除が403、owner／creatorの削除成功
+- creator-only切り替え後、既存盤面キャラと画像配信にも即時反映
+- hiddenFieldsの許可キー検証、常時表示項目の拒否、データ値保持
 - 技能内訳「その他」と任意技能追加・削除の分離
 - 武器・装弾数・傷跡・狂気がsnapshotに保持され、別々に差分表示される
 - 表示設定でデータ値が削除・秘匿扱いされない
 
 ## 8. 未決事項（実装前に確認）
 
-1. 一時的能力値変更を派生値計算へ反映する具体的な規則。
-2. 作成APIにおけるowner／creator、isDraft等の既定値と権限。
-3. PATCH payloadの形（ラッパー有無）とネストオブジェクトのマージ規則。
-4. 削除権限（owner／creator）とSPEC 3.9の参照掃除対象の詳細照合。
-5. 画像取り外しAPIの形。既存portrait PATCHとの統合可否。
-6. 武器全体と装弾数の部分同期分類の境界、およびカテゴリ内のマージ規則。
-7. creator-only切り替え時、UI警告のためにAPIが追加情報を返す必要があるか。
-8. 基本項目・財産・魔導書・アーティファクト等の厳密なフィールド名・型・null許容。
-9. 自動計算と手動修正の共通データ表現、および計算対象の派生値の範囲。
-10. APIエラーの `fields` 形式とエラーコード命名の最終確定。
+1. 一時的変更の有効期間・適用対象・複数変更の合算規則。
+2. HP/MP/SAN最大値の計算式、特にSAN最大値と旧データ変換。
+3. board_characters・logs等の参照を持つキャラクターの削除方式と削除掃除対象一覧。
+4. PATCH payloadのpatchラッパー有無、ネストオブジェクトのマージ規則、更新可能フィールド全一覧。
+5. revision必須化と既存画像UIの同時リリース／互換期間の具体的手順。
+6. 画像参照解除APIのURL・対象指定・複数参照の扱い。
+7. creator-only変更時の警告応答形式と既存盤面への伝播方法。
+8. 基本項目・財産・魔導書・アーティファクト・傷跡・狂気の厳密なフィールド名・型・null許容。
+9. NamedValueとCharacterFreeFieldの統合、技能currentValueの旧データ互換、専門名の同一性と削除規則。
+10. hiddenFieldsのキー一覧と自由項目のキー形式。
+11. 武器耐久力・攻撃回数の意味、武器と装弾数の同期分類境界。
+12. snapshotに含める能力値一時変更・手動修正値・表示設定、同期カテゴリ内のマージ規則と基準snapshotの保持場所。
+13. 409エラーコード一覧、同値PATCH時のrevision、部分同期競合。
+14. owner/creator/その他編集者/KPの権限判定順序と作成時のowner・creator・isDraft既定値。
+15. 既存CharacterSurvivalStatus enumとの対応とstatusからsurvivalStatusへの移行。
+16. 配列フィールドエラーのitemId要件・path表記・エラーコード命名。
 
 ## 9. 作業上の制約
 
