@@ -294,7 +294,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
  if(portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId as string,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
  const nextVisibility=next.visibility;
- const timestamp=now();
+ const timestamp=new Date().toISOString().replace(/\.(\d{3})Z$/,(_match,ms)=>"." + ms + Number.parseInt(crypto.randomUUID().slice(0,6),16).toString().padStart(7,"0") + "Z");
  const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
  if(same)return ok(before);
  const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
@@ -306,15 +306,16 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,characterId,Number(body.revision),auth.player.id)
  ];
  if(nextVisibility!==before.visibility){
-  statements.push(env.DB.prepare("UPDATE board_characters SET library_visibility=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(nextVisibility,timestamp,characterId,characterId,Number(body.revision)+1));
+  statements.push(env.DB.prepare("UPDATE board_characters SET library_visibility=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)").bind(nextVisibility,timestamp,characterId,characterId,Number(body.revision)+1,timestamp));
  }
- if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(next.data.portraitAssetId as string|null,timestamp,characterId,characterId,Number(body.revision)+1));
+ if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)").bind(next.data.portraitAssetId as string|null,timestamp,characterId,characterId,Number(body.revision)+1,timestamp));
  if(nextVisibility!==before.visibility||portraitChanged){
-  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(timestamp,roomId,characterId,Number(body.revision)+1));
+  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)").bind(timestamp,roomId,characterId,Number(body.revision)+1,timestamp));
  }
  // D1 batch is a single transaction. Follow-up writes are guarded by the newly incremented
  // library revision, so a failed optimistic update cannot mutate board or room state.
- await env.DB.batch(statements);
+ const batchResults=await env.DB.batch(statements);
+ if(batchResults[0]?.meta?.changes!==1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
  const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
  if(!update||update.revision!==Number(body.revision)+1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
  const revisions:Record<string,number>={};
