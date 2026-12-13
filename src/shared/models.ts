@@ -46,7 +46,7 @@ export interface LibraryCharacter {
 }
 export type SyncCategory = "currentValues" | "skills" | "inventory" | "status";
 export interface BoardCharacter {
-  id: Id; roomId: Id; libraryCharacterId: Id;
+  id: Id; roomId: Id; libraryCharacterId: Id; name: string;
   snapshot: Pick<LibraryCharacterData, "derived" | "skills" | "inventory"> & { status: CharacterStatus };
   portraitAssetId: Id | null; displayNameOverride: string | null;
   secretPresentation: "name-and-portrait" | "anonymous";
