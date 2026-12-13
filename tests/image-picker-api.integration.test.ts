@@ -181,6 +181,56 @@ describe("image picker against the real Worker", () => {
     expect(after?.revision).toBe((before?.revision ?? 0) + 1);
   });
 
+  it("rolls back all detach writes when a target revision changes before the D1 batch", async () => {
+    const asset = await setup().api.upload(png("conflict.png"));
+    const plInvite = await invite("PL");
+    const libraryId = crypto.randomUUID();
+    const boardId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+    ).bind(libraryId, plInvite.playerId, plInvite.playerId, "競合キャラ", "creator", JSON.stringify({ portraitAssetId: asset.id }), at, at).run();
+    await env.DB.prepare(
+      "INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,is_removed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+    ).bind(boardId, roomId, libraryId, "競合キャラ", "{}", asset.id, "anonymous", "creator", plInvite.playerId, 1, 1, at, at).run();
+    const beforeRoom = await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{ revision: number }>();
+    const originalDb = env.DB;
+    let injected = false;
+    env.DB = new Proxy(originalDb as unknown as object, {
+      get(target, property) {
+        if (property === "batch") return async (statements: D1PreparedStatement[]) => {
+          if (!injected) {
+            injected = true;
+            await originalDb.prepare("UPDATE library_characters SET revision=revision+1 WHERE id=?")
+              .bind(libraryId).run();
+          }
+          return originalDb.batch(statements);
+        };
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as unknown as D1Database;
+
+    const response = await worker.fetch(new Request(BASE + "/api/assets/" + asset.id + "/references", {
+      method: "DELETE", headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    expect(injected).toBe(true);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "CHARACTER_REVISION_CONFLICT" } });
+
+    const library = await originalDb.prepare("SELECT revision,json_extract(data_json,'$.portraitAssetId') AS portrait FROM library_characters WHERE id=?")
+      .bind(libraryId).first<{ revision: number; portrait: string | null }>();
+    const board = await originalDb.prepare("SELECT portrait_asset_id,board_revision FROM board_characters WHERE id=?")
+      .bind(boardId).first<{ portrait_asset_id: string | null; board_revision: number }>();
+    const afterRoom = await originalDb.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{ revision: number }>();
+    const reference = await originalDb.prepare("SELECT asset_id FROM asset_references WHERE asset_id=?")
+      .bind(asset.id).first<{ asset_id: string }>();
+    expect(library).toEqual({ revision: 2, portrait: asset.id });
+    expect(board).toEqual({ portrait_asset_id: asset.id, board_revision: 1 });
+    expect(afterRoom?.revision).toBe(beforeRoom?.revision ?? 0);
+    expect(reference?.asset_id).toBe(asset.id);
+  });
+
   it("warns based on the character creator's asset ownership and only on visibility transition", async () => {
     const asset = await setup().api.upload(png("owned-by-kp.png"));
     const plInvite = await invite("PL");
