@@ -4,14 +4,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
 
-const migrationFiles = [
-  "0001_initial.sql",
-  "0002_auth_constraints.sql",
-  "0003_room_scene.sql",
-  "0004_board_character_tombstones.sql",
-  "0005_bootstrap_lock.sql",
-];
-
 function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];
   let current = "";
@@ -85,10 +77,18 @@ describe("D1-backed authentication integration", () => {
     });
 
     const DB = await miniflare.getD1Database("DB");
+    const migrationsDirectory = resolve(process.cwd(), "migrations");
+    const migrationFiles = readdirSync(migrationsDirectory)
+      .filter((filename) => /^\d+.*\.sql$/.test(filename))
+      .sort();
     for (const filename of migrationFiles) {
-      const sql = readFileSync(resolve(process.cwd(), "migrations", filename), "utf8")
-        .replace(/PRAGMA foreign_keys\s*=\s*ON\s*;/gi, "");
-      await DB.exec(sql);
+      const sql = readFileSync(resolve(migrationsDirectory, filename), "utf8");
+      const statements = splitSqlStatements(sql).filter(
+        (statement) => !/^PRAGMA\s+foreign_keys\s*=\s*ON\s*$/i.test(statement.trim()),
+      );
+      for (const statement of statements) {
+        await DB.prepare(statement).run();
+      }
     }
 
     revokeCalls = [];
