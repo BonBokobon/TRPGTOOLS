@@ -21,3 +21,67 @@ CREATE TABLE asset_references (
 );
 CREATE INDEX asset_references_target_idx ON asset_references(target_type, target_id);
 CREATE INDEX asset_references_owner_idx ON asset_references(owner_player_id, asset_id);
+
+-- Enforce the per-player quota atomically, including concurrent uploads.
+CREATE TRIGGER player_assets_quota_before_insert
+BEFORE INSERT ON player_assets
+WHEN (
+  SELECT COALESCE(SUM(size_bytes), 0)
+  FROM player_assets
+  WHERE owner_player_id = NEW.owner_player_id
+) + NEW.size_bytes > 1000000000
+BEGIN
+  SELECT RAISE(ABORT, 'PLAYER_QUOTA_EXCEEDED');
+END;
+
+-- Keep asset_references as a server-maintained derived index of canonical character fields.
+CREATE TRIGGER library_character_asset_ref_insert
+AFTER INSERT ON library_characters
+BEGIN
+  INSERT OR IGNORE INTO asset_references(asset_id, owner_player_id, target_type, target_id, created_at)
+  SELECT pa.id, pa.owner_player_id, 'library_character', NEW.id, NEW.created_at
+  FROM player_assets pa
+  WHERE pa.id = json_extract(NEW.data_json, '$.portraitAssetId');
+END;
+
+CREATE TRIGGER library_character_asset_ref_update
+AFTER UPDATE OF data_json, owner_player_id ON library_characters
+BEGIN
+  DELETE FROM asset_references WHERE target_type = 'library_character' AND target_id = NEW.id;
+  INSERT OR IGNORE INTO asset_references(asset_id, owner_player_id, target_type, target_id, created_at)
+  SELECT pa.id, pa.owner_player_id, 'library_character', NEW.id, NEW.updated_at
+  FROM player_assets pa
+  WHERE pa.id = json_extract(NEW.data_json, '$.portraitAssetId');
+END;
+
+CREATE TRIGGER library_character_asset_ref_delete
+AFTER DELETE ON library_characters
+BEGIN
+  DELETE FROM asset_references WHERE target_type = 'library_character' AND target_id = OLD.id;
+END;
+
+CREATE TRIGGER board_character_asset_ref_insert
+AFTER INSERT ON board_characters
+WHEN NEW.is_removed = 0
+BEGIN
+  INSERT OR IGNORE INTO asset_references(asset_id, owner_player_id, target_type, target_id, created_at)
+  SELECT pa.id, pa.owner_player_id, 'board_character', NEW.id, NEW.created_at
+  FROM player_assets pa
+  WHERE pa.id = NEW.portrait_asset_id;
+END;
+
+CREATE TRIGGER board_character_asset_ref_update
+AFTER UPDATE OF portrait_asset_id, is_removed ON board_characters
+BEGIN
+  DELETE FROM asset_references WHERE target_type = 'board_character' AND target_id = NEW.id;
+  INSERT OR IGNORE INTO asset_references(asset_id, owner_player_id, target_type, target_id, created_at)
+  SELECT pa.id, pa.owner_player_id, 'board_character', NEW.id, NEW.updated_at
+  FROM player_assets pa
+  WHERE pa.id = NEW.portrait_asset_id AND NEW.is_removed = 0;
+END;
+
+CREATE TRIGGER board_character_asset_ref_delete
+AFTER DELETE ON board_characters
+BEGIN
+  DELETE FROM asset_references WHERE target_type = 'board_character' AND target_id = OLD.id;
+END;
