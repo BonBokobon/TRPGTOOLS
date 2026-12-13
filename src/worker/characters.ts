@@ -510,13 +510,15 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const idsError=validateIds(next.data);if(idsError)return fail(422,idsError.code,"Character contains duplicate or invalid item IDs.",[{path:idsError.path,code:idsError.code,message:"Invalid or duplicate item ID.",...(idsError.itemId?{itemId:idsError.itemId}:{})}]);
  try{recompute(next.data,before.data);}catch(error){if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");throw error;}
  const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
+ if(before.data.skills.some(skill=>skill.key==="cthulhuMythos")&&!next.data.skills.some(skill=>skill.key==="cthulhuMythos"))
+  return fail(422,"VALIDATION_ERROR","The Cthulhu Mythos skill cannot be removed.",[{path:"data.skills",code:"REQUIRED_SKILL",message:"cthulhuMythos must be retained."}]);
  if(portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId as string,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
  const nextVisibility=next.visibility;
  const timestamp=new Date().toISOString().replace(/\.(\d{3})Z$/,(_match,ms)=>"." + ms + Number.parseInt(crypto.randomUUID().slice(0,6),16).toString().padStart(7,"0") + "Z");
  const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
  if(same)return ok(before);
  const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
-  !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,auth.player.id).first());
+  !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first());
  const roomRows=await env.DB.prepare("SELECT id,room_id FROM board_characters WHERE library_character_id=?").bind(characterId).all<{id:string;room_id:string}>();
  const rooms=[...new Set((roomRows.results??[]).map(x=>x.room_id))];
  const statements:any[]=[
@@ -539,7 +541,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(nextVisibility!==before.visibility||portraitChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
  await publishCharacterChange(env,rooms,{type:nextVisibility!==before.visibility?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
  if(!update)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
- const meta=nextVisibility==="creator"?{visibilityUpdate:{visibility:"creator",...(foreignPortrait?{warning:"FOREIGN_ASSET_WILL_BE_HIDDEN"}:{})}}:undefined;
- if(nextVisibility==="creator"&&auth.player.id!==existing.creator_player_id)return ok({id:characterId,visibility:"creator"},200,meta);
+ const visibilityChanged=nextVisibility!==before.visibility;
+ const meta=visibilityChanged&&nextVisibility==="creator"?{visibilityUpdate:{visibility:"creator",...(foreignPortrait?{warning:"FOREIGN_ASSET_WILL_BE_HIDDEN"}:{})}}:undefined;
+ if(visibilityChanged&&nextVisibility==="creator"&&auth.player.id!==existing.creator_player_id)return ok({id:characterId,visibility:"creator"},200,meta);
  return ok(fromRow(update),200,meta);
 }
