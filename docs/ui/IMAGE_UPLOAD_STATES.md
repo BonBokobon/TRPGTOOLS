@@ -36,6 +36,7 @@
 
 ## API 側の不足
 
-- 他プレイヤーの画像を選ぶ「共有ライブラリ」（SPEC 3.9）の取得 API がない。`GET /api/assets` は自分の分だけ。
+- 画像は人ごとに管理し、他の人は選べない（2026-12-13 決定）。共有ライブラリの API は不要。
+  他人の asset ID を立ち絵に指定する操作は、サーバー側でも拒否する（Worker で要確認）。
 - `GET /api/assets/:id/content` は認証ヘッダーが必要。`<img src>` に直接指定できないので、fetch して Blob URL にする。
 - `originalSizeBytes` と `optimized` は、サーバー側で常に送信後サイズと false になる。

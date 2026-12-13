@@ -12,4 +12,4 @@
 | [盤面 スマホ](5_Mobile.png) | 下タブ、反映シート |
 | [画像アップロード](6_Upload.png) | 10MB超PNGの状態（[詳細](IMAGE_UPLOAD_STATES.md)） |
 
-未決事項（図の Q1〜Q8）は SPEC.md の追記案を参照。
+画面まわりの決定事項（2026-12-13）は SPEC.md の追記を参照。
