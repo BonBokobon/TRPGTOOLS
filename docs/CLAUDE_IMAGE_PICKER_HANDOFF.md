@@ -44,14 +44,13 @@ Then upload only the returned File using `multipart/form-data` field name `image
 
 1. Selecting a file.
 2. Optimizing (show a clear busy state; avoid implying a percentage because the optimizer does not report percent completion).
-3. Ready to upload.
-4. Optimization failed or timed out, with a resize/retry instruction.
-5. Uploading.
-6. Upload rejected by the Worker (size, dimensions, quota, or format), with the returned message shown clearly.
+3. Optimization failed or timed out, with a resize/retry instruction.
+4. Uploading.
+5. Upload rejected by the Worker (size, dimensions, quota, or format), with the returned message shown clearly.
 
-## Build integration caveat
+## Build integration
 
-The current `build:pages` script copies static `index.html` and `qa.html`; it does not bundle TypeScript or npm dependencies. The shared helper imports the OxiPNG WASM package, so it must be included through the application's bundler/build step. Do not try to load the TypeScript file directly as a browser script. Coordinate any build-tool or Pages-output changes before modifying the current smoke-test build.
+`npm run build:pages` first runs `build:ui`, which bundles the TypeScript entry points with esbuild (including the browser OxiPNG WASM asset), then copies `index.html`, `qa.html`, and the generated image-library UI into `dist/`. Do not load TypeScript directly as a browser script; use the Pages build output.
 
 ## Acceptance
 

@@ -5,14 +5,16 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build:pages": "node scripts/build-pages.mjs"
+    "build:pages": "npm run build:ui && node scripts/build-pages.mjs",
+    "build:ui": "node scripts/build-ui.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261210.1",
     "typescript": "5.9.3",
     "vitest": "3.2.4",
     "@types/node": "22.15.30",
-    "miniflare": "3.20250718.2"
+    "miniflare": "3.20250718.2",
+    "esbuild": "0.25.12"
   },
   "dependencies": {
     "@jsquash/oxipng": "2.3.0"
