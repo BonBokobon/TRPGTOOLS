@@ -434,6 +434,44 @@ describe("D1-backed authentication integration", () => {
     expect(unsupported?.status).toBe(415);
   });
 
+  it("updates a character portrait only with an asset owned by the authenticated player", async () => {
+    const kp = await bootstrap();
+    const timestamp = new Date().toISOString();
+    const characterId = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,created_at,updated_at) VALUES(?,?,?,?, 'everyone',?,?)"
+    ).bind(characterId, kp.playerId, kp.playerId, "Portrait API Test", timestamp, timestamp).run();
+
+    const form = new FormData();
+    form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1])], "owned.png"));
+    const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    const assetId = ((await upload!.json()) as { data: { id: string } }).data.id;
+
+    const context = {} as ExecutionContext;
+    const patch = await worker.fetch(new Request(`https://api.example.test/api/characters/${characterId}`, {
+      method: "PATCH", headers: { authorization: `Bearer ${kp.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ portraitAssetId: assetId }),
+    }), env, context);
+    expect(patch.status).toBe(200);
+    expect(await patch.json()).toMatchObject({ ok: true, data: { id: characterId, portraitAssetId: assetId, revision: 2 } });
+    expect(await env.DB.prepare("SELECT asset_id FROM asset_references WHERE target_type='library_character' AND target_id=?")
+      .bind(characterId).first()).toMatchObject({ asset_id: assetId });
+
+    const invite = await issueInvite(kp.token, kp.roomId);
+    const consumed = await worker.fetch(new Request("https://api.example.test/api/invites/consume", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: invite.token }),
+    }), env, context);
+    const session = ((await consumed.json()) as { data: { sessionToken: string } }).data.sessionToken;
+    const forbiddenAsset = await worker.fetch(new Request(`https://api.example.test/api/characters/${characterId}`, {
+      method: "PATCH", headers: { authorization: `Bearer ${session}`, "content-type": "application/json" },
+      body: JSON.stringify({ portraitAssetId: assetId }),
+    }), env, context);
+    expect(forbiddenAsset.status).toBe(404);
+    expect(await forbiddenAsset.json()).toMatchObject({ error: { code: "ASSET_NOT_FOUND" } });
+  });
+
   it("prevents deletion while an image is referenced and permits deletion after unlinking", async () => {
     const kp = await bootstrap();
     const timestamp = new Date().toISOString();
