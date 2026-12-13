@@ -18,3 +18,7 @@ class_name = "RoomHub"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomHub"]
+
+[[r2_buckets]]
+binding = "ASSETS"
+bucket_name = "trpgtools-assets"
