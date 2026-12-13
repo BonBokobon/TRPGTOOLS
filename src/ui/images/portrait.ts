@@ -8,6 +8,7 @@ export interface PortraitState {
   /** false のときは現在の立ち絵を取得できていない。 */
   known: boolean;
   assetId: string | null;
+  revision: number | null;
   phase: "idle" | "loading" | "saving";
   message: string;
   failed: boolean;
