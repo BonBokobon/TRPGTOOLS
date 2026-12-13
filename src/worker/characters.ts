@@ -284,7 +284,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(nextVisibility!==before.visibility||portraitChanged){
   for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(timestamp,roomId,characterId,Number(body.revision)+1));
  }
- // D1 batch is a single transaction. Follow-up writes are guarded by the newly incremented\n // library revision, so a failed optimistic update cannot mutate board or room state.\n await env.DB.batch(statements);\n const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
+ // D1 batch is a single transaction. Follow-up writes are guarded by the newly incremented
+ // library revision, so a failed optimistic update cannot mutate board or room state.
+ await env.DB.batch(statements);
  if(!update||update.revision!==Number(body.revision)+1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
  const revisions:Record<string,number>={};
  if(nextVisibility!==before.visibility||portraitChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
