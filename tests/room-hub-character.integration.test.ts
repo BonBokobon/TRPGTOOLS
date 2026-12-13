@@ -128,7 +128,7 @@ describe("RoomHub character protocol against D1",()=>{
 
     creatorSocket.messages.length=0;
     outsiderSocket.messages.length=0;
-    const notification=await hub.fetch(new Request("https://internal/character-change",{
+    const notification=await hub.fetch(new Request("https://internal/internal/character-change",{
       method:"POST",
       headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},
       body:JSON.stringify({type:"character.deleted",roomId,characterId:library.id}),
