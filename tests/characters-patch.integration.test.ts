@@ -37,6 +37,17 @@ describe("Library character contract API",()=>{
   expect(conflict.status).toBe(409);
   expect(conflict.body.error.code).toBe("CHARACTER_REVISION_CONFLICT");
  });
+ it("rejects one of two concurrent PATCH requests using the same revision",async()=>{
+  const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者"})});
+  const id=created.body.data.id;
+  const patch=(value:unknown)=>call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:value})});
+  const [first,second]=await Promise.all([patch({name:"先行更新"}),patch({status:"dead"})]);
+  expect([first.status,second.status].sort()).toEqual([200,409]);
+  const current=await call(`/api/characters/${id}`);
+  expect(current.body.data.revision).toBe(2);
+  expect(current.body.data.name==="先行更新"||current.body.data.status==="dead").toBe(true);
+  expect(current.body.data.name==="探索者"||current.body.data.status==="alive").toBe(true);
+ });
  it("rejects server-computed fields and unknown keys",async()=>{
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者"})});
   const id=created.body.data.id;
