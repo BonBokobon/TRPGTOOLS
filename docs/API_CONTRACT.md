@@ -3,6 +3,8 @@
 This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC timestamps. All endpoints return `ApiResponse<T>`.
 
 ## Identity and room membership
+Not implemented yet: `GET /api/rooms`, `POST /api/rooms`, `GET /api/rooms/:roomId`, `POST /api/rooms/:roomId/board-characters` and `sync-preview` / `sync`. Board characters are currently added through realtime commands.
+
 - A `Player` is the durable identity and owns the character library across rooms.
 - An `Invite` belongs to a Player only. It has no room foreign key.
 - `room_players` independently records which players belong to which rooms and their room-specific role.
@@ -22,7 +24,9 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 - `LibraryCharacter.revision` is the monotonically increasing revision of the library source and is copied into `BoardCharacter.libraryRevision`.
 - `GET /api/characters` → visible `LibraryCharacter[]`; `GET /api/characters/:id` → visible `LibraryCharacter`.
 - Creator-only characters are omitted from another player's list and return `404 CHARACTER_NOT_FOUND` on individual retrieval.
-- `GET|PATCH|DELETE /api/characters/:id` uses the `LibraryCharacter` response contract. The 0-5 portrait-only PATCH accepts only `{ portraitAssetId: string | null }`, checks character edit permission and requires a non-null asset ID to belong to the authenticated player. D1 triggers synchronize `asset_references`.
+- `GET|PATCH /api/characters/:id` returns the `LibraryCharacter` response contract. `DELETE /api/characters/:id` is not implemented yet (task 1-1).
+- The 0-5 portrait-only PATCH takes `{ portraitAssetId: string | null }` (a non-empty string of at most 100 characters; other fields are currently ignored), checks character edit permission and requires a non-null asset ID to belong to the authenticated player. It increments `revision`. D1 triggers synchronize `asset_references`.
+- PATCH errors: `400 INVALID_INPUT`, `401 UNAUTHENTICATED`, `404 CHARACTER_NOT_FOUND` (missing, or another player's creator-only character), `404 ASSET_NOT_FOUND` (not the player's asset), `409 CHARACTER_UPDATE_CONFLICT`, `409 ASSET_NOT_FOUND` (asset deleted during the update).
 - `POST /api/characters` and full character CRUD are part of task 1-1; they are not implemented by the 0-5 portrait endpoint.
 - `POST /api/rooms/:roomId/board-characters` — `{ libraryCharacterId }` → `BoardCharacter`.
 - `POST /api/board-characters/:id/sync-preview` and `/sync` provide category-based manual synchronization.
