@@ -1,0 +1,12 @@
+name = "trpgtools-api"
+main = "src/worker/index.ts"
+compatibility_date = "2026-12-13"
+
+[vars]
+APP_ORIGIN = "https://YOUR_PAGES_DOMAIN"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "trpgtools"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"

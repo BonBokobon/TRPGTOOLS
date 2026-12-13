@@ -1,0 +1,133 @@
+import type { Player, RoomRole, SessionIdentity } from "../shared/models";
+
+export interface Env {
+  DB: D1Database; APP_ORIGIN: string; SESSION_SECRET: string; BOOTSTRAP_SECRET: string;
+}
+interface SessionClaims {
+  sub: string; roomId: string; role: RoomRole; iat: number; exp: number;
+  inviteId?: string; inviteVersion?: number;
+}
+const encoder=new TextEncoder();
+const b64url=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const fromB64url=(value:string)=>Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+const fail=(status:number,code:string,message:string)=>new Response(JSON.stringify({ok:false,error:{code,message}}),{status,headers:{"content-type":"application/json; charset=utf-8"}});
+const ok=<T>(data:T,status=200)=>new Response(JSON.stringify({ok:true,data}),{status,headers:{"content-type":"application/json; charset=utf-8"}});
+const id=()=>crypto.randomUUID(), now=()=>new Date().toISOString();
+const randomToken=()=>b64url(crypto.getRandomValues(new Uint8Array(32)));
+async function digest(value:string):Promise<string>{
+ const hash=await crypto.subtle.digest("SHA-256",encoder.encode(value));
+ return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function hmac(secret:string,data:string):Promise<Uint8Array>{
+ const key=await crypto.subtle.importKey("raw",encoder.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ return new Uint8Array(await crypto.subtle.sign("HMAC",key,encoder.encode(data)));
+}
+async function issueSession(env:Env,claims:Omit<SessionClaims,"iat"|"exp">):Promise<string>{
+ const sec=Math.floor(Date.now()/1000),payload=b64url(encoder.encode(JSON.stringify({...claims,iat:sec,exp:sec+60*60*24*30})));
+ const signed=`v1.${payload}`; return `${signed}.${b64url(await hmac(env.SESSION_SECRET,signed))}`;
+}
+async function verifySession(env:Env,token:string):Promise<SessionClaims|null>{
+ try{
+  const [version,payload,signature,...extra]=token.split(".");
+  if(version!=="v1"||!payload||!signature||extra.length)return null;
+  const expected=await hmac(env.SESSION_SECRET,`${version}.${payload}`),actual=fromB64url(signature);
+  if(expected.length!==actual.length)return null;
+  let diff=0;for(let i=0;i<expected.length;i++)diff|=expected[i]^actual[i];if(diff!==0)return null;
+  const c=JSON.parse(new TextDecoder().decode(fromB64url(payload))) as SessionClaims;
+  if(!c.sub||!c.roomId||c.exp<=Math.floor(Date.now()/1000))return null;
+  return c;
+ }catch{return null;}
+}
+export async function authenticate(request:Request,env:Env):Promise<{claims:SessionClaims;player:Player}|null>{
+ const token=request.headers.get("authorization")?.replace(/^Bearer\s+/i,"");if(!token)return null;
+ const claims=await verifySession(env,token);if(!claims)return null;
+ const row=await env.DB.prepare("SELECT id,display_name,is_kp,created_at,updated_at FROM players WHERE id=?").bind(claims.sub).first<any>();
+ if(!row)return null;
+ if(claims.inviteId){
+  const invite=await env.DB.prepare("SELECT version,revoked_at,expires_at,player_id FROM invites WHERE id=?").bind(claims.inviteId).first<any>();
+  if(!invite||invite.revoked_at||invite.version!==claims.inviteVersion||invite.player_id!==claims.sub||(invite.expires_at&&invite.expires_at<=now()))return null;
+ }else if(!row.is_kp)return null;
+ const membership=await env.DB.prepare("SELECT role FROM room_players WHERE room_id=? AND player_id=?").bind(claims.roomId,claims.sub).first<{role:RoomRole}>();
+ if(!membership||membership.role!==claims.role)return null;
+ return {claims,player:{id:row.id,displayName:row.display_name,isKp:!!row.is_kp,createdAt:row.created_at,updatedAt:row.updated_at}};
+}
+
+export async function handleAuth(request:Request,env:Env):Promise<Response|null>{
+ const url=new URL(request.url),path=url.pathname,method=request.method;
+ if(path==="/api/bootstrap"&&method==="POST"){
+  if(!env.BOOTSTRAP_SECRET||request.headers.get("x-bootstrap-secret")!==env.BOOTSTRAP_SECRET)return fail(403,"FORBIDDEN","Bootstrap is not authorized.");
+  const body=await request.json().catch(()=>null) as {roomName?:string;displayName?:string}|null;
+  if(!body?.roomName?.trim()||!body?.displayName?.trim())return fail(400,"INVALID_INPUT","roomName and displayName are required.");
+  if(await env.DB.prepare("SELECT id FROM players WHERE is_kp=1 LIMIT 1").first())return fail(409,"ALREADY_BOOTSTRAPPED","A KP already exists.");
+  const playerId=id(),roomId=id(),timestamp=now(),displayName=body.displayName.trim();
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO players(id,display_name,is_kp,created_at,updated_at) VALUES(?,?,1,?,?)").bind(playerId,displayName,timestamp,timestamp),
+   env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES(?,?,?,?,?)").bind(roomId,body.roomName.trim(),playerId,timestamp,timestamp),
+   env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'kp',?)").bind(roomId,playerId,timestamp)
+  ]);
+  const player:Player={id:playerId,displayName,isKp:true,createdAt:timestamp,updatedAt:timestamp};
+  const sessionToken=await issueSession(env,{sub:playerId,roomId,role:"kp"});
+  return ok({sessionToken,identity:{player,roomId,role:"kp"} satisfies SessionIdentity},201);
+ }
+ if(path==="/api/invites/consume"&&method==="POST"){
+  const body=await request.json().catch(()=>null) as {token?:string;roomId?:string}|null;
+  if(!body?.token||body.token.length>256)return fail(400,"INVALID_TOKEN","A valid invite token is required.");
+  const invite=await env.DB.prepare("SELECT id,player_id,version,revoked_at,expires_at FROM invites WHERE token_hash=?").bind(await digest(body.token)).first<any>();
+  if(!invite||invite.revoked_at||(invite.expires_at&&invite.expires_at<=now()))return fail(401,"INVITE_INVALID","This invite link is invalid or expired.");
+  const memberships=await env.DB.prepare("SELECT room_id,role FROM room_players WHERE player_id=? ORDER BY joined_at").bind(invite.player_id).all<{room_id:string;role:RoomRole}>();
+  const available=memberships.results??[];
+  const selected=body.roomId?available.find(x=>x.room_id===body.roomId):available.length===1?available[0]:null;
+  if(!selected)return fail(409,available.length>1?"ROOM_REQUIRED":"NO_ROOM_MEMBERSHIP",available.length>1?"Choose a room before entering.":"This player has no active room membership.");
+  const member=await env.DB.prepare("SELECT id,display_name,is_kp,created_at,updated_at FROM players WHERE id=?").bind(invite.player_id).first<any>();
+  if(!member)return fail(401,"INVITE_INVALID","The invited player no longer exists.");
+  const sessionToken=await issueSession(env,{sub:member.id,roomId:selected.room_id,role:selected.role,inviteId:invite.id,inviteVersion:invite.version});
+  const player:Player={id:member.id,displayName:member.display_name,isKp:!!member.is_kp,createdAt:member.created_at,updatedAt:member.updated_at};
+  return ok({sessionToken,identity:{player,roomId:selected.room_id,role:selected.role} satisfies SessionIdentity});
+ }
+ if(path==="/api/session"&&method==="GET"){
+  const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Please open a valid invite link.");
+  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role} satisfies SessionIdentity);
+ }
+ if(path==="/api/me"&&method==="PATCH"){
+  const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+  const body=await request.json().catch(()=>null) as {displayName?:string}|null,displayName=body?.displayName?.trim();
+  if(!displayName||displayName.length>40)return fail(400,"INVALID_INPUT","displayName must be 1–40 characters.");
+  const updatedAt=now();await env.DB.prepare("UPDATE players SET display_name=?,updated_at=? WHERE id=?").bind(displayName,updatedAt,auth.player.id).run();
+  return ok({...auth.player,displayName,updatedAt});
+ }
+ const roomInvites=path.match(/^\/api\/rooms\/([^/]+)\/invites$/);
+ if(roomInvites&&method==="POST"){
+  const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+  if(auth.claims.role!=="kp"||roomInvites[1]!==auth.claims.roomId)return fail(403,"FORBIDDEN","Only the KP of this room can issue invites.");
+  const body=await request.json().catch(()=>null) as {playerId?:string;displayName?:string;role?:string;expiresAt?:string|null}|null;
+  if(body?.role!=="player")return fail(400,"INVALID_INPUT","role=player is required.");
+  const timestamp=now(),existing=body.playerId?await env.DB.prepare("SELECT id FROM players WHERE id=? AND is_kp=0").bind(body.playerId).first<{id:string}>():null;
+  if(body.playerId&&!existing)return fail(404,"PLAYER_NOT_FOUND","Player not found.");
+  const name=body.displayName?.trim();
+  if(!body.playerId&&(!name||name.length>40))return fail(400,"INVALID_INPUT","displayName is required for a new player.");
+  const playerId=existing?.id??id(),inviteId=id(),token=randomToken(),expiresAt=body.expiresAt??null;
+  const statements=[];
+  if(!existing)statements.push(env.DB.prepare("INSERT INTO players(id,display_name,is_kp,created_at,updated_at) VALUES(?,?,0,?,?)").bind(playerId,name,timestamp,timestamp));
+  statements.push(env.DB.prepare("INSERT OR IGNORE INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'player',?)").bind(roomInvites[1],playerId,timestamp));
+  statements.push(env.DB.prepare("INSERT INTO invites(id,player_id,token_hash,version,expires_at,created_at,updated_at) VALUES(?,?,?,1,?,?,?)").bind(inviteId,playerId,await digest(token),expiresAt,timestamp,timestamp));
+  await env.DB.batch(statements);
+  return ok({invite:{id:inviteId,playerId,tokenHash:"",version:1,revokedAt:null,expiresAt,createdAt:timestamp,updatedAt:timestamp},url:`${env.APP_ORIGIN.replace(/\/$/,"")}/#invite=${encodeURIComponent(token)}`},201);
+ }
+ const inviteAction=path.match(/^\/api\/invites\/([^/]+)\/(reissue|revoke)$/);
+ if(inviteAction&&method==="POST"){
+  const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+  if(auth.claims.role!=="kp")return fail(403,"FORBIDDEN","Only the KP can manage invites.");
+  const inviteId=inviteAction[1],action=inviteAction[2];
+  const current=await env.DB.prepare("SELECT id,player_id,version,expires_at,created_at FROM invites WHERE id=?").bind(inviteId).first<any>();
+  if(!current)return fail(404,"NOT_FOUND","Invite not found.");
+  const timestamp=now();
+  if(action==="revoke"){
+   await env.DB.prepare("UPDATE invites SET version=version+1,revoked_at=?,updated_at=? WHERE id=?").bind(timestamp,timestamp,inviteId).run();
+   return ok({id:current.id,playerId:current.player_id,tokenHash:"",version:current.version+1,revokedAt:timestamp,expiresAt:current.expires_at,createdAt:current.created_at,updatedAt:timestamp});
+  }
+  const token=randomToken(),nextVersion=current.version+1;
+  await env.DB.prepare("UPDATE invites SET token_hash=?,version=?,revoked_at=NULL,expires_at=NULL,updated_at=? WHERE id=?").bind(await digest(token),nextVersion,timestamp,inviteId).run();
+  return ok({invite:{id:current.id,playerId:current.player_id,tokenHash:"",version:nextVersion,revokedAt:null,expiresAt:null,createdAt:current.created_at,updatedAt:timestamp},url:`${env.APP_ORIGIN.replace(/\/$/,"")}/#invite=${encodeURIComponent(token)}`});
+ }
+ return null;
+}
