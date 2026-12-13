@@ -391,7 +391,7 @@ describe("D1-backed authentication integration", () => {
 
   it("stores an authenticated PNG in the player-scoped R2 library and serves it privately", async () => {
     const kp = await bootstrap();
-    const png = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3]);
+    const png = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1]);
     const form = new FormData();
     form.set("image", new File([png], "portrait.png", { type: "image/png" }));
     const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
@@ -443,7 +443,7 @@ describe("D1-backed authentication integration", () => {
     ).bind(characterId, kp.playerId, kp.playerId, "Asset Test", timestamp, timestamp).run();
 
     const form = new FormData();
-    form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])], "portrait.png"));
+    form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1])], "portrait.png"));
     const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
       method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
     }), env);
