@@ -288,6 +288,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  // D1 batch is a single transaction. Follow-up writes are guarded by the newly incremented
  // library revision, so a failed optimistic update cannot mutate board or room state.
  await env.DB.batch(statements);
+ const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
  if(!update||update.revision!==Number(body.revision)+1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
  const revisions:Record<string,number>={};
  if(nextVisibility!==before.visibility||portraitChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
