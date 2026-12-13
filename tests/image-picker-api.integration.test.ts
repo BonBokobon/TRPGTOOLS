@@ -1,0 +1,147 @@
+/** 画面が使う通信・状態のコードを、実際の Worker + D1 + R2（Miniflare）につないで確認する。 */
+import { Miniflare } from "miniflare";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { consumeInvite, createApi } from "../src/ui/images/api";
+import { createLock } from "../src/ui/images/lock";
+import { createPortrait } from "../src/ui/images/portrait";
+import type { Env } from "../src/worker/auth";
+import worker from "../src/worker/index";
+import { applyMigrations } from "./helpers/migrations";
+
+const BASE = "https://api.example.test";
+const png = (name: string) => new File([new Uint8Array(
+  [0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1],
+)], name, { type: "image/png" });
+
+describe("image picker against the real Worker", () => {
+  let miniflare: Miniflare;
+  let env: Env;
+  let characterId: string;
+  let kpId: string, roomId: string;
+  let kpToken: string;
+
+  const call = async (path: string, init: RequestInit) =>
+    (await (await worker.fetch(new Request(BASE + path, init), env, {} as ExecutionContext)).json() as { data: any }).data;
+  const invite = async (name: string) => {
+    const data = await call(`/api/rooms/${roomId}/invites`, {
+      method: "POST", headers: { authorization: `Bearer ${kpToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ displayName: name, role: "player" }),
+    });
+    return { token: decodeURIComponent(data.url.split("#invite=")[1]), playerId: data.invite.playerId as string };
+  };
+  const references = async () => (await env.DB.prepare(
+    "SELECT asset_id FROM asset_references WHERE target_type='library_character' AND target_id=?",
+  ).bind(characterId).all<{ asset_id: string }>()).results.map((row) => row.asset_id);
+  const setup = (token = kpToken) => {
+    const api = createApi(BASE, token);
+    const lock = createLock();
+    const portrait = createPortrait(api, lock, () => {});
+    return { api, lock, portrait };
+  };
+
+  beforeEach(async () => {
+    miniflare = new Miniflare({
+      modules: true, script: "export default { fetch() { return new Response('ok'); } };",
+      d1Databases: { DB: "picker-test" }, r2Buckets: { ASSETS: "picker-test-assets" },
+    });
+    const DB = await miniflare.getD1Database("DB");
+    await applyMigrations(DB as unknown as D1Database);
+    env = {
+      DB: DB as unknown as D1Database, ASSETS: await miniflare.getR2Bucket("ASSETS") as unknown as R2Bucket,
+      APP_ORIGIN: "https://app.example.test", SESSION_SECRET: "test-session-secret", BOOTSTRAP_SECRET: "boot",
+      ROOM_HUB: {} as DurableObjectNamespace,
+    };
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      worker.fetch(new Request(url, init), env, {} as ExecutionContext));
+    const boot = await call("/api/bootstrap", {
+      method: "POST", headers: { "x-bootstrap-secret": "boot" }, body: JSON.stringify({ roomName: "卓", displayName: "KP" }),
+    });
+    kpToken = boot.sessionToken; roomId = boot.identity.roomId; kpId = boot.identity.player.id;
+    characterId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+    ).bind(characterId, kpId, kpId, "探索者", at, at).run();
+  });
+  afterEach(async () => { vi.unstubAllGlobals(); await miniflare.dispose(); });
+
+  it("lists only the player's own images and refuses another player's image", async () => {
+    const other = await consumeInvite(BASE, (await invite("PL")).token);
+    const mine = await setup().api.upload(png("mine.png"));
+    const theirs = await setup(other.sessionToken).api.upload(png("theirs.png"));
+    expect((await setup().api.list()).map((asset) => asset.id)).toEqual([mine.id]);
+    expect((await setup(other.sessionToken).api.list()).map((asset) => asset.id)).toEqual([theirs.id]);
+
+    const { portrait } = setup();
+    await portrait.load(characterId);
+    expect(await portrait.save(theirs.id)).toBe(false);
+    expect(portrait.state).toMatchObject({ assetId: null, failed: true });
+    expect(await references()).toEqual([]);
+  });
+
+  it("sets and unsets the portrait, leaving asset_references to the server", async () => {
+    const { api, portrait } = setup();
+    const asset = await api.upload(png("a.png"));
+    await portrait.load(characterId);
+    // GET /api/characters/:id は未実装なので、現在値は「不明」から始まる。
+    expect(portrait.state).toMatchObject({ characterId, known: false });
+    expect(await portrait.save(asset.id)).toBe(true);
+    expect(portrait.state).toMatchObject({ known: true, assetId: asset.id, failed: false });
+    expect(await references()).toEqual([asset.id]);
+    await expect(api.remove(asset.id)).rejects.toMatchObject({ code: "ASSET_IN_USE" });
+    expect(await portrait.save(null)).toBe(true);
+    expect(portrait.state).toMatchObject({ known: true, assetId: null });
+    expect(await references()).toEqual([]);
+    await api.remove(asset.id);
+  });
+
+  it("keeps the previous portrait when saving fails", async () => {
+    const { api, portrait } = setup();
+    const first = await api.upload(png("first.png"));
+    const second = await api.upload(png("second.png"));
+    await portrait.load(characterId);
+    await portrait.save(first.id);
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    expect(await portrait.save(second.id)).toBe(false);
+    expect(portrait.state).toMatchObject({ assetId: first.id, failed: true, phase: "idle" });
+    expect(portrait.state.message).toContain("表示は変更していません");
+  });
+
+  it("sends one request on double submit and blocks deletion while saving", async () => {
+    const { api, lock, portrait } = setup();
+    const asset = await api.upload(png("a.png"));
+    await portrait.load(characterId);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let patches = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") { patches += 1; await gate; }
+      return worker.fetch(new Request(url, init), env, {} as ExecutionContext);
+    });
+    const saving = portrait.save(asset.id);
+    expect(await portrait.save(asset.id)).toBe(false);
+    let deleted = false;
+    expect(await lock.run(async () => { deleted = true; })).toBe(false);
+    release();
+    expect(await saving).toBe(true);
+    expect({ patches, deleted }).toEqual({ patches: 1, deleted: false });
+  });
+
+  it("asks for a room only when the player belongs to more than one", async () => {
+    const pl = await invite("PL");
+    await expect(consumeInvite(BASE, pl.token)).resolves.toMatchObject({ identity: { roomId } });
+    const at = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES('room-2','2',?,?,?)")
+      .bind(kpId, at, at).run();
+    await env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES('room-2',?,'player',?)")
+      .bind(pl.playerId, at).run();
+    await expect(consumeInvite(BASE, pl.token)).rejects.toMatchObject({ code: "ROOM_REQUIRED" });
+    await expect(consumeInvite(BASE, pl.token, "room-2")).resolves.toMatchObject({ identity: { roomId: "room-2" } });
+  });
+
+  it("reports an expired or forged session", async () => {
+    const expired = vi.fn();
+    await expect(createApi(BASE, "v1.bad.token", expired).list()).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+    expect(expired).toHaveBeenCalledOnce();
+  });
+});
