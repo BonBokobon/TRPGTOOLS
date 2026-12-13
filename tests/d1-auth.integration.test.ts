@@ -4,14 +4,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
 
-const migrationFiles = [
-  "0001_initial.sql",
-  "0002_auth_constraints.sql",
-  "0003_room_scene.sql",
-  "0004_board_character_tombstones.sql",
-  "0005_bootstrap_lock.sql",
-];
-
 function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];
   let current = "";
