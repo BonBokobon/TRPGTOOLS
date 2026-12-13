@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BoardCharacter, Log, RoomVariable } from "../src/shared/models";
-import { applyEvent, eventVisibleTo, initialRoomState, parseCommand, snapshotOf } from "../src/worker/room-protocol";
+import { applyEvent, eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf } from "../src/worker/room-protocol";
 
 const baseLog=(overrides:Partial<Log>={}):Log=>({
  id:"log-1",roomId:"room-1",sequence:1,type:"chat",playerId:"player-1",boardCharacterId:null,
@@ -43,6 +43,8 @@ describe("room protocol",()=>{
   expect(outsider).toEqual({id:"bc-1",secret:true,displayName:"？？？"});
   expect(outsider).not.toHaveProperty("snapshot");
   expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toHaveProperty("snapshot");
+  const event={kind:"board-character:upsert" as const,character:character(),actorPlayerId:"creator-1"};
+  expect(presentEvent(event,"player-2")).toMatchObject({character:{id:"bc-1",secret:true,displayName:"？？？"}});
   expect(eventVisibleTo({kind:"log:append",log:baseLog({visibility:"kp"}),actorPlayerId:"kp"}, "player-2","player")).toBe(false);
  });
  it("updates and removes room variables",()=>{
