@@ -29,6 +29,14 @@ describe("room protocol",()=>{
   const spoof=baseLog() as Log & {playerId:string};
   expect(parseCommand(JSON.stringify({type:"room:command",commandId:"2",expectedRevision:0,event:{kind:"log:append",log:spoof}}))).toBeNull();
  });
+ it("rejects client-supplied server-owned log fields",()=>{
+  const log={id:"log-client",type:"chat",boardCharacterId:null,content:"hello",visibility:"everyone",visibleToPlayerIds:[],payload:{}};
+  const command=(value:unknown)=>JSON.stringify({type:"room:command",commandId:"cmd",expectedRevision:0,event:{kind:"log:append",log:value}});
+  expect(parseCommand(command(log))).not.toBeNull();
+  expect(parseCommand(command({...log,roomId:"other-room"}))).toBeNull();
+  expect(parseCommand(command({...log,sequence:999}))).toBeNull();
+  expect(parseCommand(command({...log,createdAt:"2000-01-01T00:00:00.000Z"}))).toBeNull();
+ });
  it("overwrites client-controlled log room, sequence and timestamp with server values",()=>{
   const client=baseLog({roomId:"attacker-room",sequence:999,createdAt:"2000-01-01T00:00:00.000Z"});
   const normalized=withServerOwnedLogFields(client,"room-1","authenticated-player",7,"2026-12-13T00:00:00.000Z");
