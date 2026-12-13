@@ -184,10 +184,15 @@ export class RoomHub {
     const idCollision=await db.prepare("SELECT id,room_id,library_character_id FROM board_characters WHERE id=?")
      .bind(requestedId).first<{id:string;room_id:string;library_character_id:string}>();
     if(idCollision&&(idCollision.room_id!==roomId||idCollision.library_character_id!==library.id))throw new Error("ROOMHUB:CHARACTER_ID_CONFLICT");
+    const portraitAssetId=portraitAssetIdFromData(data);
+    if(portraitAssetId){
+     const asset=await db.prepare("SELECT id FROM player_assets WHERE id=?").bind(portraitAssetId).first<{id:string}>();
+     if(!asset)throw new Error("ROOMHUB:ASSET_NOT_FOUND");
+    }
     const character:BoardCharacter={
      id:requestedId,roomId,libraryCharacterId:library.id,name:library.name,
      snapshot:{derived:data.derived,skills:data.skills,inventory:data.inventory,status:library.status},
-     portraitAssetId:portraitAssetIdFromData(data),displayNameOverride:input.character.displayNameOverride,
+     portraitAssetId,displayNameOverride:input.character.displayNameOverride,
      secretPresentation:input.character.secretPresentation,libraryVisibility:library.visibility,
      creatorPlayerId:library.creator_player_id,libraryRevision:Number(library.revision),
      boardRevision:Number(existing?.board_revision??0)+1,createdAt:existing?.created_at??timestamp,updatedAt:timestamp
