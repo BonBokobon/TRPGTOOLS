@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>画像ライブラリ</title>
+<style>
+:root{color-scheme:light dark}
+body{max-width:760px;margin:0 auto;padding:16px;font:14px/1.6 system-ui,sans-serif}
+form{display:grid;gap:8px}input{font:inherit;padding:8px;width:100%;box-sizing:border-box;min-height:44px}
+h1{font-size:18px}h2{font-size:14px;margin:0}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+header p{margin:0;overflow-wrap:anywhere}
+header button,form button{font:inherit;min-height:44px;padding:6px 14px}
+#portrait{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #8886;border-radius:6px}
+#portrait p{margin:0;overflow-wrap:anywhere}
+#portrait-image{max-width:100%;max-height:280px;object-fit:contain;justify-self:start}
+[hidden]{display:none!important}
+</style>
+<link rel="stylesheet" href="main.css">
+</head>
+<body>
+<h1>画像ライブラリ</h1>
+<form id="login">
+  <p>招待リンクの <code>#invite=</code> より後ろを入力します。</p>
+  <label>APIのURL<input id="api" type="url" required></label>
+  <label>招待トークン<input id="token" type="password" required autocomplete="off"></label>
+  <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
+    <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
+  <button id="enter">入室</button>
+  <p id="message" role="alert"></p>
+</form>
+<div id="app" hidden>
+  <header><p id="who"></p><button type="button" id="logout">退出</button></header>
+  <section id="portrait" class="ip-portrait" aria-labelledby="portrait-heading">
+    <h2 id="portrait-heading">立ち絵を設定するキャラ</h2>
+    <form id="character-form">
+      <label>キャラID<input id="character-id" type="text" autocomplete="off"></label>
+      <button id="character-load">このキャラにする</button>
+    </form>
+    <p id="portrait-label"></p>
+    <img id="portrait-image" alt="現在の立ち絵" hidden>
+    <p><button type="button" id="portrait-clear" disabled>立ち絵を外す</button></p>
+    <p id="portrait-message" role="status"></p>
+  </section>
+  <div id="picker"></div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

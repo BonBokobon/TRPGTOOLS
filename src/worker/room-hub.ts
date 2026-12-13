@@ -119,10 +119,13 @@ export class RoomHub {
   let event:RoomEvent;
   try{event=await this.persistEvent(command.event,identity,room);}
   catch(error){
-   const code=error instanceof Error&&error.message.startsWith("ROOMHUB:")?error.message.slice(8):"PERSISTENCE_ERROR";
+   const code=error instanceof Error&&error.message.startsWith("ROOMHUB:")?error.message.slice(8)
+    :error instanceof Error&&error.message.includes("PORTRAIT_ASSET_NOT_FOUND")?"ASSET_NOT_FOUND"
+    :"PERSISTENCE_ERROR";
    const message=code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
     :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."
     :code==="CHARACTER_NOT_FOUND"?"Library character was not found."
+    :code==="ASSET_NOT_FOUND"?"Character portrait asset was not found."
     :code==="FORBIDDEN"?"You are not allowed to use this character."
     :code==="INVALID_CHARACTER"?"Stored character data is invalid."
     :code==="ROOM_NOT_FOUND"?"Room was not found."
@@ -184,10 +187,15 @@ export class RoomHub {
     const idCollision=await db.prepare("SELECT id,room_id,library_character_id FROM board_characters WHERE id=?")
      .bind(requestedId).first<{id:string;room_id:string;library_character_id:string}>();
     if(idCollision&&(idCollision.room_id!==roomId||idCollision.library_character_id!==library.id))throw new Error("ROOMHUB:CHARACTER_ID_CONFLICT");
+    const portraitAssetId=portraitAssetIdFromData(data);
+    if(portraitAssetId){
+     const asset=await db.prepare("SELECT id FROM player_assets WHERE id=?").bind(portraitAssetId).first<{id:string}>();
+     if(!asset)throw new Error("ROOMHUB:ASSET_NOT_FOUND");
+    }
     const character:BoardCharacter={
      id:requestedId,roomId,libraryCharacterId:library.id,name:library.name,
      snapshot:{derived:data.derived,skills:data.skills,inventory:data.inventory,status:library.status},
-     portraitAssetId:portraitAssetIdFromData(data),displayNameOverride:input.character.displayNameOverride,
+     portraitAssetId,displayNameOverride:input.character.displayNameOverride,
      secretPresentation:input.character.secretPresentation,libraryVisibility:library.visibility,
      creatorPlayerId:library.creator_player_id,libraryRevision:Number(library.revision),
      boardRevision:Number(existing?.board_revision??0)+1,createdAt:existing?.created_at??timestamp,updatedAt:timestamp

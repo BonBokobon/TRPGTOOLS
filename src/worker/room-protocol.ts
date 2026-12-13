@@ -89,15 +89,21 @@ export function applyEvent(state:StoredRoomState,event:RoomEvent):StoredRoomStat
  }
  next.revision+=1;return next;
 }
+/**
+ * Board presentation for someone other than the creator. Returns the character unchanged when it may be shown.
+ * "anonymous" hides it even when it is public in the library (SPEC 3.9).
+ */
+function presentCharacter(c:BoardCharacter,playerId:string):unknown{
+ if(c.creatorPlayerId===playerId)return c;
+ // Never send sheet data, the library ID or the portrait of an anonymous character to other players.
+ if(c.secretPresentation==="anonymous")return {id:c.id,secret:true,displayName:"？？？"};
+ if(c.libraryVisibility==="creator")return {id:c.id,secret:true,displayName:c.displayNameOverride??c.name,portraitAssetId:c.portraitAssetId};
+ return c;
+}
 export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"player"|"spectator"):RoomSnapshot{
  const boardCharacters:Record<string,unknown>={};
  for(const [id,value] of Object.entries(state.boardCharacters)){
-  const c=value as BoardCharacter;
-  if(c.libraryVisibility!=="creator"||c.creatorPlayerId===playerId){boardCharacters[id]=c;continue;}
-  // Secret presentation is deliberately recipient-specific: never send sheet data to other players.
-  boardCharacters[id]=c.secretPresentation==="anonymous"
-   ? {id:c.id,secret:true,displayName:"？？？"}
-   : {id:c.id,secret:true,displayName:c.displayNameOverride??c.name,portraitAssetId:c.portraitAssetId};
+  boardCharacters[id]=presentCharacter(value as BoardCharacter,playerId);
  }
  const logs=state.logs.filter(log=>{
   if(log.visibility==="everyone")return true;
@@ -116,12 +122,8 @@ export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player
 }
 export function presentEvent(event:RoomEvent,playerId:string):unknown{
  if(event.kind==="board-character:upsert"){
-  const c=event.character;
-  if(c.libraryVisibility==="creator"&&c.creatorPlayerId!==playerId){
-   return {kind:event.kind,actorPlayerId:event.actorPlayerId,character:c.secretPresentation==="anonymous"
-    ? {id:c.id,secret:true,displayName:"？？？"}
-    : {id:c.id,secret:true,displayName:c.displayNameOverride??c.name,portraitAssetId:c.portraitAssetId}};
-  }
+  const character=presentCharacter(event.character,playerId);
+  if(character!==event.character)return {kind:event.kind,actorPlayerId:event.actorPlayerId,character};
  }
  return event;
 }

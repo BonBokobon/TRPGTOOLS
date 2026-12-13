@@ -5,6 +5,7 @@ import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
 import worker from "../src/worker/index";
 import { RoomHub } from "../src/worker/room-hub";
+import { handleAssets } from "../src/worker/assets";
 
 function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];
@@ -79,9 +80,11 @@ describe("D1-backed authentication integration", () => {
       modules: true,
       script: "export default { fetch() { return new Response('ok'); } };",
       d1Databases: { DB: "trpgtools-integration-test" },
+      r2Buckets: { ASSETS: "trpgtools-assets-integration-test" },
     });
 
     const DB = await miniflare.getD1Database("DB");
+    const ASSETS = await miniflare.getR2Bucket("ASSETS");
     const migrationsDirectory = resolve(process.cwd(), "migrations");
     const migrationFiles = readdirSync(migrationsDirectory)
       .filter((filename) => /^\d+.*\.sql$/.test(filename))
@@ -134,6 +137,7 @@ describe("D1-backed authentication integration", () => {
 
     env = {
       DB,
+      ASSETS,
       APP_ORIGIN: "https://trpgtools.example.test",
       SESSION_SECRET: "integration-session-secret",
       BOOTSTRAP_SECRET: "integration-bootstrap-secret",
@@ -384,4 +388,214 @@ describe("D1-backed authentication integration", () => {
       .bind(invite.invite.id).first<{ revoked_at: string | null; version: number }>())
       .toMatchObject({ version: 2 });
   });
+
+  it("stores an authenticated PNG in the player-scoped R2 library and serves it privately", async () => {
+    const kp = await bootstrap();
+    const png = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1]);
+    const form = new FormData();
+    form.set("image", new File([png], "portrait.png", { type: "image/png" }));
+    const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    expect(upload?.status).toBe(201);
+    const payload = await upload!.json() as { data: { id: string; sizeBytes: number; optimized: boolean } };
+    expect(payload.data).toMatchObject({ sizeBytes: png.length, optimized: false });
+
+    const listed = await handleAssets(new Request("https://api.example.test/api/assets", {
+      headers: { authorization: `Bearer ${kp.token}` },
+    }), env);
+    expect(await listed!.json()).toMatchObject({ data: [ { id: payload.data.id, filename: "portrait.png" } ] });
+
+    const content = await handleAssets(new Request(`https://api.example.test/api/assets/${payload.data.id}/content`, {
+      headers: { authorization: `Bearer ${kp.token}` },
+    }), env);
+    expect(content?.status).toBe(200);
+    expect(content?.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await content!.arrayBuffer())).toEqual(png);
+  });
+
+  it("rejects oversized non-PNG images and unsupported image signatures", async () => {
+    const kp = await bootstrap();
+    const oversized = new Uint8Array(10_000_000 + 1);
+    oversized.set([0xff,0xd8,0xff]);
+    const form = new FormData();
+    form.set("image", new File([oversized], "large.jpg", { type: "image/jpeg" }));
+    const tooLarge = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    expect(tooLarge?.status).toBe(413);
+    expect(await tooLarge!.json()).toMatchObject({ error: { code: "IMAGE_TOO_LARGE" } });
+
+    const invalid = new FormData();
+    invalid.set("image", new File([new Uint8Array([1,2,3])], "fake.png", { type: "image/png" }));
+    const unsupported = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: invalid,
+    }), env);
+    expect(unsupported?.status).toBe(415);
+  });
+
+  it("updates a character portrait only with an asset owned by the authenticated player", async () => {
+    const kp = await bootstrap();
+    const timestamp = new Date().toISOString();
+    const characterId = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,created_at,updated_at) VALUES(?,?,?,?, 'everyone',?,?)"
+    ).bind(characterId, kp.playerId, kp.playerId, "Portrait API Test", timestamp, timestamp).run();
+
+    const form = new FormData();
+    form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1])], "owned.png"));
+    const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    const assetId = ((await upload!.json()) as { data: { id: string } }).data.id;
+
+    const context = {} as ExecutionContext;
+    const patch = await worker.fetch(new Request(`https://api.example.test/api/characters/${characterId}`, {
+      method: "PATCH", headers: { authorization: `Bearer ${kp.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ portraitAssetId: assetId }),
+    }), env, context);
+    expect(patch.status).toBe(200);
+    expect(await patch.json()).toMatchObject({ ok: true, data: { id: characterId, data: { portraitAssetId: assetId }, revision: 2 } });
+    expect(await env.DB.prepare("SELECT asset_id FROM asset_references WHERE target_type='library_character' AND target_id=?")
+      .bind(characterId).first()).toMatchObject({ asset_id: assetId });
+
+    const invite = await issueInvite(kp.token, kp.roomId);
+    const consumed = await worker.fetch(new Request("https://api.example.test/api/invites/consume", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: invite.token }),
+    }), env, context);
+    const session = ((await consumed.json()) as { data: { sessionToken: string } }).data.sessionToken;
+    const forbiddenAsset = await worker.fetch(new Request(`https://api.example.test/api/characters/${characterId}`, {
+      method: "PATCH", headers: { authorization: `Bearer ${session}`, "content-type": "application/json" },
+      body: JSON.stringify({ portraitAssetId: assetId }),
+    }), env, context);
+    expect(forbiddenAsset.status).toBe(404);
+    expect(await forbiddenAsset.json()).toMatchObject({ error: { code: "ASSET_NOT_FOUND" } });
+  });
+
+  it("prevents deletion while an image is referenced and permits deletion after unlinking", async () => {
+    const kp = await bootstrap();
+    const timestamp = new Date().toISOString();
+    const characterId = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?)"
+    ).bind(characterId, kp.playerId, kp.playerId, "Asset Test", timestamp, timestamp).run();
+
+    const form = new FormData();
+    form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1])], "portrait.png"));
+    const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    const assetId = ((await upload!.json()) as { data: { id: string } }).data.id;
+
+    await env.DB.prepare("UPDATE library_characters SET data_json=? WHERE id=?")
+      .bind(JSON.stringify({ portraitAssetId: assetId }), characterId).run();
+    const blocked = await handleAssets(new Request(`https://api.example.test/api/assets/${assetId}`, {
+      method: "DELETE", headers: { authorization: `Bearer ${kp.token}` },
+    }), env);
+    expect(blocked?.status).toBe(409);
+    await env.DB.prepare("UPDATE library_characters SET data_json='{}' WHERE id=?").bind(characterId).run();
+    const deleted = await handleAssets(new Request(`https://api.example.test/api/assets/${assetId}`, {
+      method: "DELETE", headers: { authorization: `Bearer ${kp.token}` },
+    }), env);
+    expect(deleted?.status).toBe(200);
+  });
+
+  it("enforces the per-player 1 GB image library quota", async () => {
+    const kp = await bootstrap();
+    const seededAt = new Date().toISOString();
+    await env.DB.batch(Array.from({ length: 100 }, (_, index) => env.DB.prepare(
+      "INSERT INTO player_assets(id,owner_player_id,object_key,filename,content_type,size_bytes,original_size_bytes,optimized,created_at) VALUES(?,?,?,?,?,?,?,?,?)"
+    ).bind(crypto.randomUUID(), kp.playerId, `players/${kp.playerId}/assets/quota-seed-${index}`, "quota-seed.png", "image/png", 10_000_000, 10_000_000, 0, seededAt)));
+
+    const png = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1]);
+    const form = new FormData();
+    form.set("image", new File([png], "over-quota.png"));
+    const response = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    expect(response?.status).toBe(413);
+    expect(await response!.json()).toMatchObject({ error: { code: "PLAYER_QUOTA_EXCEEDED" } });
+  });
+
+  it("rejects uploads with excessive image dimensions", async () => {
+    const kp = await bootstrap();
+    const oversizedDimensions = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0x20,0x01,0,0,0,1]);
+    const form = new FormData();
+    form.set("image", new File([oversizedDimensions], "too-wide.png"));
+    const response = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    expect(response?.status).toBe(422);
+    expect(await response!.json()).toMatchObject({ error: { code: "IMAGE_DIMENSIONS_INVALID" } });
+  });
+
+  it("rejects a declared oversized request before multipart parsing", async () => {
+    const kp = await bootstrap();
+    const response = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST",
+      headers: { authorization: `Bearer ${kp.token}`, "content-type": "multipart/form-data; boundary=x", "content-length": "999999999" },
+      body: "--x--",
+    }), env);
+    expect(response?.status).toBe(413);
+    expect(await response!.json()).toMatchObject({ error: { code: "UPLOAD_TOO_LARGE" } });
+  });
+
+  it("rejects oversized PNGs at the Worker because optimization must happen in the browser", async () => {
+    const kp = await bootstrap();
+    const oversized = new Uint8Array(10_000_001);
+    oversized.set([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+    oversized.set([0,0,0,1,0,0,0,1], 16);
+    const form = new FormData();
+    form.set("image", new File([oversized], "large.png", { type: "image/png" }));
+    const upload = await handleAssets(new Request("https://api.example.test/api/assets", {
+      method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+    }), env);
+    expect(upload?.status).toBe(413);
+    expect(await upload!.json()).toMatchObject({ error: { code: "IMAGE_TOO_LARGE" } });
+  });
+
+
+  it("applies board portrait visibility for creator name-and-portrait, anonymous, and removed characters", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    const consumed = await send("/api/invites/consume", { method: "POST", body: { token: invite.token } });
+    const sessionToken = ((await consumed.json()) as { data: { sessionToken: string } }).data.sessionToken;
+
+    const createAsset = async (filename: string) => {
+      const form = new FormData();
+      form.set("image", new File([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1])], filename));
+      const response = await handleAssets(new Request("https://api.example.test/api/assets", {
+        method: "POST", headers: { authorization: `Bearer ${kp.token}` }, body: form,
+      }), env);
+      expect(response?.status).toBe(201);
+      return ((await response!.json()) as { data: { id: string } }).data.id;
+    };
+    const createBoardCharacter = async (assetId: string, secret: "name-and-portrait" | "anonymous", removed: number) => {
+      const timestamp = new Date().toISOString();
+      const libraryId = crypto.randomUUID();
+      const boardId = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,created_at,updated_at) VALUES(?,?,?,?, 'creator',?,?)"
+      ).bind(libraryId, kp.playerId, kp.playerId, "Secret Portrait", timestamp, timestamp).run();
+      await env.DB.prepare(
+        "INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,secret_presentation,library_visibility,creator_player_id,library_revision,created_at,updated_at,is_removed) VALUES(?,?,?,?,?,?,?,'creator',?,1,?,?,?)"
+      ).bind(boardId, kp.roomId, libraryId, "Secret Portrait", "{}", assetId, secret, kp.playerId, timestamp, timestamp, removed).run();
+      return boardId;
+    };
+
+    const visibleId = await createAsset("visible.png");
+    const anonymousId = await createAsset("anonymous.png");
+    const removedId = await createAsset("removed.png");
+    await createBoardCharacter(visibleId, "name-and-portrait", 0);
+    await createBoardCharacter(anonymousId, "anonymous", 0);
+    await createBoardCharacter(removedId, "name-and-portrait", 1);
+
+    const getContent = (assetId: string) => handleAssets(new Request(`https://api.example.test/api/assets/${assetId}/content`, {
+      headers: { authorization: `Bearer ${sessionToken}` },
+    }), env);
+    expect((await getContent(visibleId))?.status).toBe(200);
+    expect((await getContent(anonymousId))?.status).toBe(404);
+    expect((await getContent(removedId))?.status).toBe(404);
+  });
+
 });

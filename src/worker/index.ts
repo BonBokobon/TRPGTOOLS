@@ -1,4 +1,6 @@
 import { handleAuth, type Env } from "./auth";
+import { handleAssets } from "./assets";
+import { handleCharacters } from "./characters";
 import type { RoomRole } from "../shared/models";
 export { RoomHub } from "./room-hub";
 
@@ -26,6 +28,10 @@ export default {
   }
   const authResponse=await handleAuth(request,env);
   if(authResponse)return cors(authResponse,request,env);
+  const assetResponse=await handleAssets(request,env);
+  if(assetResponse)return cors(assetResponse,request,env);
+  const characterResponse=await handleCharacters(request,env);
+  if(characterResponse)return cors(characterResponse,request,env);
   const url=new URL(request.url);
   if(url.pathname.startsWith("/api/rooms/")&&url.pathname.endsWith("/socket")){
    const roomId=url.pathname.split("/")[3],ticket=url.searchParams.get("ticket");

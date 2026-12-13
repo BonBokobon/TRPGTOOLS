@@ -45,9 +45,19 @@ npx wrangler d1 migrations list trpgtools --remote
 npx wrangler d1 migrations apply trpgtools --remote
 ```
 
-The repository currently has migrations `0001` through `0005`. Check the migration list and confirm the expected files before approving the apply prompt. D1 records applied migrations and takes a backup when applying them.
+The repository currently has migrations `0001` through `0006`. Check the migration list and confirm the expected files before approving the apply prompt. D1 records applied migrations and takes a backup when applying them.
 
-## 4. Set Worker secrets and deploy
+## 4. Create the R2 image bucket
+
+The image library requires an R2 bucket named `trpgtools-assets`, matching the `ASSETS` binding in `wrangler.toml`. Create it once before deploying the Worker:
+
+```sh
+npx wrangler r2 bucket create trpgtools-assets
+```
+
+This bucket stores player-owned images. The Worker generates object keys; clients never choose R2 paths.
+
+## 5. Set Worker secrets and deploy
 
 Generate two independent random values locally (do not put them in Git):
 
@@ -74,18 +84,19 @@ curl https://YOUR_WORKER_HOST/api/health
 
 Expected response includes `{"ok":true,"data":{"status":"ok"}}`.
 
-## 5. Build and deploy the Pages smoke-test site
+## 6. Build and deploy the Pages smoke-test site
 
-The build script copies only `index.html` and `qa.html` into `dist/`; it does not publish source files, migrations, or repository documentation.
+`npm run build:pages` builds the image library UI and writes `index.html`, `qa.html` and `images/` into `dist/`; it does not publish source files, migrations, or repository documentation. The image library page is `/images/images.html` (see `IMAGE_PICKER_UI.md`).
 
 ```sh
+npm ci
 npm run build:pages
 npx wrangler pages deploy dist --project-name=trpgtools --branch main
 ```
 
 Open `https://YOUR_ACTUAL_PAGES_HOSTNAME/qa.html` in two separate browsers.
 
-## 6. Two-browser acceptance test
+## 7. Two-browser acceptance test
 
 1. In browser A, enter the Worker API URL and bootstrap secret. Create the initial KP and room.
 2. In browser A, issue a PL invite and copy the generated `/qa.html#invite=...` link.
@@ -100,8 +111,10 @@ Record the result, browser pair, and any console/network errors before treating 
 ## Current scope and limitations
 
 - `/qa.html` is a temporary backend smoke-test harness, not the final TRPG session UI.
+- `/images/images.html` is the image library UI (task 0-5). It takes a character ID by hand until a character list screen exists.
 - The root `index.html` remains the legacy prototype and is not yet wired to the new API.
-- The API currently covers bootstrap, invite lifecycle, session identity, socket tickets, and realtime room events. Full character CRUD, asset upload, and the final player-facing UI are later tasks.
+- The API covers bootstrap, invite lifecycle, session identity, socket tickets, realtime room events, the player-scoped image library, character reads, and the portrait-only character update. Full character CRUD and the final player-facing UI remain later tasks.
+- Image uploads accept PNG, JPEG, WebP and GIF up to 10 MB. Oversized PNGs must be optimized in the browser with the shared OxiPNG helper before upload; the Worker never optimizes and rejects all files over 10 MB. The Worker enforces 8192 px maximum edge, 40 megapixels maximum, and a 1 GB per-player quota. Image metadata is in D1 and binary objects are in R2. No R2 bucket creation, remote D1 migration, or production deployment is performed by this task.
 - A green typecheck/test CI run is not a substitute for the D1-backed integration test and the two-browser live test.
 
 ## Official references

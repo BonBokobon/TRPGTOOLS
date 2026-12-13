@@ -3,6 +3,8 @@
 This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC timestamps. All endpoints return `ApiResponse<T>`.
 
 ## Identity and room membership
+Not implemented yet: `GET /api/rooms`, `POST /api/rooms`, `GET /api/rooms/:roomId`, `POST /api/rooms/:roomId/board-characters` and `sync-preview` / `sync`. Board characters are currently added through realtime commands.
+
 - A `Player` is the durable identity and owns the character library across rooms.
 - An `Invite` belongs to a Player only. It has no room foreign key.
 - `room_players` independently records which players belong to which rooms and their room-specific role.
@@ -20,8 +22,12 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 
 ## Library and board
 - `LibraryCharacter.revision` is the monotonically increasing revision of the library source and is copied into `BoardCharacter.libraryRevision`.
-- `GET|POST /api/characters` → `LibraryCharacter[]` / `LibraryCharacter`; `GET|PATCH|DELETE /api/characters/:id` → `LibraryCharacter`.
-- `visibility` is `everyone` or `creator`. Board presentation of creator-only characters must be filtered per recipient; see realtime contract.
+- `GET /api/characters` → visible `LibraryCharacter[]`; `GET /api/characters/:id` → visible `LibraryCharacter`.
+- Creator-only characters are omitted from another player's list and return `404 CHARACTER_NOT_FOUND` on individual retrieval.
+- `GET|PATCH /api/characters/:id` returns the `LibraryCharacter` response contract. `DELETE /api/characters/:id` is not implemented yet (task 1-1).
+- The 0-5 portrait-only PATCH takes `{ portraitAssetId: string | null }` (a non-empty string of at most 100 characters; other fields are currently ignored), checks character edit permission and requires a non-null asset ID to belong to the authenticated player. It increments `revision`. D1 triggers synchronize `asset_references`.
+- PATCH errors: `400 INVALID_INPUT`, `401 UNAUTHENTICATED`, `404 CHARACTER_NOT_FOUND` (missing, or another player's creator-only character), `404 ASSET_NOT_FOUND` (not the player's asset), `409 CHARACTER_UPDATE_CONFLICT`, `409 ASSET_NOT_FOUND` (asset deleted during the update).
+- `POST /api/characters` and full character CRUD are part of task 1-1; they are not implemented by the 0-5 portrait endpoint.
 - `POST /api/rooms/:roomId/board-characters` — `{ libraryCharacterId }` → `BoardCharacter`.
 - `POST /api/board-characters/:id/sync-preview` and `/sync` provide category-based manual synchronization.
 
@@ -38,8 +44,22 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 - The server filters snapshots/events by recipient. Creator-only character data and private logs are never broadcast to unauthorized sockets.
 - Invite revoke/reissue invalidates current sessions and causes active sockets to be closed after revalidation.
 
-
 ## Cross-origin requests
 The Worker accepts browser API requests only from the configured `APP_ORIGIN`. It answers `OPTIONS` preflights and allows the `Authorization`, `Content-Type`, and `x-bootstrap-secret` headers. WebSocket handshakes additionally require an exact matching `Origin`.
 
 Room-variable write authority is shared by all room participants, as decided in `SPEC.md`.
+
+## Player image library (M0 0-5)
+- Assets belong to a Player, not a room. The same asset ID can be reused across rooms and characters.
+- `GET /api/assets` lists only the authenticated player's image metadata. Image libraries are strictly player-private: players cannot list, select, or assign another player's assets.
+- `POST /api/assets` accepts multipart/form-data with one `image` file. Supported formats are PNG, JPEG, WebP and GIF; the Worker detects the actual signature.
+- Stored images are limited to 10,000,000 bytes. The browser performs OxiPNG optimization for oversized PNGs before upload. The Worker never optimizes and rejects any file above 10,000,000 bytes, regardless of format.
+- The browser optimizer is shared logic, separate from UI integration. It must report progress/failure and reject a still-oversized result before sending. If optimization fails or times out, the UI advises resizing below 10 MB and retrying.
+- The Worker independently validates file size, signature, dimensions, and per-player quota; client-side checks are not trusted. Initial quota target is 1 GB per player; changing it requires coordinated updates to the Worker limit and D1 quota trigger. Dimension policy: longest side <= 8192 px and total pixels <= 40 megapixels, checked by the browser before/after PNG optimization and independently by the Worker.
+- Upload handling checks Content-Length before multipart parsing when present, and enforces a body/file limit even when the header is absent or invalid.
+- `portrait_asset_id` / `portraitAssetId` on the character is the source of truth. `asset_references` is a server-maintained derived index, updated atomically with character changes; clients do not directly register references.
+- Character-library image delivery follows library visibility: everyone-visible characters' portraits are available to all permitted viewers; creator-only characters' portraits are creator-only.
+- Board delivery follows board visibility and `secretPresentation`: creator + `name-and-portrait` exposes only name and portrait to other room members; `anonymous` hides the portrait from others. `everyone` + `anonymous` means public in the library but anonymous on the board. Spectators receive the same image visibility as PLs.
+- Image deletion checks both the derived reference index and canonical character portrait IDs. A concurrent reference/delete race returns a conflict, not a server error.
+- R2/D1 partial failures are logged and covered by an operational orphan-reconciliation note. Character deletion must clean up derived asset references in the same transaction; implementation is required when character deletion is introduced.
+- R2 keys are generated by the server and never accepted from clients.
