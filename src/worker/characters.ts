@@ -156,7 +156,41 @@ async function publishCharacterChange(env:Env,roomIds:string[],event:Record<stri
  }));
 }
 export async function handleCharacters(request:Request,env:Env):Promise<Response|null>{
- const url=new URL(request.url),path=url.pathname,collection=path==="/api/characters";
+ const url=new URL(request.url),path=url.pathname;
+ const detachMatch=path.match(/^\\/api\\/assets\\/([^/]+)\\/references$/);
+ if(detachMatch&&request.method==="DELETE"){
+  const auth=await authenticate(request,env);
+  if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+  if(auth.claims.role==="spectator")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
+  let assetId:string;
+  try{assetId=decodeURIComponent(detachMatch[1]);}catch{return fail(400,"INVALID_INPUT","Asset ID encoding is invalid.");}
+  if(!idPattern.test(assetId))return fail(400,"INVALID_INPUT","Asset ID is invalid.");
+  const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(assetId,auth.player.id).first();
+  if(!asset)return fail(404,"ASSET_REFERENCE_NOT_FOUND","No removable reference was found.");
+  const rows=await env.DB.prepare("SELECT id,revision FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>?")
+   .bind(assetId,auth.player.id).all<{id:string;revision:number}>();
+  const targets=rows.results??[];
+  if(!targets.length)return fail(404,"ASSET_REFERENCE_NOT_FOUND","No removable reference was found.");
+  const ids=targets.map(x=>x.id),placeholders=ids.map(()=>"?").join(",");
+  const boardRows=await env.DB.prepare(`SELECT id,room_id,library_character_id FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders}) AND is_removed=0`)
+   .bind(assetId,...ids).all<{id:string;room_id:string;library_character_id:string}>();
+  const boards=boardRows.results??[],rooms=[...new Set(boards.map(x=>x.room_id))],timestamp=now();
+  const statements:any[]=[];
+  for(const target of targets)statements.push(env.DB.prepare("UPDATE library_characters SET data_json=json_set(data_json,'$.portraitAssetId',NULL),revision=revision+1,updated_at=? WHERE id=? AND revision=? AND visibility='creator' AND creator_player_id<>? AND json_extract(data_json,'$.portraitAssetId')=?")
+   .bind(timestamp,target.id,target.revision,auth.player.id,assetId));
+  for(const board of boards)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=NULL,board_revision=board_revision+1,updated_at=? WHERE id=? AND portrait_asset_id=? AND is_removed=0 AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND json_extract(data_json,'$.portraitAssetId') IS NULL)")
+   .bind(timestamp,board.id,assetId,board.library_character_id));
+  for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId));
+  await env.DB.batch(statements);
+  const remaining=await env.DB.prepare("SELECT id FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>?")
+   .bind(assetId,auth.player.id).first();
+  if(remaining)return fail(409,"CHARACTER_REVISION_CONFLICT","A character changed while its image reference was being removed. Retry.");
+  const revisions:Record<string,number>={};
+  for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
+  await publishCharacterChange(env,rooms,{type:"character.portrait-removed",roomRevisions:revisions});
+  return ok({detached:true});
+ }
+ const collection=path==="/api/characters";
  const item=path.match(/^\/api\/characters\/([^/]+)$/);
  if(!collection&&!item)return null;
  if(collection&&request.method!=="GET"&&request.method!=="POST")return null;
