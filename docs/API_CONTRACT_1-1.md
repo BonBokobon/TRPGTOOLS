@@ -329,6 +329,9 @@ creator-onlyキャラクターはcreator以外の一覧に含めない。個別�
 
 ```ts
 type DeepPatch<T> = T extends readonly (infer U)[] ? U[] : T extends object ? { [K in keyof T]?: DeepPatch<T[K]> } : T;
+type LibraryCharacterDataPatch = Omit<DeepPatch<LibraryCharacterData>, "occupationPointsFormula"> & {
+  occupationPointsFormula?: OccupationPointsFormula;
+};
 
 interface PatchCharacterRequest {
   revision: number;
@@ -338,7 +341,7 @@ interface PatchCharacterRequest {
     tags?: string[];
     visibility?: "everyone" | "creator";
     isDraft?: boolean;
-    data?: DeepPatch<LibraryCharacterData>;
+    data?: LibraryCharacterDataPatch;
   };
 }
 ```
