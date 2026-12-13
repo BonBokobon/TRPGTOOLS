@@ -95,9 +95,10 @@ export function applyEvent(state:StoredRoomState,event:RoomEvent):StoredRoomStat
  * "anonymous" hides it even when it is public in the library (SPEC 3.9).
  */
 function presentCharacter(c:BoardCharacter,playerId:string):unknown{
- if(c.creatorPlayerId===playerId)return c;
- // Never send sheet data, the library ID or the portrait of an anonymous character to other players.
+ // Anonymous presentation applies to every recipient, including the creator.
+ // Never send sheet data, the library ID or the portrait of an anonymous character.
  if(c.secretPresentation==="anonymous")return {id:c.id,secret:true,displayName:"？？？"};
+ if(c.creatorPlayerId===playerId)return c;
  if(c.libraryVisibility==="creator")return {id:c.id,secret:true,displayName:c.displayNameOverride??c.name,portraitAssetId:c.portraitAssetId};
  return c;
 }
