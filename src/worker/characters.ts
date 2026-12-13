@@ -205,7 +205,7 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  d.displaySettings={hiddenFields:[...new Set(hiddenFields)],hiddenFreeFieldIds:[...new Set([...explicitFreeIds,...oldFreeIds])]};
  const formula=legacy.occupationPointsFormula;
  if(isObject(formula)&&formula.type==="ability10Edu10"&&abilityKeys.includes(formula.ability as AbilityKey)&&formula.ability!=="edu")d.occupationPointsFormula={type:"ability10Edu10",ability:formula.ability as Exclude<AbilityKey,"edu">};
- else if(isObject(formula)&&formula.type==="manual"&&numeric(formula.value,0,100000))d.occupationPointsFormula={type:"manual",value:formula.value};
+ else if(isObject(formula)&&formula.type==="manual"&&numeric(formula.value,0))d.occupationPointsFormula={type:"manual",value:formula.value};
  else d.occupationPointsFormula={type:"edu20"};
  try{recompute(d,d);}catch(error){
   if(error instanceof Error&&error.message==="DB_RANGE")d.derived.damageBonus.automatic="";
