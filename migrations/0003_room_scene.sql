@@ -1,0 +1,1 @@
+ALTER TABLE rooms ADD COLUMN scene_json TEXT NOT NULL DEFAULT '{}';

@@ -29,6 +29,8 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 - M0 excludes chat palettes, portrait expression variants, up to eight pinned status fields, scenes, and screen/marker panels. These remain post-M0 additions; do not overload LibraryCharacter or Room with speculative fields before their UI/API tasks are specified.
 
 ## Realtime
+- D1 is canonical for room scene state, board characters, room variables, logs, and room revision. Durable Objects serialize accepted room commands and fan out events; their cached state is not the source of truth.
+- Log sequence numbers, roomId, playerId, and createdAt are assigned or overwritten by the server. A non-null boardCharacterId must resolve to a board character in the same room and be visible to the sender.
 - Browser WebSocket APIs cannot set arbitrary Authorization headers. The browser first calls `POST /api/rooms/:roomId/socket-ticket` with its Bearer session, then connects to `/api/rooms/:roomId/socket?ticket=...`. Tickets are short-lived, single-use, room/player/role-bound credentials. Long-lived session tokens must never be placed in URLs.
 - Client command envelopes are validated against discriminated event schemas. The server attaches sender identity; clients cannot assert playerId.
 - The server filters snapshots/events by recipient. Creator-only character data and private logs are never broadcast to unauthorized sockets.

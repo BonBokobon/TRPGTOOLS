@@ -1,23 +1,59 @@
 import {
- applyEvent, eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf,
+ eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
  type RoomEvent, type StoredRoomState
 } from "./room-protocol";
 import type { BoardCharacter, Log, RoomRole, RoomVariable } from "../shared/models";
 
 interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; inviteId:string|null; }
 interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; }
+interface RoomRow { id:string; revision:number; scene_json:string|null; }
+interface BoardRow {
+ id:string; room_id:string; library_character_id:string; name:string; snapshot_json:string;
+ portrait_asset_id:string|null; display_name_override:string|null; secret_presentation:"name-and-portrait"|"anonymous";
+ library_visibility:"everyone"|"creator"; creator_player_id:string; library_revision:number;
+ board_revision:number; created_at:string; updated_at:string; is_removed:number;
+}
+interface VariableRow { id:string; room_id:string; name:string; expression:string; updated_by_player_id:string; updated_at:string; }
+interface LogRow {
+ id:string; room_id:string; sequence:number; type:Log["type"]; player_id:string|null;
+ board_character_id:string|null; content:string; visibility:Log["visibility"];
+ visible_to_player_ids_json:string; payload_json:string; created_at:string;
+}
 const ATTACHMENT_VERSION=2;
 
-/** Read the portrait asset reference from the canonical LibraryCharacterData JSON. */
 export function portraitAssetIdFromData(data: unknown): string | null {
  if(!data || typeof data !== "object") return null;
  const value=(data as {portraitAssetId?:unknown}).portraitAssetId;
  return typeof value === "string" && value.length > 0 ? value : null;
 }
+function parseJson<T>(value:string|null|undefined,fallback:T):T {
+ if(!value)return fallback;
+ try{return JSON.parse(value) as T;}catch{return fallback;}
+}
+function boardFromRow(row:BoardRow):BoardCharacter {
+ return {
+  id:row.id,roomId:row.room_id,libraryCharacterId:row.library_character_id,name:row.name,
+  snapshot:parseJson(row.snapshot_json,{derived:{} as BoardCharacter["snapshot"]["derived"],skills:[],inventory:[],status:"alive"} as BoardCharacter["snapshot"]),
+  portraitAssetId:row.portrait_asset_id,displayNameOverride:row.display_name_override,
+  secretPresentation:row.secret_presentation,libraryVisibility:row.library_visibility,
+  creatorPlayerId:row.creator_player_id,libraryRevision:Number(row.library_revision),
+  boardRevision:Number(row.board_revision),createdAt:row.created_at,updatedAt:row.updated_at
+ };
+}
+function variableFromRow(row:VariableRow):RoomVariable {
+ return {id:row.id,roomId:row.room_id,name:row.name,expression:row.expression,updatedByPlayerId:row.updated_by_player_id,updatedAt:row.updated_at};
+}
+function logFromRow(row:LogRow):Log {
+ return {
+  id:row.id,roomId:row.room_id,sequence:Number(row.sequence),type:row.type,playerId:row.player_id,
+  boardCharacterId:row.board_character_id,content:row.content,visibility:row.visibility,
+  visibleToPlayerIds:parseJson(row.visible_to_player_ids_json,[] as string[]),
+  payload:parseJson(row.payload_json,{} as Record<string,unknown>),createdAt:row.created_at
+ };
+}
 
 export class RoomHub {
  private state:DurableObjectState;
- private roomId="";
  private commandQueue:Promise<void>=Promise.resolve();
  private env:RoomHubEnv;
  constructor(state:DurableObjectState,env:RoomHubEnv){this.state=state;this.env=env;}
@@ -37,30 +73,39 @@ export class RoomHub {
   if(request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return new Response("WebSocket upgrade required",{status:426});
   const roomId=request.headers.get("x-room-id"),playerId=request.headers.get("x-player-id"),role=request.headers.get("x-player-role");
   if(!roomId||!playerId||!["kp","player","spectator"].includes(role??""))return new Response("Unauthorized",{status:401});
-  this.roomId=roomId;
-  const pair=new WebSocketPair(),client=pair[0],server=pair[1];
-  this.state.acceptWebSocket(server);
-  server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role:role as RoomRole,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
-  const room=await this.getRoom();
-  server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,playerId,role as RoomRole)}));
+  let client:WebSocket;
+  try{
+   client=await this.enqueue(async()=>{
+    const room=await this.getRoom(roomId);
+    const pair=new WebSocketPair(),socketClient=pair[0],server=pair[1];
+    this.state.acceptWebSocket(server);
+    server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role:role as RoomRole,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
+    server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,playerId,role as RoomRole)}));
+    return socketClient;
+   });
+  }catch{return new Response("Room not found or unavailable",{status:404});}
   await this.broadcastPresence();
   return new Response(null,{status:101,webSocket:client});
  }
 
  webSocketMessage(socket:WebSocket,message:string|ArrayBuffer):Promise<void>{
-  const task=this.commandQueue.then(()=>this.processMessage(socket,message));
-  this.commandQueue=task.catch(()=>undefined);return task;
+  return this.enqueue(()=>this.processMessage(socket,message));
+ }
+ private enqueue<T>(operation:()=>Promise<T>):Promise<T>{
+  const task=this.commandQueue.then(operation);
+  this.commandQueue=task.then(()=>undefined,()=>undefined);
+  return task;
  }
  private async processMessage(socket:WebSocket,message:string|ArrayBuffer):Promise<void>{
   const identity=this.identity(socket);
   if(!identity){socket.close(1008,"Invalid session");return;}
-  this.roomId=identity.roomId;
   if(typeof message!=="string"){socket.send(this.error("INVALID_MESSAGE","Binary messages are not supported."));return;}
   const command=parseCommand(message);
   if(!command){socket.send(this.error("INVALID_MESSAGE","Malformed or unsupported room command."));return;}
   if(identity.role==="spectator"){socket.send(this.error("FORBIDDEN","Spectators cannot modify the room.",command.commandId));return;}
-  const room=await this.getRoom();
-  if(room.recentCommandIds.includes(command.commandId)){
+  const room=await this.getRoom(identity.roomId);
+  const recent=await this.state.storage.get<string[]>("recentCommandIds")??[];
+  if(recent.includes(command.commandId)){
    socket.send(JSON.stringify({type:"room:ack",commandId:command.commandId,revision:room.revision}));return;
   }
   if(command.expectedRevision!==room.revision){
@@ -71,49 +116,132 @@ export class RoomHub {
    socket.send(this.error("FORBIDDEN","Only the KP can change scene settings.",command.commandId));return;
   }
 
-  let event:RoomEvent|null=null;
-  const clientEvent=command.event;
-  switch(clientEvent.kind){
-   case "log:append":{
-    const log:Log={...clientEvent.log,playerId:identity.playerId};
-    event={kind:"log:append",log,actorPlayerId:identity.playerId};break;
-   }
-   case "board-character:upsert":{
-    if(clientEvent.character.roomId!==identity.roomId){socket.send(this.error("ROOM_MISMATCH","Character belongs to another room.",command.commandId));return;}
-    const library=await this.env.DB.prepare("SELECT id,creator_player_id,visibility,name,status,data_json,revision FROM library_characters WHERE id=?").bind(clientEvent.character.libraryCharacterId).first<any>();
-    if(!library){socket.send(this.error("CHARACTER_NOT_FOUND","Library character was not found.",command.commandId));return;}
-    if(library.visibility==="creator"&&library.creator_player_id!==identity.playerId){socket.send(this.error("FORBIDDEN","This character is private to its creator.",command.commandId));return;}
-    let data:any;
-    try{data=JSON.parse(library.data_json);}catch{socket.send(this.error("INVALID_CHARACTER","Stored character data is invalid.",command.commandId));return;}
-    if(!data?.derived||!Array.isArray(data.skills)||!Array.isArray(data.inventory)){socket.send(this.error("INVALID_CHARACTER","Stored character data is incomplete.",command.commandId));return;}
-    const previous=room.boardCharacters[clientEvent.character.id] as BoardCharacter|undefined;
-    const timestamp=new Date().toISOString();
-    const character:BoardCharacter={
-     id:clientEvent.character.id,roomId:identity.roomId,libraryCharacterId:library.id,name:library.name,
-     snapshot:{derived:data.derived,skills:data.skills,inventory:data.inventory,status:library.status},
-     portraitAssetId:portraitAssetIdFromData(data),displayNameOverride:clientEvent.character.displayNameOverride,
-     secretPresentation:clientEvent.character.secretPresentation,libraryVisibility:library.visibility,
-     creatorPlayerId:library.creator_player_id,libraryRevision:library.revision,
-     boardRevision:(previous?.boardRevision??0)+1,createdAt:previous?.createdAt??timestamp,updatedAt:timestamp
-    };
-    event={kind:"board-character:upsert",character,actorPlayerId:identity.playerId};break;
-   }
-   case "board-character:remove":event={...clientEvent,actorPlayerId:identity.playerId};break;
-   case "room:patch":event={...clientEvent,actorPlayerId:identity.playerId};break;
-   case "room-variable:upsert":{
-    const variable:RoomVariable={...clientEvent.variable,roomId:identity.roomId,updatedByPlayerId:identity.playerId,updatedAt:new Date().toISOString()};
-    event={kind:"room-variable:upsert",variable,actorPlayerId:identity.playerId};break;
-   }
-   case "room-variable:remove":event={...clientEvent,actorPlayerId:identity.playerId};break;
+  let event:RoomEvent;
+  try{event=await this.persistEvent(command.event,identity,room);}
+  catch(error){
+   const code=error instanceof Error&&error.message.startsWith("ROOMHUB:")?error.message.slice(8):"PERSISTENCE_ERROR";
+   const message=code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
+    :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."
+    :code==="CHARACTER_NOT_FOUND"?"Library character was not found."
+    :code==="FORBIDDEN"?"You are not allowed to use this character."
+    :code==="INVALID_CHARACTER"?"Stored character data is invalid."
+    :code==="ROOM_NOT_FOUND"?"Room was not found."
+    :code==="VARIABLE_NAME_CONFLICT"?"A room variable with that name already exists."
+    :code==="ROOM_VARIABLE_NOT_FOUND"?"Room variable was not found."
+    :"The room change could not be saved.";
+   socket.send(this.error(code,message,command.commandId));return;
   }
-  if(!event)return;
-  const next=applyEvent(room,event);
-  next.recentCommandIds.push(command.commandId);
-  if(next.recentCommandIds.length>500)next.recentCommandIds.splice(0,next.recentCommandIds.length-500);
-  await this.state.storage.put("room",next);
+  const next=await this.getRoom(identity.roomId);
+  const nextRecent=[...recent,command.commandId].slice(-500);
+  await this.state.storage.put("recentCommandIds",nextRecent);
+  next.recentCommandIds=nextRecent;
   for(const peer of this.state.getWebSockets()){
    const recipient=this.identity(peer);if(!recipient||!eventVisibleTo(event,recipient.playerId,recipient.role))continue;
    try{peer.send(JSON.stringify({type:"room:event",revision:next.revision,commandId:command.commandId,event:presentEvent(event,recipient.playerId)}));}catch{}
+  }
+ }
+
+ private async persistEvent(input:NonNullable<ReturnType<typeof parseCommand>>["event"],identity:SocketIdentity,room:StoredRoomState):Promise<RoomEvent>{
+  const db=this.env.DB,roomId=identity.roomId,timestamp=new Date().toISOString();
+  switch(input.kind){
+   case "log:append":{
+    const clientLog=input.log;
+    if(clientLog.boardCharacterId){
+     const character=await db.prepare("SELECT creator_player_id,library_visibility FROM board_characters WHERE id=? AND room_id=? AND is_removed=0")
+      .bind(clientLog.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string}>();
+     if(!character)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
+     if(character.library_visibility==="creator"&&character.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
+    }
+    const recipients=clientLog.visibleToPlayerIds??[];
+    if(recipients.length){
+     const placeholders=recipients.map(()=>"?").join(",");
+     const rows=await db.prepare("SELECT player_id FROM room_players WHERE room_id=? AND player_id IN ("+placeholders+")")
+      .bind(roomId,...recipients).all<{player_id:string}>();
+     if((rows.results??[]).length!==new Set(recipients).size)throw new Error("ROOMHUB:FORBIDDEN");
+    }
+    const sequenceRow=await db.prepare("SELECT COALESCE(MAX(sequence),0)+1 AS next_sequence FROM logs WHERE room_id=?")
+     .bind(roomId).first<{next_sequence:number}>();
+    const sequence=Number(sequenceRow?.next_sequence??1);
+    const log:Log=withServerOwnedLogFields(clientLog,roomId,identity.playerId,sequence,timestamp);
+    await db.batch([
+     db.prepare("INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(log.id,roomId,sequence,log.type,identity.playerId,log.boardCharacterId,log.content,log.visibility,JSON.stringify(log.visibleToPlayerIds),JSON.stringify(log.payload),timestamp),
+     db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
+    ]);
+    return {kind:"log:append",log,actorPlayerId:identity.playerId};
+   }
+   case "board-character:upsert":{
+    if(input.character.roomId!==roomId)throw new Error("ROOMHUB:FORBIDDEN");
+    const library=await db.prepare("SELECT id,creator_player_id,visibility,name,status,data_json,revision FROM library_characters WHERE id=?")
+     .bind(input.character.libraryCharacterId).first<any>();
+    if(!library)throw new Error("ROOMHUB:CHARACTER_NOT_FOUND");
+    if(library.visibility==="creator"&&library.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
+    const data=parseJson<any>(library.data_json,null);
+    if(!data?.derived||!Array.isArray(data.skills)||!Array.isArray(data.inventory))throw new Error("ROOMHUB:INVALID_CHARACTER");
+    const existing=await db.prepare("SELECT * FROM board_characters WHERE room_id=? AND library_character_id=?")
+     .bind(roomId,library.id).first<BoardRow>();
+    const requestedId=existing?.id??input.character.id;
+    const idCollision=await db.prepare("SELECT id,room_id,library_character_id FROM board_characters WHERE id=?")
+     .bind(requestedId).first<{id:string;room_id:string;library_character_id:string}>();
+    if(idCollision&&(idCollision.room_id!==roomId||idCollision.library_character_id!==library.id))throw new Error("ROOMHUB:CHARACTER_ID_CONFLICT");
+    const character:BoardCharacter={
+     id:requestedId,roomId,libraryCharacterId:library.id,name:library.name,
+     snapshot:{derived:data.derived,skills:data.skills,inventory:data.inventory,status:library.status},
+     portraitAssetId:portraitAssetIdFromData(data),displayNameOverride:input.character.displayNameOverride,
+     secretPresentation:input.character.secretPresentation,libraryVisibility:library.visibility,
+     creatorPlayerId:library.creator_player_id,libraryRevision:Number(library.revision),
+     boardRevision:Number(existing?.board_revision??0)+1,createdAt:existing?.created_at??timestamp,updatedAt:timestamp
+    };
+    await db.batch([
+     db.prepare("INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,is_removed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0) ON CONFLICT(room_id,library_character_id) DO UPDATE SET name=excluded.name,snapshot_json=excluded.snapshot_json,portrait_asset_id=excluded.portrait_asset_id,display_name_override=excluded.display_name_override,secret_presentation=excluded.secret_presentation,library_visibility=excluded.library_visibility,creator_player_id=excluded.creator_player_id,library_revision=excluded.library_revision,board_revision=excluded.board_revision,updated_at=excluded.updated_at,is_removed=0")
+      .bind(character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,character.libraryVisibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt),
+     db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
+    ]);
+    return {kind:"board-character:upsert",character,actorPlayerId:identity.playerId};
+   }
+   case "board-character:remove":{
+    const row=await db.prepare("SELECT creator_player_id,library_visibility FROM board_characters WHERE id=? AND room_id=? AND is_removed=0")
+     .bind(input.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string}>();
+    if(!row)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
+    if(row.library_visibility==="creator"&&row.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
+    await db.batch([
+     db.prepare("UPDATE board_characters SET is_removed=1,updated_at=? WHERE id=? AND room_id=? AND is_removed=0").bind(timestamp,input.boardCharacterId,roomId),
+     db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
+    ]);
+    return {kind:"board-character:remove",boardCharacterId:input.boardCharacterId,actorPlayerId:identity.playerId};
+   }
+   case "room:patch":{
+    if(identity.role!=="kp")throw new Error("ROOMHUB:FORBIDDEN");
+    const scene={...room.scene,...input.patch};
+    const result=await db.prepare("UPDATE rooms SET scene_json=?,revision=revision+1,updated_at=? WHERE id=?")
+     .bind(JSON.stringify(scene),timestamp,roomId).run();
+    if(!result.meta.changes)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
+    return {kind:"room:patch",patch:input.patch,actorPlayerId:identity.playerId};
+   }
+   case "room-variable:upsert":{
+    const byId=await db.prepare("SELECT id,room_id,name FROM room_variables WHERE id=?").bind(input.variable.id)
+     .first<{id:string;room_id:string;name:string}>();
+    if(byId&&byId.room_id!==roomId)throw new Error("ROOMHUB:FORBIDDEN");
+    const byName=await db.prepare("SELECT id FROM room_variables WHERE room_id=? AND name=?").bind(roomId,input.variable.name)
+     .first<{id:string}>();
+    if(byName&&byName.id!==(byId?.id??input.variable.id))throw new Error("ROOMHUB:VARIABLE_NAME_CONFLICT");
+    const variable:RoomVariable={id:byId?.id??input.variable.id,roomId,name:input.variable.name,expression:input.variable.expression,updatedByPlayerId:identity.playerId,updatedAt:timestamp};
+    await db.batch([
+     db.prepare("INSERT INTO room_variables(id,room_id,name,expression,updated_by_player_id,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,expression=excluded.expression,updated_by_player_id=excluded.updated_by_player_id,updated_at=excluded.updated_at")
+      .bind(variable.id,roomId,variable.name,variable.expression,identity.playerId,timestamp),
+     db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
+    ]);
+    return {kind:"room-variable:upsert",variable,actorPlayerId:identity.playerId};
+   }
+   case "room-variable:remove":{
+    const row=await db.prepare("SELECT id FROM room_variables WHERE id=? AND room_id=?").bind(input.variableId,roomId).first<{id:string}>();
+    if(!row)throw new Error("ROOMHUB:ROOM_VARIABLE_NOT_FOUND");
+    await db.batch([
+     db.prepare("DELETE FROM room_variables WHERE id=? AND room_id=?").bind(input.variableId,roomId),
+     db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
+    ]);
+    return {kind:"room-variable:remove",variableId:input.variableId,actorPlayerId:identity.playerId};
+   }
   }
  }
 
@@ -127,10 +255,23 @@ export class RoomHub {
    return a;
   }catch{return null;}
  }
- private async getRoom():Promise<StoredRoomState>{
-  let room=await this.state.storage.get<StoredRoomState>("room");
-  if(!room){room=initialRoomState(this.roomId);await this.state.storage.put("room",room);}
-  return room;
+ private async getRoom(roomId:string):Promise<StoredRoomState>{
+  const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
+  if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
+  const [boardRows,variableRows,logRows,recent]=await Promise.all([
+   this.env.DB.prepare("SELECT * FROM board_characters WHERE room_id=? AND is_removed=0 ORDER BY created_at,id").bind(roomId).all<BoardRow>(),
+   this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY name").bind(roomId).all<VariableRow>(),
+   this.env.DB.prepare("SELECT * FROM (SELECT * FROM logs WHERE room_id=? ORDER BY sequence DESC LIMIT 5000) ORDER BY sequence ASC").bind(roomId).all<LogRow>(),
+   this.state.storage.get<string[]>("recentCommandIds")
+  ]);
+  const state=initialRoomState(roomId);
+  state.revision=Number(roomRow.revision);
+  state.scene=parseJson(roomRow.scene_json,{});
+  for(const row of boardRows.results??[]){const character=boardFromRow(row);state.boardCharacters[character.id]=character;}
+  for(const row of variableRows.results??[]){const variable=variableFromRow(row);state.variables[variable.id]=variable;}
+  state.logs=(logRows.results??[]).map(logFromRow);
+  state.recentCommandIds=recent??[];
+  return state;
  }
  private async broadcastPresence():Promise<void>{
   const playerIds=[...new Set(this.state.getWebSockets().map(s=>this.identity(s)?.playerId).filter((v):v is string=>!!v))];

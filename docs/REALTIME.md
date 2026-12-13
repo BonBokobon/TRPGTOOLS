@@ -8,11 +8,11 @@ Each room is routed to one SQLite-backed Durable Object by deterministic name (`
 3. The ticket expires after 30 seconds, is bound to room/player/role/invite version, and is consumed once. Never put a long-lived session token in a URL.
 4. The server immediately sends a recipient-filtered `room:snapshot`.
 5. Send `room:command` with a unique commandId and the last observed expectedRevision.
-6. Accepted changes are serialized by the room Durable Object, persisted, and broadcast as recipient-filtered `room:event`.
-7. On reconnect, the current persisted snapshot is sent again. A stale command receives `REVISION_CONFLICT` and a fresh snapshot.
+6. Accepted changes are serialized by the room Durable Object, committed to canonical D1 tables, then broadcast as recipient-filtered `room:event`.
+7. On reconnect, the snapshot is rebuilt from D1 and sent again. A stale command receives `REVISION_CONFLICT` and a fresh snapshot.
 
 ## Initial event kinds
-- `log:append` — sender identity is added by the server; a client-supplied `playerId` is rejected.
+- `log:append` — sender identity, roomId, sequence, and createdAt are server-owned. The server validates that a non-null boardCharacterId belongs to this room and is visible to the sender.
 - `board-character:upsert` / `board-character:remove` — clients send a character reference; canonical sheet data, creator and visibility are resolved from D1.
 - `room:patch` — KP only.
 - `room-variable:upsert` / `room-variable:remove` — permitted to any room member, as decided in `SPEC.md`.
@@ -24,6 +24,4 @@ Each room is routed to one SQLite-backed Durable Object by deterministic name (`
 - Invite revoke/reissue increments the invite version, invalidates outstanding tickets, and closes the player's active sockets in every room.
 - The Worker allows CORS only from the configured `APP_ORIGIN`; WebSocket upgrades also validate the `Origin` header.
 
-Spectators are read-only. The DO keeps the latest 5,000 log entries in its room snapshot; canonical log archival/search is a later D1-backed task. Command IDs are deduplicated for the latest 500 accepted commands.
-
-The realtime snapshot is still transport state, not the canonical store for board-character changes or logs. Board-character data is read from D1 on upsert; persistence of board-side mutations and canonical log archival remain follow-up integration work.
+Spectators are read-only. D1 is canonical for room scene state (`rooms.scene_json`), board characters, room variables, logs, and room revision. The DO serializes mutations and broadcasts events; it keeps only recent command IDs as deduplication metadata. Snapshots include the latest 5,000 logs, while the complete log history remains in D1. Removed board characters are retained as tombstones (`is_removed=1`) so historical log foreign keys remain valid; they are omitted from active board snapshots and can be reactivated if the same library character is brought back.
