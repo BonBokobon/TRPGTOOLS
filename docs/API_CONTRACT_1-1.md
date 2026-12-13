@@ -84,7 +84,7 @@ interface DerivedText {
   manualOverride: string | null;
 }
 interface DerivedResource {
-  current: number;
+  current: number | null;
   max: DerivedNumber;
 }
 interface CoC6Derived {
@@ -114,23 +114,16 @@ interface CoC6Derived {
 |---:|---:|
 | 2–12 | -1D6 |
 | 13–16 | -1D4 |
-| 17–24 | -1 |
-| 25–32 | 0 |
-| 33–40 | +1D4 |
-| 41–56 | +1D6 |
-| 57–72 | +2D6 |
-| 73–88 | +3D6 |
-| 89–104 | +4D6 |
-| 105–120 | +5D6 |
-| 121–136 | +6D6 |
-| 137–152 | +7D6 |
-| 153–168 | +8D6 |
-| 169–184 | +9D6 |
-| 185–200 | +10D6 |
+| 17–24 | 0 |
+| 25–32 | +1D4 |
+| 33–40 | +1D6 |
+| 41–56 | +2D6 |
+| 57–72 | +3D6 |
+| 73–88 | +4D6 |
 
-上表外のSTR+SIZはCoC6標準表の区分を拡張せず、入力範囲・計算結果を検証エラーとして扱う。HP/MP/SANのcurrentはプレイ値であり、max変更時に自動切り下げしない。
+89以上は16ごとに1D6を加算する（89–104：+5D6、105–120：+6D6、以後同様）。88を超える値にも上限を設けない。2未満は標準表の範囲外として入力エラーとする。HP/MP/SANのcurrentはプレイ値であり、max変更時に自動切り下げしない。
 
-**初期値規則**：新規作成時、能力値が入力されていないリソースのcurrentは0。必要能力値が入力され、maxのautomaticが初めて数値として計算された時点で、currentが未初期化ならcurrent=maxに初期化する。初期化後の再計算でcurrentを自動変更しない。SANの初期currentはPOW×5とし、計算可能なSAN maxを超える場合はSAN maxとする。明示的に保存されたcurrent=0は未初期化とみなさない。
+**初期値規則**：currentはnumber|null。新規作成時および必要能力値が未入力の間はnullとする。HP currentはCONとSIZが揃ってmaxが初めて計算可能になった時点でmaxに初期化する。MP currentはPOW入力時点でPOWに初期化する。SAN currentはPOW入力時点でPOW×5に初期化し、SAN max（99−クトゥルフ神話技能値）を超える場合はSAN maxとする。currentが一度numberとして保存された後は、能力値やmaxの再計算で自動変更しない。プレイ中に0となったcurrentは0として保持し、nullに戻さない。
 
 一時変更は派生値に含めるが、職業ポイント計算・技能初期値には含めない。恒久増加分は職業ポイント・技能初期値に含める。
 
@@ -165,7 +158,7 @@ type OccupationPointsFormula =
   | { type: "manual"; value: number };
 ```
 
-方式はEDU×20、選択能力値×10+EDU×10、手動入力の3種。選択方式と方式2の能力値を保存する。恒久増加分を計算に含め、一時変更は含めない。
+方式はEDU×20、選択能力値×10+EDU×10、手動入力の3種。`occupationPointsFormula` をLibraryCharacterDataに保存し、方式2では選択能力値も保存する。恒久増加分を計算に含め、一時変更は含めない。
 
 ### 3.5 追加データ型
 
@@ -201,7 +194,7 @@ interface CharacterDisplaySettings {
 
 `assets` は従来の資産・資産状況の自由記述文字列として保持する。`income` は収入の自由記述文字列として保持する。`cash` は手持ち現金、`realEstate` は不動産の構造化配列であり、assets/incomeをcash/realEstateへ統合・置換しない。4項目はそれぞれ独立して保持する。
 
-`scars` と `insanityRecords` は独立した構造化レコード配列。文字列に統合しない。`freeFields` はキャラクターごとに複数保持できる自由項目であり、安定IDで識別する。固定項目の表示切替はhiddenFields、自由項目の表示切替はhiddenFreeFieldIdsで指定する。いずれも値を削除せず、閲覧権限のある閲覧者に同じ表示設定を適用する。常時表示項目（name、portrait、occupation、survivalStatus、abilities、derived、skills）の非表示指定は422。
+`scars` と `insanityRecords` は独立した構造化レコード配列。文字列に統合しない。`freeFields` はキャラクターごとに複数保持できる自由項目であり、安定IDで識別する。固定項目の表示切替はhiddenFields、自由項目の表示切替はhiddenFreeFieldIdsで指定する。いずれも値を削除せず、閲覧権限のある閲覧者に同じ表示設定を適用する。常時表示項目（name、portrait、occupation、status、abilities、derived、skills）の非表示指定は422。
 
 ### 3.6 LibraryCharacter完全型
 
@@ -212,6 +205,7 @@ interface LibraryCharacterData {
   height: string; weight: string; origin: string; hairColor: string;
   eyeColor: string; skinColor: string; birthday: string | null; personality: string;
   abilities: AbilityScores; derived: CoC6Derived; skills: Skill[];
+  occupationPointsFormula: OccupationPointsFormula;
   inventory: InventoryItem[]; weapons: Weapon[];
   assets: string; income: string; cash: string; realEstate: RealEstate[];
   appearance: string; familyAndFriends: string; backstory: string;
@@ -270,7 +264,7 @@ interface CreateBoardCharacterResponse {
 
 libraryCharacterIdとrevisionは必須。secretPresentation省略時はname-and-portrait。BoardCharacter ID、creatorPlayerId、roomId、snapshot、revisionはサーバーが確定する。作成者以外のupsertでsnapshotやsecretPresentationを更新できない。
 
-BoardCharacterはLibraryCharacterを盤面へ投入した時点でsnapshotを生成・保存する。snapshotは投入時点の値を保持し、Libraryの後続更新で無条件に上書きしない。盤面カードの初期表示は名前と立ち絵。投入時にcreatorは初期表示を `name-and-portrait` または `anonymous` から選べる。既定値は `name-and-portrait`。
+BoardCharacterは既存の盤面キャラクター投入APIを通じてLibraryCharacterを投入した時点でsnapshotを生成・保存する。投入要求にはlibraryCharacterId、revision、secretPresentation任意値を含め、成功応答はCreateBoardCharacterResponseとする。snapshotは投入時点の値を保持し、Libraryの後続更新で無条件に上書きしない。盤面カードの初期表示は名前と立ち絵。投入時にcreatorは初期表示を `name-and-portrait` または `anonymous` から選べる。既定値は `name-and-portrait`。
 
 ### 4.2 SyncCategory全体対応
 
@@ -278,12 +272,12 @@ BoardCharacterはLibraryCharacterを盤面へ投入した時点でsnapshotを生
 
 | category | 対象 |
 |---|---|
-| currentValues | HP/MP/SAN current、能力値の基本値・恒久増加分・派生値のmanualOverride |
+| currentValues | HP/MP/SAN current、派生値のmanualOverride |
 | skills | skills配列、成長チェックを含む技能内訳 |
 | inventory | inventory、weapons、weapon ammunition current/max、weapon durability current/max |
 | status | CharacterStatus、生存状態、一時能力値変更temporaryChanges、scars、insanityRecords |
 
-一時能力値変更は一時的な状態変化であるためstatusに分類する。2-2の大分類選択・差分プレビュー・反映処理はこの分類を用い、表にない項目を暗黙に同期対象へ追加しない。assets、income、cash、realEstate、mythosItems、freeFields、displaySettings、portraitAssetId等は本表の手動反映対象外。
+能力値のbase（基本値）とincrease（恒久増加分）は反映対象外とし、Library正本を維持する。一時能力値変更temporaryChangesのみstatusとして持ち帰る。2-2の大分類選択・差分プレビュー・反映処理はこの分類を用い、表にない項目を暗黙に同期対象へ追加しない。assets、income、cash、realEstate、mythosItems、freeFields、displaySettings、portraitAssetId等は本表の手動反映対象外。
 
 ### 4.3 snapshot revision・同期revision規則
 
@@ -299,7 +293,7 @@ BoardCharacterは独立したrevisionを持つ。snapshot作成時は初期revis
 
 ### 4.5 発言者名の履歴保存
 
-ログテーブルに `speaker_display_name`（API表現 `speakerDisplayName`）列を追加する。投稿時点の表示名をサーバー側で確定して保存し、後日のキャラクター名変更・削除で過去ログの表示名を変更しない。匿名投稿は `？？？` を保存し、後から本名を復元しない。既存ログは移行時に当時の発言者名を復元できる場合は保存し、復元できない場合は `？？？` とする。ログ本文はキャラクター削除後も保持する。
+ログテーブルに `speaker_display_name`（API表現 `speakerDisplayName`）と `is_anonymous`（API表現 `isAnonymous`）列を追加する。投稿時点でサーバーが匿名設定を確定する。isAnonymous=trueならspeakerDisplayNameは必ず「？？？」、falseなら投稿時点の表示名を保存する。後日のキャラクター名変更・削除・匿名設定変更で過去ログを再計算しない。既存ログは当時の匿名状態を復元できる場合はそれに従い、匿名または復元不能ならisAnonymous=true / speakerDisplayName=「？？？」とする。ログ本文はキャラクター削除後も保持する。
 
 ## 5. API契約
 
@@ -327,6 +321,8 @@ creator-onlyキャラクターはcreator以外の一覧に含めない。個別�
 `PATCH /api/characters/:id`
 
 ```ts
+type DeepPatch<T> = T extends readonly (infer U)[] ? U[] : T extends object ? { [K in keyof T]?: DeepPatch<T[K]> } : T;
+
 interface PatchCharacterRequest {
   revision: number;
   patch: {
@@ -335,25 +331,25 @@ interface PatchCharacterRequest {
     tags?: string[];
     visibility?: "everyone" | "creator";
     isDraft?: boolean;
-    data?: Partial<LibraryCharacterData>;
+    data?: DeepPatch<LibraryCharacterData>;
   };
 }
 ```
 
 - revisionは必須。欠落・非整数・負数は400 `INVALID_INPUT`。
 - patchは必須の非空object。未知フィールドは400 `UNKNOWN_FIELD`。
-- 通常のネストobjectはフィールド単位でmergeする。明示的nullは型がnullを許容するフィールドに限り値として扱う。
+- ネストobjectは任意の深さで再帰的にフィールド単位mergeする。配列は深さにかかわらず全体置換する。明示的nullは型がnullを許容するフィールドに限り値として扱う。DeepPatch<T>はこの規則と一致させる。
 - 配列は配列全体を置換する。対象配列はskills、inventory、weapons、realEstate、mythosItems、scars、insanityRecords、freeFields、tags、および各abilityのtemporaryChanges、displaySettings.hiddenFields、displaySettings.hiddenFreeFieldIds。
 - ネスト配列の要素更新も配列全体置換で表す。配列要素の一部だけをサーバーでmergeしない。
 - `derived.*.automatic` はサーバー専用であり、PATCHで指定した場合400 `UNKNOWN_FIELD`。manualOverrideおよびcurrentは許可された型に従い更新できる。
 - id、ownerPlayerId、creatorPlayerId、revision、createdAt、updatedAt、lastUsedAtはサーバー管理で更新不可。
 - portraitAssetIdは `patch.data.portraitAssetId`。値が現在値から変わる場合に限り、アセットの存在・所有権を検証する。同値PATCHでは再度の所有権検証を行わない。
 - 一時変更・技能等の配列ID重複、skill.key重複、常時表示項目の非表示指定は422。
-- spectatorは403。creator-onlyキャラクターを閲覧・編集できるのはcreatorのみ。owner≠creatorの場合、ownerは削除のみ可能。
+- spectatorは403。creator-onlyキャラクターを閲覧・編集できるのはcreatorのみ。owner≠creatorの場合、ownerはcreator-onlyへの切替と削除のみ可能。
 - revision不一致は409 `CHARACTER_REVISION_CONFLICT`。
 - 同値PATCHは保存値・revision・updatedAt・通知を変更せず、現在のLibraryCharacterを返す。
 - 値が変化した場合のみ1トランザクションで保存しrevisionを1増加、updatedAtを更新する。
-- 0-5旧画像UIは旧形式 `{ portraitAssetId }` を送る。新PATCH APIと画像UIは同一変更単位で切り替える。APIだけを先行変更して既存UIを壊してはならない。旧形式を新PATCHで受理する互換期間は設けない。移行中は旧専用経路を維持する。
+- portraitAssetId更新APIと画像UIは同一リリース単位で切り替える。旧専用経路は設けず、旧形式と新形式を同一稼働期間に混在させない。
 
 ### 5.4 削除
 
@@ -372,38 +368,28 @@ interface PatchCharacterRequest {
 
 `DELETE /api/assets/:assetId/references`
 
-request:
-
-```ts
-interface DeleteAssetReferencesRequest {
-  characterId: string;
-  revision: number;
-}
-```
+request: bodyなし（bodyless DELETE）。
 
 response:
 
 ```ts
 interface DeleteAssetReferencesResponse {
-  assetId: string;
-  characterReferenceRemoved: true;
-  boardReferencesRemoved: number;
-  affectedRoomRevisions: Record<string, number>;
+  detached: true;
 }
 ```
 
 - 認証必須。操作対象画像の所有者本人だけが実行できる。
-- 解除対象は指定assetIdをportraitAssetIdとして参照している指定characterId。Library側と全BoardCharacter側の該当参照を解除する。
+- request bodyは持たない。assetIdを参照している全キャラクターのうち、実行者が閲覧できないcreator-onlyキャラクターに限り、Library側および関連BoardCharacter側の参照を解除する。閲覧可能なキャラクターは対象外とし、通常の編集権限経路で扱う。
 - 画像所有者がキャラクターの閲覧・編集・削除権限を持つことにはならない。
-- 対象キャラクターの名前・内容・存在・creator・room情報を画像所有者へ漏らさない。権限外・不存在・参照なしは同じ404 `ASSET_REFERENCE_NOT_FOUND` とする。
-- character revision不一致は409 `CHARACTER_REVISION_CONFLICT`。参照が同値で既に外れている場合も対象情報を漏らさず404。
-- 参照解除はD1トランザクションで実行し、Library revisionを1増加、変更されたBoardCharacter revisionを各1増加、各affected room revisionを1増加させる。画像ファイル本体は削除しない。
+- 対象キャラクターの名前・内容・存在・creator・room情報、参照数、Library ID、Board ID、room ID、revisionを画像所有者へ漏らさない。対象なし・権限外・参照なしは同じ404 `ASSET_REFERENCE_NOT_FOUND` とする。
+- 対象のrevision競合が一件でもある場合は全体をロールバックし409 `CHARACTER_REVISION_CONFLICT`。参照が既に外れている場合も対象情報を漏らさず404。
+- 参照解除はD1トランザクションで実行し、変更された各LibraryCharacter revision、BoardCharacter revision、room revisionを各1増加させる。画像ファイル本体は削除しない。
 - asset_referencesは正本portraitAssetIdからD1トリガーで自動同期する派生インデックスであり、クライアントから直接操作しない。
-- トランザクション成功後、関連ルームへ `character.portrait-removed` を通知する。payloadにはcharacterId、boardCharacterId、revision、roomRevisionのみを含め、秘匿キャラクターの詳細を含めない。
+- トランザクション成功後、受信者ごとに権限を再評価して通知する。画像所有者向け応答は `{ ok: true, data: { detached: true } }` のみとし、秘匿キャラクターの詳細・ID・件数・revisionを含めない。
 
-### 5.6 creator-only切替応答・警告
+### 5.6 creator-only切替応答
 
-visibilityをeveryoneからcreatorへ変更するPATCHは、他人所有画像が設定されている場合でも変更を拒否しない。通常のLibraryCharacter応答dataを維持し、envelopeのmetaに警告用の最小情報を返す。
+visibilityをeveryoneからcreatorへ変更するPATCHはcreator本人またはownerが実行できる。owner≠creatorも切替可能だが、切替後はcreator本人だけが閲覧・編集でき、ownerは閲覧・編集できず削除のみ可能となる。
 
 ```ts
 interface CharacterVisibilityUpdateMeta {
@@ -413,7 +399,7 @@ interface CharacterVisibilityUpdateMeta {
 }
 ```
 
-warningは、設定中portraitAssetIdの所有者が実行者以外の場合に限り返す。asset owner ID、画像名、画像URL、キャラクターの追加情報は返さない。画像所有者は5.5の解除操作だけ可能であり、他の編集権限は付与しない。owner≠creatorのcreator-onlyキャラクターは通常一覧・詳細取得に含めない。一方、ownerが削除対象を発見できるよう、`GET /api/characters/deletable` を設ける。このAPIはowner本人に限り、削除可能なキャラクターの `{ id, canDelete: true }` のみを返す。名前・内容・立ち絵・creator・room情報は返さない。削除API自体もownerを認可する。
+owner≠creatorが切り替えた場合は秘匿情報を返さず、最小応答 `{ ok: true, data: { id, visibility: "creator" } }` のみを返し、warning metaも付けない。creator本人が切り替えた場合は通常のLibraryCharacter応答を返す。画像所有者警告はcreator本人の操作時に限り、画像所有者ID・画像名・URLを含めずwarning codeのみを返す。画像所有者は5.5の解除操作だけ可能であり、他の編集権限は付与しない。owner向け削除対象一覧は1-5の責務とし、本PRでは定義しない。
 
 ## 6. 権限表
 
@@ -423,6 +409,7 @@ warningは、設定中portraitAssetIdの所有者が実行者以外の場合に�
 | creator-onlyの閲覧 | creatorと同一の場合のみ | 可 | creatorでなければ不可 | creatorでなければ不可 | creatorでなければ不可 |
 | 通常編集 | creatorと同一の場合のみcreator-onlyで可 | 可 | 通常の編集条件に従う | everyoneなら可 | 不可 |
 | 削除 | 可 | 可 | owner/creatorでなければ不可 | owner/creatorでなければ不可 | 不可 |
+| creator-onlyへのvisibility切替 | 可（owner） | 可 | creator/ownerでなければ不可 | creator/ownerでなければ不可 | 不可 |
 | secretPresentation切替 | creator本人の場合のみ | 可 | creatorでなければ不可 | creatorでなければ不可 | 不可 |
 | キャラクター作成 | 可 | 可 | 可 | 可 | 不可 |
 | 自分の画像参照解除 | 画像所有者なら可 | 画像所有者なら可 | 画像所有者なら可 | 画像所有者なら可 | 不可 |
@@ -464,7 +451,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 - AbilityValue: `{ base: null, increase: 0, temporaryChanges: [] }`
 - DerivedNumber: `{ automatic: null, manualOverride: null }`
 - DerivedText: `{ automatic: "", manualOverride: null }`
-- Resource current: 0（初回max計算時の初期化規則は3.2）
+- Resource current: null（能力値入力時の初期化規則は3.2）
 - CharacterDisplaySettings: hiddenFields / hiddenFreeFieldIdsとも空配列
 - visibility=everyone、isDraft=true、status=alive、tags=[]
 - revision=1
@@ -544,9 +531,12 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - spectatorのLibrary書き込み・作成・画像変更拒否
 - creator-onlyの一覧・取得・編集・owner削除・creator削除
 - secretPresentation初期値選択、creator-only切替、upsertによる変更拒否
-- 匿名ログ・イベント・応答からplayerId/actorPlayerIdが除かれ、speakerDisplayNameが「？？？」で固定されること
+- 匿名ログ・イベント・応答からplayerId/actorPlayerIdが除かれ、isAnonymous=true / speakerDisplayName=「？？？」で固定されること
+- creator以外の通知にLibraryCharacter IDが含まれず、受信者ごとに秘匿権限が適用されること
 - visibility伝播、画像参照解除、削除のD1原子性・trigger整合性・room revision・WebSocket通知
 - 配信失敗後の再接続revision同期
+- 画像参照解除はbodylessで閲覧できないcreator-onlyキャラクターだけを対象とし、応答にID・件数・revisionを含まないこと
+- owner≠creatorのcreator-only切替後、owner本人も内容を閲覧できず、応答は最小形であること
 - 画像参照解除でLibrary/Board両方のportraitAssetIdが解除され、画像本体が残ること
 - `Cache-Control: private, no-store`
 - 発言者名列の追加と既存ログ移行
@@ -555,8 +545,9 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 
 ## 11. タスク境界・実装時対応
 
-- 1-1: 本文書で定義した型、CRUD/PATCH、削除、画像参照解除、権限、creator-only伝播、snapshot生成・保存、統合テスト。
-- 2-2: SyncCategoryに従う差分プレビューと手動反映。Library revision更新規則は4.3に従う。
+- 1-1: 本文書で定義した型、CRUD/PATCH、削除、秘匿キャラクターの画像参照解除、権限、creator-only伝播、snapshot生成・保存、統合テスト。
+- 1-5: ownerが閲覧できないcreator-onlyキャラクターを削除対象として発見する一覧・導線。
+- 2-2: SyncCategoryに従う差分プレビューと手動反映。Library revision更新規則は4.3に従う。能力値base / increaseは持ち帰らず、一時変更temporaryChangesのみstatusとして持ち帰る。
 - 2-5: 盤面上の値編集、secretPresentation切替、盤面操作イベント。同期分類とrevision規則は4章に従う。
 - 1-6: 変更履歴機能。削除時の対象履歴削除は1-1。
 - TASKS.mdのタスク追加・担当整理は本PRでは行わない。2-5の追加と2-2の同期分類追記は、別途ぼんがTASKS.mdへ反映する。
@@ -583,3 +574,5 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 14. 自由項目にも表示切替を設ける。
 15. HP maxは端数切り上げ、Knowledgeは99上限。
 16. 配列要素IDはクライアント生成、サーバーは重複検証。
+17. 能力値baseとincreaseは2-2の反映対象外。一時変更temporaryChangesのみstatusとして持ち帰る。
+18. owner向け削除対象一覧は1-5へ移す。
