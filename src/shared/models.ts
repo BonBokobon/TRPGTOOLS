@@ -50,6 +50,9 @@ export interface BoardCharacter {
   snapshot: Pick<LibraryCharacterData, "derived" | "skills" | "inventory"> & { status: CharacterStatus };
   portraitAssetId: Id | null; displayNameOverride: string | null;
   secretPresentation: "name-and-portrait" | "anonymous";
+  /** Visibility and creator metadata allow recipient-specific redaction in realtime payloads. */
+  libraryVisibility: Visibility;
+  creatorPlayerId: Id;
   libraryRevision: number; boardRevision: number; createdAt: ISODateTime; updatedAt: ISODateTime;
 }
 export interface Room {
