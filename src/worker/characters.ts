@@ -244,8 +244,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   return ok({id:characterId,deleted:true,affectedRoomRevisions:revisions});
  }
  if(!visible)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
- const body=await request.json().catch(()=>null);
- if(!isObject(body)||!Number.isSafeInteger(body.revision)||Number(body.revision)<0||!isObject(body.patch)||Object.keys(body.patch).length===0)return fail(400,"INVALID_INPUT","revision and a non-empty patch object are required.");
+ const rawBody=await request.json().catch(()=>null);
+ if(!isObject(rawBody)||!Number.isSafeInteger(rawBody.revision)||Number(rawBody.revision)<0||!isObject(rawBody.patch)||Object.keys(rawBody.patch).length===0)return fail(400,"INVALID_INPUT","revision and a non-empty patch object are required.");
+ const body=rawBody as {revision:number;patch:Record<string,any>};
  for(const key of Object.keys(body.patch)){if(forbidden.has(key))return fail(400,"UNKNOWN_FIELD",`Field ${key} is server-managed.`);if(!allowedTop.has(key))return fail(400,"UNKNOWN_FIELD",`Unknown field: ${key}.`);}
  if(body.patch.data!==undefined&&!isObject(body.patch.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
  if(isObject(body.patch.data)){
