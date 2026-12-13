@@ -110,21 +110,47 @@ describe("RoomHub character protocol against D1",()=>{
 
     creatorSocket.messages.length=0;
     outsiderSocket.messages.length=0;
+    const logId=crypto.randomUUID();
     await hub.webSocketMessage(creatorSocket as unknown as WebSocket,JSON.stringify({
-      type:"room:command",commandId:"anonymous-remove",expectedRevision:1,
+      type:"room:command",commandId:"anonymous-log",expectedRevision:1,
+      event:{kind:"log:append",log:{
+        id:logId,type:"chat",boardCharacterId:boardId,content:"匿名の行動記録",
+        visibility:"everyone",visibleToPlayerIds:[],payload:{note:"private-name-in-free-text",nested:{secret:"private actor data"}},
+      }},
+    }));
+    for(const peer of [creatorSocket,outsiderSocket]){
+      expect(peer.messages).toHaveLength(1);
+      expect(peer.messages[0].event).toMatchObject({
+        kind:"log:append",log:{speakerDisplayName:"？？？",isAnonymous:true,payload:{}},
+      });
+      expect(peer.messages[0].event.log).not.toHaveProperty("playerId");
+      expect(peer.messages[0].event.log).not.toHaveProperty("boardCharacterId");
+      expect(JSON.stringify(peer.messages)).not.toContain(creatorId);
+      expect(JSON.stringify(peer.messages)).not.toContain(boardId);
+      expect(JSON.stringify(peer.messages)).not.toContain("private-name-in-free-text");
+    }
+    const persistedLog=await env.DB.prepare("SELECT player_id,board_character_id,payload_json,speaker_display_name,is_anonymous FROM logs WHERE id=?")
+      .bind(logId).first<{player_id:string;board_character_id:string;payload_json:string;speaker_display_name:string;is_anonymous:number}>();
+    expect(persistedLog).toEqual({
+      player_id:creatorId,board_character_id:boardId,payload_json:"{}",speaker_display_name:"？？？",is_anonymous:1,
+    });
+    creatorSocket.messages.length=0;
+    outsiderSocket.messages.length=0;
+    await hub.webSocketMessage(creatorSocket as unknown as WebSocket,JSON.stringify({
+      type:"room:command",commandId:"anonymous-remove",expectedRevision:2,
       event:{kind:"board-character:remove",boardCharacterId:boardId},
     }));
     expect(creatorSocket.messages[0].event).toMatchObject({
       kind:"board-character:remove",boardCharacterId:boardId,actorPlayerId:creatorId,
     });
     expect(outsiderSocket.messages[0].event).toMatchObject({
-      kind:"room.sync-required",type:"room.sync-required",roomId,roomRevision:2,
+      kind:"room.sync-required",type:"room.sync-required",roomId,roomRevision:3,
     });
     expect(outsiderSocket.messages[0].event).toHaveProperty("eventId");
     expect(JSON.stringify(outsiderSocket.messages)).not.toContain(boardId);
     expect(JSON.stringify(outsiderSocket.messages)).not.toContain(creatorId);
     const afterRemove=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();
-    expect(afterRemove?.revision).toBe(2);
+    expect(afterRemove?.revision).toBe(3);
 
     creatorSocket.messages.length=0;
     outsiderSocket.messages.length=0;
@@ -137,7 +163,7 @@ describe("RoomHub character protocol against D1",()=>{
     for(const peer of [creatorSocket,outsiderSocket]){
       expect(peer.messages).toHaveLength(1);
       expect(peer.messages[0].event).toMatchObject({
-        kind:"room.sync-required",type:"character.deleted",roomId,roomRevision:2,
+        kind:"room.sync-required",type:"character.deleted",roomId,roomRevision:3,
       });
       expect(peer.messages[0].event).toHaveProperty("eventId");
       expect(JSON.stringify(peer.messages)).not.toContain(library.id);
