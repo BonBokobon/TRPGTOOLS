@@ -1,0 +1,195 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Miniflare } from "miniflare";
+import { handleAuth, type Env } from "../src/worker/auth";
+
+const migrationFiles = [
+  "0001_initial.sql",
+  "0002_auth_constraints.sql",
+  "0003_room_scene.sql",
+  "0004_board_character_tombstones.sql",
+  "0005_bootstrap_lock.sql",
+];
+
+describe("D1-backed authentication integration", () => {
+  let miniflare: Miniflare;
+  let env: Env;
+  let revokeCalls: Array<{ playerId: string; inviteId: string }>;
+
+  beforeEach(async () => {
+    miniflare = new Miniflare({
+      modules: true,
+      script: "export default { fetch() { return new Response('ok'); } };",
+      d1Databases: { DB: "trpgtools-integration-test" },
+    });
+
+    const DB = await miniflare.getD1Database("DB");
+    for (const filename of migrationFiles) {
+      const sql = readFileSync(resolve(process.cwd(), "migrations", filename), "utf8");
+      await DB.exec(sql);
+    }
+
+    revokeCalls = [];
+    const ROOM_HUB = {
+      idFromName: (name: string) => name,
+      get: () => ({
+        fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+          const body = typeof init?.body === "string" ? JSON.parse(init.body) as { playerId: string; inviteId: string } : null;
+          if (body) revokeCalls.push(body);
+          return new Response(null, { status: 204 });
+        },
+      }),
+    };
+
+    env = {
+      DB,
+      APP_ORIGIN: "https://trpgtools.example.test",
+      SESSION_SECRET: "integration-session-secret",
+      BOOTSTRAP_SECRET: "integration-bootstrap-secret",
+      ROOM_HUB,
+    } as unknown as Env;
+  });
+
+  afterEach(async () => {
+    await miniflare.dispose();
+  });
+
+  async function send(path: string, options: {
+    method?: string;
+    token?: string;
+    bootstrap?: boolean;
+    body?: unknown;
+  } = {}): Promise<Response> {
+    const headers = new Headers();
+    if (options.token) headers.set("authorization", `Bearer ${options.token}`);
+    if (options.bootstrap) headers.set("x-bootstrap-secret", env.BOOTSTRAP_SECRET);
+    if (options.body !== undefined) headers.set("content-type", "application/json");
+    const request = new Request(`https://api.example.test${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+    const response = await handleAuth(request, env);
+    if (!response) throw new Error(`No auth handler for ${path}`);
+    return response;
+  }
+
+  async function bootstrap(): Promise<{ token: string; playerId: string; roomId: string }> {
+    const response = await send("/api/bootstrap", {
+      method: "POST",
+      bootstrap: true,
+      body: { roomName: "Integration Room", displayName: "KP" },
+    });
+    expect(response.status).toBe(201);
+    const payload = await response.json() as {
+      data: { sessionToken: string; identity: { player: { id: string }; roomId: string } };
+    };
+    return {
+      token: payload.data.sessionToken,
+      playerId: payload.data.identity.player.id,
+      roomId: payload.data.identity.roomId,
+    };
+  }
+
+  async function issueInvite(kpToken: string, roomId: string, displayName = "PL") {
+    const response = await send(`/api/rooms/${roomId}/invites`, {
+      method: "POST",
+      token: kpToken,
+      body: { displayName, role: "player" },
+    });
+    expect(response.status).toBe(201);
+    const payload = await response.json() as {
+      data: { invite: { id: string; playerId: string }; url: string };
+    };
+    const token = new URLSearchParams(new URL(payload.data.url).hash.slice(1)).get("invite");
+    if (!token) throw new Error("Invite URL did not contain an invite token");
+    return { ...payload.data, token };
+  }
+
+  it("persists the first KP, room, membership and bootstrap lock in D1", async () => {
+    const created = await bootstrap();
+
+    const player = await env.DB.prepare("SELECT id, display_name, is_kp FROM players WHERE id=?")
+      .bind(created.playerId).first<{ id: string; display_name: string; is_kp: number }>();
+    const room = await env.DB.prepare("SELECT id, name FROM rooms WHERE id=?")
+      .bind(created.roomId).first<{ id: string; name: string }>();
+    const membership = await env.DB.prepare("SELECT role FROM room_players WHERE room_id=? AND player_id=?")
+      .bind(created.roomId, created.playerId).first<{ role: string }>();
+    const lock = await env.DB.prepare("SELECT player_id, room_id FROM bootstrap_state WHERE singleton=1")
+      .first<{ player_id: string; room_id: string }>();
+
+    expect(player).toMatchObject({ id: created.playerId, display_name: "KP", is_kp: 1 });
+    expect(room).toMatchObject({ id: created.roomId, name: "Integration Room" });
+    expect(membership?.role).toBe("kp");
+    expect(lock).toMatchObject({ player_id: created.playerId, room_id: created.roomId });
+
+    const duplicate = await send("/api/bootstrap", {
+      method: "POST",
+      bootstrap: true,
+      body: { roomName: "Second Room", displayName: "Another KP" },
+    });
+    expect(duplicate.status).toBe(409);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM players").first<{ count: number }>())
+      .toMatchObject({ count: 1 });
+  });
+
+  it("stores only an invite token hash and consumes the invite into a D1-backed session", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+
+    const stored = await env.DB.prepare("SELECT token_hash FROM invites WHERE id=?")
+      .bind(invite.invite.id).first<{ token_hash: string }>();
+    expect(stored?.token_hash).toBeTruthy();
+    expect(stored?.token_hash).not.toBe(invite.token);
+
+    const consumed = await send("/api/invites/consume", {
+      method: "POST",
+      body: { token: invite.token },
+    });
+    expect(consumed.status).toBe(200);
+    const payload = await consumed.json() as {
+      data: { sessionToken: string; identity: { player: { id: string }; roomId: string; role: string } };
+    };
+    expect(payload.data.identity).toMatchObject({
+      player: { id: invite.invite.playerId },
+      roomId: kp.roomId,
+      role: "player",
+    });
+
+    const session = await send("/api/session", { token: payload.data.sessionToken });
+    expect(session.status).toBe(200);
+    expect(await session.json()).toMatchObject({
+      data: { player: { id: invite.invite.playerId, displayName: "PL" }, roomId: kp.roomId, role: "player" },
+    });
+  });
+
+  it("rejects an invite and its already-issued session after revocation", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    const consumed = await send("/api/invites/consume", {
+      method: "POST",
+      body: { token: invite.token },
+    });
+    const consumedPayload = await consumed.json() as { data: { sessionToken: string } };
+
+    const revoked = await send(`/api/invites/${invite.invite.id}/revoke`, {
+      method: "POST",
+      token: kp.token,
+    });
+    expect(revoked.status).toBe(200);
+    expect(revokeCalls).toContainEqual({ playerId: invite.invite.playerId, inviteId: invite.invite.id });
+
+    const oldSession = await send("/api/session", { token: consumedPayload.data.sessionToken });
+    expect(oldSession.status).toBe(401);
+
+    const reusedInvite = await send("/api/invites/consume", {
+      method: "POST",
+      body: { token: invite.token },
+    });
+    expect(reusedInvite.status).toBe(401);
+    expect(await env.DB.prepare("SELECT revoked_at, version FROM invites WHERE id=?")
+      .bind(invite.invite.id).first<{ revoked_at: string | null; version: number }>())
+      .toMatchObject({ version: 2 });
+  });
+});
