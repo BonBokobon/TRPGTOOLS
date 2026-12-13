@@ -112,7 +112,7 @@ Record the result, browser pair, and any console/network errors before treating 
 - `/qa.html` is a temporary backend smoke-test harness, not the final TRPG session UI.
 - The root `index.html` remains the legacy prototype and is not yet wired to the new API.
 - The API covers bootstrap, invite lifecycle, session identity, socket tickets, realtime room events, and the player-scoped image library. Full character CRUD and the final player-facing UI remain later tasks.
-- Image uploads accept PNG, JPEG, WebP and GIF up to 10 MiB after processing. PNG files over that size are passed through OxiPNG; incoming request files are capped at 25 MiB. Image metadata is in D1 and binary objects are in R2.
+- Image uploads accept PNG, JPEG, WebP and GIF up to 10 MB after processing. PNG files over that size are passed through OxiPNG; incoming request files are capped at 25 MiB. Image metadata is in D1 and binary objects are in R2.
 - A green typecheck/test CI run is not a substitute for the D1-backed integration test and the two-browser live test.
 
 ## Official references
