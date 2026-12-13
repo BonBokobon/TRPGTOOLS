@@ -202,7 +202,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    env.DB.prepare("DELETE FROM board_characters WHERE library_character_id=?").bind(characterId),
    env.DB.prepare("DELETE FROM library_characters WHERE id=?").bind(characterId)
   ];
-  for(const roomId of rooms)stmts.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId) as any);
+  for(const roomId of rooms)stmts.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(timestamp,roomId,characterId,Number(body.revision)+1) as any);
   await env.DB.batch(stmts);
   const revisions:Record<string,number>={};
   for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
@@ -244,24 +244,13 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,characterId,Number(body.revision),auth.player.id)
  ];
  if(nextVisibility!==before.visibility){
-  statements.push(env.DB.prepare("UPDATE board_characters SET library_visibility=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=?").bind(nextVisibility,timestamp,characterId));
+  statements.push(env.DB.prepare("UPDATE board_characters SET library_visibility=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(nextVisibility,timestamp,characterId,characterId,Number(body.revision)+1));
  }
- if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=?").bind(next.data.portraitAssetId,timestamp,characterId));
+ if(portraitChanged)statements.push(env.DB.prepare("UPDATE board_characters SET portrait_asset_id=?,board_revision=board_revision+1,updated_at=? WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?)").bind(next.data.portraitAssetId,timestamp,characterId,characterId,Number(body.revision)+1));
  if(nextVisibility!==before.visibility||portraitChanged){
   for(const roomId of rooms)statements.push(env.DB.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId));
  }
- // D1 batch is a single transaction. Follow-up writes are guarded by the new revision,
- // so a failed optimistic update cannot mutate board state or room revisions.
- for(let i=1;i<statements.length;i++){
-  const guard=statements[i];
-  // The library row update is statement zero; SQLite's changes() is transaction-local.
-  statements[i]=env.DB.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE RAISE(ABORT,'CHARACTER_REVISION_CONFLICT') END");
- }
- try{await env.DB.batch(statements);}catch(error){
-  if(error instanceof Error&&/CHARACTER_REVISION_CONFLICT/.test(error.message))return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
-  throw error;
- }
- const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
+ // D1 batch is a single transaction. Follow-up writes are guarded by the newly incremented\n // library revision, so a failed optimistic update cannot mutate board or room state.\n await env.DB.batch(statements);\n const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
  if(!update||update.revision!==Number(body.revision)+1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
  const revisions:Record<string,number>={};
  if(nextVisibility!==before.visibility||portraitChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
