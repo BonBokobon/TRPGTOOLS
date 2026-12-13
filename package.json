@@ -1,0 +1,14 @@
+{
+  "name": "trpgtools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261210.1",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}
