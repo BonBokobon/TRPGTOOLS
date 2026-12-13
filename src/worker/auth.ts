@@ -2,6 +2,7 @@ import type { Player, RoomRole, SessionIdentity } from "../shared/models";
 
 export interface Env {
   DB: D1Database; APP_ORIGIN: string; SESSION_SECRET: string; BOOTSTRAP_SECRET: string;
+  ROOM_HUB: DurableObjectNamespace;
 }
 interface SessionClaims {
   sub: string; roomId: string; role: RoomRole; iat: number; exp: number;
@@ -51,7 +52,13 @@ export async function authenticate(request:Request,env:Env):Promise<{claims:Sess
  if(!membership||membership.role!==claims.role)return null;
  return {claims,player:{id:row.id,displayName:row.display_name,isKp:!!row.is_kp,createdAt:row.created_at,updatedAt:row.updated_at}};
 }
-
+async function invalidatePlayerSockets(env:Env,playerId:string,inviteId:string):Promise<void>{
+ const rows=await env.DB.prepare("SELECT room_id FROM room_players WHERE player_id=?").bind(playerId).all<{room_id:string}>();
+ await Promise.all((rows.results??[]).map(async row=>{
+  const stub=env.ROOM_HUB.get(env.ROOM_HUB.idFromName(row.room_id));
+  await stub.fetch("https://internal/revoke-player",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify({playerId,inviteId})});
+ }));
+}
 export async function handleAuth(request:Request,env:Env):Promise<Response|null>{
  const url=new URL(request.url),path=url.pathname,method=request.method;
  if(path==="/api/bootstrap"&&method==="POST"){
@@ -113,6 +120,14 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   await env.DB.batch(statements);
   return ok({invite:{id:inviteId,playerId,tokenHash:"",version:1,revokedAt:null,expiresAt,createdAt:timestamp,updatedAt:timestamp},url:`${env.APP_ORIGIN.replace(/\/$/,"")}/#invite=${encodeURIComponent(token)}`},201);
  }
+ const socketTicket=path.match(/^\/api\/rooms\/([^/]+)\/socket-ticket$/);
+ if(socketTicket&&method==="POST"){
+  const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+  if(socketTicket[1]!==auth.claims.roomId)return fail(403,"FORBIDDEN","Room access denied.");
+  const token=randomToken(),ticketHash=await digest(token),expiresAt=new Date(Date.now()+30_000).toISOString();
+  await env.DB.prepare("INSERT INTO socket_tickets(token_hash,room_id,player_id,role,invite_id,invite_version,expires_at) VALUES(?,?,?,?,?,?,?)").bind(ticketHash,auth.claims.roomId,auth.player.id,auth.claims.role,auth.claims.inviteId??null,auth.claims.inviteVersion??null,expiresAt).run();
+  return ok({ticket:token,expiresAt});
+ }
  const inviteAction=path.match(/^\/api\/invites\/([^/]+)\/(reissue|revoke)$/);
  if(inviteAction&&method==="POST"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
@@ -123,10 +138,12 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const timestamp=now();
   if(action==="revoke"){
    await env.DB.prepare("UPDATE invites SET version=version+1,revoked_at=?,updated_at=? WHERE id=?").bind(timestamp,timestamp,inviteId).run();
+   await invalidatePlayerSockets(env,current.player_id,inviteId);
    return ok({id:current.id,playerId:current.player_id,tokenHash:"",version:current.version+1,revokedAt:timestamp,expiresAt:current.expires_at,createdAt:current.created_at,updatedAt:timestamp});
   }
   const token=randomToken(),nextVersion=current.version+1;
   await env.DB.prepare("UPDATE invites SET token_hash=?,version=?,revoked_at=NULL,expires_at=NULL,updated_at=? WHERE id=?").bind(await digest(token),nextVersion,timestamp,inviteId).run();
+  await invalidatePlayerSockets(env,current.player_id,inviteId);
   return ok({invite:{id:current.id,playerId:current.player_id,tokenHash:"",version:nextVersion,revokedAt:null,expiresAt:null,createdAt:current.created_at,updatedAt:timestamp},url:`${env.APP_ORIGIN.replace(/\/$/,"")}/#invite=${encodeURIComponent(token)}`});
  }
  return null;

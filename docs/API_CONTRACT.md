@@ -12,7 +12,7 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 ## Authentication and invites
 - `POST /api/invites/consume` — `{ token: string; roomId?: string }` → `{ sessionToken; identity }`. If roomId is omitted, the server may select the sole membership; when multiple memberships exist the client must select a room.
 - `GET /api/session` → `SessionIdentity`; `PATCH /api/me` — `{ displayName }` → `Player`.
-- `POST /api/rooms/:roomId/invites (new player or existing playerId)` — creates a Player, adds its room membership, and issues that Player's first Invite. Later room access is granted by adding rows to `room_players`, not by creating a second Player.
+- `POST /api/rooms/:roomId/invites` — `{ displayName?: string; playerId?: string; role: "player" }` creates a new Player when playerId is omitted, or issues another invite to an existing Player when playerId is supplied. The room membership is inserted independently in `room_players`.
 - `POST /api/invites/:inviteId/reissue` rotates the token/version and clears expiry; `POST /api/invites/:inviteId/revoke` invalidates outstanding sessions for that invite.
 - Invite URLs carry the token in the URL fragment (`#invite=...`), not the query string. The browser reads the fragment and POSTs the token to the consume endpoint; fragments are not sent in HTTP requests or referrer headers.
 
@@ -33,3 +33,9 @@ This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC t
 - Client command envelopes are validated against discriminated event schemas. The server attaches sender identity; clients cannot assert playerId.
 - The server filters snapshots/events by recipient. Creator-only character data and private logs are never broadcast to unauthorized sockets.
 - Invite revoke/reissue invalidates current sessions and causes active sockets to be closed after revalidation.
+
+
+## Cross-origin requests
+The Worker accepts browser API requests only from the configured `APP_ORIGIN`. It answers `OPTIONS` preflights and allows the `Authorization`, `Content-Type`, and `x-bootstrap-secret` headers. WebSocket handshakes additionally require an exact matching `Origin`.
+
+Room-variable write authority remains unresolved in `SPEC.md`; until that decision is made, the realtime implementation does not impose a KP-only restriction on room variables.
