@@ -8,6 +8,13 @@ interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; invite
 interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; }
 const ATTACHMENT_VERSION=2;
 
+/** Read the portrait asset reference from the canonical LibraryCharacterData JSON. */
+export function portraitAssetIdFromData(data: unknown): string | null {
+ if(!data || typeof data !== "object") return null;
+ const value=(data as {portraitAssetId?:unknown}).portraitAssetId;
+ return typeof value === "string" && value.length > 0 ? value : null;
+}
+
 export class RoomHub {
  private state:DurableObjectState;
  private roomId="";
@@ -73,7 +80,7 @@ export class RoomHub {
    }
    case "board-character:upsert":{
     if(clientEvent.character.roomId!==identity.roomId){socket.send(this.error("ROOM_MISMATCH","Character belongs to another room.",command.commandId));return;}
-    const library=await this.env.DB.prepare("SELECT id,creator_player_id,visibility,name,status,data_json,revision,portrait_asset_id FROM library_characters WHERE id=?").bind(clientEvent.character.libraryCharacterId).first<any>();
+    const library=await this.env.DB.prepare("SELECT id,creator_player_id,visibility,name,status,data_json,revision FROM library_characters WHERE id=?").bind(clientEvent.character.libraryCharacterId).first<any>();
     if(!library){socket.send(this.error("CHARACTER_NOT_FOUND","Library character was not found.",command.commandId));return;}
     if(library.visibility==="creator"&&library.creator_player_id!==identity.playerId){socket.send(this.error("FORBIDDEN","This character is private to its creator.",command.commandId));return;}
     let data:any;
@@ -84,7 +91,7 @@ export class RoomHub {
     const character:BoardCharacter={
      id:clientEvent.character.id,roomId:identity.roomId,libraryCharacterId:library.id,name:library.name,
      snapshot:{derived:data.derived,skills:data.skills,inventory:data.inventory,status:library.status},
-     portraitAssetId:library.portrait_asset_id??null,displayNameOverride:clientEvent.character.displayNameOverride,
+     portraitAssetId:portraitAssetIdFromData(data),displayNameOverride:clientEvent.character.displayNameOverride,
      secretPresentation:clientEvent.character.secretPresentation,libraryVisibility:library.visibility,
      creatorPlayerId:library.creator_player_id,libraryRevision:library.revision,
      boardRevision:(previous?.boardRevision??0)+1,createdAt:previous?.createdAt??timestamp,updatedAt:timestamp
