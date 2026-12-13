@@ -249,7 +249,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
       `DELETE FROM player_assets
        WHERE id=? AND owner_player_id=?
          AND NOT EXISTS (SELECT 1 FROM asset_references WHERE asset_id=?)
-         AND NOT EXISTS (SELECT 1 FROM board_characters WHERE portrait_asset_id=? AND is_removed=0)
+         AND NOT EXISTS (SELECT 1 FROM board_characters WHERE portrait_asset_id=?)
          AND NOT EXISTS (SELECT 1 FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=?)
        RETURNING object_key`
     ).bind(assetId, auth.player.id, assetId, assetId, assetId).first<{ object_key: string }>();
