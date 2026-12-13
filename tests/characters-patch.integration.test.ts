@@ -55,6 +55,39 @@ describe("Library character contract API",()=>{
   expect(response.status).toBe(400);
   expect(response.body.error.code).toBe("UNKNOWN_FIELD");
  });
+ it("rejects malformed nested data and server-managed create fields without returning 500",async()=>{
+  const invalidBodies=[
+   {name:"skills",data:{skills:"x"}},
+   {name:"derived",data:{derived:{hp:null}}},
+   {name:"display settings",data:{displaySettings:null}},
+   {name:"formula",data:{occupationPointsFormula:null}},
+   {name:"invalid ability bounds",data:{abilities:{str:{base:0},siz:{base:0}}}},
+   {name:"server automatic",data:{derived:{hp:{max:{automatic:10}}}}},
+  ];
+  for(const item of invalidBodies){
+   const response=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:item.data})});
+   expect(response.status,item.name).toBe(item.name==="server automatic"?400:422);
+   expect(response.status,item.name).not.toBe(500);
+  }
+  const unknown=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",ownerPlayerId:"spoof"})});
+  expect(unknown.status).toBe(400);
+  expect(unknown.body.error.code).toBe("UNKNOWN_FIELD");
+ });
+ it("keeps an explicitly cleared resource current null across unrelated PATCHes and uses manual max on initialization",async()=>{
+  const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   name:"探索者",
+   data:{abilities:{con:{base:10},siz:{base:10}},derived:{hp:{max:{manualOverride:15}}}}
+  })});
+  expect(created.status).toBe(201);
+  const id=created.body.data.id;
+  expect(created.body.data.data.derived.hp.current).toBe(15);
+  const cleared=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{data:{derived:{hp:{current:null}}}}})});
+  expect(cleared.status).toBe(200);
+  expect(cleared.body.data.data.derived.hp.current).toBeNull();
+  const unrelated=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:2,patch:{name:"探索者・更新"}})});
+  expect(unrelated.status).toBe(200);
+  expect(unrelated.body.data.data.derived.hp.current).toBeNull();
+ });
  it("deletes a character and preserves no dangling history or board row",async()=>{
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者"})});
   const id=created.body.data.id;
