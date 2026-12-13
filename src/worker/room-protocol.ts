@@ -70,6 +70,9 @@ export function parseCommand(raw:string):ClientCommand|null{
   return v as unknown as ClientCommand;
  }catch{return null;}
 }
+export function withServerOwnedLogFields(input:Omit<Log,"playerId">,roomId:string,playerId:string,sequence:number,createdAt:string):Log{
+ return {...input,roomId,playerId,sequence,createdAt};
+}
 export function initialRoomState(roomId:string):StoredRoomState{
  return {roomId,revision:0,scene:{},boardCharacters:{},variables:{},logs:[],recentCommandIds:[]};
 }
