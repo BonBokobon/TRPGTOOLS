@@ -58,7 +58,9 @@ export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
   };
   resource("HP", derived.hp.current, hpMax, hpMax);
   resource("MP", derived.mp.current, mpMax, mpMax);
-  resource("SAN", derived.san.current, luck, sanMax);
+  // SAN の上限は、書き出す SAN の値と同じにする（ココフォリア書き出しのときだけ。アプリ内の最大値は変えない）。
+  const sanValue = derived.san.current ?? luck;
+  resource("SAN", sanValue, null, sanValue ?? sanMax);
 
   // アイデアと知識はパラメータにせず、技能と同じく値をそのまま書く（ユーザーの指定）。幸運はパラメータで参照する。
   const params: CcfoliaParam[] = [];

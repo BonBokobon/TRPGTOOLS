@@ -48,15 +48,15 @@ describe("ココフォリアのコマ形式", () => {
     expect(Object.keys(piece.data).sort()).toEqual(["commands", "initiative", "name", "params", "status"]);
     expect(piece.data.name).toBe("神宮寺 透");
   });
-  it("HP・MP・SAN はステータス。現在値が空なら最大値（SANはPOW×5）", () => {
+  it("HP・MP・SAN はステータス。現在値が空なら最大値（SANはPOW×5）。SAN の上限は書き出す SAN と同じ", () => {
     const { status } = toCcfoliaPiece(filled()).data;
     expect(status).toEqual([
       { label: "HP", value: 9, max: 14 },
       { label: "MP", value: 14, max: 14 },
-      { label: "SAN", value: 60, max: 99 },
+      { label: "SAN", value: 60, max: 60 },
     ]);
     const c = filled(); c.data.derived.san.current = null; c.data.derived.luck.manualOverride = null;
-    expect(toCcfoliaPiece(c).data.status[2]).toEqual({ label: "SAN", value: 70, max: 99 });
+    expect(toCcfoliaPiece(c).data.status[2]).toEqual({ label: "SAN", value: 70, max: 70 });
   });
   it("能力値（一時変更込み）と 幸運・DB がパラメータ。アイデアと知識はパラメータにしない", () => {
     expect(toCcfoliaPiece(filled()).data.params).toEqual([
