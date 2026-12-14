@@ -40,6 +40,14 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   const createForm = h("form", { className: "cl-create", hidden: true },
     h("label", { for: nameInput.id, textContent: "新しいキャラの名前" }), nameInput, createError,
     h("div", { className: "ce-actions" }, createButton, button("やめる", () => { createForm.hidden = true; newButton.hidden = false; })));
+  // 日本語入力の確定（iPhone のテンキーなど）で押された Enter をフォームの送信と取り違えない。
+  // Safari は確定の Enter で isComposing が false になるので、keyCode 229 と compositionend の直後も見る。
+  let composing = false;
+  nameInput.addEventListener("compositionstart", () => { composing = true; });
+  nameInput.addEventListener("compositionend", () => { setTimeout(() => { composing = false; }, 0); });
+  nameInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (composing || event.isComposing || event.keyCode === 229)) event.preventDefault();
+  });
   const newButton = button("＋ 新しく作る", () => { createForm.hidden = false; newButton.hidden = true; nameInput.focus(); }, "ce-primary");
   createForm.onsubmit = async (event) => {
     event.preventDefault();
