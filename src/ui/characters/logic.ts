@@ -1,0 +1,225 @@
+import type {
+  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, LibraryCharacterData, OccupationPointsFormula,
+} from "../../shared/models";
+
+/** DOM に依存しない判定と計算。派生値の式は docs/API_CONTRACT_1-1.md 3.2 / 3.4 と src/worker/characters.ts に合わせる
+ *  （正はサーバー。画面の値は保存前の見込み）。 */
+export const ABILITY_KEYS: AbilityKey[] = ["str", "con", "pow", "dex", "app", "siz", "int", "edu"];
+export const ABILITY_LABELS: Record<AbilityKey, string> = {
+  str: "STR", con: "CON", pow: "POW", dex: "DEX", app: "APP", siz: "SIZ", int: "INT", edu: "EDU",
+};
+export const STATUS_LABELS: Record<CharacterStatus, string> = {
+  alive: "生存", dead: "死亡", retired: "引退", missing: "行方不明",
+};
+
+/** 見る人の画面で隠せる項目。常に表示する項目（名前・立ち絵・職業・状態・能力値・派生値・技能）は含めない。 */
+export const HIDEABLE_FIELDS: { key: CharacterFieldKey; label: string }[] = [
+  { key: "furigana", label: "ふりがな" }, { key: "age", label: "年齢" }, { key: "gender", label: "性別" },
+  { key: "height", label: "身長" }, { key: "weight", label: "体重" }, { key: "origin", label: "出身" },
+  { key: "hairColor", label: "髪の色" }, { key: "eyeColor", label: "瞳の色" }, { key: "skinColor", label: "肌の色" },
+  { key: "birthday", label: "誕生日" }, { key: "personality", label: "性格" },
+  { key: "inventory", label: "所持品" }, { key: "weapons", label: "武器" }, { key: "assets", label: "資産" },
+  { key: "income", label: "収入" }, { key: "cash", label: "現金" }, { key: "realEstate", label: "不動産" },
+  { key: "appearance", label: "容姿" }, { key: "familyAndFriends", label: "家族・友人" }, { key: "backstory", label: "経歴" },
+  { key: "spells", label: "呪文" }, { key: "mythosKnowledge", label: "神話的知識" }, { key: "mythosItems", label: "神話の品" },
+  { key: "scars", label: "傷跡" }, { key: "insanityRecords", label: "狂気の記録" }, { key: "memo", label: "メモ" },
+];
+
+type Ability = LibraryCharacterData["abilities"][AbilityKey];
+/** 一時変更を含む値（派生値に使う）。 */
+export const effectiveAbility = (a: Ability): number | null =>
+  a.base === null ? null : a.base + a.increase + a.temporaryChanges.reduce((sum, change) => sum + change.amount, 0);
+/** 一時変更を含まない値（職業・興味ポイントに使う）。 */
+export const permanentAbility = (a: Ability): number | null => a.base === null ? null : a.base + a.increase;
+
+export function damageBonus(total: number): string | null {
+  if (total < 2) return null;
+  if (total <= 12) return "-1D6";
+  if (total <= 16) return "-1D4";
+  if (total <= 24) return "0";
+  if (total <= 32) return "+1D4";
+  if (total <= 40) return "+1D6";
+  if (total <= 56) return "+2D6";
+  if (total <= 72) return "+3D6";
+  if (total <= 88) return "+4D6";
+  return `+${5 + Math.floor((total - 89) / 16)}D6`;
+}
+
+export interface DerivedPreview {
+  hpMax: number | null; mpMax: number | null; sanMax: number | null;
+  idea: number | null; luck: number | null; knowledge: number | null; damageBonus: string | null;
+}
+export function previewDerived(data: LibraryCharacterData): DerivedPreview {
+  const e = (key: AbilityKey) => effectiveAbility(data.abilities[key]);
+  const str = e("str"), con = e("con"), pow = e("pow"), siz = e("siz"), int = e("int"), edu = e("edu");
+  const mythos = data.skills.find((skill) => skill.key === "cthulhuMythos");
+  return {
+    hpMax: con === null || siz === null ? null : Math.ceil((con + siz) / 2),
+    mpMax: pow,
+    sanMax: pow === null ? null : Math.max(0, 99 - (mythos ? skillValue(mythos) : 0)),
+    idea: int === null ? null : int * 5,
+    luck: pow === null ? null : pow * 5,
+    knowledge: edu === null ? null : Math.min(edu * 5, 99),
+    damageBonus: str === null || siz === null ? null : damageBonus(str + siz),
+  };
+}
+
+export const skillValue = (s: LibraryCharacterData["skills"][number]) =>
+  s.baseValue + s.occupationPoints + s.interestPoints + s.growthPoints + s.otherPoints;
+
+export function occupationTotal(data: LibraryCharacterData): number | null {
+  const p = (key: AbilityKey) => permanentAbility(data.abilities[key]);
+  const formula: OccupationPointsFormula = data.occupationPointsFormula;
+  if (formula.type === "manual") return formula.value;
+  const edu = p("edu");
+  if (edu === null) return null;
+  if (formula.type === "edu20") return edu * 20;
+  const ability = p(formula.ability);
+  return ability === null ? null : ability * 10 + edu * 10;
+}
+/** CoC6 の興味ポイントは INT×10（恒久増加は含め、一時変更は含めない）。 */
+export function interestTotal(data: LibraryCharacterData): number | null {
+  const int = permanentAbility(data.abilities.int);
+  return int === null ? null : int * 10;
+}
+
+export interface DraftCheck {
+  missingAbilities: AbilityKey[];
+  occupationRemaining: number | null;
+  interestRemaining: number | null;
+  /** true なら下書きを外す。 */
+  complete: boolean;
+}
+/** 下書きが外れる条件（2026-12-15 決定）: 能力値8種がすべて入っていて、職業ポイントと興味ポイントを使い切っている。 */
+export function checkDraft(data: LibraryCharacterData): DraftCheck {
+  const missingAbilities = ABILITY_KEYS.filter((key) => data.abilities[key].base === null);
+  const occupation = occupationTotal(data), interest = interestTotal(data);
+  const spentOccupation = data.skills.reduce((sum, s) => sum + s.occupationPoints, 0);
+  const spentInterest = data.skills.reduce((sum, s) => sum + s.interestPoints, 0);
+  const occupationRemaining = occupation === null ? null : occupation - spentOccupation;
+  const interestRemaining = interest === null ? null : interest - spentInterest;
+  return {
+    missingAbilities, occupationRemaining, interestRemaining,
+    complete: missingAbilities.length === 0 && occupationRemaining === 0 && interestRemaining === 0,
+  };
+}
+
+const segmenter = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("ja", { granularity: "grapheme" }) : null;
+/** 絵文字・結合文字は1文字として数える（契約 3.6）。 */
+export const graphemeLength = (text: string) => segmenter ? [...segmenter.segment(text)].length : [...text].length;
+export const NAME_MAX = 120;
+export function nameProblem(name: string): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "名前を入れてください。";
+  if (graphemeLength(trimmed) > NAME_MAX) return `名前は${NAME_MAX}文字までです。`;
+  return null;
+}
+
+export type NumberParse = { ok: true; value: number | null } | { ok: false; message: string };
+/** 入力欄の文字列を数値へ。空欄は nullable のとき null、そうでなければ 0。整数のみ受け付ける。 */
+export function parseInteger(text: string, options: { nullable?: boolean; min?: number; max?: number } = {}): NumberParse {
+  const value = text.trim().replace(/[０-９－]/g, (c) => c === "－" ? "-" : String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  if (value === "") return { ok: true, value: options.nullable ? null : 0 };
+  if (!/^-?\d+$/.test(value)) return { ok: false, message: "整数を入れてください。" };
+  const n = Number(value);
+  const min = options.min ?? 0, max = options.max ?? Number.MAX_SAFE_INTEGER;
+  if (!Number.isSafeInteger(n) || n < min) return { ok: false, message: min < 0 ? "数が大きすぎます。" : `${min}以上を入れてください。` };
+  if (n > max) return { ok: false, message: `${max}以下を入れてください。` };
+  return { ok: true, value: n };
+}
+export const AGE_MAX = 3000;
+
+export const clone = <T>(value: T): T => structuredClone(value);
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** before→after の差分だけを返す。object は項目ごと、配列と occupationPointsFormula は丸ごと（契約 5.3）。 */
+function diff(before: unknown, after: unknown, wholeKeys: Set<string>): unknown {
+  if (isPlainObject(before) && isPlainObject(after)) {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(after)) {
+      if (wholeKeys.has(key)) {
+        if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) out[key] = after[key];
+        continue;
+      }
+      const child = diff(before[key], after[key], wholeKeys);
+      if (child !== undefined) out[key] = child;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+  return JSON.stringify(before) === JSON.stringify(after) ? undefined : after;
+}
+/** サーバー専用の automatic を送らないよう、派生値から外す。 */
+function withoutAutomatic(data: LibraryCharacterData): Record<string, unknown> {
+  const copy = clone(data) as unknown as Record<string, unknown>;
+  const derived = copy.derived as Record<string, Record<string, unknown>>;
+  for (const key of Object.keys(derived)) {
+    const item = derived[key];
+    delete item.automatic;
+    if (isPlainObject(item.max)) delete item.max.automatic;
+  }
+  return copy;
+}
+
+export interface CharacterPatch {
+  name?: string; status?: CharacterStatus; tags?: string[]; visibility?: "everyone" | "creator";
+  isDraft?: boolean; data?: Record<string, unknown>;
+}
+/** 編集前（サーバーの値）と編集中の値から PATCH の中身を作る。変更がなければ null。isDraft は条件から決める。 */
+export function buildPatch(base: LibraryCharacter, work: LibraryCharacter): CharacterPatch | null {
+  const patch: CharacterPatch = {};
+  const name = work.name.trim();
+  if (name !== base.name) patch.name = name;
+  if (work.status !== base.status) patch.status = work.status;
+  if (JSON.stringify(work.tags) !== JSON.stringify(base.tags)) patch.tags = work.tags;
+  if (work.visibility !== base.visibility) patch.visibility = work.visibility;
+  const data = diff(withoutAutomatic(base.data), withoutAutomatic(work.data), new Set(["occupationPointsFormula"]));
+  if (data !== undefined) patch.data = data as Record<string, unknown>;
+  if (!Object.keys(patch).length) return null;
+  const isDraft = !checkDraft(work.data).complete;
+  if (isDraft !== base.isDraft) patch.isDraft = isDraft;
+  return patch;
+}
+/** 保存していない変更があるか（下書きの切り替えだけの変更は数えない）。 */
+export const hasChanges = (base: LibraryCharacter, work: LibraryCharacter) => buildPatch(base, work) !== null;
+
+/** タグはカンマ・読点・改行で区切る。 */
+export const parseTags = (text: string) =>
+  [...new Set(text.split(/[,、，\n]/).map((tag) => tag.trim()).filter(Boolean))];
+
+const SERVER_MESSAGES: Record<string, string> = {
+  INVALID_INPUT: "送った内容の形式が正しくありません。再読み込みしてやり直してください。",
+  UNKNOWN_FIELD: "送った内容に知らない項目がありました。再読み込みしてやり直してください。",
+  UNAUTHENTICATED: "ログインの期限が切れました。招待リンクを開き直してください。",
+  FORBIDDEN: "この操作はできません（観戦中か、権限がありません）。",
+  CHARACTER_NOT_FOUND: "このキャラは削除されたか、見られなくなりました。",
+  CHARACTER_REVISION_CONFLICT: "他の人が先に保存しました。",
+  VALIDATION_ERROR: "入力に正しくない値があります。",
+  DUPLICATE_ITEM_ID: "同じ行が重複しています。再読み込みしてやり直してください。",
+  INVALID_ITEM_ID: "行の識別子が正しくありません。再読み込みしてやり直してください。",
+  DUPLICATE_SKILL_KEY: "同じ技能が重複しています。",
+  ASSET_NOT_FOUND: "立ち絵の画像が見つかりません。選び直してください。",
+  NETWORK: "通信に失敗しました。接続を確認してください。",
+};
+export const characterMessage = (code: string, fallback: string) => SERVER_MESSAGES[code] ?? fallback;
+
+/** 「最近の更新」表示用。 */
+export function formatUpdated(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const same = date.toDateString() === now.toDateString();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return same ? `今日 ${time}` : `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${time}`;
+}
+
+export function matchesQuery(character: LibraryCharacter, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [character.name, character.data.furigana, character.data.occupation, ...character.tags]
+    .some((text) => text.toLowerCase().includes(q));
+}
+
+/** 削除はオーナーか作成者だけ（契約 5.4）。 */
+export const canDelete = (character: LibraryCharacter, playerId: string) =>
+  character.ownerPlayerId === playerId || character.creatorPlayerId === playerId;

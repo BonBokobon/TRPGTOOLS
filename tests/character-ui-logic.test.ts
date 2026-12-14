@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
+import {
+  buildPatch, canDelete, checkDraft, clone, damageBonus, graphemeLength, hasChanges, interestTotal, matchesQuery,
+  nameProblem, occupationTotal, parseInteger, parseTags, previewDerived,
+} from "../src/ui/characters/logic";
+
+const ID = "11111111-1111-4111-8111-111111111111";
+function emptyData(): LibraryCharacterData {
+  const ability = () => ({ base: null, increase: 0, temporaryChanges: [] });
+  const number = () => ({ automatic: null, manualOverride: null });
+  const resource = () => ({ current: null, max: number() });
+  return {
+    furigana: "", occupation: "", age: null, gender: "", height: "", weight: "", origin: "", hairColor: "", eyeColor: "",
+    skinColor: "", birthday: null, personality: "",
+    abilities: { str: ability(), con: ability(), pow: ability(), dex: ability(), app: ability(), siz: ability(), int: ability(), edu: ability() },
+    derived: { hp: resource(), mp: resource(), san: resource(), idea: number(), luck: number(), knowledge: number(), damageBonus: { automatic: "", manualOverride: null } },
+    skills: [], occupationPointsFormula: { type: "edu20" }, inventory: [], weapons: [], assets: "", income: "", cash: "",
+    realEstate: [], appearance: "", familyAndFriends: "", backstory: "", spells: "", mythosKnowledge: "", mythosItems: [],
+    scars: [], insanityRecords: [], freeFields: [], displaySettings: { hiddenFields: [], hiddenFreeFieldIds: [] }, memo: "",
+    portraitAssetId: null,
+  };
+}
+function character(data = emptyData()): LibraryCharacter {
+  return {
+    id: ID, ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags: [], visibility: "everyone",
+    isDraft: true, data, revision: 1, createdAt: "2026-12-14T00:00:00.000Z", updatedAt: "2026-12-14T00:00:00.000Z", lastUsedAt: null,
+  };
+}
+const skill = (occupationPoints: number, interestPoints: number, extra: Partial<Skill> = {}): Skill => ({
+  id: "22222222-2222-4222-8222-222222222222", key: null, name: "自由技能", category: "knowledge", specialty: null,
+  baseValue: 5, occupationPoints, interestPoints, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true, ...extra,
+});
+function filled(): LibraryCharacterData {
+  const data = emptyData();
+  for (const [key, value] of Object.entries({ str: 10, con: 12, pow: 13, dex: 14, app: 9, siz: 15, int: 16, edu: 17 }))
+    data.abilities[key as keyof typeof data.abilities].base = value;
+  return data;
+}
+
+describe("下書きの判定（能力値8種と技能ポイントを使い切ったら外れる）", () => {
+  it("能力値が足りないうちは下書き", () => {
+    const data = filled();
+    data.abilities.edu.base = null;
+    const check = checkDraft(data);
+    expect(check.missingAbilities).toEqual(["edu"]);
+    expect(check.occupationRemaining).toBeNull();
+    expect(check.complete).toBe(false);
+  });
+  it("ポイントが残っている・使いすぎのときは下書き、ちょうど使い切ると外れる", () => {
+    const data = filled();
+    expect(checkDraft(data)).toMatchObject({ occupationRemaining: 340, interestRemaining: 160, complete: false });
+    data.skills = [skill(340, 159)];
+    expect(checkDraft(data).complete).toBe(false);
+    data.skills = [skill(340, 161)];
+    expect(checkDraft(data)).toMatchObject({ interestRemaining: -1, complete: false });
+    data.skills = [skill(340, 160)];
+    expect(checkDraft(data).complete).toBe(true);
+  });
+  it("職業ポイントは恒久増加を含め、一時変更を含めない", () => {
+    const data = filled();
+    data.abilities.edu.increase = 1;
+    data.abilities.edu.temporaryChanges = [{ id: ID, label: "酔い", amount: -5 }];
+    expect(occupationTotal(data)).toBe(18 * 20);
+    data.occupationPointsFormula = { type: "ability10Edu10", ability: "dex" };
+    expect(occupationTotal(data)).toBe(140 + 180);
+    data.occupationPointsFormula = { type: "manual", value: 250 };
+    expect(occupationTotal(data)).toBe(250);
+    data.abilities.int.temporaryChanges = [{ id: ID, label: "x", amount: 3 }];
+    expect(interestTotal(data)).toBe(160);
+  });
+});
+
+describe("派生値の見込み（サーバーと同じ式）", () => {
+  it("HPは切り上げ、知識は99まで、SANはクトゥルフ神話で減る", () => {
+    const data = filled();
+    data.abilities.edu.base = 21;
+    data.skills = [skill(0, 0, { key: "cthulhuMythos", name: "クトゥルフ神話", baseValue: 0, otherPoints: 6, isCustom: false })];
+    expect(previewDerived(data)).toEqual({ hpMax: 14, mpMax: 13, sanMax: 93, idea: 80, luck: 65, knowledge: 99, damageBonus: "+1D4" });
+  });
+  it("ダメージボーナスの境界", () => {
+    expect([1, 2, 12, 13, 16, 17, 24, 25, 32, 33, 40, 41, 56, 57, 72, 73, 88, 89, 104, 105].map(damageBonus)).toEqual([
+      null, "-1D6", "-1D6", "-1D4", "-1D4", "0", "0", "+1D4", "+1D4", "+1D6", "+1D6", "+2D6", "+2D6", "+3D6", "+3D6", "+4D6", "+4D6", "+5D6", "+5D6", "+6D6",
+    ]);
+  });
+});
+
+describe("保存する中身（変更分だけ）", () => {
+  it("変更がなければ null", () => {
+    const base = character();
+    expect(buildPatch(base, clone(base))).toBeNull();
+    expect(hasChanges(base, clone(base))).toBe(false);
+  });
+  it("入れ子は項目ごと、配列と職業ポイントの方式は丸ごと、automatic は送らない", () => {
+    const base = character();
+    base.data.derived.hp.max.automatic = 12;
+    const work = clone(base);
+    work.name = "  新しい名前 ";
+    work.data.abilities.str.base = 11;
+    work.data.derived.hp.max.automatic = 99;
+    work.data.derived.hp.max.manualOverride = 20;
+    work.data.inventory = [{ id: ID, name: "懐中電灯", quantity: 1, memo: "" }];
+    work.data.occupationPointsFormula = { type: "ability10Edu10", ability: "dex" };
+    expect(buildPatch(base, work)).toEqual({
+      name: "新しい名前",
+      data: {
+        abilities: { str: { base: 11 } },
+        derived: { hp: { max: { manualOverride: 20 } } },
+        inventory: [{ id: ID, name: "懐中電灯", quantity: 1, memo: "" }],
+        occupationPointsFormula: { type: "ability10Edu10", ability: "dex" },
+      },
+    });
+  });
+  it("automatic だけの違いは変更に数えない", () => {
+    const base = character();
+    const work = clone(base);
+    work.data.derived.idea.automatic = 50;
+    expect(buildPatch(base, work)).toBeNull();
+  });
+  it("下書きの条件を満たすと isDraft:false、満たさなくなると isDraft:true を一緒に送る", () => {
+    const base = character();
+    const work = clone(base);
+    work.data = filled();
+    work.data.skills = [skill(340, 160)];
+    expect(buildPatch(base, work)?.isDraft).toBe(false);
+    const done = clone(work);
+    done.isDraft = false;
+    const back = clone(done);
+    back.data.abilities.str.base = null;
+    expect(buildPatch(done, back)?.isDraft).toBe(true);
+    const unrelated = clone(done);
+    unrelated.data.memo = "メモ";
+    expect(buildPatch(done, unrelated)).not.toHaveProperty("isDraft");
+  });
+});
+
+describe("入力チェック", () => {
+  it("名前はtrim後1〜120文字（絵文字は1文字）", () => {
+    expect(nameProblem("   ")).not.toBeNull();
+    expect(nameProblem("👨‍👩‍👧".repeat(120))).toBeNull();
+    expect(nameProblem("👨‍👩‍👧".repeat(121))).not.toBeNull();
+    expect(graphemeLength("が👍🏽")).toBe(2);
+  });
+  it("数は整数だけ。空欄は null か 0、全角数字も読む", () => {
+    expect(parseInteger("", { nullable: true })).toEqual({ ok: true, value: null });
+    expect(parseInteger("")).toEqual({ ok: true, value: 0 });
+    expect(parseInteger("１２")).toEqual({ ok: true, value: 12 });
+    expect(parseInteger("1.5").ok).toBe(false);
+    expect(parseInteger("-1").ok).toBe(false);
+    expect(parseInteger("-3", { min: -100 })).toEqual({ ok: true, value: -3 });
+    expect(parseInteger("3000", { max: 3000 })).toEqual({ ok: true, value: 3000 });
+    expect(parseInteger("3001", { max: 3000 }).ok).toBe(false);
+  });
+  it("タグは読点・カンマで区切り、重複と空を除く", () => {
+    expect(parseTags("継続、大学生, 継続,,")).toEqual(["継続", "大学生"]);
+  });
+});
+
+describe("一覧", () => {
+  it("名前・ふりがな・職業・タグで探せる", () => {
+    const c = character();
+    c.data.occupation = "探偵";
+    c.tags = ["継続"];
+    expect(matchesQuery(c, "探偵")).toBe(true);
+    expect(matchesQuery(c, "継続")).toBe(true);
+    expect(matchesQuery(c, "医者")).toBe(false);
+  });
+  it("削除できるのはオーナーか作成者", () => {
+    const c = character();
+    expect(canDelete(c, "owner")).toBe(true);
+    expect(canDelete(c, "creator")).toBe(true);
+    expect(canDelete(c, "someone")).toBe(false);
+  });
+});

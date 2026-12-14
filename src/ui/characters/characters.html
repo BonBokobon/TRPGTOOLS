@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>キャラ庫</title>
+<link rel="stylesheet" href="characters.css">
+</head>
+<body>
+<form id="login" class="ce-login">
+  <h1>キャラ庫</h1>
+  <p>招待リンクの <code>#invite=</code> より後ろを入力します。</p>
+  <label>APIのURL<input id="api" type="url" required></label>
+  <label>招待トークン<input id="token" type="password" required autocomplete="off"></label>
+  <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
+    <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
+  <button id="enter" class="ce-primary">入室</button>
+  <p id="message" role="alert"></p>
+</form>
+<div id="app" hidden>
+  <nav class="ce-nav" aria-label="ページ">
+    <a href="#/" aria-current="page">キャラ庫</a>
+    <a href="images.html">画像ライブラリ</a>
+    <span id="who" class="ce-who"></span>
+    <button type="button" id="logout">退出</button>
+  </nav>
+  <main id="view"></main>
+</div>
+<script type="module" src="characters.js"></script>
+</body>
+</html>
