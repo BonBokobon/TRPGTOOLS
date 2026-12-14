@@ -55,19 +55,25 @@ function damageBonus(total:number):string{
 function effective(v:LibraryCharacterData["abilities"][AbilityKey]):number|null{
  return v.base===null?null:v.base+v.increase+v.temporaryChanges.reduce((n,x)=>n+x.amount,0);
 }
-function effectiveDerivedNumber(value:LibraryCharacterData["derived"]["hp"]["max"]):number|null{
+function effectiveDerivedNumber(value:LibraryCharacterData["derived"]["hp"]["max"],capAt99=false):number|null{
  if(value.automatic===null)return null;
  const adjusted=value.automatic+value.modifier;
  if(!Number.isFinite(adjusted)||Math.abs(adjusted)>Number.MAX_SAFE_INTEGER)throw new Error("CALCULATED_VALUE_RANGE");
- return Math.max(0,adjusted);
+ return Math.min(capAt99?99:Number.MAX_SAFE_INTEGER,Math.max(0,adjusted));
 }
-function setDerivedNumber(target:LibraryCharacterData["derived"]["hp"]["max"],automatic:number|null):number|null{
+function setDerivedNumber(target:LibraryCharacterData["derived"]["hp"]["max"],automatic:number|null,capAt99=false):number|null{
  target.automatic=automatic;
  if(target.legacyPendingValue!==null&&automatic!==null){
   target.modifier=target.legacyPendingValue-automatic;
   target.legacyPendingValue=null;
  }
- return effectiveDerivedNumber(target);
+ return effectiveDerivedNumber(target,capAt99);
+}
+function setFixedDerivedNumber(target:LibraryCharacterData["derived"]["hp"]["max"],automatic:number|null):number|null{
+ target.automatic=automatic;
+ target.modifier=0;
+ target.legacyPendingValue=null;
+ return automatic===null?null:Math.max(0,automatic);
 }
 function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):void{
  const a=data.abilities, e=(k:AbilityKey)=>effective(a[k]);
@@ -84,21 +90,23 @@ function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):voi
  ];
  if(calculatedValues.some(value=>value!==null&&(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER)))
   throw new Error("CALCULATED_VALUE_RANGE");
- const setMax=(key:"hp"|"mp"|"san",value:number|null)=>{
+ const setMax=(key:"hp"|"mp",value:number|null)=>{
   const r=data.derived[key];
   const previousAutomatic=previous?.derived[key].max.automatic??null;
   const effectiveMax=setDerivedNumber(r.max,value);
   const firstAvailableMaximum=previous===undefined||(previous!==data&&previousAutomatic===null);
-  if(r.current===null&&effectiveMax!==null&&firstAvailableMaximum){
-   r.current=key==="san"&&pow!==null?Math.min(pow*5,effectiveMax):effectiveMax;
-  }
+  if(r.current===null&&effectiveMax!==null&&firstAvailableMaximum)r.current=effectiveMax;
  };
  setMax("hp",maxHp);
  setMax("mp",maxMp);
- setMax("san",maxSan);
- setDerivedNumber(data.derived.idea,int===null?null:int*5);
- setDerivedNumber(data.derived.luck,pow===null?null:pow*5);
- setDerivedNumber(data.derived.knowledge,edu===null?null:Math.min(edu*5,99));
+ const effectiveSanMax=setFixedDerivedNumber(data.derived.san.max,maxSan);
+ const previousSanAutomatic=previous?.derived.san.max.automatic??null;
+ const firstSanMaximum=previous===undefined||(previous!==data&&previousSanAutomatic===null);
+ if(data.derived.san.current===null&&effectiveSanMax!==null&&firstSanMaximum&&pow!==null)
+  data.derived.san.current=Math.min(pow*5,effectiveSanMax);
+ setDerivedNumber(data.derived.idea,int===null?null:int*5,true);
+ setDerivedNumber(data.derived.luck,pow===null?null:pow*5,true);
+ setDerivedNumber(data.derived.knowledge,edu===null?null:edu*5,true);
  data.derived.damageBonus.automatic=str===null||siz===null?"":damageBonus(str+siz);
 }
 function stableLegacyId(seed:string):string{
@@ -169,6 +177,9 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  }
  const oldDerived=isObject(legacy.derived)?legacy.derived:{};
  for(const key of ["hp","mp","san"] as const)d.derived[key]=normalizePair(oldDerived[key]);
+ // SAN maximum is fixed by 99 - Cthulhu Mythos; legacy manual overrides are intentionally discarded.
+ d.derived.san.max.modifier=0;
+ d.derived.san.max.legacyPendingValue=null;
  for(const key of ["idea","luck","knowledge"] as const){
   const value=oldDerived[key];
   if(typeof value==="number"||value===null)d.derived[key]={automatic:nullableNum(value),modifier:0,legacyPendingValue:null};
@@ -362,6 +373,7 @@ function validateData(data:LibraryCharacterData):string|null{
  for(const key of ["hp","mp","san"] as const){
   const resource=data.derived[key];
   if(!isObject(resource)||!nullableNumber(resource.current)||!validDerivedNumber(resource.max))return `derived.${key}`;
+  if(key==="san"&&(resource.max.modifier!==0||resource.max.legacyPendingValue!==null))return "derived.san.max";
  }
  for(const key of ["idea","luck","knowledge"] as const){
   const value=data.derived[key];
