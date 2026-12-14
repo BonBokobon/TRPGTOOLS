@@ -229,6 +229,8 @@ interface LibraryCharacter {
 }
 ```
 
+`name` はPOST / PATCH共通で、前後空白をtrimした保存値を1〜120書記素（grapheme cluster）とする。絵文字・結合文字・ZWJシーケンスは書記素単位で数え、空白のみは不可。`age` はPOST / PATCH共通で `null` または0〜3000の整数とする。小数、負数、3001以上は422 `VALIDATION_ERROR` とする。旧データ正規化でも同じage範囲を適用し、範囲外・整数でない値はnullへ正規化する。
+
 ### 3.7 ID生成・配列規則
 
 配列要素ID、`portraitAssetId`、`displaySettings.hiddenFreeFieldIds`、アセットID、およびLibraryCharacter等のサーバー管理IDは、ハイフン付きUUID形式（`8-4-4-4-12`、version nibbleは1〜8、variant nibbleは8/9/a/b）とする。配列要素IDはクライアントが生成し、その他のサーバー管理IDはサーバーが生成する。サーバーはID形式を検証し、同一リクエスト内および置換対象の保存済み配列内で重複があれば422 `DUPLICATE_ITEM_ID` とする。サーバー生成IDとクライアント生成IDを混在させない。技能keyの重複も別途検証する。`/api/characters/:id`、`/api/assets/:assetId/content`、`DELETE /api/assets/:assetId`、`DELETE /api/assets/:assetId/references` のパスIDにも同じUUID形式を適用する。
@@ -551,7 +553,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - 発言者名列の追加と既存ログ移行
 - 削除時の履歴削除とログ保持
 - 不正URLエンコードIDが500にならないこと
-- `POST /api/characters` のnameは空白のみを不可とし、1〜120文字。ageは0〜200。境界値と境界超過を検証すること
+- POST / PATCH共通で、nameはtrim後1〜120書記素（grapheme cluster）、ageはnullまたは0〜3000の整数とする。絵文字を含むnameの120 / 121書記素、ageの0 / 3000 / 3001 / 小数 / 負数をPOST / PATCH双方で検証すること
 - 数値フィールドは3.1の有限値・`Number.MAX_SAFE_INTEGER` 範囲に従い、999を超える能力値・派生値が作成後の無関係なPATCHでも422にならず保持されること
 - 配列要素ID、portraitAssetId、hiddenFreeFieldIds、アセットIDのUUID形式を検証し、不正形式は契約どおり400または422とすること
 - `GET /api/assets/:assetId/content` と `DELETE /api/assets/:assetId` の不正ID形式・不正URLエンコードが400 `INVALID_INPUT` になること
