@@ -11,6 +11,8 @@ export const ABILITY_LABELS: Record<AbilityKey, string> = {
 export const STATUS_LABELS: Record<CharacterStatus, string> = {
   alive: "生存", dead: "死亡", retired: "引退", missing: "行方不明",
 };
+/** 状態のバッジの class。死亡は赤で目立たせる。 */
+export const statusBadgeClass = (status: CharacterStatus) => status === "dead" ? "ce-badge ce-badge-dead" : "ce-badge";
 
 /** 見る人の画面で隠せる項目。常に表示する項目（名前・立ち絵・職業・状態・能力値・派生値・技能）は含めない。 */
 export const HIDEABLE_FIELDS: { key: CharacterFieldKey; label: string }[] = [

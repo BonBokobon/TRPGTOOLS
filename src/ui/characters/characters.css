@@ -38,6 +38,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-badge{display:inline-block;font-size:12px;font-weight:700;border:1px solid var(--ce-line);border-radius:99px;padding:1px 10px;background:var(--ce-soft)}
 .ce-badge-draft{color:var(--ce-draft);background:var(--ce-draft-bg);border-color:transparent}
 .ce-badge-tag{font-weight:400}
+/* 死亡は赤地に白（ダークでは明るい赤地に暗い字）。どちらも文字のコントラスト 4.5:1 以上。 */
+.ce-badge-dead{color:var(--ce-bg);background:var(--ce-bad);border-color:var(--ce-bad)}
 .ce-status{min-height:1.6em;margin:4px 0 8px;color:var(--ce-sub)}
 .ce-status[data-kind=error]{color:var(--ce-bad);font-weight:700}
 .ce-status[data-kind=ok]{color:var(--ce-accent);font-weight:700}

@@ -9,7 +9,7 @@ import { button, h, uid } from "./dom";
 import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
-  previewDerived, skillValue,
+  previewDerived, skillValue, statusBadgeClass,
 } from "./logic";
 
 export interface EditorDeps {
@@ -523,7 +523,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       badges.replaceChildren(...[
         draft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "下書き" }) : null,
         W().visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
-        h("span", { className: "ce-badge", textContent: STATUS_LABELS[W().status] }),
+        h("span", { className: statusBadgeClass(W().status), textContent: STATUS_LABELS[W().status] }),
       ].filter((x): x is HTMLSpanElement => !!x));
       const dirty = !!base && !!buildPatch(base, W());
       saveButton.disabled = readOnly || saving || !dirty;

@@ -25,3 +25,23 @@ describe("編集画面のタブ", () => {
     expect(media).not.toMatch(/\.ce-tabs button\{[^}]*(?:flex|min-width|padding)/);
   });
 });
+
+describe("状態のバッジ", () => {
+  it("死亡は赤地", () => {
+    const dead = rule(".ce-badge-dead");
+    expect(dead).toContain("background:var(--ce-bad)");
+    expect(dead).toContain("color:var(--ce-bg)");
+  });
+  it("赤と文字のコントラストが 4.5:1 以上（ライト・ダーク）", () => {
+    const vars = (block: string) => Object.fromEntries(Array.from(block.matchAll(/--ce-([a-z-]+):#([0-9a-f]{6}|[0-9a-f]{3})\b/g))
+      .map((m) => [m[1], "#" + (m[2]!.length === 3 ? m[2]!.replace(/./g, (c) => c + c) : m[2])]));
+    const lum = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x! + 0.05) / (y! + 0.05); };
+    const light = vars(css.slice(0, css.indexOf("@media")));
+    const dark = vars(css.slice(css.indexOf("@media(prefers-color-scheme:dark)"), css.indexOf("}}") + 2));
+    for (const theme of [light, dark]) expect(ratio(theme["bad"]!, theme["bg"]!)).toBeGreaterThanOrEqual(4.5);
+  });
+});

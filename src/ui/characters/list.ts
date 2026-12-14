@@ -2,7 +2,7 @@ import type { LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
-import { STATUS_LABELS, characterMessage, formatUpdated, matchesQuery, nameProblem } from "./logic";
+import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, matchesQuery, nameProblem } from "./logic";
 
 export interface ListDeps {
   api: Api; identity: SessionIdentity; urls: UrlCache;
@@ -84,7 +84,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
         h("span", { className: "ce-badges" },
           character.isDraft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "下書き" }) : null,
           character.visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
-          character.status !== "alive" ? h("span", { className: "ce-badge", textContent: STATUS_LABELS[character.status] }) : null,
+          character.status !== "alive" ? h("span", { className: statusBadgeClass(character.status), textContent: STATUS_LABELS[character.status] }) : null,
           ...character.tags.slice(0, 3).map((tag) => h("span", { className: "ce-badge ce-badge-tag", textContent: tag }))),
         h("small", { className: "cl-updated", textContent: `更新 ${formatUpdated(character.updatedAt)}` })));
     return h("li", {}, open);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import {
   buildPatch, canDelete, checkDraft, clone, damageBonus, graphemeLength, hasChanges, interestTotal, matchesQuery,
-  nameProblem, occupationTotal, parseInteger, parseTags, previewDerived,
+  nameProblem, occupationTotal, parseInteger, parseTags, previewDerived, statusBadgeClass,
 } from "../src/ui/characters/logic";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -170,5 +170,14 @@ describe("一覧", () => {
     expect(canDelete(c, "owner")).toBe(true);
     expect(canDelete(c, "creator")).toBe(true);
     expect(canDelete(c, "someone")).toBe(false);
+  });
+});
+
+describe("状態のバッジ", () => {
+  it("死亡だけ赤の class が付く", () => {
+    expect(statusBadgeClass("dead")).toBe("ce-badge ce-badge-dead");
+    expect(statusBadgeClass("alive")).toBe("ce-badge");
+    expect(statusBadgeClass("retired")).toBe("ce-badge");
+    expect(statusBadgeClass("missing")).toBe("ce-badge");
   });
 });
