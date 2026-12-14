@@ -1,96 +1,596 @@
-import type { LibraryCharacter, LibraryCharacterData } from "../shared/models";
+import type {
+  AbilityKey, AbilityScores, CharacterFieldKey, CharacterStatus, CoC6Derived, LibraryCharacter,
+  LibraryCharacterData, OccupationPointsFormula, Skill, SkillCategory
+} from "../shared/models";
 import { authenticate, type Env } from "./auth";
 
-const ok = <T>(data: T, status = 200) => Response.json({ ok: true, data }, { status });
-const fail = (status: number, code: string, message: string) =>
-  Response.json({ ok: false, error: { code, message } }, { status });
-
-interface CharacterRow {
-  id: string; owner_player_id: string; creator_player_id: string; name: string;
-  status: LibraryCharacter["status"]; tags_json: string; visibility: LibraryCharacter["visibility"];
-  data_json: string; is_draft: number; revision: number; created_at: string;
-  updated_at: string; last_used_at: string | null;
+type Row = {
+  id:string; owner_player_id:string; creator_player_id:string; name:string; status:CharacterStatus;
+  tags_json:string; visibility:"everyone"|"creator"; data_json:string; is_draft:number;
+  revision:number; created_at:string; updated_at:string; last_used_at:string|null;
+};
+const columns = "id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at,last_used_at";
+const ok = <T>(data:T,status=200,meta?:unknown) => Response.json({ok:true,data,...(meta?{meta}:{})},{status});
+const fail = (status:number,code:string,message:string,fields?:unknown) =>
+  Response.json({ok:false,error:{code,message,...(fields?{fields}:{})}},{status});
+const now=()=>new Date().toISOString();
+const uniqueTimestamp=()=>new Date().toISOString().replace(/\.(\d{3})Z$/u,(_match,ms:string)=>{
+ const suffix=String(Number.parseInt(crypto.randomUUID().replace(/-/g,"").slice(0,8),16)%1_000_000_000).padStart(9,"0");
+ return `.${ms}${suffix}Z`;
+});
+const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
+const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
+const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const nameSegmenter=new Intl.Segmenter("ja",{granularity:"grapheme"});
+function normalizedCharacterName(value:unknown):string|null{
+ if(typeof value!=="string")return null;
+ const name=value.trim();
+ return name&&Array.from(nameSegmenter.segment(name)).length<=120?name:null;
 }
-function toLibraryCharacter(row: CharacterRow): LibraryCharacter {
+const abilityKeys:AbilityKey[]=["str","con","pow","dex","app","siz","int","edu"];
+const fieldKeys:CharacterFieldKey[]=["furigana","occupation","age","gender","height","weight","origin","hairColor","eyeColor","skinColor","birthday","personality","abilities","derived","skills","inventory","weapons","assets","income","cash","realEstate","appearance","familyAndFriends","backstory","spells","mythosKnowledge","mythosItems","scars","insanityRecords","memo"];
+const alwaysVisible:CharacterFieldKey[]=["occupation","abilities","derived","skills"];
+const defaults=():LibraryCharacterData=>{
+ const abilities={} as AbilityScores;
+ for(const key of abilityKeys)abilities[key]={base:null,increase:0,temporaryChanges:[]};
+ const number=()=>({automatic:null,manualOverride:null});
+ const resource=()=>({current:null,max:number()});
+ const derived:CoC6Derived={hp:resource(),mp:resource(),san:resource(),idea:number(),luck:number(),knowledge:number(),damageBonus:{automatic:"",manualOverride:null}};
+ return {
+  furigana:"",occupation:"",age:null,gender:"",height:"",weight:"",origin:"",hairColor:"",eyeColor:"",skinColor:"",birthday:null,personality:"",
+  abilities,derived,skills:[],occupationPointsFormula:{type:"edu20"},inventory:[],weapons:[],
+  assets:"",income:"",cash:"",realEstate:[],appearance:"",familyAndFriends:"",backstory:"",spells:"",mythosKnowledge:"",
+  mythosItems:[],scars:[],insanityRecords:[],freeFields:[],displaySettings:{hiddenFields:[],hiddenFreeFieldIds:[]},memo:"",portraitAssetId:null
+ };
+};
+function numeric(v:unknown,min=0,max=Number.MAX_SAFE_INTEGER):v is number{return typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;}
+function currentValue(s:Skill):number{return s.baseValue+s.occupationPoints+s.interestPoints+s.growthPoints+s.otherPoints;}
+function damageBonus(total:number):string{
+ if(total<2)throw new Error("DB_RANGE");
+ if(total<=12)return "-1D6";if(total<=16)return "-1D4";if(total<=24)return "0";
+ if(total<=32)return "+1D4";if(total<=40)return "+1D6";if(total<=56)return "+2D6";
+ if(total<=72)return "+3D6";if(total<=88)return "+4D6";
+ return `+${5+Math.floor((total-89)/16)}D6`;
+}
+function effective(v:LibraryCharacterData["abilities"][AbilityKey]):number|null{
+ return v.base===null?null:v.base+v.increase+v.temporaryChanges.reduce((n,x)=>n+x.amount,0);
+}
+function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):void{
+ const a=data.abilities, e=(k:AbilityKey)=>effective(a[k]);
+ const str=e("str"),con=e("con"),pow=e("pow"),dex=e("dex"),siz=e("siz"),int=e("int"),edu=e("edu");
+ const mythos=data.skills.find(s=>s.key==="cthulhuMythos");
+ const maxHp=con===null||siz===null?null:Math.ceil((con+siz)/2);
+ const maxMp=pow;
+ const maxSan=pow===null?null:Math.max(0,99-(mythos?currentValue(mythos):0));
+ const effectiveValues=abilityKeys.map(key=>effective(a[key]));
+ const calculatedValues=[
+  ...effectiveValues,str===null||siz===null?null:str+siz,
+  maxHp,maxMp,maxSan,int===null?null:int*5,pow===null?null:pow*5,
+  edu===null?null:Math.min(edu*5,99)
+ ];
+ if(calculatedValues.some(value=>value!==null&&(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER)))
+  throw new Error("CALCULATED_VALUE_RANGE");
+ const setMax=(key:"hp"|"mp"|"san",value:number|null)=>{
+  const r=data.derived[key];
+  const previousResource=previous?.derived[key];
+  const previousEffectiveMax=previousResource?.max.manualOverride??previousResource?.max.automatic??null;
+  r.max.automatic=value;
+  const effectiveMax=r.max.manualOverride??value;
+  const firstAvailableMaximum=previous===undefined||previousEffectiveMax===null;
+  if(r.current===null&&effectiveMax!==null&&firstAvailableMaximum){
+   r.current=key==="san"&&pow!==null?Math.min(pow*5,effectiveMax):effectiveMax;
+  }
+ };
+ setMax("hp",maxHp);
+ setMax("mp",maxMp);
+ setMax("san",maxSan);
+ data.derived.idea.automatic=int===null?null:int*5;
+ data.derived.luck.automatic=pow===null?null:pow*5;
+ data.derived.knowledge.automatic=edu===null?null:Math.min(edu*5,99);
+ data.derived.damageBonus.automatic=str===null||siz===null?"":damageBonus(str+siz);
+}
+function stableLegacyId(seed:string):string{
+ const hashes:number[]=[];
+ for(let round=0;round<4;round++){
+  let hash=(0x811c9dc5^(round*0x9e3779b9))>>>0;
+  for(let i=0;i<seed.length;i++){hash^=seed.charCodeAt(i);hash=Math.imul(hash,0x01000193)>>>0;}
+  hashes.push(hash);
+ }
+ const hex=hashes.map(x=>x.toString(16).padStart(8,"0")).join("").split("");
+ hex[12]="5";
+ hex[16]=((parseInt(hex[16],16)&3)|8).toString(16);
+ const value=hex.join("");
+ return `${value.slice(0,8)}-${value.slice(8,12)}-${value.slice(12,16)}-${value.slice(16,20)}-${value.slice(20)}`;
+}
+const standardSkillByName:Record<string,{key:string;category:SkillCategory}>={
+ "クトゥルフ神話":{key:"cthulhuMythos",category:"knowledge"},
+ "目星":{key:"spotHidden",category:"exploration"},"聞き耳":{key:"listen",category:"exploration"},"図書館":{key:"libraryUse",category:"knowledge"},
+ "回避":{key:"dodge",category:"combat"},"応急手当":{key:"firstAid",category:"knowledge"},"医学":{key:"medicine",category:"knowledge"},
+ "鍵開け":{key:"locksmith",category:"action"},"隠す":{key:"conceal",category:"exploration"},"隠れる":{key:"hide",category:"exploration"},
+ "忍び歩き":{key:"stealth",category:"exploration"},"追跡":{key:"track",category:"exploration"},"登攀":{key:"climb",category:"exploration"},
+ "跳躍":{key:"jump",category:"action"},"水泳":{key:"swim",category:"action"},"ナビゲート":{key:"navigate",category:"exploration"},"乗馬":{key:"ride",category:"action"},
+ "信用":{key:"creditRating",category:"social"},"説得":{key:"persuade",category:"social"},"言いくるめ":{key:"fastTalk",category:"social"},"値切り":{key:"bargain",category:"social"},
+ "変装":{key:"disguise",category:"social"},"心理学":{key:"psychology",category:"knowledge"},"オカルト":{key:"occult",category:"knowledge"},"歴史":{key:"history",category:"knowledge"},
+ "法律":{key:"law",category:"knowledge"},"経理":{key:"accounting",category:"knowledge"},"生物学":{key:"biology",category:"knowledge"},"化学":{key:"chemistry",category:"knowledge"},
+ "地質学":{key:"geology",category:"knowledge"},"天文学":{key:"astronomy",category:"knowledge"},"考古学":{key:"archaeology",category:"knowledge"},"人類学":{key:"anthropology",category:"knowledge"},
+ "博物学":{key:"naturalHistory",category:"knowledge"},"精神分析":{key:"psychoanalysis",category:"knowledge"},"機械修理":{key:"mechanicalRepair",category:"action"},"電気修理":{key:"electricalRepair",category:"action"},
+ "重機械操作":{key:"operateHeavyMachinery",category:"action"},"写真術":{key:"photography",category:"action"},"運転":{key:"driveAuto",category:"action"},"操縦":{key:"pilot",category:"action"},
+ "製作":{key:"craft",category:"action"},"コンピューター":{key:"computer",category:"knowledge"},"電子工学":{key:"electronics",category:"knowledge"},"物理学":{key:"physics",category:"knowledge"},
+ "薬学":{key:"pharmacy",category:"knowledge"},"他の言語":{key:"otherLanguage",category:"knowledge"},"母国語":{key:"nativeLanguage",category:"knowledge"},"芸術":{key:"art",category:"knowledge"},
+ "拳銃":{key:"handgun",category:"combat"},"ライフル":{key:"rifle",category:"combat"},"ショットガン":{key:"shotgun",category:"combat"},"サブマシンガン":{key:"submachineGun",category:"combat"},
+ "マシンガン":{key:"machineGun",category:"combat"},"投擲":{key:"throw",category:"combat"},"格闘":{key:"fighting",category:"combat"},"こぶし":{key:"fighting",category:"combat"},
+ "キック":{key:"kick",category:"combat"},"頭突き":{key:"headbutt",category:"combat"},"組み付き":{key:"grapple",category:"combat"},"マーシャルアーツ":{key:"martialArts",category:"combat"}
+};
+function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
+ const d=defaults();
+ if(!isObject(raw))return d;
+ const legacy=raw as Record<string,any>;
+ const text=(v:unknown,fallback="")=>typeof v==="string"?v:fallback;
+ const nullableText=(v:unknown)=>typeof v==="string"?v:null;
+ const nullableNum=(v:unknown)=>numeric(v)?v:null;
+ const list=(v:unknown)=>Array.isArray(v)?v:[];
+ const itemId=(item:any,kind:string,index:number)=>typeof item?.id==="string"&&idPattern.test(item.id)?item.id:stableLegacyId(`${stableKey}:${kind}:${index}`);
+ const normalizePair=(v:any)=>({
+  current:nullableNum(v?.current),
+  max:{automatic:nullableNum(isObject(v?.max)?v.max.automatic:typeof v?.max==="number"?v.max:null),
+       manualOverride:nullableNum(isObject(v?.max)?v.max.manualOverride:null)}
+ });
+ const oldAbilities=isObject(legacy.abilities)?legacy.abilities:{};
+ for(const key of abilityKeys){
+  const value=oldAbilities[key];
+  if(typeof value==="number"||value===null)d.abilities[key]={base:nullableNum(value),increase:0,temporaryChanges:[]};
+  else if(isObject(value)){
+   d.abilities[key]={
+    base:nullableNum(value.base),increase:numeric(value.increase,0)?value.increase:0,
+    temporaryChanges:list(value.temporaryChanges).filter(isObject).map((item:any,index:number)=>({
+     id:itemId(item,`ability-${key}-temporary`,index),label:text(item.label),amount:numeric(item.amount,-Number.MAX_SAFE_INTEGER)?item.amount:0
+    }))
+   };
+  }
+ }
+ const oldDerived=isObject(legacy.derived)?legacy.derived:{};
+ for(const key of ["hp","mp","san"] as const)d.derived[key]=normalizePair(oldDerived[key]);
+ for(const key of ["idea","luck","knowledge"] as const){
+  const value=oldDerived[key];
+  if(typeof value==="number"||value===null)d.derived[key]={automatic:nullableNum(value),manualOverride:null};
+  else if(isObject(value))d.derived[key]={automatic:nullableNum(value.automatic),manualOverride:nullableNum(value.manualOverride)};
+ }
+ const oldDamage=oldDerived.damageBonus;
+ d.derived.damageBonus=typeof oldDamage==="string"?{automatic:oldDamage,manualOverride:null}:
+  isObject(oldDamage)?{automatic:text(oldDamage.automatic),manualOverride:nullableText(oldDamage.manualOverride)}:
+  {automatic:"",manualOverride:null};
+
+ const stringFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"] as const;
+ for(const key of stringFields)(d as any)[key]=text(legacy[key]);
+ d.age=legacy.age===null?null:(typeof legacy.age==="number"&&Number.isInteger(legacy.age)&&numeric(legacy.age,0,3000)?legacy.age:null);
+ d.birthday=legacy.birthday===null?null:nullableText(legacy.birthday);
+ d.portraitAssetId=legacy.portraitAssetId===null?null:typeof legacy.portraitAssetId==="string"&&idPattern.test(legacy.portraitAssetId)?legacy.portraitAssetId:null;
+
+ d.skills=list(legacy.skills).map((source:any,index:number)=>{
+  const item=isObject(source)?source:{};
+  const sourceName=text(item.name);
+  const specialtyMatch=sourceName.match(/^(.+?)[（(](.+?)[）)]$/u);
+  const name=specialtyMatch?.[1]?.trim()||sourceName;
+  const standard=standardSkillByName[name];
+  const specialty=nullableText(item.specialty)??(specialtyMatch?.[2]?.trim()||null);
+  const current=numeric(item.currentValue)?item.currentValue:0;
+  const baseValue=numeric(item.baseValue)?item.baseValue:0;
+  const occupationPoints=numeric(item.occupationPoints)?item.occupationPoints:0;
+  const interestPoints=numeric(item.interestPoints)?item.interestPoints:0;
+  const growthPoints=numeric(item.growthPoints)?item.growthPoints:0;
+  const otherPoints=numeric(item.otherPoints)?item.otherPoints:Math.max(0,current-baseValue-occupationPoints-interestPoints-growthPoints);
   return {
-    id: row.id, ownerPlayerId: row.owner_player_id, creatorPlayerId: row.creator_player_id,
-    name: row.name, status: row.status, tags: JSON.parse(row.tags_json) as string[],
-    visibility: row.visibility, data: JSON.parse(row.data_json) as LibraryCharacterData,
-    isDraft: row.is_draft === 1, revision: row.revision, createdAt: row.created_at,
-    updatedAt: row.updated_at, lastUsedAt: row.last_used_at,
+   id:itemId(item,"skill",index),key:typeof item.key==="string"&&item.key.trim()?item.key:standard?.key??null,name,
+   category:(categoriesValid(item.category)?item.category:standard?.category??"knowledge") as SkillCategory,
+   specialty,baseValue,occupationPoints,interestPoints,growthPoints,otherPoints,
+   growthChecked:typeof item.growthChecked==="boolean"?item.growthChecked:false,
+   isCustom:typeof item.isCustom==="boolean"?item.isCustom:!standard&&!(typeof item.key==="string"&&item.key.trim())
   };
+ });
+ d.inventory=list(legacy.inventory).map((source:any,index:number)=>{
+  const x=isObject(source)?source:{};
+  return {id:itemId(x,"inventory",index),name:text(x.name),quantity:numeric(x.quantity)?x.quantity:0,memo:text(x.memo)};
+ });
+ d.weapons=list(legacy.weapons).map((source:any,index:number)=>{
+  const x=isObject(source)?source:{};
+  let ammunition=isObject(x.ammunition)?{current:nullableNum(x.ammunition.current),max:nullableNum(x.ammunition.max)}:{current:null,max:null};
+  let memo=text(x.memo);
+  if(!isObject(x.ammunition)&&x.ammunition!==undefined&&x.ammunition!==null){
+   const original=String(x.ammunition);
+   const numericAmmo=original.trim()===""?null:Number(original);
+   if(numericAmmo!==null&&Number.isFinite(numericAmmo)&&numericAmmo>=0)ammunition={current:numericAmmo,max:null};
+   else if(original.trim()!=="")memo=[memo,`旧弾薬数: ${original}`].filter(Boolean).join("\n");
+  }
+  const pair=(v:any)=>({current:nullableNum(v?.current),max:nullableNum(v?.max)});
+  return {id:itemId(x,"weapon",index),name:text(x.name),skill:text(x.skill),damage:text(x.damage),range:text(x.range),
+   attacksPerRound:text(x.attacksPerRound),durability:isObject(x.durability)?pair(x.durability):{current:null,max:null},
+   ammunition,malfunctionNumber:text(x.malfunctionNumber),memo};
+ });
+ d.realEstate=list(legacy.realEstate).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"realEstate",index),name:text(x.name),value:text(x.value),memo:text(x.memo)};});
+ d.mythosItems=list(legacy.mythosItems).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"mythosItem",index),name:text(x.name),type:x.type==="spellbook"?"spellbook":"artifact",memo:text(x.memo)};});
+ d.scars=typeof legacy.scars==="string"?(legacy.scars?[{id:stableLegacyId(`${stableKey}:scar:0`),description:legacy.scars,createdAt:null,memo:""}]:[]):list(legacy.scars).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"scar",index),description:text(x.description),createdAt:nullableText(x.createdAt),memo:text(x.memo)};});
+ d.insanityRecords=typeof legacy.insanityRecords==="string"?(legacy.insanityRecords?[{id:stableLegacyId(`${stableKey}:insanity:0`),type:"",description:legacy.insanityRecords,startedAt:null,endedAt:null,memo:""}]:[]):list(legacy.insanityRecords).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"insanity",index),type:text(x.type),description:text(x.description),startedAt:nullableText(x.startedAt),endedAt:nullableText(x.endedAt),memo:text(x.memo)};});
+ d.freeFields=list(legacy.freeFields).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"freeField",index),label:text(x.label),value:text(x.value)};});
+ const display=isObject(legacy.displaySettings)?legacy.displaySettings:{};
+ const hiddenSource=list(display.hiddenFields??legacy.hiddenFields);
+ const hiddenFields=hiddenSource.filter((v:any)=>typeof v==="string"&&fieldKeys.includes(v as CharacterFieldKey)) as CharacterFieldKey[];
+ const oldFreeIds=hiddenSource.filter((v:any)=>typeof v==="string"&&!fieldKeys.includes(v as CharacterFieldKey)&&idPattern.test(v)) as string[];
+ const explicitFreeIds=list(display.hiddenFreeFieldIds).filter((v:any)=>typeof v==="string"&&idPattern.test(v)) as string[];
+ d.displaySettings={hiddenFields:[...new Set(hiddenFields)],hiddenFreeFieldIds:[...new Set([...explicitFreeIds,...oldFreeIds])]};
+ const formula=legacy.occupationPointsFormula;
+ if(isObject(formula)&&formula.type==="ability10Edu10"&&abilityKeys.includes(formula.ability as AbilityKey)&&formula.ability!=="edu")d.occupationPointsFormula={type:"ability10Edu10",ability:formula.ability as Exclude<AbilityKey,"edu">};
+ else if(isObject(formula)&&formula.type==="manual"&&numeric(formula.value,0))d.occupationPointsFormula={type:"manual",value:formula.value};
+ else d.occupationPointsFormula={type:"edu20"};
+ try{recompute(d,d);}catch(error){
+  if(error instanceof Error&&error.message==="DB_RANGE")d.derived.damageBonus.automatic="";
+  else if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE"){
+   for(const key of ["hp","mp","san"] as const)d.derived[key].max.automatic=null;
+   for(const key of ["idea","luck","knowledge"] as const)d.derived[key].automatic=null;
+   d.derived.damageBonus.automatic="";
+  }else throw error;
+ }
+ return d;
 }
-const CHARACTER_COLUMNS = `id, owner_player_id, creator_player_id, name, status,
-  tags_json, visibility, data_json, is_draft, revision, created_at, updated_at, last_used_at`;
-
-/** Character-library reads plus the narrow portrait update used by task 0-5. */
-export async function handleCharacters(request: Request, env: Env): Promise<Response | null> {
-  const path = new URL(request.url).pathname;
-  const collection = path === "/api/characters";
-  const item = path.match(/^\/api\/characters\/([^/]+)$/);
-  if (!collection && !item) return null;
-  if (collection && request.method !== "GET") return null;
-  if (item && request.method !== "GET" && request.method !== "PATCH") return null;
-
-  const auth = await authenticate(request, env);
-  if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
-
-  if (collection) {
-    const rows = await env.DB.prepare(
-      `SELECT ${CHARACTER_COLUMNS} FROM library_characters
-       WHERE visibility='everyone' OR creator_player_id=?
-       ORDER BY updated_at DESC, id ASC`
-    ).bind(auth.player.id).all<CharacterRow>();
-    return ok((rows.results ?? []).map(toLibraryCharacter));
+function categoriesValid(value:unknown):value is SkillCategory{
+ return ["combat","exploration","action","social","knowledge"].includes(String(value));
+}
+export function normalizeLegacyCharacterData(raw:unknown,stableKey:string):LibraryCharacterData{
+ return normalizeLegacy(raw,stableKey);
+}
+function fromRow(r:Row):LibraryCharacter{
+ return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),visibility:r.visibility,data:normalizeLegacy(JSON.parse(r.data_json),r.id),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
+}
+const allowedTop=new Set(["name","status","tags","visibility","isDraft","data"]);
+const forbidden=new Set(["ownerPlayerId","creatorPlayerId","revision","createdAt","updatedAt","lastUsedAt","automatic"]);
+function deepMerge(target:any,patch:any):any{
+ if(Array.isArray(patch))return patch;
+ if(!isObject(patch))return patch;
+ const out=isObject(target)?{...target}:{};
+ for(const [k,v] of Object.entries(patch))out[k]=k==="occupationPointsFormula"||Array.isArray(v)?v:isObject(v)?deepMerge(out[k],v):v;
+ return out;
+}
+function validateIds(data:LibraryCharacterData):{code:string;path:string;itemId?:string}|null{
+ const arrays:[string,any[]][]=[
+  ["skills",data.skills],["inventory",data.inventory],["weapons",data.weapons],["realEstate",data.realEstate],
+  ["mythosItems",data.mythosItems],["scars",data.scars],["insanityRecords",data.insanityRecords],["freeFields",data.freeFields],
+  ...abilityKeys.map(k=>[`abilities.${k}.temporaryChanges`,data.abilities[k].temporaryChanges] as [string,any[]])
+ ];
+ const ids=new Set<string>();
+ for(const [path,items] of arrays){
+  if(!Array.isArray(items))return {code:"INVALID_ARRAY",path};
+  for(const item of items){
+   if(!isObject(item)||typeof item.id!=="string"||!idPattern.test(item.id))return {code:"INVALID_ITEM_ID",path};
+   if(ids.has(item.id))return {code:"DUPLICATE_ITEM_ID",path,itemId:item.id};
+   ids.add(item.id);
   }
-
-  const characterId = decodeURIComponent(item![1]);
-  if (request.method === "GET") {
-    const row = await env.DB.prepare(
-      `SELECT ${CHARACTER_COLUMNS} FROM library_characters
-       WHERE id=? AND (visibility='everyone' OR creator_player_id=?)`
-    ).bind(characterId, auth.player.id).first<CharacterRow>();
-    return row ? ok(toLibraryCharacter(row)) : fail(404, "CHARACTER_NOT_FOUND", "Character not found.");
+ }
+ const keys=new Set<string>();
+ for(const s of data.skills){if(s.key){if(keys.has(s.key))return {code:"DUPLICATE_SKILL_KEY",path:"skills",itemId:s.id};keys.add(s.key);}}
+ if(alwaysVisible.some(k=>data.displaySettings.hiddenFields.includes(k)))return {code:"ALWAYS_VISIBLE_FIELD",path:"displaySettings.hiddenFields"};
+ return null;
+}
+function unknownDataField(data:unknown):string|null{
+ if(!isObject(data))return "data";
+ const root=new Set(Object.keys(defaults()));
+ const check=(value:unknown,allowed:string[],path:string):string|null=>{
+  if(!isObject(value))return null;
+  for(const key of Object.keys(value))if(!allowed.includes(key))return `${path}.${key}`;
+  return null;
+ };
+ for(const key of Object.keys(data))if(!root.has(key))return `data.${key}`;
+ let bad=check(data.abilities,abilityKeys,"data.abilities");if(bad)return bad;
+ if(isObject(data.abilities))for(const key of abilityKeys){
+  const v=data.abilities[key];bad=check(v,["base","increase","temporaryChanges"],`data.abilities.${key}`);if(bad)return bad;
+  if(isObject(v)&&Array.isArray(v.temporaryChanges))for(let i=0;i<v.temporaryChanges.length;i++){bad=check(v.temporaryChanges[i],["id","label","amount"],`data.abilities.${key}.temporaryChanges[${i}]`);if(bad)return bad;}
+ }
+ bad=check(data.derived,["hp","mp","san","idea","luck","knowledge","damageBonus"],"data.derived");if(bad)return bad;
+ if(isObject(data.derived))for(const [key,value] of Object.entries(data.derived)){
+  const resource=["hp","mp","san"].includes(key);
+  bad=check(value,resource?["current","max"]:["automatic","manualOverride"],`data.derived.${key}`);if(bad)return bad;
+  if(resource&&isObject(value)){bad=check(value.max,["automatic","manualOverride"],`data.derived.${key}.max`);if(bad)return bad;}
+ }
+ const arrayShapes:Record<string,string[]>={skills:["id","key","name","category","specialty","baseValue","occupationPoints","interestPoints","growthPoints","otherPoints","growthChecked","isCustom"],inventory:["id","name","quantity","memo"],weapons:["id","name","skill","damage","range","attacksPerRound","durability","ammunition","malfunctionNumber","memo"],realEstate:["id","name","value","memo"],mythosItems:["id","name","type","memo"],scars:["id","description","createdAt","memo"],insanityRecords:["id","type","description","startedAt","endedAt","memo"],freeFields:["id","label","value"]};
+ for(const [key,allowed] of Object.entries(arrayShapes))if(Array.isArray(data[key]))for(let i=0;i<(data[key] as unknown[]).length;i++){bad=check((data[key] as unknown[])[i],allowed,`data.${key}[${i}]`);if(bad)return bad;}
+ if(Array.isArray(data.weapons))for(let i=0;i<data.weapons.length;i++){
+  const weapon=data.weapons[i];
+  if(isObject(weapon))for(const field of ["durability","ammunition"]){
+   bad=check(weapon[field],["current","max"],`data.weapons[${i}].${field}`);if(bad)return bad;
   }
-
-  const body = await request.json().catch(() => null) as { portraitAssetId?: unknown } | null;
-  if (!body || !Object.prototype.hasOwnProperty.call(body, "portraitAssetId") ||
-      !(body.portraitAssetId === null ||
-        (typeof body.portraitAssetId === "string" && body.portraitAssetId.length > 0 && body.portraitAssetId.length <= 100))) {
-    return fail(400, "INVALID_INPUT", "portraitAssetId must be an asset ID or null.");
+ }
+ bad=check(data.displaySettings,["hiddenFields","hiddenFreeFieldIds"],"data.displaySettings");if(bad)return bad;
+ bad=check(data.occupationPointsFormula,["type","ability","value"],"data.occupationPointsFormula");if(bad)return bad;
+ return null;
+}
+function validateData(data:LibraryCharacterData):string|null{
+ const nullableNumber=(v:unknown,min=0)=>v===null||numeric(v,min);
+ const stringOrNull=(v:unknown)=>v===null||typeof v==="string";
+ if(!isObject(data)||!isObject(data.abilities)||!isObject(data.derived))return "data";
+ for(const key of abilityKeys){
+  const value=data.abilities[key];
+  if(!isObject(value)||(value.base!==null&&!numeric(value.base,0))||!numeric(value.increase,0)||!Array.isArray(value.temporaryChanges))return `abilities.${key}`;
+  for(let i=0;i<value.temporaryChanges.length;i++){
+   const item=value.temporaryChanges[i];
+   if(!isObject(item)||typeof item.label!=="string"||!numeric(item.amount,-Number.MAX_SAFE_INTEGER))return `abilities.${key}.temporaryChanges[${i}]`;
   }
-
-  const existing = await env.DB.prepare(
-    "SELECT id, visibility, creator_player_id FROM library_characters WHERE id=?"
-  ).bind(characterId).first<{ id: string; visibility: "everyone" | "creator"; creator_player_id: string }>();
-  if (!existing || (existing.visibility === "creator" && existing.creator_player_id !== auth.player.id)) {
-    return fail(404, "CHARACTER_NOT_FOUND", "Character not found.");
+ }
+ const textFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"];
+ for(const key of textFields)if(typeof (data as any)[key]!=="string")return key;
+ if(data.age!==null&&(!Number.isInteger(data.age)||!numeric(data.age,0,3000)))return "age";
+ if(data.birthday!==null&&typeof data.birthday!=="string")return "birthday";
+ if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";
+ for(const key of ["hp","mp","san"] as const){
+  const resource=data.derived[key];
+  if(!isObject(resource)||!nullableNumber(resource.current)||!isObject(resource.max)||!nullableNumber(resource.max.automatic)||!nullableNumber(resource.max.manualOverride))return `derived.${key}`;
+ }
+ for(const key of ["idea","luck","knowledge"] as const){
+  const value=data.derived[key];
+  if(!isObject(value)||!nullableNumber(value.automatic)||!nullableNumber(value.manualOverride))return `derived.${key}`;
+ }
+ if(!isObject(data.derived.damageBonus)||typeof data.derived.damageBonus.automatic!=="string"||!stringOrNull(data.derived.damageBonus.manualOverride))return "derived.damageBonus";
+ if(!Array.isArray(data.skills))return "skills";
+ const categories=["combat","exploration","action","social","knowledge"];
+ for(let i=0;i<data.skills.length;i++){
+  const skill=data.skills[i] as unknown;
+  if(!isObject(skill)||!(skill.key===null||typeof skill.key==="string")||typeof skill.name!=="string"||!categories.includes(String(skill.category))||!stringOrNull(skill.specialty)||!numeric(skill.baseValue)||!numeric(skill.occupationPoints)||!numeric(skill.interestPoints)||!numeric(skill.growthPoints)||!numeric(skill.otherPoints)||typeof skill.growthChecked!=="boolean"||typeof skill.isCustom!=="boolean")return `skills[${i}]`;
+ }
+ if(!Array.isArray(data.inventory))return "inventory";
+ for(let i=0;i<data.inventory.length;i++){
+  const item=data.inventory[i] as unknown;
+  if(!isObject(item)||typeof item.name!=="string"||!numeric(item.quantity)||typeof item.memo!=="string")return `inventory[${i}]`;
+ }
+ if(!Array.isArray(data.weapons))return "weapons";
+ for(let i=0;i<data.weapons.length;i++){
+  const item=data.weapons[i] as unknown;
+  if(!isObject(item)||["name","skill","damage","range","attacksPerRound","malfunctionNumber","memo"].some(k=>typeof item[k]!=="string"))return `weapons[${i}]`;
+  for(const field of ["durability","ammunition"]){
+   const value=item[field];
+   if(!isObject(value)||!nullableNumber(value.current)||!nullableNumber(value.max))return `weapons[${i}].${field}`;
   }
-
-  const assetId = body.portraitAssetId;
-  if (assetId !== null) {
-    const asset = await env.DB.prepare(
-      "SELECT id FROM player_assets WHERE id=? AND owner_player_id=?"
-    ).bind(assetId, auth.player.id).first<{ id: string }>();
-    if (!asset) return fail(404, "ASSET_NOT_FOUND", "Image not found in your image library.");
+ }
+ if(!Array.isArray(data.realEstate))return "realEstate";
+ for(let i=0;i<data.realEstate.length;i++){
+  const item=data.realEstate[i] as unknown;
+  if(!isObject(item)||typeof item.name!=="string"||typeof item.value!=="string"||typeof item.memo!=="string")return `realEstate[${i}]`;
+ }
+ if(!Array.isArray(data.mythosItems))return "mythosItems";
+ for(let i=0;i<data.mythosItems.length;i++){
+  const item=data.mythosItems[i] as unknown;
+  if(!isObject(item)||typeof item.name!=="string"||!["spellbook","artifact"].includes(String(item.type))||typeof item.memo!=="string")return `mythosItems[${i}]`;
+ }
+ if(!Array.isArray(data.scars))return "scars";
+ for(let i=0;i<data.scars.length;i++){
+  const item=data.scars[i] as unknown;
+  if(!isObject(item)||typeof item.description!=="string"||!stringOrNull(item.createdAt)||typeof item.memo!=="string")return `scars[${i}]`;
+ }
+ if(!Array.isArray(data.insanityRecords))return "insanityRecords";
+ for(let i=0;i<data.insanityRecords.length;i++){
+  const item=data.insanityRecords[i] as unknown;
+  if(!isObject(item)||typeof item.type!=="string"||typeof item.description!=="string"||!stringOrNull(item.startedAt)||!stringOrNull(item.endedAt)||typeof item.memo!=="string")return `insanityRecords[${i}]`;
+ }
+ if(!Array.isArray(data.freeFields))return "freeFields";
+ for(let i=0;i<data.freeFields.length;i++){
+  const item=data.freeFields[i] as unknown;
+  if(!isObject(item)||typeof item.label!=="string"||typeof item.value!=="string")return `freeFields[${i}]`;
+ }
+ if(!isObject(data.displaySettings)||!Array.isArray(data.displaySettings.hiddenFields)||!Array.isArray(data.displaySettings.hiddenFreeFieldIds))return "displaySettings";
+ if(!data.displaySettings.hiddenFields.every((v:unknown)=>typeof v==="string"&&fieldKeys.includes(v as CharacterFieldKey)))return "displaySettings.hiddenFields";
+ if(!data.displaySettings.hiddenFreeFieldIds.every((v:unknown)=>typeof v==="string"&&idPattern.test(v)))return "displaySettings.hiddenFreeFieldIds";
+ const formula=data.occupationPointsFormula as unknown;
+ if(!isObject(formula))return "occupationPointsFormula";
+ if(formula.type==="edu20"){
+  if(Object.keys(formula).some(k=>k!=="type"))return "occupationPointsFormula";
+ }else if(formula.type==="ability10Edu10"){
+  if(!abilityKeys.includes(formula.ability as AbilityKey)||formula.ability==="edu"||Object.keys(formula).some(k=>k!=="type"&&k!=="ability"))return "occupationPointsFormula";
+ }else if(formula.type==="manual"){
+  if(!numeric(formula.value,0)||Object.keys(formula).some(k=>k!=="type"&&k!=="value"))return "occupationPointsFormula";
+ }else return "occupationPointsFormula";
+ return null;
+}
+async function publishCharacterChange(env:Env,roomIds:string[],event:Record<string,unknown>):Promise<void>{
+ // Durable Objects are notified only after D1 commits. A missed notification is repaired by room snapshot resync.
+ await Promise.all(roomIds.map(async roomId=>{
+  try{await env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId)).fetch("https://internal/character-change",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify({...event,roomId})});}catch(error){console.error("[characters] notification deferred to reconnect sync",{roomId,error});}
+ }));
+}
+export async function handleCharacters(request:Request,env:Env):Promise<Response|null>{
+ const url=new URL(request.url),path=url.pathname;
+ const detachMatch=path.match(/^\/api\/assets\/([^/]+)\/references$/);
+ if(detachMatch&&request.method==="DELETE"){
+  const auth=await authenticate(request,env);
+  if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+  if(auth.claims.role==="spectator")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
+  let assetId:string;
+  try{assetId=decodeURIComponent(detachMatch[1]);}catch{return fail(400,"INVALID_INPUT","Asset ID encoding is invalid.");}
+  if(!idPattern.test(assetId))return fail(400,"INVALID_INPUT","Asset ID is invalid.");
+  const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(assetId,auth.player.id).first();
+  if(!asset)return fail(404,"ASSET_REFERENCE_NOT_FOUND","No removable reference was found.");
+  const rows=await env.DB.prepare("SELECT id,revision FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>?")
+   .bind(assetId,auth.player.id).all<{id:string;revision:number}>();
+  const targets=rows.results??[];
+  if(!targets.length)return fail(404,"ASSET_REFERENCE_NOT_FOUND","No removable reference was found.");
+  const ids=targets.map(x=>x.id),placeholders=ids.map(()=>"?").join(",");
+  const boardRows=await env.DB.prepare(`SELECT id,room_id,library_character_id,board_revision FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders})`)
+   .bind(assetId,...ids).all<{id:string;room_id:string;library_character_id:string;board_revision:number}>();
+  const boards=boardRows.results??[],rooms=[...new Set(boards.map(x=>x.room_id))],timestamp=now();
+  const libraryRevisionMatches=targets.map(()=>"(id=? AND revision=?)").join(" OR ");
+  const boardRevisionMatches=boards.length?boards.map(()=>"(id=? AND board_revision=?)").join(" OR "):"0";
+  const guardSql=`UPDATE player_assets SET filename=CASE WHEN
+   (SELECT COUNT(*) FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>?)=?
+   AND (SELECT COUNT(*) FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>? AND (${libraryRevisionMatches}))=?
+   AND (SELECT COUNT(*) FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders}))=?
+   AND (SELECT COUNT(*) FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders}) AND (${boardRevisionMatches}))=?
+   THEN filename ELSE NULL END WHERE id=? AND owner_player_id=?`;
+  const guardBindings:any[]=[
+   assetId,auth.player.id,targets.length,
+   assetId,auth.player.id,...targets.flatMap(x=>[x.id,x.revision]),targets.length,
+   assetId,...ids,boards.length,
+   assetId,...ids,...boards.flatMap(x=>[x.id,x.board_revision]),boards.length,
+   assetId,auth.player.id
+  ];
+  const statements:any[]=[env.DB.prepare(guardSql).bind(...guardBindings)];
+  for(const target of targets)statements.push(env.DB.prepare(
+   "UPDATE library_characters SET data_json=json_set(data_json,'$.portraitAssetId',NULL),revision=revision+1,updated_at=? WHERE id=? AND revision=? AND visibility='creator' AND creator_player_id<>? AND json_extract(data_json,'$.portraitAssetId')=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?)"
+  ).bind(timestamp,target.id,target.revision,auth.player.id,assetId,assetId,auth.player.id));
+  for(const board of boards)statements.push(env.DB.prepare(
+   "UPDATE board_characters SET portrait_asset_id=NULL,board_revision=board_revision+1,updated_at=? WHERE id=? AND portrait_asset_id=? AND board_revision=? AND library_character_id=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?)"
+  ).bind(timestamp,board.id,assetId,board.board_revision,board.library_character_id,assetId,auth.player.id));
+  for(const roomId of rooms)statements.push(env.DB.prepare(
+   `UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?) AND EXISTS (SELECT 1 FROM board_characters WHERE room_id=? AND library_character_id IN (${placeholders}) AND portrait_asset_id IS NULL AND updated_at=?)`
+  ).bind(timestamp,roomId,assetId,auth.player.id,roomId,...ids,timestamp));
+  try{
+   const batchResults=await env.DB.batch(statements);
+   if(batchResults[0]?.meta?.changes!==1)return fail(409,"CHARACTER_REVISION_CONFLICT","The image or a character changed before references could be removed. Retry.");
+  }catch(error){
+   if(error instanceof Error&&/NOT NULL constraint failed:\s*player_assets\.filename/i.test(error.message))
+    return fail(409,"CHARACTER_REVISION_CONFLICT","A character changed while its image reference was being removed. No references were changed. Retry.");
+   throw error;
   }
-
-  const updatedAt = new Date().toISOString();
-  try {
-    const updated = await env.DB.prepare(
-      `UPDATE library_characters
-       SET data_json=json_set(data_json, '$.portraitAssetId', ?), revision=revision+1, updated_at=?
-       WHERE id=? AND (visibility='everyone' OR creator_player_id=?)
-         AND (? IS NULL OR EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?))
-       RETURNING ${CHARACTER_COLUMNS}`
-    ).bind(assetId, updatedAt, characterId, auth.player.id, assetId, assetId, auth.player.id)
-      .first<CharacterRow>();
-    if (!updated) return fail(409, "CHARACTER_UPDATE_CONFLICT", "Character or image changed. Reload and try again.");
-    return ok(toLibraryCharacter(updated));
-  } catch (error) {
-    if (error instanceof Error && /PORTRAIT_ASSET_NOT_FOUND/.test(error.message)) {
-      return fail(409, "ASSET_NOT_FOUND", "Image is no longer available in your library.");
-    }
-    throw error;
+  const revisions:Record<string,number>={};
+  for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
+  await publishCharacterChange(env,rooms,{type:"character.portrait-removed",roomRevisions:revisions});
+  return ok({detached:true});
+ }
+ const collection=path==="/api/characters";
+ const item=path.match(/^\/api\/characters\/([^/]+)$/);
+ if(!collection&&!item)return null;
+ if(collection&&request.method!=="GET"&&request.method!=="POST")return null;
+ if(item&&!["GET","PATCH","DELETE"].includes(request.method))return null;
+ const auth=await authenticate(request,env);
+ if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+ if(auth.claims.role==="spectator"&&request.method!=="GET")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
+ if(collection){
+  if(request.method==="GET"){
+   const rows=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE visibility='everyone' OR creator_player_id=? ORDER BY updated_at DESC,id ASC`).bind(auth.player.id).all<Row>();
+   const data=(rows.results??[]).map(fromRow);return ok(data);
   }
+  const body=await request.json().catch(()=>null);
+  if(!isObject(body))return fail(400,"INVALID_INPUT","A JSON object is required.");
+  const allowedPostKeys=["name","data","status","tags","visibility","isDraft"];
+  const unknownPostKey=Object.keys(body).find(key=>!allowedPostKeys.includes(key));
+  if(unknownPostKey)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknownPostKey}.`);
+  const name=normalizedCharacterName(body.name);
+  if(name===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
+  const timestamp=now(),id=crypto.randomUUID(),data=defaults();
+  if(body.data!==undefined){
+   if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
+   const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
+   const forbiddenPath=scan(body.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
+   const candidate=deepMerge(data,body.data);
+   const unknown=unknownDataField(candidate);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
+   const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);
+   Object.assign(data,candidate);
+  }
+  try{recompute(data);}catch(error){
+   if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");
+   if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE")return fail(422,"VALIDATION_ERROR","A calculated value exceeds the supported numeric range.");
+   throw error;
+  }
+  const status=body.status??"alive",tags=body.tags??[],visibility=body.visibility??"everyone",isDraft=body.isDraft??true;
+  if(!["alive","dead","retired","missing"].includes(status as string)||!Array.isArray(tags)||!tags.every(t=>typeof t==="string")||!["everyone","creator"].includes(visibility as string)||typeof isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","Character metadata is invalid.");
+  const dup=validateIds(data);if(dup)return fail(422,dup.code,"Character contains duplicate or invalid item IDs.",[{path:dup.path,code:dup.code,message:"Invalid or duplicate item ID.",...(dup.itemId?{itemId:dup.itemId}:{})}]);
+  if(data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(data.portraitAssetId,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
+  await env.DB.prepare(`INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)`)
+   .bind(id,auth.player.id,auth.player.id,name,status,JSON.stringify(tags),visibility,JSON.stringify(data),isDraft?1:0,timestamp,timestamp).run();
+  const row=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(id).first<Row>();
+  return row?ok(fromRow(row),201):fail(500,"INTERNAL_ERROR","Character could not be loaded after creation.");
+ }
+ let characterId:string;
+ try{characterId=decodeURIComponent(item![1]);}catch{return fail(400,"INVALID_INPUT","Character ID encoding is invalid.");}
+ if(!idPattern.test(characterId))return fail(400,"INVALID_INPUT","Character ID is invalid.");
+ const existing=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
+ if(!existing)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+ const visible=existing.visibility==="everyone"||existing.creator_player_id===auth.player.id;
+ if(request.method==="GET")return visible?ok(fromRow(existing)):fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+ if(request.method==="DELETE"){
+  if(existing.owner_player_id!==auth.player.id&&existing.creator_player_id!==auth.player.id)return fail(403,"FORBIDDEN","Only the owner or creator can delete this character.");
+  const timestamp=uniqueTimestamp();
+  const libraryGuard="EXISTS(SELECT 1 FROM library_characters WHERE id=? AND revision=? AND owner_player_id=? AND creator_player_id=?)";
+  const guard=[characterId,existing.revision,existing.owner_player_id,existing.creator_player_id];
+  const statements=[
+   env.DB.prepare(`SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=? AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare(`UPDATE logs SET board_character_id=NULL WHERE board_character_id IN (SELECT id FROM board_characters WHERE library_character_id=?) AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare(`DELETE FROM history WHERE entity_type='boardCharacter' AND entity_id IN (SELECT id FROM board_characters WHERE library_character_id=?) AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare(`DELETE FROM history WHERE entity_type='libraryCharacter' AND entity_id=? AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare(`UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=?) AND ${libraryGuard}`).bind(timestamp,characterId,...guard),
+   env.DB.prepare(`DELETE FROM board_characters WHERE library_character_id=? AND ${libraryGuard}`).bind(characterId,...guard),
+   env.DB.prepare("DELETE FROM library_characters WHERE id=? AND revision=? AND owner_player_id=? AND creator_player_id=?")
+    .bind(characterId,existing.revision,existing.owner_player_id,existing.creator_player_id)
+  ];
+  const results=await env.DB.batch(statements);
+  if(results[results.length-1]?.meta?.changes!==1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed while it was being deleted. Reload and retry.");
+  const roomRows=(results[0]?.results??[]) as Array<{room_id:string}>;
+  const rooms=[...new Set(roomRows.map(row=>row.room_id))];
+  const revisions:Record<string,number>={};
+  for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
+  await publishCharacterChange(env,rooms,{type:"character.deleted",roomRevisions:revisions});
+  return ok({id:characterId,deleted:true,affectedRoomRevisions:revisions});
+ }
+ if(!visible)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+ const rawBody=await request.json().catch(()=>null);
+ if(!isObject(rawBody)||!Number.isSafeInteger(rawBody.revision)||Number(rawBody.revision)<0||!isObject(rawBody.patch)||Object.keys(rawBody.patch).length===0)return fail(400,"INVALID_INPUT","revision and a non-empty patch object are required.");
+ const body=rawBody as {revision:number;patch:Record<string,any>};
+ for(const key of Object.keys(body.patch)){if(forbidden.has(key))return fail(400,"UNKNOWN_FIELD",`Field ${key} is server-managed.`);if(!allowedTop.has(key))return fail(400,"UNKNOWN_FIELD",`Unknown field: ${key}.`);}
+ if(body.patch.data!==undefined&&!isObject(body.patch.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
+ if(isObject(body.patch.data)){
+  const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
+  const forbiddenPath=scan(body.patch.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
+ }
+ if(body.patch.visibility!==undefined&&!["everyone","creator"].includes(body.patch.visibility))return fail(422,"VALIDATION_ERROR","visibility is invalid.");
+ const before=fromRow(existing);
+ if(Number(body.revision)!==existing.revision)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+ const patchedName=body.patch.name===undefined?undefined:normalizedCharacterName(body.patch.name);
+ if(body.patch.name!==undefined&&patchedName===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
+ const next={...before,...body.patch,...(patchedName!==undefined?{name:patchedName}:{}),data:body.patch.data?deepMerge(before.data,body.patch.data):before.data} as LibraryCharacter;
+ if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
+ if(body.patch.tags!==undefined&&(!Array.isArray(body.patch.tags)||!body.patch.tags.every((x:unknown)=>typeof x==="string")))return fail(422,"VALIDATION_ERROR","tags must be strings.");
+ if(body.patch.isDraft!==undefined&&typeof body.patch.isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","isDraft must be boolean.");
+ const unknown=unknownDataField(next.data);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
+ const dataError=validateData(next.data);if(dataError)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:dataError,code:"INVALID_VALUE",message:"Invalid field."}]);
+ const idsError=validateIds(next.data);if(idsError)return fail(422,idsError.code,"Character contains duplicate or invalid item IDs.",[{path:idsError.path,code:idsError.code,message:"Invalid or duplicate item ID.",...(idsError.itemId?{itemId:idsError.itemId}:{})}]);
+ try{recompute(next.data,before.data);}catch(error){
+  if(error instanceof Error&&error.message==="DB_RANGE")return fail(422,"VALIDATION_ERROR","STR + SIZ must be at least 2.");
+  if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE")return fail(422,"VALIDATION_ERROR","A calculated value exceeds the supported numeric range.");
+  throw error;
+ }
+ const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
+ if(before.data.skills.some(skill=>skill.key==="cthulhuMythos")&&!next.data.skills.some(skill=>skill.key==="cthulhuMythos"))
+  return fail(422,"VALIDATION_ERROR","The Cthulhu Mythos skill cannot be removed.",[{path:"data.skills",code:"REQUIRED_SKILL",message:"cthulhuMythos must be retained."}]);
+ if(portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId as string,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
+ const nextVisibility=next.visibility;
+ const timestamp=uniqueTimestamp();
+  const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
+ if(same)return ok(before);
+ const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
+  !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first());
+ const visibilityChanged=nextVisibility!==before.visibility;
+  const boardPresentationChanged=visibilityChanged||portraitChanged;
+  const statements:any[]=[
+   env.DB.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?").bind(characterId),
+   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
+    .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,characterId,Number(body.revision),auth.player.id)
+  ];
+  if(boardPresentationChanged){
+   const assignments:string[]=[];
+   const bindings:any[]=[];
+   if(visibilityChanged){assignments.push("library_visibility=?");bindings.push(nextVisibility);}
+   if(portraitChanged){assignments.push("portrait_asset_id=?");bindings.push(next.data.portraitAssetId as string|null);}
+   assignments.push("board_revision=board_revision+1","updated_at=?");
+   bindings.push(timestamp,characterId,characterId,Number(body.revision)+1,timestamp);
+   statements.push(env.DB.prepare(`UPDATE board_characters SET ${assignments.join(",")} WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)`).bind(...bindings));
+   statements.push(env.DB.prepare(
+    "UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=? AND updated_at=?) AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)"
+   ).bind(timestamp,characterId,timestamp,characterId,Number(body.revision)+1,timestamp));
+  }
+  // Read affected room IDs inside the same D1 batch as the Library and Board updates.
+  const batchResults=await env.DB.batch(statements);
+  const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
+  if(!update||update.revision!==Number(body.revision)+1||update.updated_at!==timestamp)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+  const roomRows=(batchResults[0]?.results??[]) as Array<{room_id:string}>;
+  const rooms=[...new Set(roomRows.map(row=>row.room_id))];
+  const revisions:Record<string,number>={};
+  if(boardPresentationChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
+  if(boardPresentationChanged)await publishCharacterChange(env,rooms,{type:visibilityChanged?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
+ const meta=visibilityChanged&&nextVisibility==="creator"?{visibilityUpdate:{visibility:"creator",...(foreignPortrait?{warning:"FOREIGN_ASSET_WILL_BE_HIDDEN"}:{})}}:undefined;
+ if(visibilityChanged&&nextVisibility==="creator"&&auth.player.id!==existing.creator_player_id)return ok({id:characterId,visibility:"creator"},200,meta);
+ return ok(fromRow(update),200,meta);
 }

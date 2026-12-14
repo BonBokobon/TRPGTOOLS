@@ -48,6 +48,7 @@ export const optimizeFailureText = (code: string): FailureText =>
     : OPTIMIZE_FAILURES.OPTIMIZATION_FAILED;
 
 const SERVER_MESSAGES: Record<string, string> = {
+  INVALID_INPUT: "入力の形式が正しくありません。キャラIDを確認してください。",
   UNAUTHENTICATED: "ログインの期限が切れました。招待リンクを開き直してください。",
   UPLOAD_TOO_LARGE: "10MBを超える画像は追加できません。",
   IMAGE_TOO_LARGE: "10MBを超える画像は追加できません。",
@@ -58,6 +59,7 @@ const SERVER_MESSAGES: Record<string, string> = {
   ASSET_STORAGE_CLEANUP_PENDING: "一覧からは削除しましたが、保存先の後片付けに失敗しました。KPに伝えてください。",
   CHARACTER_NOT_FOUND: "キャラが見つかりません。IDを確認してください。",
   CHARACTER_UPDATE_CONFLICT: "キャラか画像が変更されました。読み直してから保存してください。",
+  CHARACTER_REVISION_CONFLICT: "キャラか画像が変更されました。読み直してから保存してください。",
   INVITE_INVALID: "この招待は無効か期限切れです。KPに再発行を頼んでください。",
   INVALID_TOKEN: "招待トークンを確認してください。",
   NO_ROOM_MEMBERSHIP: "指定した部屋に参加していないか、参加中の部屋がありません。",

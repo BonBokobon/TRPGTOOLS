@@ -452,7 +452,7 @@ describe("D1-backed authentication integration", () => {
     const context = {} as ExecutionContext;
     const patch = await worker.fetch(new Request(`https://api.example.test/api/characters/${characterId}`, {
       method: "PATCH", headers: { authorization: `Bearer ${kp.token}`, "content-type": "application/json" },
-      body: JSON.stringify({ portraitAssetId: assetId }),
+      body: JSON.stringify({ revision: 1, patch: { data: { portraitAssetId: assetId } } }),
     }), env, context);
     expect(patch.status).toBe(200);
     expect(await patch.json()).toMatchObject({ ok: true, data: { id: characterId, data: { portraitAssetId: assetId }, revision: 2 } });
@@ -466,7 +466,7 @@ describe("D1-backed authentication integration", () => {
     const session = ((await consumed.json()) as { data: { sessionToken: string } }).data.sessionToken;
     const forbiddenAsset = await worker.fetch(new Request(`https://api.example.test/api/characters/${characterId}`, {
       method: "PATCH", headers: { authorization: `Bearer ${session}`, "content-type": "application/json" },
-      body: JSON.stringify({ portraitAssetId: assetId }),
+      body: JSON.stringify({ revision: 2, patch: { data: { portraitAssetId: crypto.randomUUID() } } }),
     }), env, context);
     expect(forbiddenAsset.status).toBe(404);
     expect(await forbiddenAsset.json()).toMatchObject({ error: { code: "ASSET_NOT_FOUND" } });

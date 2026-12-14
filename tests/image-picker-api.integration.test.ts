@@ -22,10 +22,10 @@ describe("image picker against the real Worker", () => {
 
   const call = async (path: string, init: RequestInit) =>
     (await (await worker.fetch(new Request(BASE + path, init), env, {} as ExecutionContext)).json() as { data: any }).data;
-  const invite = async (name: string) => {
+  const invite = async (name: string, role: "player" | "spectator" = "player") => {
     const data = await call(`/api/rooms/${roomId}/invites`, {
       method: "POST", headers: { authorization: `Bearer ${kpToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ displayName: name, role: "player" }),
+      body: JSON.stringify({ displayName: name, role }),
     });
     return { token: decodeURIComponent(data.url.split("#invite=")[1]), playerId: data.invite.playerId as string };
   };
@@ -107,12 +107,169 @@ describe("image picker against the real Worker", () => {
     await pl.portrait.load(characterId);
     expect(pl.portrait.state).toMatchObject({ known: true, assetId: asset.id });
     expect((await pl.api.content(asset.id)).size).toBeGreaterThan(0);
+    const rawImage=await worker.fetch(new Request(BASE+"/api/assets/"+asset.id+"/content",{headers:{authorization:"Bearer "+kpToken}}),env,{} as ExecutionContext);
+    expect(rawImage.status).toBe(200);
+    expect(rawImage.headers.get("Cache-Control")).toBe("private, no-store");
     expect(await pl.api.list()).toEqual([]);
 
     await env.DB.prepare("UPDATE library_characters SET visibility='creator' WHERE id=?").bind(characterId).run();
     await pl.portrait.load(characterId);
     expect(pl.portrait.state).toMatchObject({ characterId: null, assetId: null, failed: true });
     await expect(pl.api.content(asset.id)).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+  });
+
+  it("does not silently overwrite a portrait changed after the editor was loaded", async () => {
+    const { api, portrait } = setup();
+    const first = await api.upload(png("first.png"));
+    const second = await api.upload(png("second.png"));
+    await portrait.load(characterId);
+    const staleRevision = portrait.state.revision;
+    expect(staleRevision).toBe(1);
+
+    const latest = await api.character(characterId);
+    await api.setPortrait(characterId, first.id, latest.revision);
+
+    expect(await portrait.save(second.id)).toBe(false);
+    expect(portrait.state).toMatchObject({ assetId: null, revision: staleRevision, failed: true });
+    expect(portrait.state.message).toContain("読み直してから保存してください");
+
+    const refreshed = setup().portrait;
+    await refreshed.load(characterId);
+    expect(refreshed.state).toMatchObject({ assetId: first.id, revision: 2, failed: false });
+  });
+
+  it("does not detach images referenced by visible or owner-created characters", async () => {
+    const asset = await setup().api.upload(png("visible.png"));
+    const { api } = setup();
+    await api.setPortrait(characterId, asset.id, (await api.character(characterId)).revision);
+    const response = await worker.fetch(new Request(BASE + "/api/assets/" + asset.id + "/references", {
+      method: "DELETE", headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: "ASSET_REFERENCE_NOT_FOUND" } });
+    const current = await api.character(characterId);
+    expect(current.data.portraitAssetId).toBe(asset.id);
+  });
+
+  it("detaches portrait references from creator-only characters including board tombstones", async () => {
+    const asset = await setup().api.upload(png("private.png"));
+    const plInvite = await invite("PL");
+    const libraryId = crypto.randomUUID();
+    const boardId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+    ).bind(libraryId, plInvite.playerId, plInvite.playerId, "秘匿キャラ", "creator", JSON.stringify({ portraitAssetId: asset.id }), at, at).run();
+    await env.DB.prepare(
+      "INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,is_removed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+    ).bind(boardId, roomId, libraryId, "秘匿キャラ", "{}", asset.id, "anonymous", "creator", plInvite.playerId, 1, 1, at, at).run();
+
+    const before = await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{ revision: number }>();
+    const response = await worker.fetch(new Request(BASE + "/api/assets/" + asset.id + "/references", {
+      method: "DELETE", headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, data: { detached: true } });
+
+    const library = await env.DB.prepare("SELECT json_extract(data_json,'$.portraitAssetId') AS portrait FROM library_characters WHERE id=?")
+      .bind(libraryId).first<{ portrait: string | null }>();
+    const board = await env.DB.prepare("SELECT portrait_asset_id,is_removed,board_revision FROM board_characters WHERE id=?")
+      .bind(boardId).first<{ portrait_asset_id: string | null; is_removed: number; board_revision: number }>();
+    const after = await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{ revision: number }>();
+    expect(library?.portrait).toBeNull();
+    expect(board).toEqual({ portrait_asset_id: null, is_removed: 1, board_revision: 2 });
+    expect(after?.revision).toBe((before?.revision ?? 0) + 1);
+  });
+
+  it("rolls back all detach writes when a target revision changes before the D1 batch", async () => {
+    const asset = await setup().api.upload(png("conflict.png"));
+    const plInvite = await invite("PL");
+    const libraryId = crypto.randomUUID();
+    const boardId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+    ).bind(libraryId, plInvite.playerId, plInvite.playerId, "競合キャラ", "creator", JSON.stringify({ portraitAssetId: asset.id }), at, at).run();
+    await env.DB.prepare(
+      "INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,is_removed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+    ).bind(boardId, roomId, libraryId, "競合キャラ", "{}", asset.id, "anonymous", "creator", plInvite.playerId, 1, 1, at, at).run();
+    const beforeRoom = await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{ revision: number }>();
+    const originalDb = env.DB;
+    let injected = false;
+    env.DB = new Proxy(originalDb as unknown as object, {
+      get(target, property) {
+        if (property === "batch") return async (statements: D1PreparedStatement[]) => {
+          if (!injected) {
+            injected = true;
+            await originalDb.prepare("UPDATE library_characters SET revision=revision+1 WHERE id=?")
+              .bind(libraryId).run();
+          }
+          return originalDb.batch(statements);
+        };
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as unknown as D1Database;
+
+    const response = await worker.fetch(new Request(BASE + "/api/assets/" + asset.id + "/references", {
+      method: "DELETE", headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    expect(injected).toBe(true);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "CHARACTER_REVISION_CONFLICT" } });
+
+    const library = await originalDb.prepare("SELECT revision,json_extract(data_json,'$.portraitAssetId') AS portrait FROM library_characters WHERE id=?")
+      .bind(libraryId).first<{ revision: number; portrait: string | null }>();
+    const board = await originalDb.prepare("SELECT portrait_asset_id,board_revision FROM board_characters WHERE id=?")
+      .bind(boardId).first<{ portrait_asset_id: string | null; board_revision: number }>();
+    const afterRoom = await originalDb.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{ revision: number }>();
+    const reference = await originalDb.prepare("SELECT asset_id FROM asset_references WHERE asset_id=?")
+      .bind(asset.id).first<{ asset_id: string }>();
+    expect(library).toEqual({ revision: 2, portrait: asset.id });
+    expect(board).toEqual({ portrait_asset_id: asset.id, board_revision: 1 });
+    expect(afterRoom?.revision).toBe(beforeRoom?.revision ?? 0);
+    expect(reference?.asset_id).toBe(asset.id);
+  });
+
+  it("warns based on the character creator's asset ownership and only on visibility transition", async () => {
+    const asset = await setup().api.upload(png("owned-by-kp.png"));
+    const plInvite = await invite("PL");
+    const pl = await consumeInvite(BASE, plInvite.token);
+    const libraryId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,visibility,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+    ).bind(libraryId, plInvite.playerId, plInvite.playerId, "PL作成キャラ", "everyone", JSON.stringify({ portraitAssetId: asset.id }), at, at).run();
+
+    const switchResponse = await worker.fetch(new Request(BASE + "/api/characters/" + libraryId, {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + kpToken, "content-type": "application/json" },
+      body: JSON.stringify({ revision: 1, patch: { visibility: "creator" } }),
+    }), env, {} as ExecutionContext);
+    expect(switchResponse.status).toBe(200);
+    expect(await switchResponse.json()).toMatchObject({
+      data: { id: libraryId, visibility: "creator" },
+      meta: { visibilityUpdate: { visibility: "creator", warning: "FOREIGN_ASSET_WILL_BE_HIDDEN" } },
+    });
+
+    const ordinaryPatch = await worker.fetch(new Request(BASE + "/api/characters/" + libraryId, {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + pl.sessionToken, "content-type": "application/json" },
+      body: JSON.stringify({ revision: 2, patch: { name: "PL作成キャラ・更新" } }),
+    }), env, {} as ExecutionContext);
+    expect(ordinaryPatch.status).toBe(200);
+    const ordinaryBody = await ordinaryPatch.json() as { meta?: unknown };
+    expect(ordinaryBody.meta).toBeUndefined();
+  });
+
+  it("denies spectator image upload and deletion", async () => {
+    const spectatorInvite = await invite("観戦者", "player");
+    await env.DB.prepare("UPDATE room_players SET role='spectator' WHERE room_id=? AND player_id=?")
+      .bind(roomId, spectatorInvite.playerId).run();
+    const spectator = await consumeInvite(BASE, spectatorInvite.token);
+    const spectatorApi = setup(spectator.sessionToken).api;
+    await expect(spectatorApi.upload(png("blocked.png"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(spectatorApi.remove(crypto.randomUUID())).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("keeps the previous portrait when saving fails", async () => {
@@ -166,7 +323,7 @@ describe("image picker against the real Worker", () => {
       .bind(kpId, at, at).run();
     await env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES('room-2',?,'player',?)")
       .bind(pl.playerId, at).run();
-    await env.DB.prepare("INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES('second',?,?,'二人目',?,?)")
+    await env.DB.prepare("INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,created_at,updated_at) VALUES('44444444-4444-4444-8444-444444444444',?,?,'二人目',?,?)")
       .bind(pl.playerId, pl.playerId, at, at).run();
 
     const first = setup((await consumeInvite(BASE, pl.token, roomId)).sessionToken);
@@ -177,12 +334,40 @@ describe("image picker against the real Worker", () => {
     const second = setup((await consumeInvite(BASE, pl.token, "room-2")).sessionToken);
     expect((await second.api.session()).roomId).toBe("room-2");
     expect((await second.api.list()).map((item) => item.id)).toEqual([asset.id]);
-    await second.portrait.load("second");
+    await second.portrait.load("44444444-4444-4444-8444-444444444444");
     expect(await second.portrait.save(asset.id)).toBe(true);
     expect(second.portrait.state.assetId).toBe(asset.id);
     const rows = await env.DB.prepare("SELECT target_id FROM asset_references WHERE asset_id=? ORDER BY target_id")
       .bind(asset.id).all<{ target_id: string }>();
-    expect(rows.results.map((row) => row.target_id)).toEqual([characterId, "second"].sort());
+    expect(rows.results.map((row) => row.target_id)).toEqual([characterId, "44444444-4444-4444-8444-444444444444"].sort());
+  });
+
+  it("rejects malformed asset IDs on content and delete routes", async () => {
+    const malformedPaths = [
+      { method: "GET", path: "/api/assets/not-a-uuid/content" },
+      { method: "DELETE", path: "/api/assets/not-a-uuid" },
+      { method: "GET", path: "/api/assets/%E0%A4%A/content" },
+      { method: "DELETE", path: "/api/assets/%E0%A4%A" },
+    ] as const;
+
+    for (const item of malformedPaths) {
+      const response = await worker.fetch(new Request(BASE + item.path, {
+        method: item.method,
+        headers: { authorization: "Bearer " + kpToken },
+      }), env, {} as ExecutionContext);
+      expect(response.status, item.path).toBe(400);
+      expect(await response.json(), item.path).toMatchObject({ error: { code: "INVALID_INPUT" } });
+    }
+
+    const missingId = "55555555-5555-4555-8555-555555555555";
+    const missingContent = await worker.fetch(new Request(BASE + "/api/assets/" + missingId + "/content", {
+      headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    const missingDelete = await worker.fetch(new Request(BASE + "/api/assets/" + missingId, {
+      method: "DELETE", headers: { authorization: "Bearer " + kpToken },
+    }), env, {} as ExecutionContext);
+    expect(missingContent.status).toBe(404);
+    expect(missingDelete.status).toBe(404);
   });
 
   it("reports an expired or forged session", async () => {

@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { normalizeLegacyCharacterData } from "../src/worker/characters";
+
+describe("legacy character normalization", () => {
+  it("uses stable IDs and maps standard skills including Cthulhu Mythos", () => {
+    const source = {
+      skills: [
+        { name: "クトゥルフ神話", currentValue: 20 },
+        { name: "目星", currentValue: 25 },
+        { name: "未知の技能", currentValue: 30 },
+      ],
+    };
+    const first = normalizeLegacyCharacterData(source, "character-1");
+    const second = normalizeLegacyCharacterData(source, "character-1");
+
+    expect(first.skills[0]).toMatchObject({ key: "cthulhuMythos", category: "knowledge", isCustom: false });
+    expect(first.skills[1]).toMatchObject({ key: "spotHidden", category: "exploration", isCustom: false });
+    expect(first.skills[2]).toMatchObject({ key: null, category: "knowledge", isCustom: true });
+    expect(first.skills.map((skill) => skill.id)).toEqual(second.skills.map((skill) => skill.id));
+  });
+
+  it("extracts specialty from legacy parenthesized standard skill names and maps empty keys", () => {
+    const data = normalizeLegacyCharacterData({
+      skills: [
+        { name: "芸術（絵画）", key: "", currentValue: 60 },
+        { name: "キック", key: null, currentValue: 25 },
+      ],
+    }, "character-specialty");
+
+    expect(data.skills[0]).toMatchObject({ name: "芸術", key: "art", category: "knowledge", specialty: "絵画", isCustom: false });
+    expect(data.skills[1]).toMatchObject({ name: "キック", key: "kick", category: "combat", isCustom: false });
+  });
+
+  it("preserves nonnumeric ammunition text in memo and treats blank ammunition as empty", () => {
+    const data = normalizeLegacyCharacterData({
+      weapons: [
+        { name: "武器A", ammunition: "装填済み", memo: "既存メモ" },
+        { name: "武器B", ammunition: "" },
+        { name: "武器C", ammunition: "6" },
+      ],
+    }, "character-2");
+
+    expect(data.weapons[0].ammunition).toEqual({ current: null, max: null });
+    expect(data.weapons[0].memo).toContain("既存メモ");
+    expect(data.weapons[0].memo).toContain("旧弾薬数: 装填済み");
+    expect(data.weapons[1].ammunition).toEqual({ current: null, max: null });
+    expect(data.weapons[2].ammunition).toEqual({ current: 6, max: null });
+  });
+
+  it("moves legacy free-field visibility IDs to hiddenFreeFieldIds", () => {
+    const freeFieldId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const data = normalizeLegacyCharacterData({
+      displaySettings: { hiddenFields: ["memo", freeFieldId] },
+    }, "character-3");
+
+    expect(data.displaySettings.hiddenFields).toEqual(["memo"]);
+    expect(data.displaySettings.hiddenFreeFieldIds).toContain(freeFieldId);
+  });
+
+  it("normalizes missing and null legacy collection entries instead of leaking malformed rows", () => {
+    const data = normalizeLegacyCharacterData({
+      skills: [null, { name: "心理学", category: "invalid" }],
+      weapons: [null],
+      inventory: [null],
+      freeFields: [null],
+      occupationPointsFormula: null,
+    }, "character-4");
+
+    expect(data.skills[0]).toMatchObject({ name: "", category: "knowledge", isCustom: true });
+    expect(data.skills[1]).toMatchObject({ key: "psychology", category: "knowledge" });
+    expect(data.weapons[0]).toMatchObject({ name: "", ammunition: { current: null, max: null } });
+    expect(data.inventory[0]).toMatchObject({ name: "", quantity: 0 });
+    expect(data.freeFields[0]).toMatchObject({ label: "", value: "" });
+    expect(data.occupationPointsFormula).toEqual({ type: "edu20" });
+  });
+});

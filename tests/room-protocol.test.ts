@@ -5,11 +5,11 @@ import { portraitAssetIdFromData } from "../src/worker/room-hub";
 
 const baseLog=(overrides:Partial<Log>={}):Log=>({
  id:"log-1",roomId:"room-1",sequence:1,type:"chat",playerId:"player-1",boardCharacterId:null,
- content:"hello",visibility:"everyone",visibleToPlayerIds:[],payload:{},createdAt:"2026-12-13T00:00:00.000Z",...overrides
+ content:"hello",visibility:"everyone",visibleToPlayerIds:[],payload:{},createdAt:"2026-12-13T00:00:00.000Z",speakerDisplayName:"？？？",isAnonymous:false,...overrides
 });
 const character=(overrides:Partial<BoardCharacter>={}):BoardCharacter=>({
  id:"bc-1",roomId:"room-1",libraryCharacterId:"lc-1",name:"探索者",
- snapshot:{derived:{hp:{current:10,max:10},mp:{current:10,max:10},san:{current:50,max:50},idea:50,luck:50,knowledge:50,damageBonus:"0"},skills:[],inventory:[],status:"alive"},
+ snapshot:{} as BoardCharacter["snapshot"],
  portraitAssetId:"asset-1",displayNameOverride:null,secretPresentation:"anonymous",
  libraryVisibility:"creator",creatorPlayerId:"creator-1",libraryRevision:1,boardRevision:1,
  createdAt:"2026-12-13T00:00:00.000Z",updatedAt:"2026-12-13T00:00:00.000Z",...overrides
@@ -36,6 +36,7 @@ describe("room protocol",()=>{
   expect(parseCommand(command({...log,roomId:"other-room"}))).toBeNull();
   expect(parseCommand(command({...log,sequence:999}))).toBeNull();
   expect(parseCommand(command({...log,createdAt:"2000-01-01T00:00:00.000Z"}))).toBeNull();
+  expect(parseCommand(command({...log,payload:{nested:{actorPlayerId:"spoof"}}}))).toBeNull();
  });
  it("overwrites client-controlled log room, sequence and timestamp with server values",()=>{
   const client=baseLog({roomId:"attacker-room",sequence:999,createdAt:"2000-01-01T00:00:00.000Z"});
@@ -61,13 +62,14 @@ describe("room protocol",()=>{
  });
  it("does not broadcast creator-only character sheets to other players",()=>{
   let state=initialRoomState("room-1");
-  state=applyEvent(state,{kind:"board-character:upsert",character:character(),actorPlayerId:"creator-1"});
+  const creatorOnly=character({secretPresentation:"name-and-portrait"});
+  state=applyEvent(state,{kind:"board-character:upsert",character:creatorOnly,actorPlayerId:"creator-1"});
   const outsider=snapshotOf(state,"player-2","player").boardCharacters["bc-1"] as Record<string,unknown>;
-  expect(outsider).toEqual({id:"bc-1",secret:true,displayName:"？？？"});
+  expect(outsider).toEqual({id:"bc-1",secret:true,displayName:"探索者",portraitAssetId:"asset-1"});
   expect(outsider).not.toHaveProperty("snapshot");
   expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toHaveProperty("snapshot");
-  const event={kind:"board-character:upsert" as const,character:character(),actorPlayerId:"creator-1"};
-  expect(presentEvent(event,"player-2")).toMatchObject({character:{id:"bc-1",secret:true,displayName:"？？？"}});
+  const event={kind:"board-character:upsert" as const,character:creatorOnly,actorPlayerId:"creator-1"};
+  expect(presentEvent(event,"player-2")).toMatchObject({character:{id:"bc-1",secret:true,displayName:"探索者",portraitAssetId:"asset-1"}});
   expect(eventVisibleTo({kind:"log:append",log:baseLog({visibility:"kp"}),actorPlayerId:"kp"}, "player-2","player")).toBe(false);
  });
  it("updates and removes room variables",()=>{
@@ -78,17 +80,40 @@ describe("room protocol",()=>{
   state=applyEvent(state,{kind:"room-variable:remove",variableId:"v1",actorPlayerId:"kp"});
   expect(state.variables.v1).toBeUndefined();
  });
- it("hides an anonymous character from other players even when it is public in the library",()=>{
+ it("hides an anonymous character from other players while preserving the creator exception",()=>{
   const anonymous=character({libraryVisibility:"everyone",secretPresentation:"anonymous"});
   const state=applyEvent(initialRoomState("room-1"),{kind:"board-character:upsert",character:anonymous,actorPlayerId:"creator-1"});
   const hidden={id:"bc-1",secret:true,displayName:"？？？"};
   const event={kind:"board-character:upsert",character:anonymous,actorPlayerId:"creator-1"} as const;
-  for(const role of ["kp","player","spectator"] as const){
-   expect(snapshotOf(state,"other",role).boardCharacters["bc-1"]).toEqual(hidden);
+  for(const [playerId,role] of [["other","kp"],["other","player"],["other","spectator"]] as const){
+   expect(snapshotOf(state,playerId,role).boardCharacters["bc-1"]).toEqual(hidden);
   }
-  expect(presentEvent(event,"other")).toEqual({kind:"board-character:upsert",actorPlayerId:"creator-1",character:hidden});
   expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toEqual(anonymous);
+  expect(presentEvent(event,"other")).toEqual({kind:"board-character:upsert",character:hidden});
   expect(presentEvent(event,"creator-1")).toEqual(event);
+ });
+ it("redacts legacy anonymous log payload identifiers for every recipient",()=>{
+  const anonymousLog=baseLog({isAnonymous:true,playerId:"secret-player",boardCharacterId:"secret-board",payload:{text:"message",nested:{libraryCharacterId:"secret-library",safe:true}}});
+  const state=applyEvent(initialRoomState("room-1"),{kind:"log:append",log:anonymousLog,actorPlayerId:"secret-player"});
+  const presented=snapshotOf(state,"creator-1","kp").logs[0];
+  expect(presented.playerId).toBeNull();
+  expect(presented.boardCharacterId).toBeNull();
+  expect(presented.payload).toEqual({});
+  const event=presentEvent({kind:"log:append",log:anonymousLog,actorPlayerId:"secret-player"},"creator-1") as {log:Record<string,unknown>};
+  expect(event.log.payload).toEqual({});
+  expect(event.log).not.toHaveProperty("playerId");
+  expect(event.log).not.toHaveProperty("boardCharacterId");
+  expect(JSON.stringify(event)).not.toContain("secret-library");
+ });
+ it("does not identify an anonymous board character in remove events to non-creators",()=>{
+  const event={kind:"board-character:remove" as const,boardCharacterId:"bc-secret",actorPlayerId:"actor-secret",secretPresentation:"anonymous" as const,libraryVisibility:"everyone" as const,creatorPlayerId:"creator-1"};
+  expect(presentEvent(event,"player-2",{eventId:"event-1",roomId:"room-1",roomRevision:3})).toEqual({
+   kind:"room.sync-required",eventId:"event-1",type:"room.sync-required",roomId:"room-1",roomRevision:3,
+  });
+  expect(presentEvent(event,"creator-1")).toEqual({kind:"board-character:remove",boardCharacterId:"bc-secret",actorPlayerId:"actor-secret"});
+  expect(presentEvent({...event,secretPresentation:"name-and-portrait",libraryVisibility:"creator"},"player-2",{eventId:"event-2",roomId:"room-1",roomRevision:4})).toMatchObject({
+   kind:"room.sync-required",eventId:"event-2",roomRevision:4,
+  });
  });
  it("shows a public name-and-portrait character to everyone",()=>{
   const shown=character({libraryVisibility:"everyone",secretPresentation:"name-and-portrait"});
