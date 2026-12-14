@@ -129,6 +129,17 @@ export function parseInteger(text: string, options: { nullable?: boolean; min?: 
   if (n > max) return { ok: false, message: `${max}以下を入れてください。` };
   return { ok: true, value: n };
 }
+/**
+ * マウスホイールで数を1つ増減した後の文字列。空欄は0から数える。
+ * 今の値が読めない（入力途中のエラー）ときや、範囲の端でそれ以上動かせないときは null。
+ */
+export function stepInteger(text: string, step: 1 | -1, options: { nullable?: boolean; min?: number; max?: number } = {}): string | null {
+  const parsed = parseInteger(text, options);
+  if (!parsed.ok) return null;
+  const min = options.min ?? 0, max = options.max ?? Number.MAX_SAFE_INTEGER;
+  const next = Math.min(max, Math.max(min, (parsed.value ?? 0) + step));
+  return parsed.value !== null && next === parsed.value ? null : String(next);
+}
 export const AGE_MAX = 3000;
 
 export const clone = <T>(value: T): T => structuredClone(value);

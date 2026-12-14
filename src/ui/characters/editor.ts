@@ -9,8 +9,11 @@ import { button, h, uid } from "./dom";
 import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
-  previewDerived, skillValue, statusBadgeClass,
+  previewDerived, skillValue, statusBadgeClass, stepInteger,
 } from "./logic";
+
+/** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
+const WHEEL_NOTCH = 40;
 
 export interface EditorDeps {
   api: Api; identity: SessionIdentity; urls: UrlCache; lock: Lock;
@@ -72,7 +75,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   function nullableText(get: () => string | null, set: (v: string | null) => void, placeholder = "") {
     return text(() => get() ?? "", (v) => set(v.trim() ? v : null), { placeholder });
   }
-  function integer(get: () => number | null, set: (v: number | null) => void, opts: { nullable?: boolean; min?: number; max?: number; label?: string } = {}) {
+  function integer(get: () => number | null, set: (v: number | null) => void, opts: { nullable?: boolean; min?: number; max?: number; label?: string; wheel?: boolean } = {}) {
     const value = get();
     const control = h("input", { type: "text", inputMode: "numeric", value: value === null ? "" : String(value), className: "ce-num" });
     if (opts.label) control.setAttribute("aria-label", opts.label);
@@ -81,7 +84,31 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       if (parsed.ok) { markInvalid(control, null); set(parsed.value); changed(); }
       else markInvalid(control, parsed.message);
     };
+    if (opts.wheel) wheelToStep(control, opts);
     return control;
+  }
+  /**
+   * PCで欄をクリックして選んでいるあいだだけ、マウスホイールで数を1ずつ増減する（夏目さんの指定）。
+   * 選んでいない欄の上ではいつも通り画面がスクロールする。トラックパッドの細かい動きはためてから1つ動かす。
+   */
+  function wheelToStep(control: HTMLInputElement, opts: { nullable?: boolean; min?: number; max?: number }) {
+    const finePointer = () => typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches;
+    let pending = 0;
+    control.addEventListener("blur", () => { pending = 0; });
+    control.addEventListener("wheel", (event) => {
+      const e = event as WheelEvent;
+      if (document.activeElement !== control || control.readOnly || control.disabled || !finePointer()) return;
+      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      pending += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40;
+      if (Math.abs(pending) < WHEEL_NOTCH) return;
+      const step = pending < 0 ? 1 : -1;
+      pending = 0;
+      const next = stepInteger(control.value, step, opts);
+      if (next === null) return;
+      control.value = next;
+      control.dispatchEvent(new Event("input"));
+    }, { passive: false });
   }
   function select<T extends string>(options: [T, string][], get: () => T, set: (v: T) => void) {
     const control = h("select", {}, ...options.map(([value, label]) => h("option", { value, textContent: label, selected: value === get() })));
@@ -286,10 +313,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     }));
     const table = h("div", { className: "ce-abilities" },
       h("div", { className: "ce-ab-head" }, h("span", { textContent: "能力値" }), h("span", { textContent: "基本値" }),
-        h("span", { textContent: "恒久増加" }), h("span", { textContent: "一時変更" }), h("span", { textContent: "合計" })),
+        h("span", { textContent: "修整値" }), h("span", { textContent: "一時変更" }), h("span", { textContent: "合計" })),
       ...ABILITY_KEYS.map((key) => abilityRow(key, baseInputs)));
     return [
-      section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋恒久増加＋一時変更。派生値には一時変更も含めます。" }),
+      section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋修整値＋一時変更。派生値には一時変更も含めます。" }),
         h("div", { className: "ce-roll-box" }, rollAll, single),
         table),
       derivedSection(),
@@ -304,20 +331,20 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       temporary.replaceChildren(
         ...a().temporaryChanges.map((change) => h("div", { className: "ce-temp-row" },
           text(() => change.label, (v) => { change.label = v; }, { placeholder: "理由" }),
-          integer(() => change.amount, (v) => { change.amount = v ?? 0; }, { min: -Number.MAX_SAFE_INTEGER, label: `${label}の一時変更の量` }),
+          integer(() => change.amount, (v) => { change.amount = v ?? 0; }, { min: -Number.MAX_SAFE_INTEGER, label: `${label}の一時変更の量`, wheel: true }),
           button("消す", () => { a().temporaryChanges = a().temporaryChanges.filter((c) => c.id !== change.id); renderTemporary(); changed(); }, "ce-remove"))),
         button("＋ 一時変更", () => { a().temporaryChanges = [...a().temporaryChanges, { id: newId(), label: "", amount: 0 }]; renderTemporary(); changed(); }, "ce-add ce-small"));
     };
     renderTemporary();
     const baseCell = () => {
-      const input = integer(() => a().base, (v) => { a().base = v; }, { nullable: true, label: `${label}の基本値` });
+      const input = integer(() => a().base, (v) => { a().base = v; }, { nullable: true, label: `${label}の基本値`, wheel: true });
       baseInputs.set(key, input);
       return input;
     };
     return h("div", { className: "ce-ab-row" },
       h("strong", { textContent: label }),
       baseCell(),
-      integer(() => a().increase, (v) => { a().increase = v ?? 0; }, { label: `${label}の恒久増加` }),
+      integer(() => a().increase, (v) => { a().increase = v ?? 0; }, { label: `${label}の修整値`, wheel: true }),
       temporary,
       live(() => show(effectiveAbility(a()))));
   }
@@ -402,7 +429,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     return [
       rows("所持品", () => D().inventory, (v) => { D().inventory = v; }, () => ({ id: newId(), name: "", quantity: 1, memo: "" }), [
         { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
-        { label: "数", render: (x) => integer(() => x.quantity, (v) => { x.quantity = v ?? 0; }) },
+        { label: "数", render: (x) => integer(() => x.quantity, (v) => { x.quantity = v ?? 0; }, { wheel: true }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
       ], "所持品はまだありません。"),
       rows("武器", () => D().weapons, (v) => { D().weapons = v; }, () => ({

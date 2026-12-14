@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import {
   buildPatch, canDelete, checkDraft, clone, damageBonus, graphemeLength, hasChanges, interestTotal, matchesQuery,
-  nameProblem, occupationTotal, parseInteger, parseTags, previewDerived, statusBadgeClass,
+  nameProblem, occupationTotal, parseInteger, parseTags, previewDerived, statusBadgeClass, stepInteger,
 } from "../src/ui/characters/logic";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -179,5 +179,23 @@ describe("状態のバッジ", () => {
     expect(statusBadgeClass("alive")).toBe("ce-badge");
     expect(statusBadgeClass("retired")).toBe("ce-badge");
     expect(statusBadgeClass("missing")).toBe("ce-badge");
+  });
+});
+
+describe("ホイールで数を1つ動かす", () => {
+  it("上で+1、下で-1。空欄は0から数える", () => {
+    expect(stepInteger("12", 1)).toBe("13");
+    expect(stepInteger("12", -1)).toBe("11");
+    expect(stepInteger("", 1, { nullable: true })).toBe("1");
+    expect(stepInteger("１２", 1)).toBe("13");
+  });
+  it("範囲の端ではそれ以上動かない", () => {
+    expect(stepInteger("0", -1)).toBeNull();
+    expect(stepInteger("3000", 1, { max: 3000 })).toBeNull();
+    expect(stepInteger("-5", -1, { min: -Number.MAX_SAFE_INTEGER })).toBe("-6");
+  });
+  it("入力途中で読めない値なら何もしない", () => {
+    expect(stepInteger("1a", 1)).toBeNull();
+    expect(stepInteger("-3", 1)).toBeNull();
   });
 });
