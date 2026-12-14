@@ -271,8 +271,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const allLog = h("p", { className: "ce-roll-log", hidden: true });
     allLog.setAttribute("aria-live", "polite");
     const rollAll = button("能力値をまとめて振る", () => {
-      const filled = ABILITY_KEYS.filter((key) => D().abilities[key].base !== null);
-      if (filled.length && !confirm(`入っている基本値（${filled.map((k) => ABILITY_LABELS[k]).join("・")}）を振り直した値で置き換えます。よろしいですか？`)) return;
+      // 値が入っていても確認せずに振り直して上書きする（夏目さんの指定）。
       const results = rollAllAbilities();
       for (const [key, result] of results) setBase(key, result.total);
       allLog.textContent = results.map(([key, r]) => `${ABILITY_LABELS[key]} ${describeRoll(r)}`).join("　");
@@ -315,7 +314,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋恒久増加＋一時変更。派生値には一時変更も含めます。" }),
         h("div", { className: "ce-roll-box" },
           h("div", { className: "ce-actions" }, rollAll),
-          h("small", { className: "ce-hint", textContent: "STR・CON・POW・DEX・APPは3d6、SIZ・INTは2d6+6、EDUは3d6+3で振ります。" }),
+          h("small", { className: "ce-hint", textContent: "STR・CON・POW・DEX・APPは3d6、SIZ・INTは2d6+6、EDUは3d6+3で振ります。値が入っていても振り直して上書きします。" }),
           allLog,
           h("strong", { textContent: "1つずつ振る" }),
           single,
