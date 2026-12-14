@@ -129,10 +129,10 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 @media (max-width:720px){
   .ce-basic-top{grid-template-columns:minmax(0,1fr)}
   /* スマホ: 名前とタブのあいだの空き。PCでは状態の行（保存していない変更があります 等）の高さを空のときも取っておくが、
-     スマホでは空のときは畳み、タブの上の余白だけにする（約42px → 20px）。文があるときは今まで通りの間隔。 */
+     スマホでは空のときは畳み、タブの上の余白だけにする（約42px → 24px）。文があるときは今まで通りの間隔。 */
   .ce-status{min-height:0}
   .ce-status:empty{display:none}
-  .ce-tabs{margin-top:20px}
+  .ce-tabs{margin-top:24px}
   .ce-status:not(:empty)~.ce-tabs{margin-top:4px}
   /* スマホ: 立ち絵は画面の横幅いっぱい（main の左右余白をはみ出させる） */
   .ce-portrait-frame{margin-inline:calc(-1 * max(16px,3vw));border-radius:0}

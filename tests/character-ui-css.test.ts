@@ -78,11 +78,11 @@ describe("名前とタブのあいだ（スマホ）", () => {
     expect(rule(".ce-status")).toContain("min-height:1.6em");
     expect(rule(".ce-tabs")).toContain("margin:4px 0 16px");
   });
-  it("スマホでは空の状態の行を畳み、タブの上を20pxにする（文があるときは今まで通り）", () => {
+  it("スマホでは空の状態の行を畳み、タブの上を24pxにする（文があるときは今まで通り）", () => {
     const m = media();
     expect(m).toContain(".ce-status{min-height:0}");
     expect(m).toContain(".ce-status:empty{display:none}");
-    expect(m).toContain(".ce-tabs{margin-top:20px}");
+    expect(m).toContain(".ce-tabs{margin-top:24px}");
     expect(m).toContain(".ce-status:not(:empty)~.ce-tabs{margin-top:4px}");
   });
 });
