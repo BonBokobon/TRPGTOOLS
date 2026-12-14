@@ -148,7 +148,7 @@ describe("Library character contract API",()=>{
   expect(edited.body.data.data.derived.hp.max).toEqual({automatic:null,modifier:2,legacyPendingValue:null});
   const calculated=await call("/api/characters/"+pendingId,{
    method:"PATCH",headers:{"content-type":"application/json"},
-   body:JSON.stringify({revision:2,patch:{data:{abilities:{con:{base:10},siz:{base:10}}}})
+   body:JSON.stringify({revision:2,patch:{data:{abilities:{con:{base:10},siz:{base:10}}}}})
   });
   expect(calculated.status).toBe(200);
   expect(calculated.body.data.data.derived.hp).toMatchObject({
