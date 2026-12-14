@@ -11,6 +11,7 @@ import {
   checkDraft, clone, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, resetCurrentValues, skillValue, statusBadgeClass, stepInteger,
 } from "./logic";
+import { ccfoliaText } from "./ccfolia";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
 const WHEEL_NOTCH = 40;
@@ -699,6 +700,26 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("span", { className: "ce-toast-dice", textContent: `${result.dice.join("+")}${bonus}` }));
   }
 
+  // ---------- ココフォリアのコマ形式で書き出す ----------
+  async function copyText(text: string): Promise<boolean> {
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch { /* 下の方法を試す */ }
+    const area = h("textarea", { value: text, readOnly: true, className: "ce-copy-buffer" });
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    area.remove();
+    return ok;
+  }
+  const ccfoliaButton = button("ココフォリア形式でコピー", () => void (async () => {
+    if (!work) return;
+    const ok = await copyText(ccfoliaText(W()));
+    showToast(h("span", { className: "ce-toast-text",
+      textContent: ok ? "ココフォリア形式でコピーしました" : "コピーできませんでした。もう一度押してください。" }));
+  })(), "ce-copy-ccfolia");
+
   const backButton = button("← キャラ庫", () => deps.back(), "ce-back");
   fieldset.appendChild(panels);
   root.replaceChildren(
@@ -707,7 +728,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("div", { className: "ce-head-title" }, titleText, badges),
       h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : saveButton)),
     status, conflictBox, tabList, fieldset,
-    h("div", { className: "ce-foot" }, deleteButton),
+    h("div", { className: "ce-foot" }, ccfoliaButton, deleteButton),
     toasts, dialog);
   setStatus("読み込んでいます…");
   void reload(false);

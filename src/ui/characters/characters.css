@@ -118,7 +118,9 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-remove{color:var(--ce-bad);border-color:transparent;background:none}
 .ce-add{justify-self:start;color:var(--ce-accent);border-style:dashed;font-weight:700}
 .ce-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px;align-items:center}
-.ce-foot{margin-top:32px;padding-top:16px;border-top:1px solid var(--ce-line)}
+.ce-foot{margin-top:32px;padding-top:16px;border-top:1px solid var(--ce-line);display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between}
+/* コピー用の一時的な入力欄（画面には出さない） */
+.ce-copy-buffer{position:fixed;top:0;left:-9999px;opacity:0}
 .ce-missing{display:grid;gap:10px;justify-items:start;padding:24px 0}
 .ce-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);border:1px solid var(--ce-line);border-radius:10px;padding:16px;background:var(--ce-bg);color:var(--ce-ink)}
 .ce-dialog::backdrop{background:rgba(0,0,0,.45)}
