@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
-import { ccfoliaText, skillLabel, toCcfoliaPiece } from "../src/ui/characters/ccfolia";
+import { ccfoliaText, signedDamageBonus, skillLabel, toCcfoliaPiece } from "../src/ui/characters/ccfolia";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 function emptyData(): LibraryCharacterData {
@@ -58,24 +58,46 @@ describe("ココフォリアのコマ形式", () => {
     const c = filled(); c.data.derived.san.current = null; c.data.derived.luck.manualOverride = null;
     expect(toCcfoliaPiece(c).data.status[2]).toEqual({ label: "SAN", value: 70, max: 99 });
   });
-  it("能力値（一時変更込み）と アイデア・幸運・知識・DB はパラメータ。手で決めた値を優先する", () => {
+  it("能力値（一時変更込み）と 幸運・DB がパラメータ。アイデアと知識はパラメータにしない", () => {
     expect(toCcfoliaPiece(filled()).data.params).toEqual([
       { label: "STR", value: "10" }, { label: "CON", value: "12" }, { label: "POW", value: "14" }, { label: "DEX", value: "11" },
       { label: "APP", value: "9" }, { label: "SIZ", value: "15" }, { label: "INT", value: "16" }, { label: "EDU", value: "18" },
-      { label: "アイデア", value: "80" }, { label: "幸運", value: "75" }, { label: "知識", value: "90" }, { label: "DB", value: "+1D4" },
+      { label: "幸運", value: "75" }, { label: "DB", value: "+1D4" },
     ]);
   });
   it("イニシアティブは DEX（一時変更込み）", () => {
     expect(toCcfoliaPiece(filled()).data.initiative).toBe(11);
   });
-  it("チャットパレットは SAN・派生値・技能・能力値×5 の順。技能は合計値、専門はかっこ書き", () => {
+  it("チャットパレット: SAN・アイデア・幸運・知識・技能・基本攻撃のダメージ・能力値×5。アイデアと知識は値を書く", () => {
     expect(toCcfoliaPiece(filled()).data.commands.split("\n")).toEqual([
       "CCB<={SAN} 【正気度ロール】",
-      "CCB<={アイデア} 【アイデア】", "CCB<={幸運} 【幸運】", "CCB<={知識} 【知識】",
+      "CCB<=80 【アイデア】", "CCB<={幸運} 【幸運】", "CCB<=90 【知識】",
       "CCB<=75 【目星】", "CCB<=30 【運転（自動車）】",
+      "1d3{DB} 【こぶしダメージ】", "1d6{DB} 【キックダメージ】", "1d4{DB} 【頭突きダメージ】",
       "CCB<={STR}*5 【STR × 5】", "CCB<={CON}*5 【CON × 5】", "CCB<={POW}*5 【POW × 5】", "CCB<={DEX}*5 【DEX × 5】",
       "CCB<={APP}*5 【APP × 5】", "CCB<={SIZ}*5 【SIZ × 5】", "CCB<={INT}*5 【INT × 5】", "CCB<={EDU}*5 【EDU × 5】",
     ]);
+  });
+  it("ダメージ式は DB が正・負・0 のどれでも、参照を展開すると正しい式になる", () => {
+    for (const [str, siz, expected] of [[10, 15, "1d3+1D4"], [3, 5, "1d3-1D6"], [9, 9, "1d3+0"], [30, 30, "1d3+3D6"]] as const) {
+      const c = filled(); c.data.abilities.str.base = str; c.data.abilities.siz.base = siz;
+      const { params, commands } = toCcfoliaPiece(c).data;
+      const db = params.find((p) => p.label === "DB")!.value;
+      const line = commands.split("\n").find((l) => l.includes("こぶし"))!;
+      expect(line.replace("{DB}", db).split(" ")[0]).toBe(expected);
+    }
+  });
+  it("手で決めた DB も符号付きにそろえる。式でなければダメージ行に DB を付けない", () => {
+    expect(signedDamageBonus("1d4")).toBe("+1D4");
+    expect(signedDamageBonus("0")).toBe("+0");
+    expect(signedDamageBonus(" -1D6 ")).toBe("-1D6");
+    expect(signedDamageBonus("＋１Ｄ４")).toBe("+1D4");
+    expect(signedDamageBonus("なし")).toBeNull();
+    const c = filled(); c.data.derived.damageBonus.manualOverride = "なし";
+    const { params, commands } = toCcfoliaPiece(c).data;
+    expect(params.find((p) => p.label === "DB")).toEqual({ label: "DB", value: "なし" });
+    expect(commands).toContain("1d3 【こぶしダメージ】");
+    expect(commands).not.toContain("{DB}");
   });
   it("パレットが参照するラベルはすべてステータスかパラメータにある", () => {
     const { status, params, commands } = toCcfoliaPiece(filled()).data;
@@ -84,7 +106,10 @@ describe("ココフォリアのコマ形式", () => {
   });
   it("空のキャラでも壊れず、空欄の項目は出さない", () => {
     const piece = toCcfoliaPiece(character());
-    expect(piece.data).toEqual({ name: "探索者", initiative: 0, status: [], params: [], commands: "" });
+    expect(piece.data).toEqual({
+      name: "探索者", initiative: 0, status: [], params: [],
+      commands: "1d3 【こぶしダメージ】\n1d6 【キックダメージ】\n1d4 【頭突きダメージ】",
+    });
   });
   it("専門が空白だけならかっこを付けない", () => {
     expect(skillLabel("運転", "  ")).toBe("運転");

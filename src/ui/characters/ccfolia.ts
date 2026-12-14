@@ -15,6 +15,21 @@ export interface CcfoliaPiece {
   };
 }
 
+/** 素手の基本攻撃（CoC6）。組み付きはダメージを振らないので含めない。 */
+export const UNARMED_ATTACKS: [string, string][] = [["こぶし", "1d3"], ["キック", "1d6"], ["頭突き", "1d4"]];
+
+/**
+ * DB を「1d3{DB}」にそのまま続けられる符号付きの形にする。0 は +0、符号なしは + を付ける。
+ * 数式として読めない値（例: 「なし」）は null。
+ */
+export function signedDamageBonus(db: string): string | null {
+  const text = db.trim().replace(/\s+/g, "").replace(/[ＤｄＤ]/g, "D").replace(/[＋]/g, "+").replace(/[－−ー]/g, "-")
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  if (!/^[+-]?\d+(?:[dD]\d+)?$/.test(text)) return null;
+  const signed = /^[+-]/.test(text) ? text : `+${text}`;
+  return signed.replace(/d/g, "D");
+}
+
 /** 技能の表示名。専門があれば「運転（自動車）」のようにつなぐ。 */
 export const skillLabel = (name: string, specialty: string | null) =>
   specialty && specialty.trim() ? `${name}（${specialty.trim()}）` : name;
@@ -45,20 +60,26 @@ export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
   resource("MP", derived.mp.current, mpMax, mpMax);
   resource("SAN", derived.san.current, luck, sanMax);
 
+  // アイデアと知識はパラメータにせず、技能と同じく値をそのまま書く（ユーザーの指定）。幸運はパラメータで参照する。
   const params: CcfoliaParam[] = [];
   for (const key of ABILITY_KEYS) {
     const value = ability(key);
     if (value !== null) params.push({ label: ABILITY_LABELS[key], value: String(value) });
   }
-  const numbered: [string, number | null][] = [["アイデア", idea], ["幸運", luck], ["知識", knowledge]];
-  for (const [label, value] of numbered) if (value !== null) params.push({ label, value: String(value) });
-  if (db) params.push({ label: "DB", value: db });
+  if (luck !== null) params.push({ label: "幸運", value: String(luck) });
+  const dbSigned = db === null ? null : signedDamageBonus(db);
+  if (db) params.push({ label: "DB", value: dbSigned ?? db });
 
-  // チャットパレット。能力値・派生値はパラメータを {ラベル} で参照し、ココフォリア側で値を変えても追従させる。
+  // チャットパレット。能力値・SAN・幸運は {ラベル} で参照し、ココフォリア側で値を変えても追従させる。
   const lines: string[] = [];
   if (status.some((s) => s.label === "SAN")) lines.push("CCB<={SAN} 【正気度ロール】");
-  for (const [label, value] of numbered) if (value !== null) lines.push(`CCB<={${label}} 【${label}】`);
+  if (idea !== null) lines.push(`CCB<=${idea} 【アイデア】`);
+  if (luck !== null) lines.push("CCB<={幸運} 【幸運】");
+  if (knowledge !== null) lines.push(`CCB<=${knowledge} 【知識】`);
   for (const skill of data.skills) lines.push(`CCB<=${skillValue(skill)} 【${skillLabel(skill.name, skill.specialty)}】`);
+  // 基本攻撃のダメージ。DB は符号付き（+1D4 / -1D4 / +0）で持つので「1d3{DB}」のまま式になる。
+  // DB が式として読めないとき（手で決めた値が数式でない等）は、DB を付けずに書く。
+  for (const [label, dice] of UNARMED_ATTACKS) lines.push(`${dice}${dbSigned ? "{DB}" : ""} 【${label}ダメージ】`);
   for (const key of ABILITY_KEYS) {
     if (ability(key) === null) continue;
     const label = ABILITY_LABELS[key];
