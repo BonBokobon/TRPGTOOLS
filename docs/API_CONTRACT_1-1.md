@@ -94,7 +94,7 @@ interface DerivedResource {
 interface CoC6Derived {
   hp: DerivedResource;
   mp: DerivedResource;
-  san: DerivedResource;
+  san: DerivedResource; // max は自動計算専用。modifier は常に0、legacyPendingValueは常にnull
   idea: DerivedNumber;
   luck: DerivedNumber;
   knowledge: DerivedNumber;
@@ -102,16 +102,16 @@ interface CoC6Derived {
 }
 ```
 
-`automatic` と `legacyPendingValue` はサーバー専用フィールドであり、PATCH入力で指定・上書きできない。`modifier` は既定0の利用者入力値で、負数を許容する。サーバーは能力値・技能の変更時に `automatic` を再計算し、有効値を `automatic === null ? null : max(0, automatic + modifier)` とする。修整値の変更後も自動計算値は常に最新値へ更新し、有効値は0未満にしない。旧manualOverrideが存在するデータは、自動計算値が得られる場合 `modifier = oldManualOverride - automatic` として有効値を維持する。自動計算値が未算出なら旧値を `legacyPendingValue` に保持し、計算可能になった時点で差分へ変換する。変換前に利用者がmodifierを明示更新した場合は利用者入力を優先し、pending値を解除する。数値制約は3.1に従い、能力値から算出される派生値に999等の上限を設けない。`DerivedText.manualOverride` はダメージボーナスの文字列上書きとして残す。
+`automatic` と `legacyPendingValue` はサーバー専用フィールドであり、PATCH入力で指定・上書きできない。`modifier` は既定0の利用者入力値で、負数を許容する。サーバーは能力値・技能の変更時に `automatic` を再計算し、有効値を `automatic === null ? null : max(0, automatic + modifier)` とする。修整値の変更後も自動計算値は常に最新値へ更新し、有効値は0未満にしない。Idea/Luck/Knowledgeは修整後の有効値を0〜99に制限する。SAN最大値は修整対象外であり、常に `max(0, 99 - Cthulhu Mythos skill.currentValue)` とする。SANのmodifierは常に0、legacyPendingValueは常にnullで、利用者入力では変更できない。旧SAN manualOverrideは移行時に引き継がず、固定計算値へ正規化する。HP/MP/Idea/Luck/Knowledgeの旧manualOverrideが存在するデータは、自動計算値が得られる場合 `modifier = oldManualOverride - automatic` として有効値を維持する。自動計算値が未算出なら旧値を `legacyPendingValue` に保持し、計算可能になった時点で差分へ変換する。変換前に利用者がmodifierを明示更新した場合は利用者入力を優先し、pending値を解除する。`DerivedText.manualOverride` はダメージボーナスの文字列上書きとして残す。
 
 計算式（入力値は有効能力値）：
 
-- Idea = INT × 5
-- Luck = POW × 5
-- Knowledge = min(EDU × 5, 99)
+- Idea = min(99, max(0, INT × 5 + modifier))
+- Luck = min(99, max(0, POW × 5 + modifier))
+- Knowledge = min(99, max(0, EDU × 5 + modifier))
 - HP max = ceil((CON + SIZ) / 2)
 - MP max = POW
-- SAN max = max(0, 99 - Cthulhu Mythos skill.currentValue)
+- SAN max = max(0, 99 - Cthulhu Mythos skill.currentValue)（修整値なし・固定）
 - Damage Bonus = STR + SIZによるCoC6標準表
 
 | STR + SIZ | DB |
