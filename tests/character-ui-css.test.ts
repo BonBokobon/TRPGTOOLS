@@ -71,3 +71,18 @@ describe("立ち絵の枠", () => {
     expect(media).toContain(`.ce-portrait-frame{margin-inline:calc(-1 * ${pad})`);
   });
 });
+
+describe("名前とタブのあいだ（スマホ）", () => {
+  const media = () => css.slice(css.indexOf("@media (max-width"));
+  it("PCは状態の行の高さを取っておくまま", () => {
+    expect(rule(".ce-status")).toContain("min-height:1.6em");
+    expect(rule(".ce-tabs")).toContain("margin:4px 0 16px");
+  });
+  it("スマホでは空の状態の行を畳み、タブの上を20pxにする（文があるときは今まで通り）", () => {
+    const m = media();
+    expect(m).toContain(".ce-status{min-height:0}");
+    expect(m).toContain(".ce-status:empty{display:none}");
+    expect(m).toContain(".ce-tabs{margin-top:20px}");
+    expect(m).toContain(".ce-status:not(:empty)~.ce-tabs{margin-top:4px}");
+  });
+});
