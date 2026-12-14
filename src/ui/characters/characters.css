@@ -143,6 +143,7 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-toast-formula{color:var(--ce-sub);font-weight:700}
 .ce-toast-total{font-size:1.6em;line-height:1;color:var(--ce-accent)}
 .ce-toast-dice{font-size:.85em;color:var(--ce-sub)}
+.ce-toast-text{font-weight:700}
 @keyframes ce-toast-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @keyframes ce-toast-out{to{opacity:0}}
 @media (prefers-reduced-motion:reduce){.ce-toast{animation:none}}

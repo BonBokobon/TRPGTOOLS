@@ -271,6 +271,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const rollAll = button("能力値をまとめて振る", () => {
       for (const [key, result] of rollAllAbilities()) setBase(key, result.total);
       changed();
+      showToast(h("span", { className: "ce-toast-text", textContent: "一括で能力値をロールしました" }));
     }, "ce-primary-soft");
     // 式のボタン: 振った結果を画面端のフキダシで少しのあいだ見せるだけ（欄には入れない。夏目さんの指定）。
     const single = h("div", { className: "ce-roll-single" }, ...ROLL_FORMULAS.map((f) => {
@@ -639,15 +640,18 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   const toasts = h("div", { className: "ce-toasts" });
   toasts.setAttribute("aria-live", "polite");
   const toastTimers = new Set<ReturnType<typeof setTimeout>>();
-  function showRoll(result: RollResult) {
-    const bonus = result.formula.bonus ? `+${result.formula.bonus}` : "";
-    const bubble = h("div", { className: "ce-toast", role: "status" },
-      h("span", { className: "ce-toast-formula", textContent: result.formula.label }),
-      h("strong", { className: "ce-toast-total", textContent: String(result.total) }),
-      h("span", { className: "ce-toast-dice", textContent: `${result.dice.join("+")}${bonus}` }));
+  function showToast(...content: HTMLElement[]) {
+    const bubble = h("div", { className: "ce-toast", role: "status" }, ...content);
     toasts.insertBefore(bubble, toasts.firstChild);
     const timer = setTimeout(() => { toastTimers.delete(timer); bubble.remove(); }, TOAST_MS);
     toastTimers.add(timer);
+  }
+  function showRoll(result: RollResult) {
+    const bonus = result.formula.bonus ? `+${result.formula.bonus}` : "";
+    showToast(
+      h("span", { className: "ce-toast-formula", textContent: result.formula.label }),
+      h("strong", { className: "ce-toast-total", textContent: String(result.total) }),
+      h("span", { className: "ce-toast-dice", textContent: `${result.dice.join("+")}${bonus}` }));
   }
 
   const backButton = button("← キャラ庫", () => deps.back(), "ce-back");
