@@ -469,7 +469,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const unknownPostKey=Object.keys(body).find(key=>!allowedPostKeys.includes(key));
   if(unknownPostKey)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknownPostKey}.`);
   const name=normalizedCharacterName(body.name);
-   if(name===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
+  if(name===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
   const timestamp=now(),id=crypto.randomUUID(),data=defaults();
   if(body.data!==undefined){
    if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");

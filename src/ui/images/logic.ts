@@ -48,6 +48,7 @@ export const optimizeFailureText = (code: string): FailureText =>
     : OPTIMIZE_FAILURES.OPTIMIZATION_FAILED;
 
 const SERVER_MESSAGES: Record<string, string> = {
+  INVALID_INPUT: "キャラIDの形式が正しくありません。",
   UNAUTHENTICATED: "ログインの期限が切れました。招待リンクを開き直してください。",
   UPLOAD_TOO_LARGE: "10MBを超える画像は追加できません。",
   IMAGE_TOO_LARGE: "10MBを超える画像は追加できません。",

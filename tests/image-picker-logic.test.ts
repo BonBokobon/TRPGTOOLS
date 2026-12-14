@@ -30,6 +30,7 @@ describe("image picker prechecks", () => {
   });
   it("falls back to the server message for unknown codes", () => {
     expect(serverMessage("ASSET_IN_USE", "x")).toContain("削除できません");
+    expect(serverMessage("INVALID_INPUT", "x")).toBe("キャラIDの形式が正しくありません。");
     expect(serverMessage("SOMETHING_NEW", "server says")).toBe("server says");
   });
 });
