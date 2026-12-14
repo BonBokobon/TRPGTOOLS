@@ -245,12 +245,9 @@ export function rollFormula(f: DiceFormula, random: Random = cryptoRandom): Roll
 }
 export const rollAllAbilities = (random: Random = cryptoRandom): [AbilityKey, RollResult][] =>
   ABILITY_KEYS.map((key) => [key, rollFormula(ABILITY_ROLLS[key], random)]);
-/** 「3d6 → 4+2+5 = 11」 */
-export const describeRoll = (r: RollResult) =>
-  `${r.formula.label} → ${r.dice.join("+")}${r.formula.bonus ? `+${r.formula.bonus}` : ""} = ${r.total}`;
-/** 振った値を入れる先の初期値: 基本値が空で標準の式が同じ能力値 → 空の能力値 → 式が同じ能力値 → STR。 */
-export function suggestTarget(data: LibraryCharacterData, f: DiceFormula): AbilityKey {
-  const empty = (k: AbilityKey) => data.abilities[k].base === null;
-  const same = (k: AbilityKey) => ABILITY_ROLLS[k].label === f.label;
-  return ABILITY_KEYS.find((k) => empty(k) && same(k)) ?? ABILITY_KEYS.find(empty) ?? ABILITY_KEYS.find(same) ?? "str";
+/** after より後ろで基本値が空の最初の能力値（後ろになければ先頭から探す）。全部埋まっていれば null。 */
+export function nextEmptyAbility(data: LibraryCharacterData, after?: AbilityKey): AbilityKey | null {
+  const start = after ? ABILITY_KEYS.indexOf(after) + 1 : 0;
+  const order = [...ABILITY_KEYS.slice(start), ...ABILITY_KEYS.slice(0, start)];
+  return order.find((k) => data.abilities[k].base === null) ?? null;
 }

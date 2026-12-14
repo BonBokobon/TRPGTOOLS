@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryCharacterData } from "../src/shared/models";
 import {
-  ABILITY_KEYS, ABILITY_ROLLS, ROLL_FORMULAS, describeRoll, rollAllAbilities, rollFormula, suggestTarget,
+  ABILITY_KEYS, ABILITY_ROLLS, ROLL_FORMULAS, nextEmptyAbility, rollAllAbilities, rollFormula,
 } from "../src/ui/characters/logic";
 
 /** 決まった順に目を返す乱数（face は 1 始まり）。 */
@@ -23,8 +23,7 @@ describe("能力値のロール", () => {
     const r = rollFormula(ROLL_FORMULAS[2]!, fixed(4, 2, 5));
     expect(r.dice).toEqual([4, 2, 5]);
     expect(r.total).toBe(14);
-    expect(describeRoll(r)).toBe("3d6+3 → 4+2+5+3 = 14");
-    expect(describeRoll(rollFormula(ROLL_FORMULAS[0]!, fixed(1, 1, 1)))).toBe("3d6 → 1+1+1 = 3");
+    expect(rollFormula(ROLL_FORMULAS[1]!, fixed(6, 6)).total).toBe(18);
   });
   it("乱数の端でも範囲に収まる", () => {
     const ranges: Record<string, [number, number]> = { "3d6": [3, 18], "2d6+6": [8, 18], "3d6+3": [6, 21] };
@@ -46,15 +45,13 @@ describe("能力値のロール", () => {
       str: 3, con: 3, pow: 3, dex: 3, app: 3, siz: 8, int: 8, edu: 6,
     });
   });
-  it("入れる先の初期値は、式が同じで空の能力値を優先する", () => {
-    const [d3d6, d2d6p6, d3d6p3] = ROLL_FORMULAS as [typeof ROLL_FORMULAS[0], typeof ROLL_FORMULAS[0], typeof ROLL_FORMULAS[0]];
-    expect(suggestTarget(withBases({}), d2d6p6)).toBe("siz");
-    expect(suggestTarget(withBases({ siz: 12 }), d2d6p6)).toBe("int");
-    expect(suggestTarget(withBases({ str: 10, con: 10 }), d3d6)).toBe("pow");
-    // 式が同じ欄が埋まっていれば、空いている欄
-    expect(suggestTarget(withBases({ edu: 15 }), d3d6p3)).toBe("str");
-    // 全部埋まっていれば、式が同じ欄
+  it("入れたあとは次の空いている能力値へ進む", () => {
+    expect(nextEmptyAbility(withBases({}))).toBe("str");
+    expect(nextEmptyAbility(withBases({ str: 10 }), "str")).toBe("con");
+    expect(nextEmptyAbility(withBases({ str: 10, con: 9, pow: 8 }), "str")).toBe("dex");
+    // 後ろに空きがなければ先頭から
+    expect(nextEmptyAbility(withBases({ siz: 1, int: 1, edu: 1 }), "edu")).toBe("str");
     const full = Object.fromEntries(ABILITY_KEYS.map((k) => [k, 10]));
-    expect(suggestTarget(withBases(full), d3d6p3)).toBe("edu");
+    expect(nextEmptyAbility(withBases(full), "dex")).toBeNull();
   });
 });

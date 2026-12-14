@@ -7,7 +7,7 @@ import { createImagePicker } from "../images/picker";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
 import {
-  ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, describeRoll, rollAllAbilities, rollFormula, suggestTarget, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
+  ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, nextEmptyAbility, rollAllAbilities, rollFormula, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, skillValue,
 } from "./logic";
@@ -267,58 +267,32 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       const input = baseInputs.get(key);
       if (input) { input.value = String(value); markInvalid(input, null); }
     };
-    // まとめて振る: 8つの基本値を標準の式で埋める。
-    const allLog = h("p", { className: "ce-roll-log", hidden: true });
-    allLog.setAttribute("aria-live", "polite");
+    // まとめて振る: 8つの基本値を標準の式で埋める。値が入っていても確認せずに上書きする（夏目さんの指定）。
     const rollAll = button("能力値をまとめて振る", () => {
-      // 値が入っていても確認せずに振り直して上書きする（夏目さんの指定）。
-      const results = rollAllAbilities();
-      for (const [key, result] of results) setBase(key, result.total);
-      allLog.textContent = results.map(([key, r]) => `${ABILITY_LABELS[key]} ${describeRoll(r)}`).join("　");
-      allLog.hidden = false;
+      for (const [key, result] of rollAllAbilities()) setBase(key, result.total);
       changed();
     }, "ce-primary-soft");
-    // 個別に振る: 式を選んで振り、出た値を選んだ能力値に入れる。
-    let last: RollResult | null = null;
-    const result = h("output", { className: "ce-roll-result" });
-    result.setAttribute("aria-live", "polite");
+    // 1つずつ振る: 入れる先を選んで式のボタンを押すと、その能力値の基本値に入る。入れたあとは次の空いている欄へ進む。
     const target = h("select", {}, ...ABILITY_KEYS.map((k) => h("option", { value: k, textContent: ABILITY_LABELS[k] })));
-    target.setAttribute("aria-label", "入れる先の能力値");
-    const put = button("基本値に入れる", () => {
-      if (!last) return;
-      const key = target.value as AbilityKey;
-      setBase(key, last.total);
-      result.textContent = `${describeRoll(last)}（${ABILITY_LABELS[key]}に入れました）`;
-      last = null;
-      placer.hidden = true;
-      changed();
-    }, "ce-primary-soft");
-    const placer = h("div", { className: "ce-roll-place", hidden: true }, target as unknown as HTMLElement, put);
-    const single = h("div", { className: "ce-roll-single" },
-      h("div", { className: "ce-actions" }, ...ROLL_FORMULAS.map((f) => {
-        const b = button(f.label, () => {
-          last = rollFormula(f);
-          result.textContent = describeRoll(last);
-          target.value = suggestTarget(D(), f);
-          placer.hidden = false;
-        }, "ce-roll");
-        b.setAttribute("aria-label", `${f.label}を振る`);
-        return b;
-      })),
-      result, placer);
+    target.setAttribute("aria-label", "振った値を入れる能力値");
+    target.value = nextEmptyAbility(D()) ?? "str";
+    const single = h("div", { className: "ce-roll-single" }, target as unknown as HTMLElement, ...ROLL_FORMULAS.map((f) => {
+      const b = button(f.label, () => {
+        const key = target.value as AbilityKey;
+        setBase(key, rollFormula(f).total);
+        target.value = nextEmptyAbility(D(), key) ?? key;
+        changed();
+      }, "ce-roll");
+      b.setAttribute("aria-label", `${f.label}を振って選んだ能力値に入れる`);
+      return b;
+    }));
     const table = h("div", { className: "ce-abilities" },
       h("div", { className: "ce-ab-head" }, h("span", { textContent: "能力値" }), h("span", { textContent: "基本値" }),
         h("span", { textContent: "恒久増加" }), h("span", { textContent: "一時変更" }), h("span", { textContent: "合計" })),
       ...ABILITY_KEYS.map((key) => abilityRow(key, baseInputs)));
     return [
       section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋恒久増加＋一時変更。派生値には一時変更も含めます。" }),
-        h("div", { className: "ce-roll-box" },
-          h("div", { className: "ce-actions" }, rollAll),
-          h("small", { className: "ce-hint", textContent: "STR・CON・POW・DEX・APPは3d6、SIZ・INTは2d6+6、EDUは3d6+3で振ります。値が入っていても振り直して上書きします。" }),
-          allLog,
-          h("strong", { textContent: "1つずつ振る" }),
-          single,
-          h("small", { className: "ce-hint", textContent: "振った値は基本値の欄に入るだけです。「保存」を押すまで保存されません。" })),
+        h("div", { className: "ce-roll-box" }, rollAll, single),
         table),
       derivedSection(),
       draftBox(),
