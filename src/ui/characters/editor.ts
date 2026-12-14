@@ -7,7 +7,7 @@ import { createImagePicker } from "../images/picker";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
 import {
-  ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
+  ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, describeRoll, rollAllAbilities, rollFormula, suggestTarget, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, skillValue,
 } from "./logic";
@@ -261,17 +261,71 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
 
   // ---------- タブ: 能力値・派生 ----------
   function abilitiesTab(): HTMLElement[] {
+    const baseInputs = new Map<AbilityKey, HTMLInputElement>();
+    const setBase = (key: AbilityKey, value: number) => {
+      D().abilities[key].base = value;
+      const input = baseInputs.get(key);
+      if (input) { input.value = String(value); markInvalid(input, null); }
+    };
+    // まとめて振る: 8つの基本値を標準の式で埋める。
+    const allLog = h("p", { className: "ce-roll-log", hidden: true });
+    allLog.setAttribute("aria-live", "polite");
+    const rollAll = button("能力値をまとめて振る", () => {
+      const filled = ABILITY_KEYS.filter((key) => D().abilities[key].base !== null);
+      if (filled.length && !confirm(`入っている基本値（${filled.map((k) => ABILITY_LABELS[k]).join("・")}）を振り直した値で置き換えます。よろしいですか？`)) return;
+      const results = rollAllAbilities();
+      for (const [key, result] of results) setBase(key, result.total);
+      allLog.textContent = results.map(([key, r]) => `${ABILITY_LABELS[key]} ${describeRoll(r)}`).join("　");
+      allLog.hidden = false;
+      changed();
+    }, "ce-primary-soft");
+    // 個別に振る: 式を選んで振り、出た値を選んだ能力値に入れる。
+    let last: RollResult | null = null;
+    const result = h("output", { className: "ce-roll-result" });
+    result.setAttribute("aria-live", "polite");
+    const target = h("select", {}, ...ABILITY_KEYS.map((k) => h("option", { value: k, textContent: ABILITY_LABELS[k] })));
+    target.setAttribute("aria-label", "入れる先の能力値");
+    const put = button("基本値に入れる", () => {
+      if (!last) return;
+      const key = target.value as AbilityKey;
+      setBase(key, last.total);
+      result.textContent = `${describeRoll(last)}（${ABILITY_LABELS[key]}に入れました）`;
+      last = null;
+      placer.hidden = true;
+      changed();
+    }, "ce-primary-soft");
+    const placer = h("div", { className: "ce-roll-place", hidden: true }, target as unknown as HTMLElement, put);
+    const single = h("div", { className: "ce-roll-single" },
+      h("div", { className: "ce-actions" }, ...ROLL_FORMULAS.map((f) => {
+        const b = button(f.label, () => {
+          last = rollFormula(f);
+          result.textContent = describeRoll(last);
+          target.value = suggestTarget(D(), f);
+          placer.hidden = false;
+        }, "ce-roll");
+        b.setAttribute("aria-label", `${f.label}を振る`);
+        return b;
+      })),
+      result, placer);
     const table = h("div", { className: "ce-abilities" },
       h("div", { className: "ce-ab-head" }, h("span", { textContent: "能力値" }), h("span", { textContent: "基本値" }),
         h("span", { textContent: "恒久増加" }), h("span", { textContent: "一時変更" }), h("span", { textContent: "合計" })),
-      ...ABILITY_KEYS.map((key) => abilityRow(key)));
+      ...ABILITY_KEYS.map((key) => abilityRow(key, baseInputs)));
     return [
-      section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋恒久増加＋一時変更。派生値には一時変更も含めます。" }), table),
+      section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋恒久増加＋一時変更。派生値には一時変更も含めます。" }),
+        h("div", { className: "ce-roll-box" },
+          h("div", { className: "ce-actions" }, rollAll),
+          h("small", { className: "ce-hint", textContent: "STR・CON・POW・DEX・APPは3d6、SIZ・INTは2d6+6、EDUは3d6+3で振ります。" }),
+          allLog,
+          h("strong", { textContent: "1つずつ振る" }),
+          single,
+          h("small", { className: "ce-hint", textContent: "振った値は基本値の欄に入るだけです。「保存」を押すまで保存されません。" })),
+        table),
       derivedSection(),
       draftBox(),
     ];
   }
-  function abilityRow(key: AbilityKey): HTMLElement {
+  function abilityRow(key: AbilityKey, baseInputs: Map<AbilityKey, HTMLInputElement>): HTMLElement {
     const a = () => D().abilities[key];
     const label = ABILITY_LABELS[key];
     const temporary = h("div", { className: "ce-temp" });
@@ -284,9 +338,14 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         button("＋ 一時変更", () => { a().temporaryChanges = [...a().temporaryChanges, { id: newId(), label: "", amount: 0 }]; renderTemporary(); changed(); }, "ce-add ce-small"));
     };
     renderTemporary();
+    const baseCell = () => {
+      const input = integer(() => a().base, (v) => { a().base = v; }, { nullable: true, label: `${label}の基本値` });
+      baseInputs.set(key, input);
+      return input;
+    };
     return h("div", { className: "ce-ab-row" },
       h("strong", { textContent: label }),
-      integer(() => a().base, (v) => { a().base = v; }, { nullable: true, label: `${label}の基本値` }),
+      baseCell(),
       integer(() => a().increase, (v) => { a().increase = v ?? 0; }, { label: `${label}の恒久増加` }),
       temporary,
       live(() => show(effectiveAbility(a()))));

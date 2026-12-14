@@ -223,3 +223,34 @@ export function matchesQuery(character: LibraryCharacter, query: string): boolea
 /** 削除はオーナーか作成者だけ（契約 5.4）。 */
 export const canDelete = (character: LibraryCharacter, playerId: string) =>
   character.ownerPlayerId === playerId || character.creatorPlayerId === playerId;
+
+// ---------- 能力値のロール（CoC6 の作成ルール。画面だけの機能で、契約には関わらない） ----------
+export interface DiceFormula { dice: number; sides: number; bonus: number; label: string }
+const formula = (dice: number, sides: number, bonus = 0): DiceFormula =>
+  ({ dice, sides, bonus, label: `${dice}d${sides}${bonus ? `+${bonus}` : ""}` });
+/** 個別に振るボタンの式（3d6・2d6+6・3d6+3）。 */
+export const ROLL_FORMULAS: DiceFormula[] = [formula(3, 6), formula(2, 6, 6), formula(3, 6, 3)];
+const [D3D6, D2D6P6, D3D6P3] = ROLL_FORMULAS as [DiceFormula, DiceFormula, DiceFormula];
+/** 能力値ごとの標準の式（まとめて振るときに使う）。 */
+export const ABILITY_ROLLS: Record<AbilityKey, DiceFormula> = {
+  str: D3D6, con: D3D6, pow: D3D6, dex: D3D6, app: D3D6, siz: D2D6P6, int: D2D6P6, edu: D3D6P3,
+};
+/** 0 以上 1 未満の乱数。既定は crypto を使う（テストでは差し替える）。 */
+export type Random = () => number;
+export const cryptoRandom: Random = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
+export interface RollResult { formula: DiceFormula; dice: number[]; total: number }
+export function rollFormula(f: DiceFormula, random: Random = cryptoRandom): RollResult {
+  const faces = Array.from({ length: f.dice }, () => Math.min(f.sides, Math.floor(random() * f.sides) + 1));
+  return { formula: f, dice: faces, total: faces.reduce((sum, face) => sum + face, 0) + f.bonus };
+}
+export const rollAllAbilities = (random: Random = cryptoRandom): [AbilityKey, RollResult][] =>
+  ABILITY_KEYS.map((key) => [key, rollFormula(ABILITY_ROLLS[key], random)]);
+/** 「3d6 → 4+2+5 = 11」 */
+export const describeRoll = (r: RollResult) =>
+  `${r.formula.label} → ${r.dice.join("+")}${r.formula.bonus ? `+${r.formula.bonus}` : ""} = ${r.total}`;
+/** 振った値を入れる先の初期値: 基本値が空で標準の式が同じ能力値 → 空の能力値 → 式が同じ能力値 → STR。 */
+export function suggestTarget(data: LibraryCharacterData, f: DiceFormula): AbilityKey {
+  const empty = (k: AbilityKey) => data.abilities[k].base === null;
+  const same = (k: AbilityKey) => ABILITY_ROLLS[k].label === f.label;
+  return ABILITY_KEYS.find((k) => empty(k) && same(k)) ?? ABILITY_KEYS.find(empty) ?? ABILITY_KEYS.find(same) ?? "str";
+}

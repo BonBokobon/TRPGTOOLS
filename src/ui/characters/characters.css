@@ -132,3 +132,10 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
   .ce-head-actions:has(.ce-primary){position:fixed;left:0;right:0;bottom:0;z-index:5;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--ce-bg);border-top:1px solid var(--ce-line)}
   .ce-head-actions .ce-primary{width:100%}
 }
+/* 能力値のロール */
+.ce-roll-box{display:grid;gap:6px;margin:4px 0 12px;padding:10px;border:1px solid var(--ce-line);border-radius:8px}
+.ce-roll{min-width:72px;min-height:44px;font-variant-numeric:tabular-nums}
+.ce-roll-result{display:block;min-height:1.4em;font-weight:700;font-variant-numeric:tabular-nums}
+.ce-roll-log{margin:0;font-size:13px;color:var(--ce-sub);font-variant-numeric:tabular-nums}
+.ce-roll-place{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ce-roll-place select{min-height:44px}
