@@ -73,4 +73,48 @@ describe("legacy character normalization", () => {
     expect(data.freeFields[0]).toMatchObject({ label: "", value: "" });
     expect(data.occupationPointsFormula).toEqual({ type: "edu20" });
   });
+  it("converts old numeric overrides into modifiers and preserves pending legacy values until calculation is possible", () => {
+    const converted = normalizeLegacyCharacterData({
+      abilities: {
+        con: { base: 10 }, siz: { base: 10 }, pow: { base: 12 },
+        int: { base: 14 }, edu: { base: 8 },
+      },
+      derived: {
+        hp: { current: 6, max: { automatic: null, manualOverride: 14 } },
+        mp: { current: 5, max: { automatic: null, manualOverride: 15 } },
+        san: { current: 40, max: { automatic: null, manualOverride: 70 } },
+        idea: { automatic: null, manualOverride: 75 },
+        luck: { automatic: null, manualOverride: 65 },
+        knowledge: { automatic: null, manualOverride: 45 },
+      },
+      realEstate: [{ name: "自宅", value: "旧価格", memo: "既存メモ" }],
+    }, "legacy-derived");
+
+    expect(converted.derived.hp.max).toEqual({ automatic: 10, modifier: 4, legacyPendingValue: null });
+    expect(converted.derived.mp.max).toEqual({ automatic: 12, modifier: 3, legacyPendingValue: null });
+    expect(converted.derived.san.max).toEqual({ automatic: 99, modifier: -29, legacyPendingValue: null });
+    expect(converted.derived.idea).toEqual({ automatic: 70, modifier: 5, legacyPendingValue: null });
+    expect(converted.derived.luck).toEqual({ automatic: 60, modifier: 5, legacyPendingValue: null });
+    expect(converted.derived.knowledge).toEqual({ automatic: 40, modifier: 5, legacyPendingValue: null });
+    expect(converted.derived.hp.current).toBe(6);
+    expect(converted.realEstate[0]).toMatchObject({
+      name: "自宅", address: "", memo: "既存メモ\n旧『価値』欄: 旧価格",
+    });
+    expect(converted.realEstate[0]).not.toHaveProperty("value");
+
+    const pending = normalizeLegacyCharacterData({
+      derived: { hp: { current: null, max: { automatic: null, manualOverride: 20 } } },
+    }, "legacy-pending");
+    expect(pending.derived.hp.max).toEqual({ automatic: null, modifier: 0, legacyPendingValue: 20 });
+
+    const resolved = normalizeLegacyCharacterData({
+      ...pending,
+      abilities: {
+        ...pending.abilities,
+        con: { base: 10, increase: 0, temporaryChanges: [] },
+        siz: { base: 10, increase: 0, temporaryChanges: [] },
+      },
+    }, "legacy-pending");
+    expect(resolved.derived.hp.max).toEqual({ automatic: 10, modifier: 10, legacyPendingValue: null });
+  });
 });
