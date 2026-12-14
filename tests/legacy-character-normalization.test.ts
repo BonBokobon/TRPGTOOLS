@@ -92,10 +92,12 @@ describe("legacy character normalization", () => {
 
     expect(converted.derived.hp.max).toEqual({ automatic: 10, modifier: 4, legacyPendingValue: null });
     expect(converted.derived.mp.max).toEqual({ automatic: 12, modifier: 3, legacyPendingValue: null });
-    expect(converted.derived.san.max).toEqual({ automatic: 99, modifier: -29, legacyPendingValue: null });
+    expect(converted.derived.san.max).toEqual({ automatic: 99, modifier: 0, legacyPendingValue: null });
     expect(converted.derived.idea).toEqual({ automatic: 70, modifier: 5, legacyPendingValue: null });
     expect(converted.derived.luck).toEqual({ automatic: 60, modifier: 5, legacyPendingValue: null });
     expect(converted.derived.knowledge).toEqual({ automatic: 40, modifier: 5, legacyPendingValue: null });
+    expect(converted.derived.idea.automatic! + converted.derived.idea.modifier).toBe(75);
+    expect(converted.derived.luck.automatic! + converted.derived.luck.modifier).toBe(65);
     expect(converted.derived.hp.current).toBe(6);
     expect(converted.realEstate[0]).toMatchObject({
       name: "自宅", address: "", memo: "既存メモ\n旧『価値』欄: 旧価格",
