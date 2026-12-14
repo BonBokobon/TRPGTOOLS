@@ -245,9 +245,3 @@ export function rollFormula(f: DiceFormula, random: Random = cryptoRandom): Roll
 }
 export const rollAllAbilities = (random: Random = cryptoRandom): [AbilityKey, RollResult][] =>
   ABILITY_KEYS.map((key) => [key, rollFormula(ABILITY_ROLLS[key], random)]);
-/** after より後ろで基本値が空の最初の能力値（後ろになければ先頭から探す）。全部埋まっていれば null。 */
-export function nextEmptyAbility(data: LibraryCharacterData, after?: AbilityKey): AbilityKey | null {
-  const start = after ? ABILITY_KEYS.indexOf(after) + 1 : 0;
-  const order = [...ABILITY_KEYS.slice(start), ...ABILITY_KEYS.slice(0, start)];
-  return order.find((k) => data.abilities[k].base === null) ?? null;
-}

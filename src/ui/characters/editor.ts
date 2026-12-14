@@ -7,7 +7,7 @@ import { createImagePicker } from "../images/picker";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
 import {
-  ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, nextEmptyAbility, rollAllAbilities, rollFormula, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
+  ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, skillValue,
 } from "./logic";
@@ -272,18 +272,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       for (const [key, result] of rollAllAbilities()) setBase(key, result.total);
       changed();
     }, "ce-primary-soft");
-    // 1つずつ振る: 入れる先を選んで式のボタンを押すと、その能力値の基本値に入る。入れたあとは次の空いている欄へ進む。
-    const target = h("select", {}, ...ABILITY_KEYS.map((k) => h("option", { value: k, textContent: ABILITY_LABELS[k] })));
-    target.setAttribute("aria-label", "振った値を入れる能力値");
-    target.value = nextEmptyAbility(D()) ?? "str";
-    const single = h("div", { className: "ce-roll-single" }, target as unknown as HTMLElement, ...ROLL_FORMULAS.map((f) => {
-      const b = button(f.label, () => {
-        const key = target.value as AbilityKey;
-        setBase(key, rollFormula(f).total);
-        target.value = nextEmptyAbility(D(), key) ?? key;
-        changed();
-      }, "ce-roll");
-      b.setAttribute("aria-label", `${f.label}を振って選んだ能力値に入れる`);
+    // 式のボタン: 振った結果を画面端のフキダシで少しのあいだ見せるだけ（欄には入れない。夏目さんの指定）。
+    const single = h("div", { className: "ce-roll-single" }, ...ROLL_FORMULAS.map((f) => {
+      const b = button(f.label, () => showRoll(rollFormula(f)), "ce-roll");
+      b.setAttribute("aria-label", `${f.label}を振る`);
       return b;
     }));
     const table = h("div", { className: "ce-abilities" },
@@ -642,6 +634,22 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     }
   }
 
+  // ---------- 振った結果のフキダシ ----------
+  const TOAST_MS = 4000;
+  const toasts = h("div", { className: "ce-toasts" });
+  toasts.setAttribute("aria-live", "polite");
+  const toastTimers = new Set<ReturnType<typeof setTimeout>>();
+  function showRoll(result: RollResult) {
+    const bonus = result.formula.bonus ? `+${result.formula.bonus}` : "";
+    const bubble = h("div", { className: "ce-toast", role: "status" },
+      h("span", { className: "ce-toast-formula", textContent: result.formula.label }),
+      h("strong", { className: "ce-toast-total", textContent: String(result.total) }),
+      h("span", { className: "ce-toast-dice", textContent: `${result.dice.join("+")}${bonus}` }));
+    toasts.insertBefore(bubble, toasts.firstChild);
+    const timer = setTimeout(() => { toastTimers.delete(timer); bubble.remove(); }, TOAST_MS);
+    toastTimers.add(timer);
+  }
+
   const backButton = button("← キャラ庫", () => deps.back(), "ce-back");
   fieldset.appendChild(panels);
   root.replaceChildren(
@@ -651,12 +659,16 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : saveButton)),
     status, conflictBox, tabList, fieldset,
     h("div", { className: "ce-foot" }, deleteButton),
-    dialog);
+    toasts, dialog);
   setStatus("読み込んでいます…");
   void reload(false);
 
   return {
     get dirty() { return !!base && !!work && !!buildPatch(base, work); },
-    destroy() { destroyed = true; picker?.destroy(); if (dialog.open) dialog.close(); },
+    destroy() {
+      destroyed = true; picker?.destroy(); if (dialog.open) dialog.close();
+      for (const timer of toastTimers) clearTimeout(timer);
+      toastTimers.clear(); toasts.replaceChildren();
+    },
   };
 }

@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { LibraryCharacterData } from "../src/shared/models";
 import {
-  ABILITY_KEYS, ABILITY_ROLLS, ROLL_FORMULAS, nextEmptyAbility, rollAllAbilities, rollFormula,
+  ABILITY_KEYS, ABILITY_ROLLS, ROLL_FORMULAS, rollAllAbilities, rollFormula,
 } from "../src/ui/characters/logic";
 
 /** 決まった順に目を返す乱数（face は 1 始まり）。 */
 const fixed = (...faces: number[]) => { let i = 0; return () => (faces[i++ % faces.length]! - 1) / 6 + 0.01; };
-const withBases = (bases: Partial<Record<string, number>>) => ({
-  abilities: Object.fromEntries(ABILITY_KEYS.map((k) => [k, { base: bases[k] ?? null, increase: 0, temporaryChanges: [] }])),
-}) as unknown as LibraryCharacterData;
 
 describe("能力値のロール", () => {
   it("個別ボタンの式は 3d6・2d6+6・3d6+3", () => {
@@ -44,14 +40,5 @@ describe("能力値のロール", () => {
     expect(Object.fromEntries(results.map(([k, r]) => [k, r.total]))).toEqual({
       str: 3, con: 3, pow: 3, dex: 3, app: 3, siz: 8, int: 8, edu: 6,
     });
-  });
-  it("入れたあとは次の空いている能力値へ進む", () => {
-    expect(nextEmptyAbility(withBases({}))).toBe("str");
-    expect(nextEmptyAbility(withBases({ str: 10 }), "str")).toBe("con");
-    expect(nextEmptyAbility(withBases({ str: 10, con: 9, pow: 8 }), "str")).toBe("dex");
-    // 後ろに空きがなければ先頭から
-    expect(nextEmptyAbility(withBases({ siz: 1, int: 1, edu: 1 }), "edu")).toBe("str");
-    const full = Object.fromEntries(ABILITY_KEYS.map((k) => [k, 10]));
-    expect(nextEmptyAbility(withBases(full), "dex")).toBeNull();
   });
 });

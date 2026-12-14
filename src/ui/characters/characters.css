@@ -136,5 +136,13 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 /* 能力値のロール */
 .ce-roll-box{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 12px}
 .ce-roll-single{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.ce-roll-single select{min-height:44px}
 .ce-roll{flex:0 0 auto;min-width:72px;font-variant-numeric:tabular-nums}
+/* 振った結果のフキダシ。上端の右に出す（スマホは下に保存ボタンが固定されるので上にする）。 */
+.ce-toasts{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:20;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+.ce-toast{position:relative;display:flex;align-items:baseline;gap:8px;padding:10px 16px;border:1px solid var(--ce-accent);border-radius:16px 16px 4px 16px;background:var(--ce-bg);box-shadow:0 4px 16px rgb(0 0 0 / .18);font-variant-numeric:tabular-nums;animation:ce-toast-in .18s ease-out, ce-toast-out .3s ease-in 3.7s forwards}
+.ce-toast-formula{color:var(--ce-sub);font-weight:700}
+.ce-toast-total{font-size:1.6em;line-height:1;color:var(--ce-accent)}
+.ce-toast-dice{font-size:.85em;color:var(--ce-sub)}
+@keyframes ce-toast-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@keyframes ce-toast-out{to{opacity:0}}
+@media (prefers-reduced-motion:reduce){.ce-toast{animation:none}}
