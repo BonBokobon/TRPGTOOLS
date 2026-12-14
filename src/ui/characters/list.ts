@@ -27,7 +27,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   const search = h("input", { type: "search", id: searchId, placeholder: "名前・職業・タグで探す" });
   search.oninput = render;
   const filters = h("div", { className: "cl-filters", role: "group", ariaLabel: "絞り込み" },
-    ...([["all", "すべて"], ["draft", "下書き"], ["mine", "自分が作った"]] as [Filter, string][]).map(([value, label]) => {
+    ...([["all", "すべて"], ["draft", "下書き"], ["mine", "自探索者"]] as [Filter, string][]).map(([value, label]) => {
       const b = button(label, () => { filter = value; render(); });
       b.dataset.filter = value;
       return b;
