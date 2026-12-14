@@ -3,6 +3,7 @@ import { Miniflare } from "miniflare";
 import type { Env } from "../src/worker/auth";
 import worker from "../src/worker/index";
 import { applyMigrations } from "./helpers/migrations";
+import { normalizeLegacyCharacterData } from "../src/worker/characters";
 
 const BASE="https://api.example.test";
 describe("Library character contract API",()=>{
@@ -171,24 +172,65 @@ describe("Library character contract API",()=>{
   const get=await call(`/api/characters/${id}`);
   expect(get.status).toBe(404);
  });
- it("enforces documented name and age limits while preserving values above 999",async()=>{
-  const tooLongName=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"N".repeat(121)})});
-  expect(tooLongName.status).toBe(422);
-  const tooOld=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:{age:201}})});
-  expect(tooOld.status).toBe(422);
+ it("counts names by grapheme and applies the same trimmed 1-120 rule on POST and PATCH",async()=>{
+  const family="👨‍👩‍👧‍👦";
+  const tooLongPost=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:family.repeat(121)})});
+  expect(tooLongPost.status).toBe(422);
+  const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:`  ${family.repeat(120)}  `})});
+  expect(created.status).toBe(201);
+  expect(created.body.data.name).toBe(family.repeat(120));
+  const id=created.body.data.id;
+  const tooLongPatch=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{name:family.repeat(121)}})});
+  expect(tooLongPatch.status).toBe(422);
+  const trimmedPatch=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{name:"  更新後  "}})});
+  expect(trimmedPatch.status).toBe(200);
+  expect(trimmedPatch.body.data.name).toBe("更新後");
+ });
+
+ it("accepts only null or integer ages from 0 through 3000 on POST and PATCH",async()=>{
+  for(const age of [3001,20.5,-1]){
+   const invalid=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:{age}})});
+   expect(invalid.status).toBe(422);
+   expect(invalid.body.error.code).toBe("VALIDATION_ERROR");
+  }
+  const atZero=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:{age:0}})});
+  expect(atZero.status).toBe(201);
+  expect(atZero.body.data.data.age).toBe(0);
+  const id=atZero.body.data.id;
+  const atMax=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{data:{age:3000}}})});
+  expect(atMax.status).toBe(200);
+  expect(atMax.body.data.data.age).toBe(3000);
+  for(const age of [3001,20.5,-1]){
+   const invalid=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:2,patch:{data:{age}}})});
+   expect(invalid.status).toBe(422);
+   expect(invalid.body.error.code).toBe("VALIDATION_ERROR");
+  }
+  const backToZero=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:2,patch:{data:{age:0}}})});
+  expect(backToZero.status).toBe(200);
+  expect(backToZero.body.data.data.age).toBe(0);
+  const atMaxPost=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"上限",data:{age:3000}})});
+  expect(atMaxPost.status).toBe(201);
+ });
+
+ it("keeps legacy normalization readable when derived calculations overflow",()=>{
+  const legacy=normalizeLegacyCharacterData({abilities:{pow:{base:Number.MAX_SAFE_INTEGER}}},"legacy-overflow");
+  expect(legacy.abilities.pow.base).toBe(Number.MAX_SAFE_INTEGER);
+  expect(legacy.derived.luck.automatic).toBeNull();
+ });
+
+ it("preserves numeric values above 999 across create, read and unrelated PATCH",async()=>{
   const overflow=await call("/api/characters",{
    method:"POST",headers:{"content-type":"application/json"},
    body:JSON.stringify({name:"探索者",data:{abilities:{pow:{base:Number.MAX_SAFE_INTEGER}}}})
   });
   expect(overflow.status).toBe(422);
-
   const temporaryId=crypto.randomUUID();
   const created=await call("/api/characters",{
    method:"POST",headers:{"content-type":"application/json"},
    body:JSON.stringify({
     name:"N".repeat(120),
     data:{
-     age:200,
+     age:3000,
      abilities:{
       str:{base:1000,increase:1000,temporaryChanges:[{id:temporaryId,label:"一時強化",amount:1000}]},
       con:{base:1000},pow:{base:1000},siz:{base:1000},int:{base:1000},edu:{base:1000}
@@ -201,12 +243,11 @@ describe("Library character contract API",()=>{
   expect(created.status).toBe(201);
   expect(created.body.data.name).toBe("N".repeat(120));
   expect(created.body.data.data).toMatchObject({
-   age:200,
+   age:3000,
    abilities:{str:{base:1000,increase:1000,temporaryChanges:[{id:temporaryId,amount:1000}]}},
-   derived:{hp:{current:1200,max:{automatic:1000,manualOverride:1200}},mp:{current:1000,max:{automatic:1000}},idea:{automatic:5000},luck:{automatic:5000},knowledge:{automatic:99}},
+   derived:{hp:{current:1200,max:{automatic:1000,manualOverride:1200}},mp:{current:1000},idea:{automatic:5000},luck:{automatic:5000},knowledge:{automatic:99}},
    occupationPointsFormula:{type:"manual",value:120001}
   });
-
   const updated=await call(`/api/characters/${created.body.data.id}`,{
    method:"PATCH",headers:{"content-type":"application/json"},
    body:JSON.stringify({revision:1,patch:{name:"高数値を保持"}})

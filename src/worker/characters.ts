@@ -21,6 +21,12 @@ const uniqueTimestamp=()=>new Date().toISOString().replace(/\.(\d{3})Z$/u,(_matc
 const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
 const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const nameSegmenter=new Intl.Segmenter("ja",{granularity:"grapheme"});
+function normalizedCharacterName(value:unknown):string|null{
+ if(typeof value!=="string")return null;
+ const name=value.trim();
+ return name&&Array.from(nameSegmenter.segment(name)).length<=120?name:null;
+}
 const abilityKeys:AbilityKey[]=["str","con","pow","dex","app","siz","int","edu"];
 const fieldKeys:CharacterFieldKey[]=["furigana","occupation","age","gender","height","weight","origin","hairColor","eyeColor","skinColor","birthday","personality","abilities","derived","skills","inventory","weapons","assets","income","cash","realEstate","appearance","familyAndFriends","backstory","spells","mythosKnowledge","mythosItems","scars","insanityRecords","memo"];
 const alwaysVisible:CharacterFieldKey[]=["occupation","abilities","derived","skills"];
@@ -156,7 +162,7 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
 
  const stringFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"] as const;
  for(const key of stringFields)(d as any)[key]=text(legacy[key]);
- d.age=legacy.age===null?null:(numeric(legacy.age,0,200)?legacy.age:null);
+ d.age=legacy.age===null?null:(typeof legacy.age==="number"&&Number.isInteger(legacy.age)&&numeric(legacy.age,0,3000)?legacy.age:null);
  d.birthday=legacy.birthday===null?null:nullableText(legacy.birthday);
  d.portraitAssetId=legacy.portraitAssetId===null?null:typeof legacy.portraitAssetId==="string"&&idPattern.test(legacy.portraitAssetId)?legacy.portraitAssetId:null;
 
@@ -217,7 +223,11 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  else d.occupationPointsFormula={type:"edu20"};
  try{recompute(d,d);}catch(error){
   if(error instanceof Error&&error.message==="DB_RANGE")d.derived.damageBonus.automatic="";
-  else throw error;
+  else if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE"){
+   for(const key of ["hp","mp","san"] as const)d.derived[key].max.automatic=null;
+   for(const key of ["idea","luck","knowledge"] as const)d.derived[key].automatic=null;
+   d.derived.damageBonus.automatic="";
+  }else throw error;
  }
  return d;
 }
@@ -305,7 +315,7 @@ function validateData(data:LibraryCharacterData):string|null{
  }
  const textFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"];
  for(const key of textFields)if(typeof (data as any)[key]!=="string")return key;
- if(data.age!==null&&!numeric(data.age,0,200))return "age";
+ if(data.age!==null&&(!Number.isInteger(data.age)||!numeric(data.age,0,3000)))return "age";
  if(data.birthday!==null&&typeof data.birthday!=="string")return "birthday";
  if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";
  for(const key of ["hp","mp","san"] as const){
@@ -458,7 +468,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const allowedPostKeys=["name","data","status","tags","visibility","isDraft"];
   const unknownPostKey=Object.keys(body).find(key=>!allowedPostKeys.includes(key));
   if(unknownPostKey)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknownPostKey}.`);
-  if(typeof body.name!=="string"||!body.name.trim()||body.name.length>120)return fail(422,"VALIDATION_ERROR","name must be a non-empty string of at most 120 characters.");
+  const name=normalizedCharacterName(body.name);
+   if(name===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
   const timestamp=now(),id=crypto.randomUUID(),data=defaults();
   if(body.data!==undefined){
    if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
@@ -479,7 +490,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const dup=validateIds(data);if(dup)return fail(422,dup.code,"Character contains duplicate or invalid item IDs.",[{path:dup.path,code:dup.code,message:"Invalid or duplicate item ID.",...(dup.itemId?{itemId:dup.itemId}:{})}]);
   if(data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(data.portraitAssetId,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
   await env.DB.prepare(`INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)`)
-   .bind(id,auth.player.id,auth.player.id,body.name.trim(),status,JSON.stringify(tags),visibility,JSON.stringify(data),isDraft?1:0,timestamp,timestamp).run();
+   .bind(id,auth.player.id,auth.player.id,name,status,JSON.stringify(tags),visibility,JSON.stringify(data),isDraft?1:0,timestamp,timestamp).run();
   const row=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(id).first<Row>();
   return row?ok(fromRow(row),201):fail(500,"INTERNAL_ERROR","Character could not be loaded after creation.");
  }
@@ -527,8 +538,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(body.patch.visibility!==undefined&&!["everyone","creator"].includes(body.patch.visibility))return fail(422,"VALIDATION_ERROR","visibility is invalid.");
  const before=fromRow(existing);
  if(Number(body.revision)!==existing.revision)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
- const next={...before,...body.patch,data:body.patch.data?deepMerge(before.data,body.patch.data):before.data} as LibraryCharacter;
- if(body.patch.name!==undefined&&(typeof body.patch.name!=="string"||!body.patch.name.trim()||body.patch.name.length>120))return fail(422,"VALIDATION_ERROR","name is invalid.");
+ const patchedName=body.patch.name===undefined?undefined:normalizedCharacterName(body.patch.name);
+ if(body.patch.name!==undefined&&patchedName===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
+ const next={...before,...body.patch,...(patchedName!==undefined?{name:patchedName}:{}),data:body.patch.data?deepMerge(before.data,body.patch.data):before.data} as LibraryCharacter;
  if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
  if(body.patch.tags!==undefined&&(!Array.isArray(body.patch.tags)||!body.patch.tags.every((x:unknown)=>typeof x==="string")))return fail(422,"VALIDATION_ERROR","tags must be strings.");
  if(body.patch.isDraft!==undefined&&typeof body.patch.isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","isDraft must be boolean.");
