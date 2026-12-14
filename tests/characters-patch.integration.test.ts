@@ -114,7 +114,7 @@ describe("Library character contract API",()=>{
   const fetched=await call("/api/characters/"+legacyId);
   expect(fetched.status).toBe(200);
   expect(fetched.body.data.data.derived.hp.max).toEqual({automatic:10,modifier:4,legacyPendingValue:null});
-  expect(fetched.body.data.data.derived.san.max).toEqual({automatic:99,modifier:-29,legacyPendingValue:null});
+  expect(fetched.body.data.data.derived.san.max).toEqual({automatic:99,modifier:0,legacyPendingValue:null});
   expect(fetched.body.data.data.realEstate[0]).toMatchObject({
    id:estateId,address:"",memo:"既存メモ\n旧『価値』欄: 旧価格"
   });
@@ -183,6 +183,31 @@ describe("Library character contract API",()=>{
   expect(created.body.data.data.derived.hp).toMatchObject({
    current:0,max:{automatic:10,modifier:-15,legacyPendingValue:null}
   });
+ });
+ it("keeps SAN maximum fixed and caps adjusted idea, luck, and knowledge at 99",async()=>{
+  const created=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"上限検証",data:{
+    abilities:{con:{base:10},siz:{base:10},pow:{base:20},int:{base:20},edu:{base:20}},
+    skills:[{id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false}],
+    derived:{idea:{modifier:50},luck:{modifier:50},knowledge:{modifier:50},san:{max:{modifier:10}}}
+   }})
+  });
+  expect(created.status).toBe(422);
+  const valid=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"上限検証",data:{
+    abilities:{con:{base:10},siz:{base:10},pow:{base:20},int:{base:20},edu:{base:20}},
+    skills:[{id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false}],
+    derived:{idea:{modifier:50},luck:{modifier:50},knowledge:{modifier:50}}
+   }})
+  });
+  expect(valid.status).toBe(201);
+  expect(valid.body.data.data.derived.idea).toMatchObject({automatic:100,modifier:50});
+  expect(Math.min(99,valid.body.data.data.derived.idea.automatic+valid.body.data.data.derived.idea.modifier)).toBe(99);
+  expect(valid.body.data.data.derived.luck).toMatchObject({automatic:100,modifier:50});
+  expect(valid.body.data.data.derived.knowledge).toMatchObject({automatic:99,modifier:50});
+  expect(valid.body.data.data.derived.san.max).toEqual({automatic:99,modifier:0,legacyPendingValue:null});
  });
  it("rejects multi-line real-estate addresses",async()=>{
   const estate={id:crypto.randomUUID(),name:"家",address:"東京\n渋谷",memo:""};
