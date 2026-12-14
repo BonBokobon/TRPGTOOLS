@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import {
   buildPatch, canDelete, checkDraft, clone, damageBonus, graphemeLength, hasChanges, interestTotal, matchesQuery,
-  nameProblem, occupationTotal, parseInteger, parseTags, previewDerived, statusBadgeClass, stepInteger,
+  nameProblem, occupationTotal, parseInteger, parseTags, previewDerived, resetCurrentValues, statusBadgeClass, stepInteger,
 } from "../src/ui/characters/logic";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -197,5 +197,32 @@ describe("ホイールで数を1つ動かす", () => {
   it("入力途中で読めない値なら何もしない", () => {
     expect(stepInteger("1a", 1)).toBeNull();
     expect(stepInteger("-3", 1)).toBeNull();
+  });
+});
+
+describe("まとめて振ったあとの現在値", () => {
+  const rolled = () => {
+    const data = emptyData();
+    const set = { str: 10, con: 12, pow: 14, dex: 13, app: 9, siz: 15, int: 16, edu: 18 } as const;
+    for (const [key, value] of Object.entries(set)) data.abilities[key as keyof typeof set].base = value;
+    data.derived.hp.current = 3; data.derived.mp.current = 2; data.derived.san.current = 40;
+    return data;
+  };
+  it("HP・MP は使う最大値、SAN は POW×5 に合わせる", () => {
+    const data = rolled();
+    resetCurrentValues(data);
+    expect([data.derived.hp.current, data.derived.mp.current, data.derived.san.current]).toEqual([14, 14, 70]);
+  });
+  it("手で決めた最大値があればそれに合わせ、SAN は使う最大値を超えない", () => {
+    const data = rolled();
+    data.derived.hp.max.manualOverride = 20; data.derived.san.max.manualOverride = 60;
+    resetCurrentValues(data);
+    expect([data.derived.hp.current, data.derived.san.current]).toEqual([20, 60]);
+  });
+  it("必要な能力値が空なら、その現在値は変えない", () => {
+    const data = rolled();
+    data.abilities.con.base = null; data.abilities.pow.base = null;
+    resetCurrentValues(data);
+    expect([data.derived.hp.current, data.derived.mp.current, data.derived.san.current]).toEqual([3, 2, 40]);
   });
 });

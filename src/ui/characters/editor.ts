@@ -9,7 +9,7 @@ import { button, h, uid } from "./dom";
 import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
-  previewDerived, skillValue, statusBadgeClass, stepInteger,
+  previewDerived, resetCurrentValues, skillValue, statusBadgeClass, stepInteger,
 } from "./logic";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
@@ -294,6 +294,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   // ---------- タブ: 能力値・派生 ----------
   function abilitiesTab(): HTMLElement[] {
     const baseInputs = new Map<AbilityKey, HTMLInputElement>();
+    const currentInputs = new Map<"hp" | "mp" | "san", HTMLInputElement>();
     const setBase = (key: AbilityKey, value: number) => {
       D().abilities[key].base = value;
       const input = baseInputs.get(key);
@@ -302,6 +303,13 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     // まとめて振る: 8つの基本値を標準の式で埋める。値が入っていても確認せずに上書きする（夏目さんの指定）。
     const rollAll = button("能力値をまとめて振る", () => {
       for (const [key, result] of rollAllAbilities()) setBase(key, result.total);
+      // HP・MP・SAN の現在値も新しい能力値に合わせる（夏目さんの指定）。
+      resetCurrentValues(D());
+      for (const [key, input] of currentInputs) {
+        const value = D().derived[key].current;
+        input.value = value === null ? "" : String(value);
+        markInvalid(input, null);
+      }
       changed();
       showToast(h("span", { className: "ce-toast-text", textContent: "一括で能力値をロールしました" }));
     }, "ce-primary-soft");
@@ -319,7 +327,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋修整値＋一時変更。派生値には一時変更も含めます。" }),
         h("div", { className: "ce-roll-box" }, rollAll, single),
         table),
-      derivedSection(),
+      derivedSection(currentInputs),
       draftBox(),
     ];
   }
@@ -348,14 +356,18 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       temporary,
       live(() => show(effectiveAbility(a()))));
   }
-  function derivedSection(): HTMLElement {
+  function derivedSection(currentInputs: Map<"hp" | "mp" | "san", HTMLInputElement>): HTMLElement {
     const preview = () => previewDerived(D());
     const effective = (manual: number | string | null, automatic: number | string | null) => manual ?? automatic;
     const resource = (key: "hp" | "mp" | "san", label: string, max: () => number | null) => {
       const r = () => D().derived[key];
       return h("div", { className: "ce-derived-row" },
         h("strong", { textContent: label }),
-        field("現在値", integer(() => r().current, (v) => { r().current = v; }, { nullable: true })),
+        field("現在値", (() => {
+          const input = integer(() => r().current, (v) => { r().current = v; }, { nullable: true });
+          currentInputs.set(key, input);
+          return input;
+        })()),
         h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: "最大値（自動）" }), live(() => show(max()))),
         field("最大値を手で決める", integer(() => r().max.manualOverride, (v) => { r().max.manualOverride = v; }, { nullable: true }), "空欄なら自動の値を使います。"),
         h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: "使う最大値" }), live(() => show(effective(r().max.manualOverride, max())))));
@@ -369,7 +381,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: "使う値" }), live(() => show(effective(n().manualOverride, auto())))));
     };
     return section("派生値",
-      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は手で変えるまで変わりません。" }),
+      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。" }),
       resource("hp", "HP", () => preview().hpMax),
       resource("mp", "MP", () => preview().mpMax),
       resource("san", "SAN", () => preview().sanMax),

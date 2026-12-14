@@ -66,6 +66,22 @@ export function previewDerived(data: LibraryCharacterData): DerivedPreview {
   };
 }
 
+/**
+ * 能力値をまとめて振り直したあと、HP・MP・SAN の現在値を新しい能力値に合わせる（夏目さんの指定）。
+ * 値の決め方は保存時の初期値と同じ（契約 3.2）: HP・MP は使う最大値、SAN は POW×5（使う最大値を超えない）。
+ * 必要な能力値が空なら、その現在値は変えない。
+ */
+export function resetCurrentValues(data: LibraryCharacterData): void {
+  const preview = previewDerived(data);
+  const d = data.derived;
+  const hpMax = d.hp.max.manualOverride ?? preview.hpMax;
+  const mpMax = d.mp.max.manualOverride ?? preview.mpMax;
+  const sanMax = d.san.max.manualOverride ?? preview.sanMax;
+  if (hpMax !== null) d.hp.current = hpMax;
+  if (mpMax !== null) d.mp.current = mpMax;
+  if (preview.luck !== null && sanMax !== null) d.san.current = Math.min(preview.luck, sanMax);
+}
+
 export const skillValue = (s: LibraryCharacterData["skills"][number]) =>
   s.baseValue + s.occupationPoints + s.interestPoints + s.growthPoints + s.otherPoints;
 
