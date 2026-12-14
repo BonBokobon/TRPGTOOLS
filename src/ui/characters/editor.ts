@@ -519,6 +519,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     }));
     refreshers.push(() => {
       titleText.textContent = W().name.trim() || "（名前なし）";
+      titleText.classList.toggle("ce-dead-name", W().status === "dead");
       const draft = !checkDraft(D()).complete;
       badges.replaceChildren(...[
         draft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "下書き" }) : null,

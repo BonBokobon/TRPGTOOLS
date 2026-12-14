@@ -39,6 +39,7 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-badge-draft{color:var(--ce-draft);background:var(--ce-draft-bg);border-color:transparent}
 .ce-badge-tag{font-weight:400}
 /* 死亡は赤地に白（ダークでは明るい赤地に暗い字）。どちらも文字のコントラスト 4.5:1 以上。 */
+.cl-name.ce-dead-name,.ce-title.ce-dead-name{color:var(--ce-bad)}
 .ce-badge-dead{color:var(--ce-bg);background:var(--ce-bad);border-color:var(--ce-bad)}
 .ce-status{min-height:1.6em;margin:4px 0 8px;color:var(--ce-sub)}
 .ce-status[data-kind=error]{color:var(--ce-bad);font-weight:700}

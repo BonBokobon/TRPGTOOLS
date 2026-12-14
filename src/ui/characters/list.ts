@@ -79,7 +79,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     const open = h("button", { type: "button", className: "cl-card", onclick: () => deps.open(character.id) },
       thumbnail(character),
       h("span", { className: "cl-body" },
-        h("strong", { className: "cl-name", textContent: character.name }),
+        h("strong", { className: character.status === "dead" ? "cl-name ce-dead-name" : "cl-name", textContent: character.name }),
         h("span", { className: "cl-sub", textContent: sub || "職業未入力" }),
         h("span", { className: "ce-badges" },
           character.isDraft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "下書き" }) : null,
