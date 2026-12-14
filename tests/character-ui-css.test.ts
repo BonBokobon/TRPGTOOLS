@@ -48,3 +48,26 @@ describe("状態のバッジ", () => {
     for (const theme of [light, dark]) expect(ratio(theme["bad"]!, theme["bg"]!)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe("立ち絵の枠", () => {
+  it("横1:縦2", () => {
+    expect(rule(".ce-portrait-frame")).toContain("aspect-ratio:1/2");
+    expect(rule(".ce-portrait-frame")).toContain("position:relative");
+  });
+  it("選ぶボタンは枠の右下に重なる丸で、指で押せる大きさ", () => {
+    const add = rule(".ce-portrait-add");
+    expect(add).toContain("position:absolute");
+    expect(add).toMatch(/right:\d+px/);
+    expect(add).toMatch(/bottom:\d+px/);
+    expect(add).toContain("border-radius:50%");
+    const size = Number(add.match(/width:(\d+)px/)?.[1]);
+    expect(size).toBeGreaterThanOrEqual(44);
+    expect(add).toContain(`height:${size}px`);
+  });
+  it("スマホでは main の左右余白ぶんはみ出して画面幅いっぱい", () => {
+    const media = css.slice(css.indexOf("@media (max-width"));
+    const pad = css.match(/\nmain\{[^}]*padding:\S+ (max\([^)]*\))/)?.[1];
+    expect(pad).toBe("max(16px,3vw)");
+    expect(media).toContain(`.ce-portrait-frame{margin-inline:calc(-1 * ${pad})`);
+  });
+});

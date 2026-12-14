@@ -88,9 +88,11 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-details>summary{cursor:pointer;font-weight:700;min-height:32px}
 .ce-basic-top{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
 .ce-portrait{display:grid;gap:8px}
-.ce-portrait-frame{aspect-ratio:3/4;border-radius:8px;background:var(--ce-soft);display:grid;place-items:center;overflow:hidden;text-align:center;padding:8px}
+/* 立ち絵の枠は 横1:縦2。選ぶボタンは枠の右下に丸く重ねる */
+.ce-portrait-frame{position:relative;aspect-ratio:1/2;border-radius:8px;background:var(--ce-soft);display:grid;place-items:center;overflow:hidden;text-align:center}
 .ce-portrait-frame img{width:100%;height:100%;object-fit:contain}
-.ce-portrait-frame p{margin:0}
+.ce-portrait-frame p{margin:0;padding:8px 8px 72px}
+.ce-portrait-add{position:absolute;right:12px;bottom:12px;width:52px;height:52px;min-height:52px;padding:0;border-radius:50%;border:2px solid var(--ce-bg);background:var(--ce-accent);color:var(--ce-on);font-size:28px;font-weight:700;line-height:1;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .ce-num{text-align:right;font-variant-numeric:tabular-nums}
 .ce-computed{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;min-height:44px;display:flex;align-items:center}
 .ce-abilities{display:grid;gap:6px}
@@ -126,8 +128,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 /* 狭い画面: 保存ボタンを下に固定、表は縦積み */
 @media (max-width:720px){
   .ce-basic-top{grid-template-columns:minmax(0,1fr)}
-  .ce-portrait{grid-template-columns:120px minmax(0,1fr);align-items:start}
-  .ce-portrait .ce-hint{grid-column:1/-1}
+  /* スマホ: 立ち絵は画面の横幅いっぱい（main の左右余白をはみ出させる） */
+  .ce-portrait-frame{margin-inline:calc(-1 * max(16px,3vw));border-radius:0}
   .ce-ab-head{display:none}
   .ce-ab-row{grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) 52px;grid-template-areas:"n b i t" "x x x x"}
   .ce-ab-row>strong{grid-area:n}.ce-ab-row>.ce-temp{grid-area:x}.ce-ab-row>output{grid-area:t}

@@ -150,10 +150,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const img = h("img", { alt: "立ち絵", hidden: true });
     const none = h("p", { className: "ce-empty", textContent: "立ち絵はまだありません。" });
     const clear = button("立ち絵を外す", () => { D().portraitAssetId = null; changed(); }, "");
+    const actions = h("div", { className: "ce-actions" }, clear);
     let shown: string | null | undefined;
     const refresh = () => {
       const id = D().portraitAssetId;
       clear.hidden = !id;
+      actions.hidden = !id;
       if (id === shown) return;
       shown = id;
       img.hidden = true;
@@ -172,10 +174,13 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     };
     refreshers.push(refresh);
     refresh();
-    const choose = button("立ち絵を選ぶ", openPicker, "ce-primary-soft");
-    return h("div", { className: "ce-portrait" }, h("div", { className: "ce-portrait-frame" }, img, none),
-      h("div", { className: "ce-actions" }, choose, clear),
-      h("small", { className: "ce-hint", textContent: "自分の画像から選びます。選んだあと「保存」を押すと反映されます。" }));
+    // 枠の右下に丸い「＋」。押すと自分の画像から選ぶ（アップロードもここから）。
+    const choose = button("＋", openPicker, "ce-portrait-add");
+    choose.setAttribute("aria-label", "立ち絵を選ぶ");
+    choose.title = "立ち絵を選ぶ";
+    return h("div", { className: "ce-portrait" }, h("div", { className: "ce-portrait-frame" }, img, none, choose),
+      actions,
+      h("small", { className: "ce-hint", textContent: "＋から自分の画像を選びます。「保存」を押すと反映されます。" }));
   }
   function visibilityBlock(): HTMLElement {
     const name = uid("vis");
