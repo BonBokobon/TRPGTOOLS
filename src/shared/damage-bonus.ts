@@ -5,6 +5,9 @@ function tokenize(source: string): Token[] | null {
  const tokens: Token[] = [];
  for(let i=0;i<source.length;){
   const ch=source[i];
+  // BCDice permits a variable in either side of a simple NdM term.
+  const diceMatch=source.slice(i).match(/^(?:(?:[0-9]+)|(?:\{[^{}\r\n]+\}))?[dD](?:[0-9]+|\{[^{}\r\n]+\})/u);
+  if(diceMatch){tokens.push({type:"dice",value:diceMatch[0]});i+=diceMatch[0].length;continue;}
   if(/\s/u.test(ch)){i++;continue;}
   if(ch==="("){tokens.push({type:"left",value:ch});i++;continue;}
   if(ch===")"){tokens.push({type:"right",value:ch});i++;continue;}
@@ -28,7 +31,7 @@ function tokenize(source: string): Token[] | null {
    if(end===i+1)return null;
    tokens.push({type:"dice",value:source.slice(i,end)});i=end;continue;
   }
-  if(/[FCR]/iu.test(ch)){tokens.push({type:"rounding",value:ch.toUpperCase()});i++;continue;}
+  if(/[FCRU]/iu.test(ch)){tokens.push({type:"rounding",value:ch.toUpperCase()});i++;continue;}
   return null;
  }
  return tokens;
