@@ -58,6 +58,29 @@ describe("ココフォリアのコマ形式", () => {
     const c = filled(); c.data.derived.san.current = null; c.data.derived.luck.modifier = 0;
     expect(toCcfoliaPiece(c).data.status[2]).toEqual({ label: "SAN", value: 70, max: 70 });
   });
+  it("HP・MP 最大、アイデア・知識にも派生値の修整値を足す（アイデア・知識は99止まり、0未満にならない）", () => {
+    const c = filled();
+    c.data.derived.hp.current = null;
+    c.data.derived.hp.max.modifier = 3;
+    c.data.derived.mp.max.modifier = -20;
+    c.data.derived.idea.modifier = 30;
+    c.data.derived.knowledge.modifier = -5;
+    const { status, commands } = toCcfoliaPiece(c).data;
+    expect(status.slice(0, 2)).toEqual([{ label: "HP", value: 17, max: 17 }, { label: "MP", value: 0, max: 0 }]);
+    const lines = commands.split("\n");
+    expect(lines).toContain("CCB<=99 【アイデア】");
+    expect(lines).toContain("CCB<=85 【知識】");
+  });
+  it("SAN が空なら POW×5 を SAN 最大（99−クトゥルフ神話）で止める。POW も空なら SAN を出さない", () => {
+    const c = filled();
+    c.data.derived.san.current = null;
+    c.data.skills.push({ ...skill("クトゥルフ神話", 0, { otherPoints: 40 }), id: "33333333-3333-4333-8333-333333333333", key: "cthulhuMythos" });
+    expect(toCcfoliaPiece(c).data.status[2]).toEqual({ label: "SAN", value: 59, max: 59 });
+    c.data.abilities.pow.base = null;
+    const piece = toCcfoliaPiece(c).data;
+    expect(piece.status.map((s) => s.label)).not.toContain("SAN");
+    expect(piece.commands).not.toContain("正気度ロール");
+  });
   it("能力値（一時変更込み）と 幸運・DB がパラメータ。アイデアと知識はパラメータにしない", () => {
     expect(toCcfoliaPiece(filled()).data.params).toEqual([
       { label: "STR", value: "10" }, { label: "CON", value: "12" }, { label: "POW", value: "14" }, { label: "DEX", value: "11" },
