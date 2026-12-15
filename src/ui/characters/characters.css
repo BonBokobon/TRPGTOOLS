@@ -86,6 +86,12 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-radio,.ce-check{display:flex;align-items:center;gap:8px;min-height:40px}
 .ce-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px 12px}
 .ce-details>summary{cursor:pointer;font-weight:700;min-height:32px}
+.ce-fold:not([open]){gap:0}
+.ce-fold>summary{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer;list-style:none;border-radius:4px}
+.ce-fold>summary::-webkit-details-marker{display:none}
+.ce-fold>summary::before{content:"";flex:none;width:7px;height:7px;margin-left:4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.ce-fold[open]>summary::before{transform:rotate(45deg)}
+.ce-fold>summary>h3{font-size:16px;margin:0}
 .ce-basic-top{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
 .ce-portrait{display:grid;gap:8px}
 /* 立ち絵の枠は 横1:縦2。選ぶボタンは枠の右下に丸く重ねる */
@@ -94,6 +100,7 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-portrait-frame p{margin:0;padding:8px 8px 72px}
 .ce-portrait-add{position:absolute;right:12px;bottom:12px;width:52px;height:52px;min-height:52px;padding:0;border-radius:50%;border:2px solid var(--ce-bg);background:var(--ce-accent);color:var(--ce-on);font-size:28px;font-weight:700;line-height:1;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .ce-num{text-align:right;font-variant-numeric:tabular-nums}
+.ce-num.ce-num-left{text-align:left}
 .ce-computed{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;min-height:44px;display:flex;align-items:center}
 .ce-abilities{display:grid;gap:6px}
 .ce-ab-head,.ce-ab-row{display:grid;grid-template-columns:56px 90px 90px minmax(0,1fr) 64px;gap:8px;align-items:start}
@@ -160,3 +167,4 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 @keyframes ce-toast-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @keyframes ce-toast-out{to{opacity:0}}
 @media (prefers-reduced-motion:reduce){.ce-toast{animation:none}}
+@media (prefers-reduced-motion:reduce){.ce-fold>summary::before{transition:none}}

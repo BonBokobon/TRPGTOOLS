@@ -27,7 +27,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   const search = h("input", { type: "search", id: searchId, placeholder: "名前・職業・タグで探す" });
   search.oninput = render;
   const filters = h("div", { className: "cl-filters", role: "group", ariaLabel: "絞り込み" },
-    ...([["all", "すべて"], ["draft", "下書き"], ["mine", "自探索者"]] as [Filter, string][]).map(([value, label]) => {
+    ...([["all", "すべて"], ["draft", "作成中"], ["mine", "自探索者"]] as [Filter, string][]).map(([value, label]) => {
       const b = button(label, () => { filter = value; render(); });
       b.dataset.filter = value;
       return b;
@@ -82,7 +82,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
         h("strong", { className: character.status === "dead" ? "cl-name ce-dead-name" : "cl-name", textContent: character.name }),
         h("span", { className: "cl-sub", textContent: sub || "職業未入力" }),
         h("span", { className: "ce-badges" },
-          character.isDraft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "下書き" }) : null,
+          character.isDraft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "作成中" }) : null,
           character.visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
           character.status !== "alive" ? h("span", { className: statusBadgeClass(character.status), textContent: STATUS_LABELS[character.status] }) : null,
           ...character.tags.slice(0, 3).map((tag) => h("span", { className: "ce-badge ce-badge-tag", textContent: tag }))),
