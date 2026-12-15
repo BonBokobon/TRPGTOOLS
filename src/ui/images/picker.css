@@ -1,5 +1,4 @@
-.ip{--ip-line:#CECDC3;--ip-accent:#1C6C66;--ip-panel:#FFFCF0;--ip-sub:#6F6E69;--ip-bad:#AF3029;--ip-on:#FFFCF0;display:flex;flex-direction:column;gap:14px}
-@media(prefers-color-scheme:dark){.ip{--ip-line:#403E3C;--ip-accent:#3AA99F;--ip-panel:#1C1B1A;--ip-sub:#878580;--ip-bad:#E8705F;--ip-on:#100F0F}}
+.ip{--ip-line:#403E3C;--ip-accent:#3AA99F;--ip-panel:#1C1B1A;--ip-sub:#878580;--ip-bad:#E8705F;--ip-on:#100F0F;display:flex;flex-direction:column;gap:14px}
 .ip h2{font-size:14px;margin:0}
 .ip p{margin:0}
 .ip button{font:inherit;min-height:44px;padding:6px 14px;border:1px solid var(--ip-line);border-radius:4px;background:var(--ip-panel);color:inherit;cursor:pointer}

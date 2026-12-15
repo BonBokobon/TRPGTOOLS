@@ -56,7 +56,7 @@ describe("状態のバッジ", () => {
   it("死亡のキャラは名前も赤字（一覧と編集画面）", () => {
     expect(rule(".cl-name.ce-dead-name,.ce-title.ce-dead-name")).toBe("color:#FF0000");
   });
-  it("赤と文字のコントラストが 4.5:1 以上（ライト・ダーク）", () => {
+  it("赤と文字のコントラストが 4.5:1 以上（ダークモードのみ）", () => {
     const vars = (block: string) => Object.fromEntries(Array.from(block.matchAll(/--ce-([a-z-]+):#([0-9a-f]{6}|[0-9a-f]{3})\b/gi))
       .map((m) => [m[1], "#" + (m[2]!.length === 3 ? m[2]!.replace(/./g, (c) => c + c) : m[2])]));
     const lum = (hex: string) => {
@@ -64,15 +64,22 @@ describe("状態のバッジ", () => {
       return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
     };
     const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x! + 0.05) / (y! + 0.05); };
-    const light = vars(css.slice(0, css.indexOf("@media")));
-    const dark = vars(css.slice(css.indexOf("@media(prefers-color-scheme:dark)"), css.indexOf("}}") + 2));
-    for (const theme of [light, dark]) {
+    const dark = vars(css.slice(0, css.indexOf("}") + 1));
+    for (const theme of [dark]) {
       expect(ratio(theme["bad"]!, theme["bg"]!)).toBeGreaterThanOrEqual(4.5);
       expect(ratio(theme["accent"]!, theme["bg"]!)).toBeGreaterThanOrEqual(4.5);
       expect(ratio(theme["on"]!, theme["accent"]!)).toBeGreaterThanOrEqual(4.5);
       expect(ratio(theme["draft"]!, theme["draft-bg"]!)).toBeGreaterThanOrEqual(4.5);
       expect(ratio(theme["warn"]!, theme["warn-bg"]!)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("ダークモードのみ（夏目さんの指定）", () => {
+  it("明るい配色への切り替えを持たない", () => {
+    expect(css).not.toContain("prefers-color-scheme");
+    expect(rule(":root")).toContain("color-scheme:dark;");
+    expect(rule(":root")).toContain("--ce-bg:#100F0F");
   });
 });
 
