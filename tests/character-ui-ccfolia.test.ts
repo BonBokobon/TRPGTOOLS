@@ -16,7 +16,7 @@ function emptyData(): LibraryCharacterData {
     skills: [], occupationPointsFormula: { type: "edu20" }, inventory: [], weapons: [], assets: "", income: "", cash: "",
     realEstate: [], appearance: "", familyAndFriends: "", backstory: "", spells: [], mythosEncounters: [], mythosItems: [],
     scars: [], insanityRecords: [], freeFields: [], displaySettings: { hiddenFields: [], hiddenFreeFieldIds: [] }, memo: "",
-    portraitAssetId: null,
+    portraitAssetId: null, imageColor: null,
   };
 }
 function character(data = emptyData()): LibraryCharacter {

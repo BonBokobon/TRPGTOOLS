@@ -70,9 +70,7 @@ export interface LibraryCharacterData {
   spells: Spell[]; mythosEncounters: MythosEncounter[]; mythosItems: MythosItem[];
   scars: ScarRecord[]; insanityRecords: InsanityRecord[];
   freeFields: CharacterFreeField[]; displaySettings: CharacterDisplaySettings;
-  memo: string; portraitAssetId: Id | null;
-  /** イメージカラー "#RRGGBB"、未設定は null（試作・契約の変更待ち。今の契約にはない）。 */
-  imageColor?: string | null;
+  memo: string; portraitAssetId: Id | null; imageColor: string | null;
 }
 export interface LibraryCharacter {
   id: Id; ownerPlayerId: Id; creatorPlayerId: Id; name: string; status: CharacterStatus;
