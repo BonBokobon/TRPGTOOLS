@@ -2,6 +2,7 @@ import type {
   AbilityKey, AbilityScores, CharacterFieldKey, CharacterStatus, CoC6Derived, LibraryCharacter,
   LibraryCharacterData, OccupationPointsFormula, Skill, SkillCategory
 } from "../shared/models";
+import { calculateDerivedEffective } from "../shared/derived-values";
 import { authenticate, type Env } from "./auth";
 
 type Row = {
@@ -56,10 +57,7 @@ function effective(v:LibraryCharacterData["abilities"][AbilityKey]):number|null{
  return v.base===null?null:v.base+v.increase+v.temporaryChanges.reduce((n,x)=>n+x.amount,0);
 }
 function effectiveDerivedNumber(value:LibraryCharacterData["derived"]["hp"]["max"],capAt99=false):number|null{
- if(value.automatic===null)return null;
- const adjusted=value.automatic+value.modifier;
- if(!Number.isFinite(adjusted)||Math.abs(adjusted)>Number.MAX_SAFE_INTEGER)throw new Error("CALCULATED_VALUE_RANGE");
- return Math.min(capAt99?99:Number.MAX_SAFE_INTEGER,Math.max(0,adjusted));
+ return calculateDerivedEffective(value.automatic,value.modifier,capAt99);
 }
 function setDerivedNumber(target:LibraryCharacterData["derived"]["hp"]["max"],automatic:number|null,capAt99=false):number|null{
  target.automatic=automatic;
@@ -106,7 +104,7 @@ function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):voi
   data.derived.san.current=Math.min(pow*5,effectiveSanMax);
  setDerivedNumber(data.derived.idea,int===null?null:int*5,true);
  setDerivedNumber(data.derived.luck,pow===null?null:pow*5,true);
- setDerivedNumber(data.derived.knowledge,edu===null?null:edu*5,true);
+ setDerivedNumber(data.derived.knowledge,edu===null?null:Math.min(edu*5,99),true);
  data.derived.damageBonus.automatic=str===null||siz===null?"":damageBonus(str+siz);
 }
 function stableLegacyId(seed:string):string{
