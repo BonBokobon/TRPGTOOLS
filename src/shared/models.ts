@@ -19,11 +19,11 @@ export interface TemporaryAbilityChange { id: Id; label: string; amount: number;
 export interface AbilityValue { base: number | null; increase: number; temporaryChanges: TemporaryAbilityChange[]; }
 export type AbilityScores = Record<AbilityKey, AbilityValue>;
 export interface DerivedNumber { automatic: number | null; modifier: number; legacyPendingValue: number | null; }
-export interface DerivedText { automatic: string; manualOverride: string | null; }
+export interface DamageBonus { automatic: string; modifier: string; legacyOverride: string | null; }
 export interface DerivedResource { current: number | null; max: DerivedNumber; }
 export interface CoC6Derived {
   hp: DerivedResource; mp: DerivedResource; san: DerivedResource;
-  idea: DerivedNumber; luck: DerivedNumber; knowledge: DerivedNumber; damageBonus: DerivedText;
+  idea: DerivedNumber; luck: DerivedNumber; knowledge: DerivedNumber; damageBonus: DamageBonus;
 }
 export type SkillCategory = "combat" | "exploration" | "action" | "social" | "knowledge";
 export interface Skill {

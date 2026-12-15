@@ -83,9 +83,10 @@ interface DerivedNumber {
   modifier: number; // 利用者が入力する加減値。既定0
   legacyPendingValue: number | null; // 旧manualOverrideの一時保存。サーバー管理・移行専用
 }
-interface DerivedText {
-  automatic: string;
-  manualOverride: string | null;
+interface DamageBonus {
+  automatic: string; // サーバー計算専用のCoC6標準DB
+  modifier: string; // 利用者入力。既定は空文字、最大128文字
+  legacyOverride: string | null; // 旧manualOverride。サーバー管理・移行専用
 }
 interface DerivedResource {
   current: number | null;
@@ -98,11 +99,13 @@ interface CoC6Derived {
   idea: DerivedNumber;
   luck: DerivedNumber;
   knowledge: DerivedNumber;
-  damageBonus: DerivedText;
+  damageBonus: DamageBonus;
 }
 ```
 
-`automatic` と `legacyPendingValue` はサーバー専用フィールドであり、PATCH入力で指定・上書きできない。`modifier` は既定0の利用者入力値で、負数を許容する。サーバーは能力値・技能の変更時に `automatic` を再計算し、有効値を `automatic === null ? null : max(0, automatic + modifier)` とする。修整値の変更後も自動計算値は常に最新値へ更新し、有効値は0未満にしない。Idea/Luck/Knowledgeは修整後の有効値を0〜99に制限する。SAN最大値は修整対象外であり、常に `max(0, 99 - Cthulhu Mythos skill.currentValue)` とする。SANのmodifierは常に0、legacyPendingValueは常にnullで、利用者入力では変更できない。旧SAN manualOverrideは移行時に引き継がず、固定計算値へ正規化する。HP/MP/Idea/Luck/Knowledgeの旧manualOverrideが存在するデータは、自動計算値が得られる場合 `modifier = oldManualOverride - automatic` として有効値を維持する。自動計算値が未算出なら旧値を `legacyPendingValue` に保持し、計算可能になった時点で差分へ変換する。変換前に利用者がmodifierを明示更新した場合は利用者入力を優先し、pending値を解除する。`DerivedText.manualOverride` はダメージボーナスの文字列上書きとして残す。
+`automatic`、`legacyPendingValue`、`legacyOverride` はサーバー専用フィールドであり、PATCH入力で指定・上書きできない。`modifier` は既定0の利用者入力値で、負数を許容する。サーバーは能力値・技能の変更時に `automatic` を再計算し、有効値を `automatic === null ? null : max(0, automatic + modifier)` とする。修整値の変更後も自動計算値は常に最新値へ更新し、有効値は0未満にしない。Idea/Luck/Knowledgeは修整後の有効値を0〜99に制限する。SAN最大値は修整対象外であり、常に `max(0, 99 - Cthulhu Mythos skill.currentValue)` とする。SANのmodifierは常に0、legacyPendingValueは常にnullで、利用者入力では変更できない。旧SAN manualOverrideは移行時に引き継がず、固定計算値へ正規化する。HP/MP/Idea/Luck/Knowledgeの旧manualOverrideが存在するデータは、自動計算値が得られる場合 `modifier = oldManualOverride - automatic` として有効値を維持する。自動計算値が未算出なら旧値を `legacyPendingValue` に保持し、計算可能になった時点で差分へ変換する。変換前に利用者がmodifierを明示更新した場合は利用者入力を優先し、pending値を解除する。ダメージボーナスは `DamageBonus` とし、`modifier` は既定で空文字の利用者入力、`legacyOverride` は旧 `manualOverride` を保持するサーバー管理フィールドである。旧データの `manualOverride` は `legacyOverride` へ移行し、補正値が空の間は旧値を置き換えとして使う。利用者が `modifier` を明示更新した時点で `legacyOverride` を解除し、以後は自動計算値と補正値を加算する。自動計算値または補正値が `0`・空ならその項を省き、符号のない補正値には `+` を補う。両方が空・`0` の場合は `0` とする。
+
+`modifier` はBCDiceのダイス式に沿った構文のみを保存時に検証する。長さは128文字以下。整数、ダイス（例 `1D6`、`{人数}D6`、`1D{面数}`、`{人数}D{面数}`、`D{面数}`）、四則演算（`+ - * /`）、括弧、除算項末尾の丸め指定（`F`/`C`/`U`/`R`）、変数参照（`{ラベル}`）を許可する。`C` と `U` は切り上げとして扱う。比較演算子・目標値、繰り返し、choice、シークレット接頭辞などは拒否する。変数の存在確認・展開、循環参照検出は盤面で行い、保存時には変数名の存在を検証しない。共有関数 `calculateDamageBonusExpression(automatic, modifier, legacyOverride)` が出力式を組み立てる。
 
 計算式（入力値は有効能力値）：
 
