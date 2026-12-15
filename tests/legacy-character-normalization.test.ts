@@ -119,4 +119,12 @@ describe("legacy character normalization", () => {
     }, "legacy-pending");
     expect(resolved.derived.hp.max).toEqual({ automatic: 10, modifier: 10, legacyPendingValue: null });
   });
+
+  it("uses the capped Knowledge automatic as the migration baseline", () => {
+    const converted = normalizeLegacyCharacterData({
+      abilities: { edu: { base: 100 } },
+      derived: { knowledge: { automatic: null, manualOverride: 150 } },
+    }, "legacy-knowledge-over-cap");
+    expect(converted.derived.knowledge).toEqual({ automatic: 99, modifier: 51, legacyPendingValue: null });
+  });
 });
