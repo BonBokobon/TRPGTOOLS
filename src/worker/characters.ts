@@ -79,7 +79,7 @@ function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):voi
  const mythos=data.skills.find(s=>s.key==="cthulhuMythos");
  const maxHp=con===null||siz===null?null:Math.ceil((con+siz)/2);
  const maxMp=pow;
- const maxSan=pow===null?null:Math.max(0,99-(mythos?currentValue(mythos):0));
+ const maxSan=Math.max(0,99-(mythos?currentValue(mythos):0));
  const effectiveValues=abilityKeys.map(key=>effective(a[key]));
  const calculatedValues=[
   ...effectiveValues,str===null||siz===null?null:str+siz,
