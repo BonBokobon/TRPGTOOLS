@@ -111,6 +111,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-temp-row{display:grid;grid-template-columns:minmax(0,1fr) 80px auto;gap:4px;width:100%}
 .ce-derived-row{display:grid;grid-template-columns:110px repeat(4,minmax(0,1fr));gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--ce-line)}
 .ce-derived-row>strong{min-height:44px;display:flex;align-items:center}
+.ce-db-legacy{grid-column:1/-1;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ce-db-legacy[hidden]{display:none}
 .ce-draft{border-left:4px solid var(--ce-draft);background:var(--ce-draft-bg);border-radius:6px;padding:10px 14px;display:grid;gap:4px}
 .ce-draft p{margin:0}
 .ce-draft-state{font-weight:700}

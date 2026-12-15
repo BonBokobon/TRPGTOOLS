@@ -3,6 +3,7 @@ import type {
   LibraryCharacterData, OccupationPointsFormula, Skill, SkillCategory
 } from "../shared/models";
 import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../shared/derived-values";
+import { isValidDamageBonusModifier } from "../shared/damage-bonus";
 import { authenticate, type Env } from "./auth";
 
 type Row = {
@@ -36,7 +37,7 @@ const defaults=():LibraryCharacterData=>{
  for(const key of abilityKeys)abilities[key]={base:null,increase:0,temporaryChanges:[]};
  const number=()=>({automatic:null,modifier:0,legacyPendingValue:null});
  const resource=()=>({current:null,max:number()});
- const derived:CoC6Derived={hp:resource(),mp:resource(),san:resource(),idea:number(),luck:number(),knowledge:number(),damageBonus:{automatic:"",manualOverride:null}};
+ const derived:CoC6Derived={hp:resource(),mp:resource(),san:resource(),idea:number(),luck:number(),knowledge:number(),damageBonus:{automatic:"",modifier:"",legacyOverride:null}};
  return {
   furigana:"",occupation:"",age:null,gender:"",height:"",weight:"",origin:"",hairColor:"",eyeColor:"",skinColor:"",birthday:null,personality:"",
   abilities,derived,skills:[],occupationPointsFormula:{type:"edu20"},inventory:[],weapons:[],
@@ -184,9 +185,9 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   else if(isObject(value))d.derived[key]=normalizeDerivedNumber(value);
  }
  const oldDamage=oldDerived.damageBonus;
- d.derived.damageBonus=typeof oldDamage==="string"?{automatic:oldDamage,manualOverride:null}:
-  isObject(oldDamage)?{automatic:text(oldDamage.automatic),manualOverride:nullableText(oldDamage.manualOverride)}:
-  {automatic:"",manualOverride:null};
+ d.derived.damageBonus=typeof oldDamage==="string"?{automatic:oldDamage,modifier:"",legacyOverride:null}:
+  isObject(oldDamage)?{automatic:text(oldDamage.automatic),modifier:typeof oldDamage.modifier==="string"?oldDamage.modifier:"",legacyOverride:nullableText(oldDamage.legacyOverride??oldDamage.manualOverride)}:
+  {automatic:"",modifier:"",legacyOverride:null};
 
  const stringFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","memo"] as const;
  for(const key of stringFields)(d as any)[key]=text(legacy[key]);
@@ -298,6 +299,8 @@ function clearPendingLegacyValueForExplicitModifier(data:LibraryCharacterData,pa
   const item=patchData.derived[key];
   if(isObject(item)&&own(item,"modifier"))data.derived[key].legacyPendingValue=null;
  }
+ const damageBonus=patchData.derived.damageBonus;
+ if(isObject(damageBonus)&&own(damageBonus,"modifier"))data.derived.damageBonus.legacyOverride=null;
 }
 function validateIds(data:LibraryCharacterData):{code:string;path:string;itemId?:string}|null{
  const arrays:[string,any[]][]=[
@@ -336,7 +339,7 @@ function unknownDataField(data:unknown):string|null{
  bad=check(data.derived,["hp","mp","san","idea","luck","knowledge","damageBonus"],"data.derived");if(bad)return bad;
  if(isObject(data.derived))for(const [key,value] of Object.entries(data.derived)){
   const resource=["hp","mp","san"].includes(key);
-  const allowed=resource?["current","max"]:key==="damageBonus"?["automatic","manualOverride"]:["automatic","modifier","legacyPendingValue"];
+  const allowed=resource?["current","max"]:key==="damageBonus"?["automatic","modifier","legacyOverride"]:["automatic","modifier","legacyPendingValue"];
   bad=check(value,allowed,`data.derived.${key}`);if(bad)return bad;
   if(resource&&isObject(value)){bad=check(value.max,["automatic","modifier","legacyPendingValue"],`data.derived.${key}.max`);if(bad)return bad;}
  }
@@ -384,7 +387,8 @@ function validateData(data:LibraryCharacterData):string|null{
   const value=data.derived[key];
   if(!validDerivedNumber(value))return `derived.${key}`;
  }
- if(!isObject(data.derived.damageBonus)||typeof data.derived.damageBonus.automatic!=="string"||!stringOrNull(data.derived.damageBonus.manualOverride))return "derived.damageBonus";
+ if(!isObject(data.derived.damageBonus)||typeof data.derived.damageBonus.automatic!=="string"||typeof data.derived.damageBonus.modifier!=="string"||data.derived.damageBonus.legacyOverride!==null&&!stringOrNull(data.derived.damageBonus.legacyOverride))return "derived.damageBonus";
+  if(!isValidDamageBonusModifier(data.derived.damageBonus.modifier))return "derived.damageBonus.modifier";
  if(!Array.isArray(data.skills))return "skills";
  const categories=["combat","exploration","action","social","knowledge"];
  for(let i=0;i<data.skills.length;i++){
@@ -531,7 +535,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const timestamp=now(),id=crypto.randomUUID(),data=defaults();
   if(body.data!==undefined){
    if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
-   const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||k==="legacyPendingValue")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
+   const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||k==="legacyPendingValue"||k==="legacyOverride"||k==="manualOverride")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
    const forbiddenPath=scan(body.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
    const candidate=deepMerge(data,body.data);
    const unknown=unknownDataField(candidate);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
@@ -590,7 +594,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  for(const key of Object.keys(body.patch)){if(forbidden.has(key))return fail(400,"UNKNOWN_FIELD",`Field ${key} is server-managed.`);if(!allowedTop.has(key))return fail(400,"UNKNOWN_FIELD",`Unknown field: ${key}.`);}
  if(body.patch.data!==undefined&&!isObject(body.patch.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
  if(isObject(body.patch.data)){
-  const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||k==="legacyPendingValue")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
+  const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||k==="legacyPendingValue"||k==="legacyOverride"||k==="manualOverride")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
   const forbiddenPath=scan(body.patch.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
  }
  if(body.patch.visibility!==undefined&&!["everyone","creator"].includes(body.patch.visibility))return fail(422,"VALIDATION_ERROR","visibility is invalid.");

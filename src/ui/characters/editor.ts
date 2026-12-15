@@ -8,7 +8,7 @@ import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
 import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
-  checkDraft, clone, toOneLine, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
+  checkDraft, clone, damageBonusModifierProblem, previewDamageBonus, toOneLine, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, previewEffective, resetCurrentValues, skillValue, statusBadgeClass, stepInteger,
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
@@ -421,11 +421,48 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       number("idea", "アイデア"),
       number("luck", "幸運"),
       number("knowledge", "知識"),
-      h("div", { className: "ce-derived-row" },
-        h("strong", { textContent: "ダメージボーナス" }),
-        shown("自動", () => preview().damageBonus),
-        field("補正値", text(() => D().derived.damageBonus.manualOverride ?? "", (v) => { D().derived.damageBonus.manualOverride = v.trim() ? v : null; }, { placeholder: "例: +1D4" })),
-        shown("使う値", () => D().derived.damageBonus.manualOverride ?? preview().damageBonus)));
+      damageBonusRow(shown));
+  }
+
+  /**
+   * ダメージボーナス（契約 3.2）。補正値は BCDice の式で、自動の値に足す。式の組み立ては共有の関数に任せる。
+   * 前の版で手入力した値（legacyOverride）は、補正値が空のあいだ置き換えとして使う。
+   */
+  function damageBonusRow(shown: (label: string, value: () => number | string | null) => HTMLElement): HTMLElement {
+    const db = () => D().derived.damageBonus;
+    const savedLegacy = () => base?.data.derived.damageBonus.legacyOverride ?? null;
+    const savedModifier = () => base?.data.derived.damageBonus.modifier ?? "";
+    let dropped = false;
+    const input = h("input", { type: "text", value: db().modifier, placeholder: "例: 1D4、+2、({STR}-10)/2", className: "ce-db-modifier" });
+    input.setAttribute("aria-label", "ダメージボーナスの補正値");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("spellcheck", "false");
+    input.oninput = () => {
+      const value = input.value;
+      const problem = damageBonusModifierProblem(value);
+      markInvalid(input, problem);
+      if (problem) return;
+      db().modifier = value;
+      // 補正値を空に戻したときは、保存前なら前の版の値がまた使われる（サーバーも補正値を受け取らない限り外さない）。
+      db().legacyOverride = !value.trim() && !dropped && savedModifier() === "" ? savedLegacy() : null;
+      changed();
+    };
+    const legacyText = h("span");
+    const stop = button("自動の値に戻す", () => { dropped = true; db().legacyOverride = null; changed(); });
+    const legacy = h("p", { className: "ce-hint ce-db-legacy" }, legacyText, " ", stop);
+    const refresh = () => {
+      const value = db().legacyOverride;
+      legacy.hidden = value === null;
+      legacyText.textContent = value === null ? "" : `前の版で手入力した値「${value}」を使っています。補正値を入れると、自動の値＋補正値に変わります。`;
+    };
+    refresh();
+    refreshers.push(refresh);
+    return h("div", { className: "ce-derived-row" },
+      h("strong", { textContent: "ダメージボーナス" }),
+      shown("自動", () => previewDamageBonus(D()).automatic),
+      field("補正値", input),
+      shown("使う値", () => previewDamageBonus(D()).used),
+      legacy);
   }
 
   // ---------- タブ: 技能 ----------

@@ -1,3 +1,4 @@
+import { calculateDamageBonusExpression, isValidDamageBonusModifier } from "../../shared/damage-bonus";
 import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../../shared/derived-values";
 import type {
   AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, LibraryCharacterData, OccupationPointsFormula,
@@ -67,6 +68,25 @@ export function previewDerived(data: LibraryCharacterData): DerivedPreview {
     knowledge: calculateKnowledgeAutomatic(edu),
     damageBonus: str === null || siz === null ? null : damageBonus(str + siz),
   };
+}
+
+/** ダメージボーナスの補正値の上限（契約 3.2）。 */
+export const DAMAGE_BONUS_MODIFIER_MAX = 128;
+/** ダメージボーナスの補正値の誤り。構文だけを共有の isValidDamageBonusModifier で確かめる（変数の有無は盤面で確かめる）。 */
+export function damageBonusModifierProblem(value: string): string | null {
+  if (/[\r\n\u2028\u2029]/u.test(value)) return "改行は入れられません。";
+  if (value.length > DAMAGE_BONUS_MODIFIER_MAX) return `${DAMAGE_BONUS_MODIFIER_MAX}文字までです。`;
+  return isValidDamageBonusModifier(value) ? null : "ダイスの式として読めません。例: 1D4、+2、({STR}-10)/2";
+}
+/**
+ * ダメージボーナスの「自動」と「使う値」の見込み。組み立ては共有の calculateDamageBonusExpression に任せる。
+ * 補正値が空で旧い手入力の値（legacyOverride）があるあいだは、その値をそのまま使う（契約 3.2）。
+ */
+export function previewDamageBonus(data: LibraryCharacterData): { automatic: string | null; used: string | null } {
+  const automatic = previewDerived(data).damageBonus;
+  const { modifier, legacyOverride } = data.derived.damageBonus;
+  if (automatic === null && !modifier.trim() && legacyOverride === null) return { automatic, used: null };
+  return { automatic, used: calculateDamageBonusExpression(automatic ?? "", modifier, legacyOverride) };
 }
 
 /** 修整値を足した有効値。式・上限・null の扱いは共有の calculateDerivedEffective に任せる（画面で式を持たない）。 */
@@ -201,7 +221,7 @@ function diff(before: unknown, after: unknown, wholeKeys: Set<string>): unknown 
   }
   return JSON.stringify(before) === JSON.stringify(after) ? undefined : after;
 }
-/** サーバー専用の automatic と legacyPendingValue を送らないよう、派生値から外す（契約 3.2）。 */
+/** サーバー専用の automatic・legacyPendingValue・legacyOverride を送らないよう、派生値から外す（契約 3.2）。 */
 function withoutAutomatic(data: LibraryCharacterData): Record<string, unknown> {
   const copy = clone(data) as unknown as Record<string, unknown>;
   const derived = copy.derived as Record<string, Record<string, unknown>>;
@@ -209,6 +229,7 @@ function withoutAutomatic(data: LibraryCharacterData): Record<string, unknown> {
     const item = derived[key];
     delete item.automatic;
     delete item.legacyPendingValue;
+    delete item.legacyOverride;
     if (isPlainObject(item.max)) { delete item.max.automatic; delete item.max.legacyPendingValue; }
   }
   // SAN 最大は修整できない。画面からは何も送らない。
@@ -231,6 +252,13 @@ export function buildPatch(base: LibraryCharacter, work: LibraryCharacter): Char
   if (work.visibility !== base.visibility) patch.visibility = work.visibility;
   const data = diff(withoutAutomatic(base.data), withoutAutomatic(work.data), new Set(["occupationPointsFormula"]));
   if (data !== undefined) patch.data = data as Record<string, unknown>;
+  // 旧い手入力の値をやめたときは、補正値が空のままでも送る。サーバーは補正値を受け取った時点で旧い値を外す（契約 3.2）。
+  if (base.data.derived.damageBonus.legacyOverride !== null && work.data.derived.damageBonus.legacyOverride === null) {
+    const out = (patch.data ??= {});
+    const derived = (out.derived ??= {}) as Record<string, unknown>;
+    const db = (derived.damageBonus ??= {}) as Record<string, unknown>;
+    db.modifier = work.data.derived.damageBonus.modifier;
+  }
   if (!Object.keys(patch).length) return null;
   const isDraft = !checkDraft(work.data).complete;
   if (isDraft !== base.isDraft) patch.isDraft = isDraft;
