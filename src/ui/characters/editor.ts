@@ -12,6 +12,7 @@ import {
   previewDerived, previewEffective, resetCurrentValues, skillValue, statusBadgeClass, stepInteger,
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
+import { accentFor, normalizeImageColor } from "./image-color";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
 const WHEEL_NOTCH = 40;
@@ -45,7 +46,17 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   const status = h("p", { className: "ce-status", role: "status" });
   const setStatus = (text: string, kind: "" | "error" | "ok" | "dirty" = "") => { status.textContent = text; status.dataset.kind = kind; };
 
-  const changed = () => { for (const refresh of refreshers) refresh(); };
+  const changed = () => { for (const refresh of refreshers) refresh(); applyAccent(); };
+  /**
+   * イメージカラーを設定したキャラの編集画面では、アクセントカラーをその色にする（夏目さんの指定 2026-12-15・閑さん承認、SPEC 3.6）。
+   * 入力中の色をすぐ反映し、画面を離れたら元の色に戻す。暗すぎる色は読めるように明るくして使う（image-color.ts）。
+   */
+  function applyAccent() {
+    const color = work?.data.imageColor ? normalizeImageColor(work.data.imageColor) : null;
+    const style = document.documentElement.style;
+    if (color) style.setProperty("--ce-accent", accentFor(color).color);
+    else style.removeProperty("--ce-accent");
+  }
   const W = () => work!;
   const D = () => work!.data;
 
@@ -229,8 +240,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     choose.setAttribute("aria-label", "立ち絵を選ぶ");
     choose.title = "立ち絵を選ぶ";
     return h("div", { className: "ce-portrait" }, h("div", { className: "ce-portrait-frame" }, img, none, choose),
-      actions,
-      h("small", { className: "ce-hint", textContent: "「保存」を押すと反映されます。" }));
+      actions);
+    // 立ち絵の下の「保存を押すと反映」の説明は出さない（夏目さんの指定 2026-12-15）。
   }
   function visibilityBlock(): HTMLElement {
     const name = uid("vis");
@@ -245,8 +256,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       warning.hidden = !(W().visibility === "creator" && base?.visibility !== "creator" && W().creatorPlayerId !== identity.player.id);
     });
     return h("fieldset", { className: "ce-section" }, h("legend", { textContent: "公開範囲" }),
-      option("everyone", "全体公開・編集可能"), option("creator", "作成者のみ公開・編集可"), warning,
-      h("small", { className: "ce-hint", textContent: "盤面での見せ方（名前と立ち絵／？？？）は、キャラを盤面に出すときに選びます。" }));
+      option("everyone", "全体公開・編集可能"), option("creator", "作成者のみ公開・編集可"), warning);
+    // 盤面での見せ方の説明は出さない（夏目さんの指定 2026-12-15）。
   }
   function displayBlock(): HTMLElement {
     const hidden = () => D().displaySettings.hiddenFields;
@@ -289,7 +300,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const nameInput = text(() => W().name, (v) => { W().name = v; });
     const checkName = () => markInvalid(nameInput, nameProblem(W().name));
     nameInput.addEventListener("input", checkName);
-    const tags = text(() => W().tags.join("、"), (v) => { W().tags = parseTags(v); }, { placeholder: "例: 継続、大学生" });
+    const tags = text(() => W().tags.join("、"), (v) => { W().tags = parseTags(v); }, { placeholder: "例: 継続、大学生, NPC" });
     return [
       h("div", { className: "ce-basic-top" },
         portraitBlock(),
@@ -307,10 +318,46 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           field("髪の色", text(() => D().hairColor, (v) => { D().hairColor = v; })),
           field("瞳の色", text(() => D().eyeColor, (v) => { D().eyeColor = v; })),
           field("肌の色", text(() => D().skinColor, (v) => { D().skinColor = v; })),
-          field("タグ", tags, "読点（、）かカンマで区切ります。"))),
+          imageColorField(),
+          // タグの区切り方は欄の中の例で示す（説明文は出さない。夏目さんの指定 2026-12-15）。
+          field("タグ", tags))),
       visibilityBlock(),
       displayBlock(),
     ];
+  }
+
+  /** イメージカラー: 色を選ぶか #RRGGBB で入力する。「なし」でサイトの色に戻す。 */
+  function imageColorField(): HTMLElement {
+    const DEFAULT_SWATCH = "#3AA99F";
+    const current = () => (D().imageColor ? normalizeImageColor(D().imageColor!) : null);
+    const hex = h("input", { type: "text", value: current() ?? "", placeholder: "例: #3AA99F（未設定）", className: "ce-color-hex" });
+    hex.setAttribute("autocomplete", "off");
+    hex.setAttribute("spellcheck", "false");
+    const swatch = h("input", { type: "color", value: current() ?? DEFAULT_SWATCH, className: "ce-color-swatch" });
+    swatch.setAttribute("aria-label", "イメージカラーを選ぶ");
+    const clear = button("なし", () => { D().imageColor = null; hex.value = ""; swatch.value = DEFAULT_SWATCH; markInvalid(hex, null); changed(); }, "ce-small");
+    const refresh = () => {
+      const color = current();
+      clear.hidden = !color;
+      swatch.classList.toggle("ce-color-unset", !color);
+    };
+    swatch.oninput = () => { const color = normalizeImageColor(swatch.value); if (!color) return; D().imageColor = color; hex.value = color; markInvalid(hex, null); changed(); };
+    hex.oninput = () => {
+      if (!hex.value.trim()) { D().imageColor = null; swatch.value = DEFAULT_SWATCH; markInvalid(hex, null); changed(); return; }
+      const color = normalizeImageColor(hex.value);
+      markInvalid(hex, color ? null : "#RRGGBB の形（例: #3AA99F）で入れてください。");
+      if (!color) return;
+      D().imageColor = color; swatch.value = color; changed();
+    };
+    hex.onchange = () => { const color = current(); if (color && hex.value !== color) hex.value = color; };
+    refresh();
+    refreshers.push(refresh);
+    hex.id = uid("f");
+    const error = h("small", { className: "ce-field-error", id: hex.id + "-error" });
+    hex.setAttribute("aria-describedby", error.id);
+    return h("div", { className: "ce-field" }, h("label", { for: hex.id, textContent: "イメージカラー" }),
+      // 欄の下の説明（アクセントになること・暗い色を明るくして使うこと）は出さない（夏目さんの指定 2026-12-15）。
+      h("div", { className: "ce-color-row" }, swatch, hex, clear), error);
   }
 
   // ---------- タブ: 能力値・派生 ----------
@@ -601,6 +648,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       api, urls, lock,
       canSelect: () => !saving && !readOnly,
       onSelect: (asset) => { D().portraitAssetId = asset.id; changed(); dialog.close(); },
+      // 立ち絵の枠（縦横 1:2）に合わせて、追加する前に切り抜く（夏目さんの指定）
+      cropAspect: 1 / 2,
     });
     dialog.showModal();
   }
@@ -814,7 +863,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   root.replaceChildren(
     h("div", { className: "ce-head" },
       backButton,
-      h("div", { className: "ce-head-title" }, titleText, badges),
+      h("div", { className: "ce-head-title" }, h("p", { className: "ce-kicker", textContent: "CHARACTER" }), titleText, badges),
       headActions),
     status, conflictBox, tabList, fieldset,
     foot,
@@ -826,6 +875,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     get dirty() { return !!base && !!work && !!buildPatch(base, work); },
     destroy() {
       destroyed = true; picker?.destroy(); if (dialog.open) dialog.close();
+      document.documentElement.style.removeProperty("--ce-accent");
       for (const timer of toastTimers) clearTimeout(timer);
       toastTimers.clear(); toasts.replaceChildren();
     },
