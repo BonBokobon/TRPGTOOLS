@@ -2,7 +2,7 @@ import type { LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
-import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, matchesQuery, nameProblem } from "./logic";
+import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, hasNpcTag, matchesQuery, nameProblem } from "./logic";
 
 export interface ListDeps {
   api: Api; identity: SessionIdentity; urls: UrlCache;
@@ -11,7 +11,7 @@ export interface ListDeps {
   notice?: string;
 }
 
-type Filter = "all" | "draft" | "mine";
+type Filter = "all" | "draft" | "mine" | "npc";
 
 export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void } {
   const { api, identity, urls } = deps;
@@ -27,7 +27,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   const search = h("input", { type: "search", id: searchId, placeholder: "名前・職業・タグで探す" });
   search.oninput = render;
   const filters = h("div", { className: "cl-filters", role: "group", ariaLabel: "絞り込み" },
-    ...([["all", "すべて"], ["draft", "作成中"], ["mine", "自探索者"]] as [Filter, string][]).map(([value, label]) => {
+    ...([["all", "すべて"], ["draft", "作成中"], ["mine", "自探索者"], ["npc", "NPC"]] as [Filter, string][]).map(([value, label]) => {
       const b = button(label, () => { filter = value; render(); });
       b.dataset.filter = value;
       return b;
@@ -92,7 +92,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   function render() {
     for (const b of Array.from(filters.querySelectorAll<HTMLButtonElement>("button"))) b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
     const shown = characters.filter((c) => matchesQuery(c, search.value) &&
-      (filter === "all" || (filter === "draft" ? c.isDraft : c.creatorPlayerId === identity.player.id)));
+      (filter === "all" || (filter === "draft" ? c.isDraft : filter === "npc" ? hasNpcTag(c) : c.creatorPlayerId === identity.player.id)));
     grid.replaceChildren(...(shown.length ? shown.map(card) : [h("li", { className: "ce-empty",
       textContent: characters.length ? "条件に合うキャラはいません。" : "まだキャラがいません。「新しく作る」から名前だけで作れます。" })]));
   }

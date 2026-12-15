@@ -304,6 +304,13 @@ export function matchesQuery(character: LibraryCharacter, query: string): boolea
     .some((text) => text.toLowerCase().includes(q));
 }
 
+/**
+ * 「NPC」タグのあるキャラか（夏目さんの指定 2026-12-15: NPCタグのキャラだけを出すタブ）。
+ * 全角・小文字の書き方（ＮＰＣ、npc）も同じタグとみなす。
+ */
+export const hasNpcTag = (character: LibraryCharacter) =>
+  character.tags.some((tag) => tag.normalize("NFKC").trim().toUpperCase() === "NPC");
+
 /** 削除はオーナーか作成者だけ（契約 5.4）。 */
 export const canDelete = (character: LibraryCharacter, playerId: string) =>
   character.ownerPlayerId === playerId || character.creatorPlayerId === playerId;
