@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import {
-  buildPatch, canDelete, checkDraft, clone, damageBonus, damageBonusModifierProblem, graphemeLength, hasChanges, interestTotal, matchesQuery,
+  buildPatch, canDelete, checkDraft, clone, damageBonus, damageBonusModifierProblem, graphemeLength, hasChanges, hasNpcTag, interestTotal, matchesQuery,
   nameProblem, occupationTotal, parseInteger, parseTags, previewDamageBonus, previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
   toOneLine,
 } from "../src/ui/characters/logic";
@@ -213,6 +213,14 @@ describe("一覧", () => {
     expect(matchesQuery(c, "探偵")).toBe(true);
     expect(matchesQuery(c, "継続")).toBe(true);
     expect(matchesQuery(c, "医者")).toBe(false);
+  });
+  it("NPCのタブは「NPC」タグのキャラだけ（全角・小文字も同じ）", () => {
+    const c = character();
+    c.tags = [];
+    expect(hasNpcTag(c)).toBe(false);
+    for (const tag of ["NPC", "npc", "ＮＰＣ", " NPC "]) { c.tags = ["継続", tag]; expect(hasNpcTag(c), tag).toBe(true); }
+    c.tags = ["NPC候補"];
+    expect(hasNpcTag(c)).toBe(false);
   });
   it("削除できるのはオーナーか作成者", () => {
     const c = character();
