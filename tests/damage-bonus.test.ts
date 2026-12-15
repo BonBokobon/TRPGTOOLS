@@ -6,7 +6,7 @@ describe("damage bonus modifier",()=>{
  });
  it("allows empty modifiers and rejects unsupported commands and malformed expressions",()=>{
   for(const value of ["","   ","0"])expect(isValidDamageBonusModifier(value)).toBe(true);
-  for(const value of ["2D6>=7","choice[A,B]","S2D6","x5 2D6","1D6+","(1D6","1/2U","{ }","1D6/2F/2R"])expect(isValidDamageBonusModifier(value),value).toBe(false);
+  for(const value of ["2D6>=7","choice[A,B]","S2D6","x5 2D6","1D6+","(1D6","1/2U","{ }","1D6/2FF"])expect(isValidDamageBonusModifier(value),value).toBe(false);
   expect(isValidDamageBonusModifier("1".repeat(129))).toBe(false);
  });
  it("composes signed terms and preserves the legacy override until modifier input exists",()=>{
