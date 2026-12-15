@@ -3,7 +3,7 @@
 //   { kind: "character", data: { name, initiative, status[{label,value,max}], params[{label,value}], commands, ... } }
 // data の項目はすべて省略できる。立ち絵（iconUrl）は外部の画像を入れられないので含めない。
 import type { AbilityKey, LibraryCharacter } from "../../shared/models";
-import { ABILITY_KEYS, ABILITY_LABELS, effectiveAbility, previewDerived, skillValue } from "./logic";
+import { ABILITY_KEYS, ABILITY_LABELS, derivedEffective, effectiveAbility, previewDerived, previewEffective, skillValue } from "./logic";
 
 export interface CcfoliaStatus { label: string; value: number; max: number }
 export interface CcfoliaParam { label: string; value: string }
@@ -37,16 +37,19 @@ export const skillLabel = (name: string, specialty: string | null) =>
 export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
   const data = character.data;
   const preview = previewDerived(data);
+  const effective = previewEffective(data);
   const derived = data.derived;
   const ability = (key: AbilityKey) => effectiveAbility(data.abilities[key]);
-  const pick = (manual: number | null, auto: number | null, server: number | null) => manual ?? auto ?? server;
+  // 画面と同じ「使う値」（自動＋派生値の修整値）。能力値が空で計算できないときはサーバーの自動値に修整値を足す。
+  const use = (value: number | null, server: { automatic: number | null; modifier: number }, capAt99: boolean) =>
+    value ?? derivedEffective(server.automatic, server.modifier, capAt99);
 
-  const hpMax = pick(derived.hp.max.manualOverride, preview.hpMax, derived.hp.max.automatic);
-  const mpMax = pick(derived.mp.max.manualOverride, preview.mpMax, derived.mp.max.automatic);
-  const sanMax = pick(derived.san.max.manualOverride, preview.sanMax, derived.san.max.automatic);
-  const idea = pick(derived.idea.manualOverride, preview.idea, derived.idea.automatic);
-  const luck = pick(derived.luck.manualOverride, preview.luck, derived.luck.automatic);
-  const knowledge = pick(derived.knowledge.manualOverride, preview.knowledge, derived.knowledge.automatic);
+  const hpMax = use(effective.hpMax, derived.hp.max, false);
+  const mpMax = use(effective.mpMax, derived.mp.max, false);
+  const sanMax = effective.sanMax;
+  const idea = use(effective.idea, derived.idea, true);
+  const luck = use(effective.luck, derived.luck, true);
+  const knowledge = use(effective.knowledge, derived.knowledge, true);
   const db = derived.damageBonus.manualOverride ?? preview.damageBonus ?? (derived.damageBonus.automatic || null);
 
   // 現在値が空なら、保存時の既定と同じ考え方で埋める（HP・MPは最大値、SANはPOW×5）。
@@ -59,8 +62,9 @@ export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
   resource("HP", derived.hp.current, hpMax, hpMax);
   resource("MP", derived.mp.current, mpMax, mpMax);
   // SAN の上限は、書き出す SAN の値と同じにする（ココフォリア書き出しのときだけ。アプリ内の最大値は変えない）。
-  const sanValue = derived.san.current ?? luck;
-  resource("SAN", sanValue, null, sanValue ?? sanMax);
+  // 現在値が空なら保存時の初期値と同じ POW×5（SAN 最大を超えない）。POW も空なら SAN は出さない。
+  const sanValue = derived.san.current ?? (preview.luck === null || sanMax === null ? null : Math.min(preview.luck, sanMax));
+  if (sanValue !== null) resource("SAN", sanValue, null, sanValue);
 
   // アイデアと知識はパラメータにせず、技能と同じく値をそのまま書く（ユーザーの指定）。幸運はパラメータで参照する。
   const params: CcfoliaParam[] = [];

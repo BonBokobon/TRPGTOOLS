@@ -5,7 +5,7 @@ import { ccfoliaText, signedDamageBonus, skillLabel, toCcfoliaPiece } from "../s
 const ID = "11111111-1111-4111-8111-111111111111";
 function emptyData(): LibraryCharacterData {
   const ability = () => ({ base: null, increase: 0, temporaryChanges: [] });
-  const number = () => ({ automatic: null, manualOverride: null });
+  const number = () => ({ automatic: null, modifier: 0, legacyPendingValue: null });
   const resource = () => ({ current: null, max: number() });
   return {
     furigana: "", occupation: "", age: null, gender: "", height: "", weight: "", origin: "", hairColor: "", eyeColor: "",
@@ -36,7 +36,7 @@ function filled(): LibraryCharacter {
   data.abilities.dex.temporaryChanges = [{ id: ID, label: "怪我", amount: -2 }];
   data.derived.hp.current = 9;
   data.derived.san.current = 60;
-  data.derived.luck.manualOverride = 75;
+  data.derived.luck.modifier = 5;
   data.skills = [skill("目星", 25, { occupationPoints: 50 }), skill("運転", 20, { specialty: "自動車", interestPoints: 10 })];
   return { ...character(data), name: "神宮寺 透" };
 }
@@ -55,7 +55,7 @@ describe("ココフォリアのコマ形式", () => {
       { label: "MP", value: 14, max: 14 },
       { label: "SAN", value: 60, max: 60 },
     ]);
-    const c = filled(); c.data.derived.san.current = null; c.data.derived.luck.manualOverride = null;
+    const c = filled(); c.data.derived.san.current = null; c.data.derived.luck.modifier = 0;
     expect(toCcfoliaPiece(c).data.status[2]).toEqual({ label: "SAN", value: 70, max: 70 });
   });
   it("能力値（一時変更込み）と 幸運・DB がパラメータ。アイデアと知識はパラメータにしない", () => {
