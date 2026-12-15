@@ -27,9 +27,10 @@ describe("編集画面のタブ", () => {
 });
 
 describe("状態のバッジ", () => {
-  it("死亡は赤地", () => {
+  it("死亡は赤地（#FF0000、夏目さんの指定）", () => {
     const dead = rule(".ce-badge-dead");
-    expect(dead).toContain("background:var(--ce-bad)");
+    expect(dead).toContain("background:#FF0000");
+    expect(dead).toContain("border-color:#FF0000");
     expect(dead).toContain("color:var(--ce-bg)");
   });
   it("死亡のキャラは名前も赤字（一覧と編集画面）", () => {
