@@ -43,6 +43,8 @@ export interface Weapon {
   malfunctionNumber: string; memo: string;
 }
 export interface RealEstate { id: Id; name: string; address: string; memo: string; }
+export interface Spell { id: Id; name: string; rulebookPage: string; cost: string; range: string; rounds: string; effect: string; }
+export interface MythosEncounter { id: Id; scenario: string; creature: string; }
 export interface MythosItem { id: Id; name: string; type: "spellbook" | "artifact"; memo: string; }
 export interface ScarRecord { id: Id; description: string; createdAt: string | null; memo: string; }
 export interface InsanityRecord {
@@ -54,7 +56,7 @@ export type CharacterFieldKey =
   | "hairColor" | "eyeColor" | "skinColor" | "birthday" | "personality" | "abilities"
   | "derived" | "skills" | "inventory" | "weapons" | "assets" | "income" | "cash"
   | "realEstate" | "appearance" | "familyAndFriends" | "backstory" | "spells"
-  | "mythosKnowledge" | "mythosItems" | "scars" | "insanityRecords" | "memo";
+  | "mythosEncounters" | "mythosItems" | "scars" | "insanityRecords" | "memo";
 export interface CharacterDisplaySettings { hiddenFields: CharacterFieldKey[]; hiddenFreeFieldIds: Id[]; }
 export interface LibraryCharacterData {
   furigana: string; occupation: string; age: number | null; gender: string;
@@ -65,7 +67,7 @@ export interface LibraryCharacterData {
   inventory: InventoryItem[]; weapons: Weapon[];
   assets: string; income: string; cash: string; realEstate: RealEstate[];
   appearance: string; familyAndFriends: string; backstory: string;
-  spells: string; mythosKnowledge: string; mythosItems: MythosItem[];
+  spells: Spell[]; mythosEncounters: MythosEncounter[]; mythosItems: MythosItem[];
   scars: ScarRecord[]; insanityRecords: InsanityRecord[];
   freeFields: CharacterFreeField[]; displaySettings: CharacterDisplaySettings;
   memo: string; portraitAssetId: Id | null;
