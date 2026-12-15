@@ -1,0 +1,194 @@
+:root{color-scheme:dark;
+  /* 色は Flexoki（夏目さんの指定）。ダークモードのみ（夏目さんの指定 2026-12-15）: black・base・300〜400 番台（文字が読みやすい濃さを優先）。 */
+  --ce-bg:#100F0F;--ce-ink:#CECDC3;--ce-sub:#878580;--ce-line:#403E3C;--ce-soft:#1C1B1A;--ce-accent:#3AA99F;--ce-on:#100F0F;
+  --ce-bad:#E8705F;--ce-warn-bg:#282726;--ce-warn:#EC8B49;--ce-draft:#D0A215;--ce-draft-bg:#282726}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ce-bg);color:var(--ce-ink);font:15px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:6px 14px;border:1px solid var(--ce-line);border-radius:6px;background:var(--ce-bg);cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--ce-accent);outline-offset:1px}
+input,select,textarea{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--ce-line);border-radius:6px;background:var(--ce-bg)}
+textarea{resize:vertical}
+input[type=checkbox],input[type=radio]{width:20px;min-height:20px;margin:0;accent-color:var(--ce-accent)}
+[aria-invalid]{border-color:var(--ce-bad);box-shadow:0 0 0 1px var(--ce-bad)}
+.ce-primary{background:var(--ce-accent);border-color:var(--ce-accent);color:var(--ce-on);font-weight:700}
+.ce-primary-soft{border-color:var(--ce-accent);color:var(--ce-accent);font-weight:700}
+.ce-danger{color:var(--ce-bad);border-color:var(--ce-bad)}
+.ce-small{min-height:36px;padding:2px 10px;font-size:13px}
+.ce-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.ce-login{max-width:520px;margin:0 auto;padding:24px 16px;display:grid;gap:10px}
+.ce-login label{display:grid;gap:4px}
+.ce-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px max(16px,3vw);border-bottom:1px solid var(--ce-line)}
+.ce-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;padding:10px 0}
+.ce-nav a[aria-current]{text-decoration:underline;text-underline-offset:6px}
+.ce-who{margin-left:auto;color:var(--ce-sub);overflow-wrap:anywhere}
+main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
+
+/* 戻る・保存のボタンは、名前（和文）のベースラインに揃える（夏目さんの指定）。last baseline が使えないブラウザでは下揃え。 */
+.ce-head{display:flex;flex-wrap:wrap;align-items:flex-end;align-items:last baseline;gap:10px 16px;margin-bottom:8px}
+.ce-head-title{flex:1 1 220px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ce-title{font-size:24px;line-height:1.25;margin:0;overflow-wrap:anywhere}
+.ce-head-actions{display:flex;gap:8px}
+.ce-back{border:0;padding-left:0;color:var(--ce-accent);font-weight:700}
+.ce-badges{display:flex;flex-wrap:wrap;gap:4px}
+.ce-badge{display:inline-block;font-size:12px;font-weight:700;border:1px solid var(--ce-line);border-radius:99px;padding:1px 10px;background:var(--ce-soft)}
+.ce-badge-draft{color:var(--ce-draft);background:var(--ce-draft-bg);border-color:transparent}
+.ce-badge-tag{font-weight:400}
+/* 死亡は赤地に白（ダークでは明るい赤地に暗い字）。どちらも文字のコントラスト 4.5:1 以上。 */
+.cl-name.ce-dead-name,.ce-title.ce-dead-name{color:#FF0000}
+.ce-badge-dead{color:#100F0F;background:#FF0000;border-color:#FF0000}
+.ce-status{min-height:1.6em;margin:4px 0 8px;color:var(--ce-sub)}
+.ce-status[data-kind=error]{color:var(--ce-bad);font-weight:700}
+.ce-status[data-kind=dirty]{color:var(--ce-accent);font-weight:700}
+.ce-status[data-kind=ok]{color:var(--ce-accent);font-weight:700}
+.ce-conflict{border:2px solid var(--ce-bad);border-radius:8px;padding:12px 14px;margin:0 0 12px;display:grid;gap:6px;justify-items:start}
+.ce-conflict p{margin:0}
+
+/* 一覧 */
+.cl-create{display:grid;gap:6px;max-width:520px;margin:8px 0 12px;padding:14px;border:1px solid var(--ce-line);border-radius:8px}
+.cl-tools{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.cl-tools input{flex:1 1 220px;width:auto}
+.cl-filters{display:flex;gap:6px;flex-wrap:wrap}
+.cl-filters button[aria-pressed=true]{background:var(--ce-accent);border-color:var(--ce-accent);color:var(--ce-on)}
+.cl-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.cl-card{width:100%;display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;text-align:left;padding:10px;border-radius:8px;align-items:start}
+.cl-card:hover{border-color:var(--ce-accent)}
+.cl-thumb{width:72px;height:96px;border-radius:6px;background:var(--ce-soft);display:grid;place-items:center;font-size:11px;color:var(--ce-sub);text-align:center;overflow:hidden}
+.cl-thumb img{width:100%;height:100%;object-fit:cover;object-position:top}
+.cl-body{display:grid;gap:3px}
+.cl-name{font-size:17px;overflow-wrap:anywhere}
+.cl-sub,.cl-updated{color:var(--ce-sub);font-size:13px}
+.ce-empty{color:var(--ce-sub);list-style:none}
+
+/* 編集 */
+.ce-tabs{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;border-bottom:2px solid var(--ce-line);margin:4px 0 16px;scrollbar-width:thin}
+/* タブは縮めない。文字の幅＋左右12pxを必ず取り、入りきらなければタブの列ごと横にスクロールする。 */
+.ce-tabs button{flex:0 0 auto;min-width:max-content;padding:6px 12px;border:0;border-radius:6px 6px 0 0;white-space:nowrap;background:none;color:var(--ce-sub);font-weight:700;margin-bottom:-2px;border-bottom:3px solid transparent}
+.ce-tabs button[aria-selected=true]{color:var(--ce-accent);border-bottom-color:var(--ce-accent)}
+.ce-form{border:0;margin:0;padding:0}
+.ce-form:disabled .ce-add,.ce-form:disabled .ce-remove{display:none}
+.ce-panel{display:grid;gap:18px}
+.ce-section{border:1px solid var(--ce-line);border-radius:8px;padding:14px;margin:0;display:grid;gap:10px}
+.ce-section>h3,.ce-section>legend{font-size:16px;margin:0;padding:0 4px}
+.ce-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 14px}
+.ce-field{display:grid;gap:3px;align-content:start}
+.ce-field>label,.ce-label{font-size:13px;font-weight:700;color:var(--ce-sub)}
+.ce-hint{color:var(--ce-sub);font-size:13px;margin:0}
+.ce-field-error{color:var(--ce-bad);font-size:13px;font-weight:700}
+.ce-field-error:empty{display:none}
+.ce-wide{grid-column:1/-1}
+.ce-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ce-notice{margin:0;padding:10px 12px;border-radius:6px;background:var(--ce-soft)}
+.ce-warn{margin:0;color:var(--ce-bad);font-weight:700}
+.ce-radio,.ce-check{display:flex;align-items:center;gap:8px;min-height:40px}
+.ce-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px 12px}
+/* 隠す項目の切り替え（夏目さんの指定）。丸いつまみがオフで左、オンで右に動くスイッチで、オンのときは左側に「非表示」と出る。
+   複数を別々にオン・オフできるよう中身はチェックボックスのまま。 */
+input[type=checkbox].ce-hide-toggle{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:76px;min-height:30px;height:30px;margin:0;border:none;border-radius:99px;background:var(--ce-line);cursor:pointer;transition:background-color .2s}
+input[type=checkbox].ce-hide-toggle::before{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#FFFCF0;box-shadow:0 1px 3px rgba(16,15,15,.3);transition:transform .2s}
+input[type=checkbox].ce-hide-toggle::after{content:"";position:absolute;top:0;left:10px;line-height:30px;font-size:12px;font-weight:700}
+input[type=checkbox].ce-hide-toggle:checked{background:var(--ce-bad)}
+input[type=checkbox].ce-hide-toggle:checked::before{transform:translateX(46px)}
+input[type=checkbox].ce-hide-toggle:checked::after{content:"非表示";color:var(--ce-on)}
+input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
+@media (prefers-reduced-motion:reduce){input[type=checkbox].ce-hide-toggle,input[type=checkbox].ce-hide-toggle::before{transition:none}}
+.ce-details>summary{cursor:pointer;font-weight:700;min-height:32px}
+.ce-fold:not([open]){gap:0}
+.ce-fold>summary{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer;list-style:none;border-radius:4px}
+.ce-fold>summary::-webkit-details-marker{display:none}
+.ce-fold>summary::before{content:"";flex:none;width:7px;height:7px;margin-left:4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.ce-fold[open]>summary::before{transform:rotate(45deg)}
+.ce-fold>summary>h3{font-size:16px;margin:0}
+.ce-basic-top{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
+.ce-portrait{display:grid;gap:8px}
+/* 立ち絵の枠は 横1:縦2。選ぶボタンは枠の右下に丸く重ねる */
+.ce-portrait-frame{position:relative;aspect-ratio:1/2;border-radius:8px;background:var(--ce-soft);display:grid;place-items:center;overflow:hidden;text-align:center}
+.ce-portrait-frame img{width:100%;height:100%;object-fit:contain}
+.ce-portrait-frame p{margin:0;padding:8px 8px 72px}
+.ce-portrait-add{position:absolute;right:12px;bottom:12px;width:52px;height:52px;min-height:52px;padding:0;border-radius:50%;border:2px solid var(--ce-bg);background:var(--ce-accent);color:var(--ce-on);font-size:28px;font-weight:700;line-height:1;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.ce-num{text-align:right;font-variant-numeric:tabular-nums}
+.ce-num.ce-num-left{text-align:left}
+.ce-computed{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;min-height:44px;display:flex;align-items:center}
+.ce-abilities{display:grid;gap:6px}
+.ce-ab-head,.ce-ab-row{display:grid;grid-template-columns:56px 90px 90px minmax(0,1fr) 64px;gap:8px;align-items:start}
+.ce-ab-head{font-size:13px;font-weight:700;color:var(--ce-sub)}
+.ce-ab-row{padding:6px 0;border-top:1px solid var(--ce-line)}
+.ce-ab-row>strong{min-height:44px;display:flex;align-items:center}
+.ce-temp{display:grid;gap:4px;justify-items:start}
+.ce-temp-row{display:grid;grid-template-columns:minmax(0,1fr) 80px auto;gap:4px;width:100%}
+.ce-derived-row{display:grid;grid-template-columns:110px repeat(4,minmax(0,1fr));gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--ce-line)}
+.ce-derived-row>strong{min-height:44px;display:flex;align-items:center}
+.ce-db-legacy{grid-column:1/-1;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ce-db-legacy[hidden]{display:none}
+.ce-draft{border-left:4px solid var(--ce-draft);background:var(--ce-draft-bg);border-radius:6px;padding:10px 14px;display:grid;gap:4px}
+.ce-draft p{margin:0}
+.ce-draft-state{font-weight:700}
+.ce-points{display:flex;flex-wrap:wrap;gap:6px 24px}
+.ce-points output{font-weight:700}
+.ce-skill-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 16px}
+.ce-skill-list li{display:flex;justify-content:space-between;border-bottom:1px dotted var(--ce-line);padding:4px 0}
+/* 追加ボタンのある項目の行は、下に12pxの余白（夏目さんの指定）。行と行の間もこの余白で空ける。 */
+.ce-rows{display:grid;gap:0}
+.ce-row{border:1px solid var(--ce-line);border-radius:8px;padding:10px 12px;margin:0 0 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 12px}
+.ce-row>legend{font-size:13px;font-weight:700;color:var(--ce-sub);padding:0 4px}
+.ce-row-actions{grid-column:1/-1;display:flex;justify-content:flex-end}
+.ce-row-fold{display:block}
+.ce-row-fold>summary{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer;list-style:none;font-size:13px;font-weight:700;color:var(--ce-sub);border-radius:4px}
+.ce-row-fold>summary::-webkit-details-marker{display:none}
+.ce-row-fold>summary::before{content:"";flex:none;width:6px;height:6px;margin-left:2px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.ce-row-fold[open]>summary::before{transform:rotate(45deg)}
+.ce-row-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ce-row-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 12px;margin-top:8px}
+.ce-remove{color:var(--ce-bad);border-color:transparent;background:none}
+.ce-add{justify-self:start;color:var(--ce-accent);border-style:dashed;font-weight:700}
+.ce-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px;align-items:center}
+.ce-foot{margin-top:32px;padding-top:16px;border-top:1px solid var(--ce-line)}
+/* 保存していない変更があるあいだ、保存ボタンは右下に浮かせて追従させる。削除ボタンに重ならないよう下に余白を足す。 */
+.ce-head-actions[data-dirty]{position:fixed;right:max(16px,3vw);bottom:calc(24px + env(safe-area-inset-bottom));z-index:5}
+.ce-head-actions[data-dirty] .ce-primary{min-height:48px;padding-inline:28px;box-shadow:0 4px 16px rgb(16 15 15 / .25)}
+.ce-foot[data-dirty]{padding-bottom:96px}
+.ce-missing{display:grid;gap:10px;justify-items:start;padding:24px 0}
+.ce-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);border:1px solid var(--ce-line);border-radius:10px;padding:16px;background:var(--ce-bg);color:var(--ce-ink)}
+.ce-dialog::backdrop{background:rgba(0,0,0,.45)}
+.ce-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.ce-dialog-head h2{margin:0;font-size:18px}
+
+/* 狭い画面: 保存ボタンを下に固定、表は縦積み */
+@media (max-width:720px){
+  .ce-basic-top{grid-template-columns:minmax(0,1fr)}
+  /* スマホ: 名前とタブのあいだの空き。PCでは状態の行（保存していない変更があります 等）の高さを空のときも取っておくが、
+     スマホでは空のときは畳み、タブの上の余白だけにする（約42px → 24px）。文があるときは今まで通りの間隔。 */
+  .ce-status{min-height:0}
+  .ce-status:empty{display:none}
+  .ce-tabs{margin-top:24px}
+  .ce-status:not(:empty)~.ce-tabs{margin-top:4px}
+  /* スマホ: 立ち絵は画面の横幅いっぱい（main の左右余白をはみ出させる） */
+  .ce-portrait-frame{margin-inline:calc(-1 * max(16px,3vw));border-radius:0}
+  .ce-ab-head{display:none}
+  .ce-ab-row{grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) 52px;grid-template-areas:"n b i t" "x x x x"}
+  .ce-ab-row>strong{grid-area:n}.ce-ab-row>.ce-temp{grid-area:x}.ce-ab-row>output{grid-area:t}
+  .ce-derived-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ce-derived-row>strong{grid-column:1/-1;min-height:0}
+  /* スマホ: 変更があるあいだは画面の下いっぱいの帯にする */
+  .ce-head-actions[data-dirty]{left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--ce-bg);border-top:1px solid var(--ce-line)}
+  .ce-head-actions[data-dirty] .ce-primary{width:100%;box-shadow:none}
+  .ce-foot[data-dirty]{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+}
+/* 能力値のロール */
+.ce-roll-box{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 12px}
+.ce-roll-single{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ce-roll{flex:0 0 auto;min-width:72px;font-variant-numeric:tabular-nums}
+/* 振った結果のフキダシ。上端の右に出す（スマホは下に保存ボタンが固定されるので上にする）。 */
+.ce-toasts{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:20;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+.ce-toast{position:relative;display:flex;align-items:baseline;gap:8px;padding:10px 16px;border:1px solid var(--ce-accent);border-radius:16px 16px 4px 16px;background:var(--ce-bg);box-shadow:0 4px 16px rgb(0 0 0 / .18);font-variant-numeric:tabular-nums;animation:ce-toast-in .18s ease-out, ce-toast-out .3s ease-in 3.7s forwards}
+.ce-toast-formula{color:var(--ce-sub);font-weight:700}
+.ce-toast-total{font-size:1.6em;line-height:1;color:var(--ce-accent)}
+.ce-toast-dice{font-size:.85em;color:var(--ce-sub)}
+.ce-toast-text{font-weight:700}
+@keyframes ce-toast-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@keyframes ce-toast-out{to{opacity:0}}
+@media (prefers-reduced-motion:reduce){.ce-toast{animation:none}}
+@media (prefers-reduced-motion:reduce){.ce-fold>summary::before,.ce-row-fold>summary::before{transition:none}}

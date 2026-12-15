@@ -1,0 +1,812 @@
+import type {
+  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Spell,
+} from "../../shared/models";
+import { ApiFailure, type Api } from "../images/api";
+import type { Lock } from "../images/lock";
+import { createImagePicker } from "../images/picker";
+import type { UrlCache } from "../images/url-cache";
+import { button, h, uid } from "./dom";
+import {
+  ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
+  checkDraft, clone, damageBonusModifierProblem, previewDamageBonus, toOneLine, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
+  previewDerived, previewEffective, resetCurrentValues, skillValue, statusBadgeClass, stepInteger,
+} from "./logic";
+
+/** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
+const WHEEL_NOTCH = 40;
+
+export interface EditorDeps {
+  api: Api; identity: SessionIdentity; urls: UrlCache; lock: Lock;
+  /** 一覧へ戻る。message があれば一覧に表示する。 */
+  back(message?: string): void;
+}
+export interface Editor { readonly dirty: boolean; destroy(): void }
+
+const TABS = [
+  { id: "basic", label: "基本" }, { id: "abilities", label: "能力値・派生" }, { id: "skills", label: "技能" },
+  { id: "items", label: "所持品・資産" }, { id: "person", label: "人物・経歴" }, { id: "mythos", label: "呪文・狂気" },
+] as const;
+type TabId = typeof TABS[number]["id"];
+
+export function openEditor(root: HTMLElement, characterId: string, deps: EditorDeps): Editor {
+  const { api, identity, urls, lock } = deps;
+  const readOnly = identity.role === "spectator";
+  let base: LibraryCharacter | null = null;
+  let work: LibraryCharacter | null = null;
+  let tab: TabId = "basic";
+  let saving = false;
+  let destroyed = false;
+  let conflict = false;
+  const invalid = new Set<HTMLElement>();
+  let refreshers: (() => void)[] = [];
+  let picker: { destroy(): void; sync(): void } | null = null;
+
+  const status = h("p", { className: "ce-status", role: "status" });
+  const setStatus = (text: string, kind: "" | "error" | "ok" | "dirty" = "") => { status.textContent = text; status.dataset.kind = kind; };
+
+  const changed = () => { for (const refresh of refreshers) refresh(); };
+  const W = () => work!;
+  const D = () => work!.data;
+
+  // ---------- 入力部品 ----------
+  function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
+    const id = control.id || (control.id = uid("f"));
+    const error = h("small", { className: "ce-field-error", id: id + "-error" });
+    control.setAttribute("aria-describedby", error.id);
+    return h("div", { className: "ce-field" }, h("label", { for: id, textContent: label }), control,
+      hint ? h("small", { className: "ce-hint", textContent: hint }) : null, error);
+  }
+  function markInvalid(control: HTMLElement, message: string | null) {
+    const error = document.getElementById(control.id + "-error");
+    if (error) error.textContent = message ?? "";
+    // 表の中の欄は下に文言を出す場所がないので、カーソルを合わせると理由が出るようにする。
+    else if (message) control.title = message; else control.removeAttribute("title");
+    // toggleAttribute だと aria-invalid="" になり、読み上げでは「正しい」扱いになる。
+    if (message) control.setAttribute("aria-invalid", "true"); else control.removeAttribute("aria-invalid");
+    if (message) invalid.add(control); else invalid.delete(control);
+  }
+  function text(get: () => string, set: (v: string) => void, opts: { multiline?: boolean; placeholder?: string } = {}) {
+    const control = opts.multiline
+      ? h("textarea", { value: get(), rows: 4, placeholder: opts.placeholder ?? "" })
+      : h("input", { type: "text", value: get(), placeholder: opts.placeholder ?? "" });
+    control.oninput = () => { set(control.value); changed(); };
+    return control;
+  }
+  /** 1行の欄。改行は受け付けない（貼り付けた改行は空白にする）。 */
+  function oneLine(get: () => string, set: (v: string) => void) {
+    const control = h("input", { type: "text", value: get() });
+    control.oninput = () => {
+      const value = toOneLine(control.value);
+      if (value !== control.value) control.value = value;
+      set(value); changed();
+    };
+    return control;
+  }
+  function nullableText(get: () => string | null, set: (v: string | null) => void, placeholder = "") {
+    return text(() => get() ?? "", (v) => set(v.trim() ? v : null), { placeholder });
+  }
+  function integer(get: () => number | null, set: (v: number | null) => void, opts: { nullable?: boolean; min?: number; max?: number; label?: string; wheel?: boolean; alignLeft?: boolean } = {}) {
+    const value = get();
+    const control = h("input", { type: "text", inputMode: "numeric", value: value === null ? "" : String(value), className: opts.alignLeft ? "ce-num ce-num-left" : "ce-num" });
+    if (opts.label) control.setAttribute("aria-label", opts.label);
+    control.oninput = () => {
+      const parsed = parseInteger(control.value, opts);
+      if (parsed.ok) { markInvalid(control, null); set(parsed.value); changed(); }
+      else markInvalid(control, parsed.message);
+    };
+    if (opts.wheel) wheelToStep(control, opts);
+    return control;
+  }
+  /**
+   * PCで欄をクリックして選んでいるあいだだけ、マウスホイールで数を1ずつ増減する（夏目さんの指定）。
+   * 選んでいない欄の上ではいつも通り画面がスクロールする。トラックパッドの細かい動きはためてから1つ動かす。
+   */
+  function wheelToStep(control: HTMLInputElement, opts: { nullable?: boolean; min?: number; max?: number }) {
+    const finePointer = () => typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches;
+    let pending = 0;
+    control.addEventListener("blur", () => { pending = 0; });
+    control.addEventListener("wheel", (event) => {
+      const e = event as WheelEvent;
+      if (document.activeElement !== control || control.readOnly || control.disabled || !finePointer()) return;
+      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      pending += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40;
+      if (Math.abs(pending) < WHEEL_NOTCH) return;
+      const step = pending < 0 ? 1 : -1;
+      pending = 0;
+      const next = stepInteger(control.value, step, opts);
+      if (next === null) return;
+      control.value = next;
+      control.dispatchEvent(new Event("input"));
+    }, { passive: false });
+  }
+  function select<T extends string>(options: [T, string][], get: () => T, set: (v: T) => void) {
+    const control = h("select", {}, ...options.map(([value, label]) => h("option", { value, textContent: label, selected: value === get() })));
+    control.onchange = () => { set(control.value as T); changed(); };
+    // workers-types の Element 型と衝突するので HTMLElement として返す。
+    return control as unknown as HTMLElement;
+  }
+
+  interface Column<T> { label: string; render(item: T): HTMLElement; wide?: boolean }
+  /** 行を足したり消したりできる一覧。配列は丸ごと置き換える（契約 5.3）。 */
+  type RowsOptions<T> = {
+    /** 項目のまとまりごと開け閉めする（所持品・資産、人物・経歴、呪文・狂気のタブ）。 */
+    foldable?: boolean;
+    /** 行ごとにも開け閉めする（呪文・遭遇した神話生物）。閉じたときに見せる行の名前。 */
+    rowName?: (item: T) => string;
+    /** 追加ボタンの文言。省略時は「＋ ○○を追加」。 */
+    addLabel?: string;
+    /** 行の見出しの呼び名。省略時は title。 */
+    rowLabel?: string;
+  };
+  function rows<T extends { id: string }>(title: string, get: () => T[], set: (v: T[]) => void, make: () => T, columns: Column<T>[], empty: string, opts: RowsOptions<T> = {}) {
+    const list = h("div", { className: "ce-rows" });
+    const rowLabel = opts.rowLabel ?? title;
+    const render = () => {
+      const items = get();
+      list.replaceChildren(...(items.length ? items.map((item, index) => {
+        const remove = button("この行を消す", () => { set(get().filter((x) => x.id !== item.id)); render(); changed(); }, "ce-remove");
+        const fields = columns.map((column) => {
+          const wrapper = field(column.label, column.render(item));
+          if (column.wide) wrapper.classList.add("ce-wide");
+          return wrapper;
+        });
+        const actions = h("div", { className: "ce-row-actions" }, remove);
+        const rowName = opts.rowName;
+        if (!rowName) return h("fieldset", { className: "ce-row" }, h("legend", { textContent: `${rowLabel} ${index + 1}` }), ...fields, actions);
+        // 行ごとに開け閉めできる形。閉じても何の行か分かるよう、見出しに名前を出す（入力に合わせて変わる）。
+        const heading = h("span", { className: "ce-row-title" });
+        const showName = () => { const name = rowName(item).trim(); heading.textContent = name ? `${rowLabel} ${index + 1}：${name}` : `${rowLabel} ${index + 1}`; };
+        showName();
+        const details = h("details", { className: "ce-row ce-row-fold", open: rowFoldState.get(item.id) ?? true },
+          h("summary", {}, heading), h("div", { className: "ce-row-body" }, ...fields, actions));
+        details.addEventListener("input", showName);
+        details.addEventListener("toggle", () => { rowFoldState.set(item.id, details.open); });
+        return details;
+      }) : [h("p", { className: "ce-empty", textContent: empty })]));
+    };
+    render();
+    const add = button(opts.addLabel ?? `＋ ${title}を追加`, () => { set([...get(), make()]); render(); changed(); (list.lastElementChild?.querySelector("input,textarea,select") as HTMLElement | null)?.focus(); }, "ce-add");
+    return opts.foldable ? fold(title, list, add) : h("section", { className: "ce-section" }, h("h3", { textContent: title }), list, add);
+  }
+  /**
+   * 項目ごとに開け閉めできるまとまり（閑さんの指定: 所持品・資産、人物・経歴、呪文・狂気のタブ）。
+   * 最初は開いている。保存や読み込み直しで画面を作り直しても、開け閉めの状態は残す。
+   */
+  function fold(title: string, ...children: (HTMLElement | null)[]): HTMLElement {
+    const details = h("details", { className: "ce-section ce-fold", open: foldState.get(title) ?? true },
+      h("summary", {}, h("h3", { textContent: title })), ...children);
+    details.addEventListener("toggle", () => { foldState.set(title, details.open); });
+    return details;
+  }
+  const foldState = new Map<string, boolean>();
+  const rowFoldState = new Map<string, boolean>();
+  const section = (title: string, ...children: (HTMLElement | null)[]) =>
+    h("section", { className: "ce-section" }, h("h3", { textContent: title }), ...children);
+  const grid = (...children: HTMLElement[]) => h("div", { className: "ce-grid" }, ...children);
+  const live = (render: () => string, className = "ce-computed") => {
+    const element = h("output", { className });
+    const refresh = () => { element.textContent = render(); };
+    refresh();
+    refreshers.push(refresh);
+    return element;
+  };
+  const newId = () => crypto.randomUUID();
+  const show = (value: number | string | null | undefined) => value === null || value === undefined || value === "" ? "—" : String(value);
+
+  // ---------- タブ: 基本 ----------
+  function portraitBlock(): HTMLElement {
+    const img = h("img", { alt: "立ち絵", hidden: true });
+    const none = h("p", { className: "ce-empty", textContent: "立ち絵はまだありません。" });
+    const clear = button("立ち絵を外す", () => { D().portraitAssetId = null; changed(); }, "");
+    const actions = h("div", { className: "ce-actions" }, clear);
+    let shown: string | null | undefined;
+    const refresh = () => {
+      const id = D().portraitAssetId;
+      clear.hidden = !id;
+      actions.hidden = !id;
+      if (id === shown) return;
+      shown = id;
+      img.hidden = true;
+      none.textContent = "立ち絵はまだありません。";
+      none.hidden = !!id;
+      if (!id) return;
+      none.textContent = "読み込んでいます…";
+      none.hidden = false;
+      urls.get(id).then((url) => {
+        if (shown !== id) return;
+        img.src = url; img.hidden = false; none.hidden = true;
+      }, () => {
+        if (shown !== id) return;
+        none.textContent = "立ち絵を表示できません（画像が見つからないか、見る権限がありません）。";
+      });
+    };
+    refreshers.push(refresh);
+    refresh();
+    // 枠の右下に丸い「＋」。押すと自分の画像から選ぶ（アップロードもここから）。
+    const choose = button("＋", openPicker, "ce-portrait-add");
+    choose.setAttribute("aria-label", "立ち絵を選ぶ");
+    choose.title = "立ち絵を選ぶ";
+    return h("div", { className: "ce-portrait" }, h("div", { className: "ce-portrait-frame" }, img, none, choose),
+      actions,
+      h("small", { className: "ce-hint", textContent: "「保存」を押すと反映されます。" }));
+  }
+  function visibilityBlock(): HTMLElement {
+    const name = uid("vis");
+    const warning = h("p", { className: "ce-warn", hidden: true,
+      textContent: "保存すると、あなたもこのキャラを見たり編集したりできなくなります（作成者だけになります）。" });
+    const option = (value: "everyone" | "creator", label: string) => {
+      const input = h("input", { type: "radio", name, value, checked: W().visibility === value });
+      input.onchange = () => { if (input.checked) { W().visibility = value; changed(); } };
+      return h("label", { className: "ce-radio" }, input, label);
+    };
+    refreshers.push(() => {
+      warning.hidden = !(W().visibility === "creator" && base?.visibility !== "creator" && W().creatorPlayerId !== identity.player.id);
+    });
+    return h("fieldset", { className: "ce-section" }, h("legend", { textContent: "公開範囲" }),
+      option("everyone", "全体公開・編集可能"), option("creator", "作成者のみ公開・編集可"), warning,
+      h("small", { className: "ce-hint", textContent: "盤面での見せ方（名前と立ち絵／？？？）は、キャラを盤面に出すときに選びます。" }));
+  }
+  function displayBlock(): HTMLElement {
+    const hidden = () => D().displaySettings.hiddenFields;
+    const boxes = HIDEABLE_FIELDS.map(({ key, label }) => {
+      const input = h("input", { type: "checkbox", checked: hidden().includes(key), className: "ce-hide-toggle" });
+      input.onchange = () => {
+        const next = hidden().filter((k) => k !== key);
+        if (input.checked) next.push(key as CharacterFieldKey);
+        D().displaySettings.hiddenFields = next;
+        changed();
+      };
+      return h("label", { className: "ce-check" }, input, label);
+    });
+    return h("details", { className: "ce-section ce-details" },
+      h("summary", { textContent: "非表示項目設定" }),
+      h("p", { className: "ce-hint", textContent: "閲覧画面に表示しない項目を選択。" }),
+      h("div", { className: "ce-checks" }, ...boxes));
+  }
+  function freeFieldsBlock(): HTMLElement {
+    const hiddenIds = () => D().displaySettings.hiddenFreeFieldIds;
+    return rows("追記事項", () => D().freeFields, (v) => {
+      D().freeFields = v;
+      D().displaySettings.hiddenFreeFieldIds = hiddenIds().filter((id) => v.some((f) => f.id === id));
+    }, () => ({ id: newId(), label: "", value: "" }), [
+      { label: "項目名", render: (f) => text(() => f.label, (v) => { f.label = v; }) },
+      { label: "内容", wide: true, render: (f) => text(() => f.value, (v) => { f.value = v; }, { multiline: true }) },
+      { label: "非公開", render: (f) => {
+        const input = h("input", { type: "checkbox", checked: hiddenIds().includes(f.id), className: "ce-hide-toggle" });
+        input.onchange = () => {
+          const next = hiddenIds().filter((id) => id !== f.id);
+          if (input.checked) next.push(f.id);
+          D().displaySettings.hiddenFreeFieldIds = next;
+          changed();
+        };
+        return input;
+      } },
+    ], "決まった項目のほかに、好きな項目を足せます。");
+  }
+  function basicTab(): HTMLElement[] {
+    const nameInput = text(() => W().name, (v) => { W().name = v; });
+    const checkName = () => markInvalid(nameInput, nameProblem(W().name));
+    nameInput.addEventListener("input", checkName);
+    const tags = text(() => W().tags.join("、"), (v) => { W().tags = parseTags(v); }, { placeholder: "例: 継続、大学生" });
+    return [
+      h("div", { className: "ce-basic-top" },
+        portraitBlock(),
+        h("div", { className: "ce-grid" },
+          field("名前（必須）", nameInput),
+          field("ふりがな", text(() => D().furigana, (v) => { D().furigana = v; })),
+          field("職業", text(() => D().occupation, (v) => { D().occupation = v; })),
+          field("状態", select(Object.entries(STATUS_LABELS) as [CharacterStatus, string][], () => W().status, (v) => { W().status = v; })),
+          field("年齢", integer(() => D().age, (v) => { D().age = v; }, { nullable: true, max: AGE_MAX, alignLeft: true })),
+          field("性別", text(() => D().gender, (v) => { D().gender = v; })),
+          field("身長", text(() => D().height, (v) => { D().height = v; })),
+          field("体重", text(() => D().weight, (v) => { D().weight = v; })),
+          field("出身", text(() => D().origin, (v) => { D().origin = v; })),
+          field("誕生日", nullableText(() => D().birthday, (v) => { D().birthday = v; })),
+          field("髪の色", text(() => D().hairColor, (v) => { D().hairColor = v; })),
+          field("瞳の色", text(() => D().eyeColor, (v) => { D().eyeColor = v; })),
+          field("肌の色", text(() => D().skinColor, (v) => { D().skinColor = v; })),
+          field("タグ", tags, "読点（、）かカンマで区切ります。"))),
+      visibilityBlock(),
+      displayBlock(),
+    ];
+  }
+
+  // ---------- タブ: 能力値・派生 ----------
+  function abilitiesTab(): HTMLElement[] {
+    const baseInputs = new Map<AbilityKey, HTMLInputElement>();
+    const currentInputs = new Map<"hp" | "mp" | "san", HTMLInputElement>();
+    const setBase = (key: AbilityKey, value: number) => {
+      D().abilities[key].base = value;
+      const input = baseInputs.get(key);
+      if (input) { input.value = String(value); markInvalid(input, null); }
+    };
+    // まとめて振る: 8つの基本値を標準の式で埋める。値が入っていても確認せずに上書きする（夏目さんの指定）。
+    const rollAll = button("能力値をまとめて振る", () => {
+      for (const [key, result] of rollAllAbilities()) setBase(key, result.total);
+      // HP・MP・SAN の現在値も新しい能力値に合わせる（夏目さんの指定）。
+      resetCurrentValues(D());
+      for (const [key, input] of currentInputs) {
+        const value = D().derived[key].current;
+        input.value = value === null ? "" : String(value);
+        markInvalid(input, null);
+      }
+      changed();
+      showToast(h("span", { className: "ce-toast-text", textContent: "一括で能力値をロールしました" }));
+    }, "ce-primary-soft");
+    // 式のボタン: 振った結果を画面端のフキダシで少しのあいだ見せるだけ（欄には入れない。夏目さんの指定）。
+    const single = h("div", { className: "ce-roll-single" }, ...ROLL_FORMULAS.map((f) => {
+      const b = button(f.label, () => showRoll(rollFormula(f)), "ce-roll");
+      b.setAttribute("aria-label", `${f.label}を振る`);
+      return b;
+    }));
+    const table = h("div", { className: "ce-abilities" },
+      h("div", { className: "ce-ab-head" }, h("span", { textContent: "能力値" }), h("span", { textContent: "基本値" }),
+        h("span", { textContent: "補正値" }), h("span", { textContent: "一時変更" }), h("span", { textContent: "合計" })),
+      ...ABILITY_KEYS.map((key) => abilityRow(key, baseInputs)));
+    return [
+      section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋補正値＋一時変更。派生値には一時変更も含めます。" }),
+        h("div", { className: "ce-roll-box" }, rollAll, single),
+        table),
+      derivedSection(currentInputs),
+    ];
+  }
+  function abilityRow(key: AbilityKey, baseInputs: Map<AbilityKey, HTMLInputElement>): HTMLElement {
+    const a = () => D().abilities[key];
+    const label = ABILITY_LABELS[key];
+    const temporary = h("div", { className: "ce-temp" });
+    const renderTemporary = () => {
+      temporary.replaceChildren(
+        ...a().temporaryChanges.map((change) => h("div", { className: "ce-temp-row" },
+          text(() => change.label, (v) => { change.label = v; }, { placeholder: "理由" }),
+          integer(() => change.amount, (v) => { change.amount = v ?? 0; }, { min: -Number.MAX_SAFE_INTEGER, label: `${label}の一時変更の量`, wheel: true }),
+          button("消す", () => { a().temporaryChanges = a().temporaryChanges.filter((c) => c.id !== change.id); renderTemporary(); changed(); }, "ce-remove"))),
+        button("＋ 一時変更", () => { a().temporaryChanges = [...a().temporaryChanges, { id: newId(), label: "", amount: 0 }]; renderTemporary(); changed(); }, "ce-add ce-small"));
+    };
+    renderTemporary();
+    const baseCell = () => {
+      const input = integer(() => a().base, (v) => { a().base = v; }, { nullable: true, label: `${label}の基本値`, wheel: true });
+      baseInputs.set(key, input);
+      return input;
+    };
+    return h("div", { className: "ce-ab-row" },
+      h("strong", { textContent: label }),
+      baseCell(),
+      integer(() => a().increase, (v) => { a().increase = v ?? 0; }, { label: `${label}の補正値`, wheel: true }),
+      temporary,
+      live(() => show(effectiveAbility(a()))));
+  }
+  function derivedSection(currentInputs: Map<"hp" | "mp" | "san", HTMLInputElement>): HTMLElement {
+    const preview = () => previewDerived(D());
+    const effective = () => previewEffective(D());
+    // 派生値の修整値（契約 3.2 の modifier）。能力値の「修整値」（increase）とは別の値。既定0で、負数も入れられる。
+    const modifier = (get: () => number, set: (v: number) => void, label: string) =>
+      integer(get, (v) => set(v ?? 0), { min: -Number.MAX_SAFE_INTEGER, label, wheel: true });
+    const current = (key: "hp" | "mp" | "san", label: string) => field("現在値", (() => {
+      const input = integer(() => D().derived[key].current, (v) => { D().derived[key].current = v; }, { nullable: true, label: `${label}の現在値` });
+      currentInputs.set(key, input);
+      return input;
+    })());
+    const shown = (label: string, value: () => number | string | null) =>
+      h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: label }), live(() => show(value())));
+    const resource = (key: "hp" | "mp", label: string) => {
+      const max = () => D().derived[key].max;
+      return h("div", { className: "ce-derived-row" },
+        h("strong", { textContent: label }),
+        current(key, label),
+        shown("最大値（自動）", () => preview()[`${key}Max`]),
+        field("最大値増減", modifier(() => max().modifier, (v) => { max().modifier = v; }, `${label}の最大値増減`)),
+        shown("使う最大値", () => effective()[`${key}Max`]));
+    };
+    const number = (key: "idea" | "luck" | "knowledge", label: string) => {
+      const n = () => D().derived[key];
+      return h("div", { className: "ce-derived-row" },
+        h("strong", { textContent: label }),
+        shown("自動", () => preview()[key]),
+        field("補正値", modifier(() => n().modifier, (v) => { n().modifier = v; }, `${label}の補正値（派生値）`)),
+        shown("使う値（99まで）", () => effective()[key]));
+    };
+    return section("派生値",
+      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「使う値」＝自動の値＋最大値増減（HP・MP）または補正値（アイデア・幸運・知識）で、0より下にはなりません。ここの補正値は派生値に足す値で、能力値の補正値とは別です。" }),
+      h("p", { className: "ce-hint", textContent: "現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。" }),
+      resource("hp", "HP"),
+      resource("mp", "MP"),
+      h("div", { className: "ce-derived-row" },
+        h("strong", { textContent: "SAN" }),
+        current("san", "SAN"),
+        shown("最大値（99−クトゥルフ神話）", () => preview().sanMax),
+        h("p", { className: "ce-hint ce-derived-fixed", textContent: "SANの最大値は補正できません。" })),
+      number("idea", "アイデア"),
+      number("luck", "幸運"),
+      number("knowledge", "知識"),
+      damageBonusRow(shown));
+  }
+
+  /**
+   * ダメージボーナス（契約 3.2）。補正値は BCDice の式で、自動の値に足す。式の組み立ては共有の関数に任せる。
+   * 前の版で手入力した値（legacyOverride）は、補正値が空のあいだ置き換えとして使う。
+   */
+  function damageBonusRow(shown: (label: string, value: () => number | string | null) => HTMLElement): HTMLElement {
+    const db = () => D().derived.damageBonus;
+    const savedLegacy = () => base?.data.derived.damageBonus.legacyOverride ?? null;
+    const savedModifier = () => base?.data.derived.damageBonus.modifier ?? "";
+    const input = h("input", { type: "text", value: db().modifier, placeholder: "例: 1D4、+2、({STR}-10)/2", className: "ce-db-modifier" });
+    input.setAttribute("aria-label", "ダメージボーナスの補正値");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("spellcheck", "false");
+    input.oninput = () => {
+      const value = input.value;
+      const problem = damageBonusModifierProblem(value);
+      markInvalid(input, problem);
+      if (problem) return;
+      db().modifier = value;
+      // 補正値を空に戻したときは、保存前なら前の版の値がまた使われる（サーバーも補正値を受け取らない限り外さない）。
+      db().legacyOverride = !value.trim() && savedModifier() === "" ? savedLegacy() : null;
+      changed();
+    };
+    const legacyText = h("span");
+    // 「自動の値に戻す」ボタンは置かない（夏目さんの指定 2026-12-15）。補正値を入れれば前の版の値は外れる。
+    const legacy = h("p", { className: "ce-hint ce-db-legacy" }, legacyText);
+    const refresh = () => {
+      const value = db().legacyOverride;
+      legacy.hidden = value === null;
+      legacyText.textContent = value === null ? "" : `前の版で手入力した値「${value}」を使っています。補正値を入れると、自動の値＋補正値に変わります。`;
+    };
+    refresh();
+    refreshers.push(refresh);
+    return h("div", { className: "ce-derived-row" },
+      h("strong", { textContent: "ダメージボーナス" }),
+      shown("自動", () => previewDamageBonus(D()).automatic),
+      field("補正値", input),
+      shown("使う値", () => previewDamageBonus(D()).used),
+      legacy);
+  }
+
+  // ---------- タブ: 技能 ----------
+  function skillsTab(): HTMLElement[] {
+    const formula = () => D().occupationPointsFormula;
+    const kind = select<OccupationPointsFormula["type"]>([["edu20", "EDU×20"], ["ability10Edu10", "選んだ能力値×10＋EDU×10"], ["manual", "手入力"]],
+      () => formula().type, (v) => {
+        D().occupationPointsFormula = v === "edu20" ? { type: "edu20" } : v === "manual" ? { type: "manual", value: occupationTotal(D()) ?? 0 } : { type: "ability10Edu10", ability: "dex" };
+        renderFormula();
+      });
+    const detail = h("div", { className: "ce-grid" });
+    const renderFormula = () => {
+      const f = formula();
+      if (f.type === "ability10Edu10") {
+        detail.replaceChildren(field("選ぶ能力値", select(ABILITY_KEYS.filter((k) => k !== "edu").map((k) => [k, ABILITY_LABELS[k]] as [Exclude<AbilityKey, "edu">, string]),
+          () => f.ability, (v) => { D().occupationPointsFormula = { type: "ability10Edu10", ability: v }; })));
+      } else if (f.type === "manual") {
+        detail.replaceChildren(field("職業ポイント", integer(() => f.value, (v) => { D().occupationPointsFormula = { type: "manual", value: v ?? 0 }; })));
+      } else detail.replaceChildren();
+    };
+    renderFormula();
+    const spent = (key: "occupationPoints" | "interestPoints") => D().skills.reduce((sum, s) => sum + s[key], 0);
+    const list = h("ul", { className: "ce-skill-list" });
+    const renderList = () => list.replaceChildren(...(D().skills.length
+      ? D().skills.map((s) => h("li", {}, h("span", { textContent: s.specialty ? `${s.name}（${s.specialty}）` : s.name }), h("strong", { textContent: String(skillValue(s)) })))
+      : [h("li", { className: "ce-empty", textContent: "技能はまだありません。" })]));
+    renderList();
+    return [
+      section("職業ポイントの決め方", field("方式", kind), detail,
+        h("div", { className: "ce-points" },
+          h("span", {}, "職業ポイント ", live(() => `${show(occupationTotal(D()))}（使用 ${spent("occupationPoints")}）`)),
+          h("span", {}, "興味ポイント（INT×10） ", live(() => `${show(interestTotal(D()))}（使用 ${spent("interestPoints")}）`)))),
+      section("技能",
+        h("p", { className: "ce-notice", textContent: "技能の内訳（初期値・職業・興味・成長・その他）を入れる画面は、次の段階（1-2）で作ります。今は入っている技能の値だけを表示しています。" }),
+        list),
+    ];
+  }
+
+  // ---------- タブ: 所持品・資産 ----------
+  function itemsTab(): HTMLElement[] {
+    const pair = (get: () => { current: number | null; max: number | null }, label: string) => h("div", { className: "ce-pair" },
+      integer(() => get().current, (v) => { get().current = v; }, { nullable: true, label: `${label}の現在` }),
+      h("span", { textContent: "／" }),
+      integer(() => get().max, (v) => { get().max = v; }, { nullable: true, label: `${label}の最大` }));
+    return [
+      rows("所持品", () => D().inventory, (v) => { D().inventory = v; }, () => ({ id: newId(), name: "", quantity: 1, memo: "" }), [
+        { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
+        { label: "数", render: (x) => integer(() => x.quantity, (v) => { x.quantity = v ?? 0; }, { wheel: true, alignLeft: true }) },
+        { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
+      ], "所持品はまだありません。", { foldable: true, rowName: (x) => x.name }),
+      rows("武器", () => D().weapons, (v) => { D().weapons = v; }, () => ({
+        id: newId(), name: "", skill: "", damage: "", range: "", attacksPerRound: "",
+        durability: { current: null, max: null }, ammunition: { current: null, max: null }, malfunctionNumber: "", memo: "",
+      }), [
+        { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
+        { label: "使う技能", render: (x) => text(() => x.skill, (v) => { x.skill = v; }) },
+        { label: "ダメージ", render: (x) => text(() => x.damage, (v) => { x.damage = v; }, { placeholder: "例: 1D10" }) },
+        { label: "射程", render: (x) => text(() => x.range, (v) => { x.range = v; }) },
+        { label: "攻撃回数", render: (x) => text(() => x.attacksPerRound, (v) => { x.attacksPerRound = v; }) },
+        { label: "耐久力（現在／最大）", render: (x) => pair(() => x.durability, "耐久力") },
+        { label: "弾数（現在／最大）", render: (x) => pair(() => x.ammunition, "弾数") },
+        { label: "故障ナンバー", render: (x) => text(() => x.malfunctionNumber, (v) => { x.malfunctionNumber = v; }) },
+        { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
+      ], "武器はまだありません。", { foldable: true, rowName: (x) => x.name }),
+      fold("資産",
+        grid(field("現金", text(() => D().cash, (v) => { D().cash = v; })),
+          field("収入", text(() => D().income, (v) => { D().income = v; }))),
+        field("資産", text(() => D().assets, (v) => { D().assets = v; }, { multiline: true }))),
+      rows("不動産", () => D().realEstate, (v) => { D().realEstate = v; }, () => ({ id: newId(), name: "", address: "", memo: "" }), [
+        { label: "名称", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
+        // 住所は1行（契約 3.6）。貼り付けで改行が入っても空白に置き換える。
+        { label: "住所", wide: true, render: (x) => oneLine(() => x.address, (v) => { x.address = v; }) },
+        { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
+      ], "不動産はまだありません。", { foldable: true, rowName: (x) => x.name }),
+    ];
+  }
+
+  // ---------- タブ: 人物・経歴 ----------
+  function personTab(): HTMLElement[] {
+    // 項目ごとに開け閉めできるよう、1項目ずつのまとまりにする。見出しが欄の名前を兼ねる。
+    const block = (label: string, key: "personality" | "appearance" | "familyAndFriends" | "backstory" | "memo") => {
+      const control = text(() => D()[key], (v) => { D()[key] = v; }, { multiline: true });
+      control.setAttribute("aria-label", label);
+      return fold(label, control);
+    };
+    return [block("性格", "personality"), block("容姿", "appearance"), block("家族・友人", "familyAndFriends"),
+      block("経歴", "backstory"), block("メモ", "memo"),
+      // 追記事項（自由な項目）は人物・経歴のタブに置く（夏目さんの指定）。
+      freeFieldsBlock()];
+  }
+
+  // ---------- タブ: 呪文・狂気 ----------
+  function mythosTab(): HTMLElement[] {
+    return [
+      // 呪文と遭遇した神話生物は1件ずつの行（契約 3.6、閑さんの決定）。値はどれも自由な文字列で、形式は決めない。
+      rows("呪文", () => D().spells, (v) => { D().spells = v; }, (): Spell => ({ id: newId(), name: "", rulebookPage: "", cost: "", range: "", rounds: "", effect: "" }), [
+        { label: "名称", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
+        { label: "参照ルールブックページ", render: (x) => text(() => x.rulebookPage, (v) => { x.rulebookPage = v; }, { placeholder: "例: 基本p.250" }) },
+        { label: "コスト", render: (x) => text(() => x.cost, (v) => { x.cost = v; }, { placeholder: "例: MP5・SAN1D6" }) },
+        { label: "射程", render: (x) => text(() => x.range, (v) => { x.range = v; }) },
+        { label: "必要ラウンド数", render: (x) => text(() => x.rounds, (v) => { x.rounds = v; }, { placeholder: "例: 1ラウンド、5分" }) },
+        { label: "効果", wide: true, render: (x) => text(() => x.effect, (v) => { x.effect = v; }, { multiline: true }) },
+      ], "呪文はまだありません。", { foldable: true, rowName: (x) => x.name }),
+      rows("遭遇した神話生物", () => D().mythosEncounters, (v) => { D().mythosEncounters = v; }, (): MythosEncounter => ({ id: newId(), scenario: "", creature: "" }), [
+        { label: "シナリオ", render: (x) => text(() => x.scenario, (v) => { x.scenario = v; }) },
+        { label: "神話生物", render: (x) => text(() => x.creature, (v) => { x.creature = v; }) },
+      ], "遭遇した神話生物はまだありません。", { foldable: true, rowName: (x) => x.scenario, addLabel: "＋ 遭遇記録を追加", rowLabel: "遭遇記録" }),
+      rows("魔導書・アーティファクト", () => D().mythosItems, (v) => { D().mythosItems = v; }, (): MythosItem => ({ id: newId(), name: "", type: "spellbook", memo: "" }), [
+        { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
+        { label: "種類", render: (x) => select<"spellbook" | "artifact">([["spellbook", "魔導書"], ["artifact", "アーティファクト"]], () => x.type, (v) => { x.type = v; }) },
+        { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
+      ], "魔導書・アーティファクトはまだありません。", { foldable: true, rowName: (x) => x.name }),
+      rows("傷跡", () => D().scars, (v) => { D().scars = v; }, () => ({ id: newId(), description: "", createdAt: null, memo: "" }), [
+        { label: "内容", wide: true, render: (x) => text(() => x.description, (v) => { x.description = v; }) },
+        { label: "いつ", render: (x) => nullableText(() => x.createdAt, (v) => { x.createdAt = v; }, "例: シナリオ名、日付") },
+        { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
+      ], "傷跡はまだありません。", { foldable: true, rowName: (x) => x.description }),
+      rows("発狂", () => D().insanityRecords, (v) => { D().insanityRecords = v; }, () => ({ id: newId(), type: "", description: "", startedAt: null, endedAt: null, memo: "" }), [
+        { label: "種類", render: (x) => text(() => x.type, (v) => { x.type = v; }, { placeholder: "例: 一時的狂気" }) },
+        { label: "内容", wide: true, render: (x) => text(() => x.description, (v) => { x.description = v; }) },
+        { label: "始まり", render: (x) => nullableText(() => x.startedAt, (v) => { x.startedAt = v; }) },
+        { label: "終わり", render: (x) => nullableText(() => x.endedAt, (v) => { x.endedAt = v; }) },
+        { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
+      ], "発狂の記録はまだありません。", { foldable: true, rowName: (x) => x.type || x.description }),
+    ];
+  }
+
+  // ---------- 立ち絵の選択 ----------
+  const dialog = h("dialog", { className: "ce-dialog" });
+  function openPicker() {
+    if (readOnly) return;
+    const pickerRoot = h("div");
+    dialog.replaceChildren(
+      h("div", { className: "ce-dialog-head" }, h("h2", { textContent: "立ち絵を選ぶ" }), button("閉じる", () => dialog.close())),
+      pickerRoot);
+    picker?.destroy();
+    picker = createImagePicker(pickerRoot, {
+      api, urls, lock,
+      canSelect: () => !saving && !readOnly,
+      onSelect: (asset) => { D().portraitAssetId = asset.id; changed(); dialog.close(); },
+    });
+    dialog.showModal();
+  }
+  dialog.addEventListener("close", () => { picker?.destroy(); picker = null; });
+
+  // ---------- 画面全体 ----------
+  const saveButton = button("保存", () => void save(), "ce-primary");
+  const fieldset = h("fieldset", { className: "ce-form", disabled: readOnly });
+  const tabList = h("div", { className: "ce-tabs", role: "tablist", ariaLabel: "編集する内容" });
+  const panels = h("div", { className: "ce-panels" });
+  const titleText = h("h1", { className: "ce-title" });
+  const badges = h("div", { className: "ce-badges" });
+  const conflictBox = h("div", { className: "ce-conflict", hidden: true, role: "alert" },
+    h("p", { textContent: "他の人が先に保存しました。入力中の内容はそのまま残してあります。" }),
+    h("p", { className: "ce-hint", textContent: "「最新を読み込む」を押すと、入力中の内容は消えて最新の内容になります。残したい内容は先に控えてください。" }),
+    button("最新を読み込む", () => void reload(true), "ce-primary"));
+  const deleteButton = button("このキャラを削除", () => void remove(), "ce-danger");
+
+  function renderAll() {
+    refreshers = [];
+    invalid.clear();
+    const builders: Record<TabId, () => HTMLElement[]> = {
+      basic: basicTab, abilities: abilitiesTab, skills: skillsTab, items: itemsTab, person: personTab, mythos: mythosTab,
+    };
+    tabList.replaceChildren(...TABS.map(({ id, label }) => {
+      const b = h("button", { type: "button", textContent: label, id: `tab-${id}` });
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-controls", `panel-${id}`);
+      b.onclick = () => selectTab(id, true);
+      b.onkeydown = (event) => {
+        const index = TABS.findIndex((t) => t.id === id);
+        const next = event.key === "ArrowRight" ? index + 1 : event.key === "ArrowLeft" ? index - 1 : null;
+        if (next === null) return;
+        event.preventDefault();
+        selectTab(TABS[(next + TABS.length) % TABS.length].id, true);
+      };
+      return b;
+    }));
+    panels.replaceChildren(...TABS.map(({ id }) => {
+      const panel = h("div", { id: `panel-${id}`, className: "ce-panel", role: "tabpanel" }, ...builders[id]());
+      panel.setAttribute("aria-labelledby", `tab-${id}`);
+      return panel;
+    }));
+    refreshers.push(() => {
+      titleText.textContent = W().name.trim() || "（名前なし）";
+      titleText.classList.toggle("ce-dead-name", W().status === "dead");
+      const draft = !checkDraft(D()).complete;
+      badges.replaceChildren(...[
+        draft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "作成中" }) : null,
+        W().visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
+        h("span", { className: statusBadgeClass(W().status), textContent: STATUS_LABELS[W().status] }),
+      ].filter((x): x is HTMLSpanElement => !!x));
+      const dirty = !!base && !!buildPatch(base, W());
+      saveButton.disabled = readOnly || saving || !dirty;
+      // 保存していない変更があるあいだ、保存ボタンを画面の下に浮かせて追従させる（夏目さんの指定）。
+      // 一番下の「このキャラを削除」に重ならないよう、下に余白を足す。
+      headActions.toggleAttribute("data-dirty", !readOnly && dirty);
+      foot.toggleAttribute("data-dirty", !readOnly && dirty);
+      if (!saving && !conflict && dirty) setStatus("保存していない変更があります。", "dirty");
+      else if (!saving && !conflict && status.dataset.kind !== "ok" && status.dataset.kind !== "error") setStatus("");
+    });
+    deleteButton.hidden = readOnly || !canDelete(W(), identity.player.id);
+    selectTab(tab, false);
+    changed();
+  }
+  function selectTab(id: TabId, focus: boolean) {
+    tab = id;
+    for (const b of Array.from(tabList.querySelectorAll<HTMLButtonElement>("[role=tab]"))) {
+      const selected = b.id === `tab-${id}`;
+      b.setAttribute("aria-selected", String(selected));
+      b.tabIndex = selected ? 0 : -1;
+      if (selected && focus) b.focus();
+    }
+    for (const panel of Array.from(panels.children)) (panel as HTMLElement).hidden = panel.id !== `panel-${id}`;
+  }
+
+  async function save() {
+    if (!base || !work || saving || readOnly) return;
+    const bad = [...invalid].filter((element) => element.isConnected);
+    const problem = nameProblem(W().name);
+    if (problem || bad.length) {
+      setStatus(problem ?? "正しくない値があります。赤く表示した欄を直してください。", "error");
+      const target = bad[0];
+      if (target) {
+        const panel = target.closest<HTMLElement>(".ce-panel");
+        if (panel) selectTab(panel.id.replace("panel-", "") as TabId, false);
+        target.focus();
+      }
+      return;
+    }
+    const patch = buildPatch(base, W());
+    if (!patch) return;
+    if (patch.visibility === "creator" && W().creatorPlayerId !== identity.player.id &&
+      !confirm("作成者だけが見られる設定にすると、保存したあと、あなたはこのキャラを見たり編集したりできなくなります。保存しますか？")) return;
+    saving = true;
+    fieldset.disabled = true;
+    setStatus("保存しています…");
+    changed();
+    try {
+      const { data, meta } = await api.patchCharacter(base.id, base.revision, patch);
+      const warning = meta?.visibilityUpdate?.warning === "FOREIGN_ASSET_WILL_BE_HIDDEN"
+        ? "立ち絵に他の人の画像を使っています。画像の持ち主はこのキャラを見られなくなるため、あとで立ち絵を外すことがあります。" : "";
+      if (!("data" in data)) {
+        deps.back(`「${W().name.trim()}」を作成者だけが見られる設定にしました。${warning}`);
+        return;
+      }
+      base = data;
+      work = clone(data);
+      conflict = false;
+      conflictBox.hidden = true;
+      renderAll();
+      setStatus(`保存しました。${data.isDraft ? "" : "「作成中」は外れています。"}${warning}`, "ok");
+      showToast(h("span", { className: "ce-toast-text", textContent: "保存しました" })); // 保存成功の吹き出し（夏目さんの指定）
+    } catch (error) {
+      const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "保存できませんでした。");
+      if (failure.code === "CHARACTER_REVISION_CONFLICT") {
+        conflict = true;
+        conflictBox.hidden = false;
+        setStatus("保存できませんでした。他の人が先に保存しています。", "error");
+      } else if (failure.code === "NETWORK") {
+        setStatus("通信に失敗し、保存できたか確認できません。もう一度「保存」を押してください（保存済みなら、他の人が先に保存したと表示されます）。", "error");
+      } else {
+        const fields = failure.fields.map((f) => f.path).filter(Boolean);
+        setStatus(`保存できませんでした。${characterMessage(failure.code, failure.message)}${fields.length ? `（${fields.join("、")}）` : ""}`, "error");
+      }
+    } finally {
+      saving = false;
+      if (!destroyed) { fieldset.disabled = readOnly; changed(); }
+    }
+  }
+
+  async function reload(confirmDiscard: boolean) {
+    if (confirmDiscard && base && work && buildPatch(base, W()) && !confirm("入力中の内容は消えて、最新の内容になります。読み込みますか？")) return;
+    setStatus("読み込んでいます…");
+    try {
+      const fresh = await api.character(characterId);
+      if (destroyed) return;
+      base = fresh;
+      work = clone(fresh);
+      conflict = false;
+      conflictBox.hidden = true;
+      renderAll();
+      setStatus(confirmDiscard ? "最新の内容を読み込みました。" : "", confirmDiscard ? "ok" : "");
+    } catch (error) {
+      if (destroyed) return;
+      const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "読み込めませんでした。");
+      if (!base) {
+        root.replaceChildren(h("div", { className: "ce-missing" },
+          h("p", { textContent: characterMessage(failure.code, failure.message) }),
+          button("キャラクター管理画面へ戻る", () => deps.back())));
+      } else setStatus(`読み込めませんでした。${characterMessage(failure.code, failure.message)}`, "error");
+    }
+  }
+
+  async function remove() {
+    if (!base || readOnly) return;
+    if (!confirm(`「${base.name}」を削除します。盤面に出ているこのキャラも消えます（ログは残ります）。元に戻せません。削除しますか？`)) return;
+    setStatus("削除しています…");
+    try {
+      await api.deleteCharacter(base.id);
+      deps.back(`「${base.name}」を削除しました。`);
+    } catch (error) {
+      const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "削除できませんでした。");
+      setStatus(`削除できませんでした。${characterMessage(failure.code, failure.message)}`, "error");
+    }
+  }
+
+  // ---------- 振った結果のフキダシ ----------
+  const TOAST_MS = 4000;
+  const toasts = h("div", { className: "ce-toasts" });
+  toasts.setAttribute("aria-live", "polite");
+  const toastTimers = new Set<ReturnType<typeof setTimeout>>();
+  function showToast(...content: HTMLElement[]) {
+    const bubble = h("div", { className: "ce-toast", role: "status" }, ...content);
+    toasts.insertBefore(bubble, toasts.firstChild);
+    const timer = setTimeout(() => { toastTimers.delete(timer); bubble.remove(); }, TOAST_MS);
+    toastTimers.add(timer);
+  }
+  function showRoll(result: RollResult) {
+    const bonus = result.formula.bonus ? `+${result.formula.bonus}` : "";
+    showToast(
+      h("span", { className: "ce-toast-formula", textContent: result.formula.label }),
+      h("strong", { className: "ce-toast-total", textContent: String(result.total) }),
+      h("span", { className: "ce-toast-dice", textContent: `${result.dice.join("+")}${bonus}` }));
+  }
+
+  const backButton = button("← キャラクター管理画面", () => deps.back(), "ce-back");
+  const headActions = h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : saveButton);
+  const foot = h("div", { className: "ce-foot" }, deleteButton);
+  fieldset.appendChild(panels);
+  root.replaceChildren(
+    h("div", { className: "ce-head" },
+      backButton,
+      h("div", { className: "ce-head-title" }, titleText, badges),
+      headActions),
+    status, conflictBox, tabList, fieldset,
+    foot,
+    toasts, dialog);
+  setStatus("読み込んでいます…");
+  void reload(false);
+
+  return {
+    get dirty() { return !!base && !!work && !!buildPatch(base, work); },
+    destroy() {
+      destroyed = true; picker?.destroy(); if (dialog.open) dialog.close();
+      for (const timer of toastTimers) clearTimeout(timer);
+      toastTimers.clear(); toasts.replaceChildren();
+    },
+  };
+}

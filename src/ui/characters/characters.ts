@@ -1,0 +1,128 @@
+import type { SessionIdentity } from "../../shared/models";
+import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
+import { createLock } from "../images/lock";
+import { serverMessage } from "../images/logic";
+import "../images/picker.css";
+import { createUrlCache, type UrlCache } from "../images/url-cache";
+import "./characters.css";
+import { openEditor, type Editor } from "./editor";
+import { openList } from "./list";
+
+const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
+/** 画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。タブを閉じると消える。 */
+const SESSION_KEY = "trpgtools.images.session";
+
+interface Session { api: Api; identity: SessionIdentity; urls: UrlCache }
+let session: Session | null = null;
+let view: { destroy(): void } | null = null;
+let editor: Editor | null = null;
+let notice: string | undefined;
+let currentHash = "";
+const lock = createLock();
+
+function showLogin(text: string) {
+  view?.destroy(); view = null; editor = null;
+  session?.urls.clear(); session = null;
+  sessionStorage.removeItem(SESSION_KEY);
+  byId("app").hidden = true;
+  byId("login").hidden = false;
+  byId("message").textContent = text;
+}
+
+const route = () => {
+  const match = location.hash.match(/^#\/c\/([0-9a-f-]{36})$/i);
+  return match ? { kind: "edit" as const, id: match[1] } : { kind: "list" as const };
+};
+function render() {
+  if (!session) return;
+  view?.destroy(); editor = null;
+  const root = byId<HTMLElement>("view");
+  const r = route();
+  currentHash = location.hash;
+  if (r.kind === "edit") {
+    editor = openEditor(root, r.id, { ...session, lock, back: (message) => { notice = message; editor = null; location.hash = "#/"; } });
+    view = editor;
+  } else {
+    view = openList(root, { ...session, notice, open: (id) => { location.hash = `#/c/${id}`; } });
+    notice = undefined;
+  }
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", () => {
+  if (!session || location.hash.startsWith("#invite=")) return;
+  if (editor?.dirty && !confirm("保存していない変更があります。破棄して移動しますか？")) {
+    history.replaceState(null, "", currentHash || "#/");
+    return;
+  }
+  render();
+});
+window.addEventListener("beforeunload", (event) => { if (editor?.dirty) event.preventDefault(); });
+
+async function open(base: string, token: string) {
+  let expired = false;
+  const api = createApi(base, token, () => { expired = true; showLogin(serverMessage("UNAUTHENTICATED", "")); });
+  let identity: SessionIdentity;
+  try {
+    identity = await api.session();
+  } catch (error) {
+    if (!expired) byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
+    return;
+  }
+  session = { api, identity, urls: createUrlCache(api.content) };
+  byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : ""}`;
+  byId("login").hidden = true;
+  byId("app").hidden = false;
+  render();
+}
+
+// 招待トークンはフラグメントから受け取り、すぐ URL から消す。
+const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+if (invite) history.replaceState(null, "", location.pathname + location.search);
+const query = new URLSearchParams(location.search);
+byId("room").value = query.get("room") ?? "";
+if (byId("room").value) byId<HTMLDetailsElement>("room-field").open = true;
+
+byId<HTMLFormElement>("login").onsubmit = async (event) => {
+  event.preventDefault();
+  const submit = byId<HTMLButtonElement>("enter");
+  if (submit.disabled) return;
+  submit.disabled = true;
+  const base = byId("api").value.replace(/\/$/, "");
+  byId("message").textContent = "確認しています…";
+  try {
+    const { sessionToken } = await consumeInvite(base, byId("token").value.trim(), byId("room").value.trim() || undefined);
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify({ api: base, session: sessionToken }));
+    byId("token").value = "";
+    byId("message").textContent = "";
+    await open(base, sessionToken);
+  } catch (error) {
+    const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "もう一度お試しください。");
+    if (failure.code === "ROOM_REQUIRED") {
+      byId<HTMLDetailsElement>("room-field").open = true;
+      byId("message").textContent = byId("room").value.trim()
+        ? "その部屋には参加していません。部屋IDを確認してください。"
+        : "参加している部屋が複数あります。部屋IDを入力して、もう一度「入室」を押してください（KPに確認）。";
+      byId("room").focus();
+    } else {
+      byId("message").textContent = `入室できません。${serverMessage(failure.code, failure.message)}`;
+    }
+  } finally {
+    submit.disabled = false;
+  }
+};
+byId<HTMLButtonElement>("logout").onclick = () => {
+  if (editor?.dirty && !confirm("保存していない変更があります。破棄して退出しますか？")) return;
+  showLogin("退出しました。");
+};
+
+if (invite) {
+  // 新しい招待を開いたときは、前のログインを引き継がない。
+  sessionStorage.removeItem(SESSION_KEY);
+  byId("token").value = invite;
+}
+try {
+  const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null") as { api: string; session: string } | null;
+  if (saved) void open(saved.api, saved.session);
+} catch {
+  sessionStorage.removeItem(SESSION_KEY);
+}

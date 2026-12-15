@@ -13,14 +13,19 @@ describe("Pages build", () => {
     for (const page of ["index.html", "qa.html"]) {
       expect(readFileSync(`dist/${page}`)).toEqual(readFileSync(page));
     }
-    const html = readFileSync("dist/images/images.html", "utf8");
-    for (const [, reference] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
-      expect(existsSync(`dist/images/${reference}`), reference).toBe(true);
+    // 画像ライブラリとキャラ庫の画面が参照するファイルがそろっていること。
+    for (const page of ["images.html", "characters.html"]) {
+      const html = readFileSync(`dist/images/${page}`, "utf8");
+      for (const [, reference] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
+        expect(existsSync(`dist/images/${reference}`), `${page}: ${reference}`).toBe(true);
+      }
     }
     const wasm = readdirSync("dist/images").filter((name) => name.endsWith(".wasm"));
     expect(wasm).toHaveLength(1);
     expect(readFileSync("dist/images/optimize.worker.js", "utf8")).toContain(wasm[0]);
     // 画面側のバンドルには WASM を読み込むコードを入れない。
-    expect(readFileSync("dist/images/main.js", "utf8")).not.toMatch(/\.wasm|oxipng_bg/);
+    for (const bundle of ["main.js", "characters.js"]) {
+      expect(readFileSync(`dist/images/${bundle}`, "utf8"), bundle).not.toMatch(/\.wasm|oxipng_bg/);
+    }
   });
 });
