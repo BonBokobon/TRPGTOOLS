@@ -4,6 +4,7 @@ import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
 import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, hasNpcTag, matchesQuery, nameProblem } from "./logic";
 import { cardTintFor, normalizeImageColor } from "./image-color";
+import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
 
 export interface ListDeps {
   api: Api; identity: SessionIdentity; urls: UrlCache;
@@ -33,6 +34,15 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
       b.dataset.filter = value;
       return b;
     }));
+  // 並べ替え（夏目さんの指定）。選んだ順は次に開いたときも使う。
+  const SORT_STORAGE = "trpgtools.characterList.sort";
+  let order = parseSortOrder(readStored(SORT_STORAGE));
+  const sortId = uid("sort");
+  const sortSelect = h("select", { id: sortId, className: "cl-sort-select" },
+    ...SORT_OPTIONS.map((o) => h("option", { value: o.value, textContent: o.label })));
+  sortSelect.value = sortOrderValue(order);
+  sortSelect.onchange = () => { order = parseSortOrder(sortSelect.value); writeStored(SORT_STORAGE, sortOrderValue(order)); render(); };
+  const sortBox = h("div", { className: "cl-sort" }, h("label", { for: sortId, textContent: "並び順" }), sortSelect);
 
   // 新しく作る: 名前だけで作れる（契約 5.1）。
   const nameInput = h("input", { type: "text", id: uid("new-name"), placeholder: "名前（あとで変えられます）", autocomplete: "off" });
@@ -112,7 +122,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   }
   function render() {
     for (const b of Array.from(filters.querySelectorAll<HTMLButtonElement>("button"))) b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
-    const shown = characters.filter((c) => matchesQuery(c, search.value) &&
+    const shown = sortCharacters(characters, order).filter((c) => matchesQuery(c, search.value) &&
       (filter === "all" || (filter === "draft" ? c.isDraft : filter === "npc" ? hasNpcTag(c) : c.creatorPlayerId === identity.player.id)));
     grid.replaceChildren(...(shown.length ? shown.map(card) : [h("li", { className: "ce-empty",
       textContent: characters.length ? "条件に合うキャラはいません。" : "まだキャラがいません。「新しく作る」から名前だけで作れます。" })]));
@@ -136,9 +146,16 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
       h("div", { className: "ce-head-title" }, h("p", { className: "ce-kicker", textContent: "キャラクター管理画面" }), h("h1", { className: "ce-title ce-title-en", textContent: "CHARACTER LIBRARY" })),
       h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : newButton)),
     createForm, status,
-    h("div", { className: "cl-tools" }, h("label", { for: searchId, className: "ce-visually-hidden", textContent: "探す" }), search, filters),
+    h("div", { className: "cl-tools" }, h("label", { for: searchId, className: "ce-visually-hidden", textContent: "探す" }), search, filters, sortBox),
     grid);
   grid.replaceChildren(h("li", { className: "ce-empty", textContent: "読み込んでいます…" }));
   void load();
   return { destroy() { destroyed = true; } };
+}
+
+function readStored(key: string): string | null {
+  try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; }
+}
+function writeStored(key: string, value: string): void {
+  try { globalThis.localStorage?.setItem(key, value); } catch { /* 保存できなくても並べ替えはできる */ }
 }
