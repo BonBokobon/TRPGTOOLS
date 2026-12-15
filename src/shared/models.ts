@@ -70,7 +70,7 @@ export interface LibraryCharacterData {
   spells: Spell[]; mythosEncounters: MythosEncounter[]; mythosItems: MythosItem[];
   scars: ScarRecord[]; insanityRecords: InsanityRecord[];
   freeFields: CharacterFreeField[]; displaySettings: CharacterDisplaySettings;
-  memo: string; portraitAssetId: Id | null;
+  memo: string; portraitAssetId: Id | null; imageColor: string | null;
 }
 export interface LibraryCharacter {
   id: Id; ownerPlayerId: Id; creatorPlayerId: Id; name: string; status: CharacterStatus;
