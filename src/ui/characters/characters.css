@@ -1,10 +1,7 @@
-:root{color-scheme:light dark;
-  /* 色は Flexoki（夏目さんの指定）。明るい画面は paper・base・600〜700 番台、暗い画面は black・base・300〜400 番台（文字が読みやすい濃さを優先）。 */
-  --ce-bg:#FFFCF0;--ce-ink:#100F0F;--ce-sub:#6F6E69;--ce-line:#CECDC3;--ce-soft:#F2F0E5;--ce-accent:#1C6C66;--ce-on:#FFFCF0;
-  --ce-bad:#AF3029;--ce-warn-bg:#FFE7CE;--ce-warn:#9D4310;--ce-draft:#9D4310;--ce-draft-bg:#FAEEC6}
-@media(prefers-color-scheme:dark){:root{
+:root{color-scheme:dark;
+  /* 色は Flexoki（夏目さんの指定）。ダークモードのみ（夏目さんの指定 2026-12-15）: black・base・300〜400 番台（文字が読みやすい濃さを優先）。 */
   --ce-bg:#100F0F;--ce-ink:#CECDC3;--ce-sub:#878580;--ce-line:#403E3C;--ce-soft:#1C1B1A;--ce-accent:#3AA99F;--ce-on:#100F0F;
-  --ce-bad:#E8705F;--ce-warn-bg:#282726;--ce-warn:#EC8B49;--ce-draft:#D0A215;--ce-draft-bg:#282726}}
+  --ce-bad:#E8705F;--ce-warn-bg:#282726;--ce-warn:#EC8B49;--ce-draft:#D0A215;--ce-draft-bg:#282726}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--ce-bg);color:var(--ce-ink);font:15px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif}
 [hidden]{display:none!important}
