@@ -24,7 +24,7 @@ describe("Library character contract API",()=>{
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者"})});
   expect(created.status).toBe(201);
   expect(created.body.data).toMatchObject({name:"探索者",ownerPlayerId:playerId,creatorPlayerId:playerId,revision:1,visibility:"everyone",isDraft:true,status:"alive",tags:[]});
-  expect(created.body.data.data).toMatchObject({occupation:"",occupationPointsFormula:{type:"edu20"},scars:[],insanityRecords:[],abilities:{str:{base:null,increase:0,temporaryChanges:[]}}});
+  expect(created.body.data.data).toMatchObject({occupation:"",occupationPointsFormula:{type:"edu20"},scars:[],insanityRecords:[],imageColor:null,abilities:{str:{base:null,increase:0,temporaryChanges:[]}}});
  });
  it("requires revision, applies nested object merge and replaces arrays",async()=>{
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者"})});
@@ -470,5 +470,82 @@ describe("Library character contract API",()=>{
   const spoof=await call(`/api/characters/${legacyId}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:3,patch:{data:{derived:{damageBonus:{legacyOverride:"+9D6"}}}}})});
   expect(spoof.status).toBe(400);
  });
+
+
+  it("stores imageColor as uppercase #RRGGBB, accepts null to clear, and initializes older records to null",async()=>{
+   const created=await call("/api/characters",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({name:"色のある探索者",data:{imageColor:"#aBc123"}})
+   });
+   expect(created.status).toBe(201);
+   expect(created.body.data.data.imageColor).toBe("#ABC123");
+   const storedCreated=await env.DB.prepare("SELECT data_json FROM library_characters WHERE id=?").bind(created.body.data.id).first<{data_json:string}>();
+   expect(JSON.parse(storedCreated!.data_json).imageColor).toBe("#ABC123");
+
+   const changed=await call("/api/characters/"+created.body.data.id,{
+    method:"PATCH",headers:{"content-type":"application/json"},
+    body:JSON.stringify({revision:1,patch:{data:{imageColor:"#fF00aA"}}})
+   });
+   expect(changed.status).toBe(200);
+   expect(changed.body.data.data.imageColor).toBe("#FF00AA");
+   const storedChanged=await env.DB.prepare("SELECT data_json FROM library_characters WHERE id=?").bind(created.body.data.id).first<{data_json:string}>();
+   expect(JSON.parse(storedChanged!.data_json).imageColor).toBe("#FF00AA");
+
+   const cleared=await call("/api/characters/"+created.body.data.id,{
+    method:"PATCH",headers:{"content-type":"application/json"},
+    body:JSON.stringify({revision:2,patch:{data:{imageColor:null}}})
+   });
+   expect(cleared.status).toBe(200);
+   expect(cleared.body.data.data.imageColor).toBeNull();
+
+   const timestamp=new Date().toISOString(),legacyId=crypto.randomUUID();
+   await env.DB.prepare(
+    "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+   ).bind(legacyId,playerId,playerId,"既存キャラ","alive","[]","everyone",JSON.stringify({occupation:"既存"}),1,1,timestamp,timestamp).run();
+   const legacy=await call("/api/characters/"+legacyId);
+   expect(legacy.status).toBe(200);
+   expect(legacy.body.data.data.imageColor).toBeNull();
+   const normalized=normalizeLegacyCharacterData({imageColor:"#a1B2c3"},"legacy-image-color");
+   expect(normalized.imageColor).toBe("#A1B2C3");
+   expect(normalizeLegacyCharacterData({imageColor:"red"},"legacy-invalid-image-color").imageColor).toBeNull();
+  });
+
+  it("rejects imageColor values that are not exactly #RRGGBB or null on POST and PATCH",async()=>{
+   const invalidValues:unknown[]=["red","#12345","#1234567","#GGGGGG"," #123456","#123456\\n","#123456\\r\\n",123,{},false];
+   for(const imageColor of invalidValues){
+    const response=await call("/api/characters",{
+     method:"POST",headers:{"content-type":"application/json"},
+     body:JSON.stringify({name:"不正な色",data:{imageColor}})
+    });
+    expect(response.status,String(imageColor)).toBe(400);
+    expect(response.body.error.code).toBe("INVALID_INPUT");
+   }
+
+   const created=await call("/api/characters",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({name:"PATCH検証"})
+   });
+   expect(created.status).toBe(201);
+   for(const imageColor of invalidValues){
+    const response=await call("/api/characters/"+created.body.data.id,{
+     method:"PATCH",headers:{"content-type":"application/json"},
+     body:JSON.stringify({revision:1,patch:{data:{imageColor}}})
+    });
+    expect(response.status,String(imageColor)).toBe(400);
+    expect(response.body.error.code).toBe("INVALID_INPUT");
+   }
+   const unchanged=await call("/api/characters/"+created.body.data.id);
+   expect(unchanged.body.data.revision).toBe(1);
+   expect(unchanged.body.data.data.imageColor).toBeNull();
+  });
+
+  it("does not allow imageColor to be hidden through hiddenFields",async()=>{
+   const response=await call("/api/characters",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({name:"表示設定",data:{displaySettings:{hiddenFields:["imageColor"]}}})
+   });
+   expect(response.status).toBe(422);
+   expect(response.body.error.code).toBe("VALIDATION_ERROR");
+  });
 
 });

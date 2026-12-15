@@ -22,6 +22,16 @@ const uniqueTimestamp=()=>new Date().toISOString().replace(/\.(\d{3})Z$/u,(_matc
 });
 const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
 const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
+const imageColorPattern=/^#[0-9a-f]{6}$/i;
+function isValidImageColor(value:unknown):value is string{
+ return typeof value==="string"&&value.length===7&&imageColorPattern.test(value);
+}
+function canonicalImageColor(value:unknown):string|null{
+ return isValidImageColor(value)?value.toUpperCase():null;
+}
+function hasInvalidImageColorInput(data:unknown):boolean{
+ return isObject(data)&&own(data,"imageColor")&&data.imageColor!==null&&!isValidImageColor(data.imageColor);
+}
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const nameSegmenter=new Intl.Segmenter("ja",{granularity:"grapheme"});
 function normalizedCharacterName(value:unknown):string|null{
@@ -42,7 +52,7 @@ const defaults=():LibraryCharacterData=>{
   furigana:"",occupation:"",age:null,gender:"",height:"",weight:"",origin:"",hairColor:"",eyeColor:"",skinColor:"",birthday:null,personality:"",
   abilities,derived,skills:[],occupationPointsFormula:{type:"edu20"},inventory:[],weapons:[],
   assets:"",income:"",cash:"",realEstate:[],appearance:"",familyAndFriends:"",backstory:"",spells:[],mythosEncounters:[],
-  mythosItems:[],scars:[],insanityRecords:[],freeFields:[],displaySettings:{hiddenFields:[],hiddenFreeFieldIds:[]},memo:"",portraitAssetId:null
+  mythosItems:[],scars:[],insanityRecords:[],freeFields:[],displaySettings:{hiddenFields:[],hiddenFreeFieldIds:[]},memo:"",portraitAssetId:null,imageColor:null
  };
 };
 function numeric(v:unknown,min=0,max=Number.MAX_SAFE_INTEGER):v is number{return typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;}
@@ -197,6 +207,7 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  d.age=legacy.age===null?null:(typeof legacy.age==="number"&&Number.isInteger(legacy.age)&&numeric(legacy.age,0,3000)?legacy.age:null);
  d.birthday=legacy.birthday===null?null:nullableText(legacy.birthday);
  d.portraitAssetId=legacy.portraitAssetId===null?null:typeof legacy.portraitAssetId==="string"&&idPattern.test(legacy.portraitAssetId)?legacy.portraitAssetId:null;
+ d.imageColor=canonicalImageColor(legacy.imageColor);
 
  d.skills=list(legacy.skills).map((source:any,index:number)=>{
   const item=isObject(source)?source:{};
@@ -378,6 +389,7 @@ function validateData(data:LibraryCharacterData):string|null{
  if(data.age!==null&&(!Number.isInteger(data.age)||!numeric(data.age,0,3000)))return "age";
  if(data.birthday!==null&&typeof data.birthday!=="string")return "birthday";
  if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";
+ if(data.imageColor!==null&&!isValidImageColor(data.imageColor))return "imageColor";
  for(const key of ["hp","mp","san"] as const){
   const resource=data.derived[key];
   if(!isObject(resource)||!nullableNumber(resource.current)||!validDerivedNumber(resource.max))return `derived.${key}`;
@@ -535,9 +547,11 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const timestamp=now(),id=crypto.randomUUID(),data=defaults();
   if(body.data!==undefined){
    if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
+   if(hasInvalidImageColorInput(body.data))return fail(400,"INVALID_INPUT","data.imageColor must be null or a #RRGGBB hex color.");
    const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||k==="legacyPendingValue"||k==="legacyOverride"||k==="manualOverride")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
    const forbiddenPath=scan(body.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
    const candidate=deepMerge(data,body.data);
+   candidate.imageColor=canonicalImageColor(candidate.imageColor);
    const unknown=unknownDataField(candidate);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
    const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);
    Object.assign(data,candidate);
@@ -593,6 +607,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const body=rawBody as {revision:number;patch:Record<string,any>};
  for(const key of Object.keys(body.patch)){if(forbidden.has(key))return fail(400,"UNKNOWN_FIELD",`Field ${key} is server-managed.`);if(!allowedTop.has(key))return fail(400,"UNKNOWN_FIELD",`Unknown field: ${key}.`);}
  if(body.patch.data!==undefined&&!isObject(body.patch.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
+ if(hasInvalidImageColorInput(body.patch.data))return fail(400,"INVALID_INPUT","data.imageColor must be null or a #RRGGBB hex color.");
  if(isObject(body.patch.data)){
   const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||k==="legacyPendingValue"||k==="legacyOverride"||k==="manualOverride")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
   const forbiddenPath=scan(body.patch.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
@@ -603,6 +618,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const patchedName=body.patch.name===undefined?undefined:normalizedCharacterName(body.patch.name);
  if(body.patch.name!==undefined&&patchedName===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
  const next={...before,...body.patch,...(patchedName!==undefined?{name:patchedName}:{}),data:body.patch.data?deepMerge(before.data,body.patch.data):before.data} as LibraryCharacter;
+ next.data.imageColor=canonicalImageColor(next.data.imageColor);
  if(body.patch.data)clearPendingLegacyValueForExplicitModifier(next.data,body.patch.data);
  if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
  if(body.patch.tags!==undefined&&(!Array.isArray(body.patch.tags)||!body.patch.tags.every((x:unknown)=>typeof x==="string")))return fail(422,"VALIDATION_ERROR","tags must be strings.");
