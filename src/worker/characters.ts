@@ -23,12 +23,14 @@ const uniqueTimestamp=()=>new Date().toISOString().replace(/\.(\d{3})Z$/u,(_matc
 const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
 const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const imageColorPattern=/^#[0-9a-f]{6}$/i;
+function isValidImageColor(value:unknown):value is string{
+ return typeof value==="string"&&value.length===7&&imageColorPattern.test(value);
+}
 function canonicalImageColor(value:unknown):string|null{
- return typeof value==="string"&&imageColorPattern.test(value)?value.toUpperCase():null;
+ return isValidImageColor(value)?value.toUpperCase():null;
 }
 function hasInvalidImageColorInput(data:unknown):boolean{
- return isObject(data)&&own(data,"imageColor")&&data.imageColor!==null&&
-  (typeof data.imageColor!=="string"||!imageColorPattern.test(data.imageColor));
+ return isObject(data)&&own(data,"imageColor")&&data.imageColor!==null&&!isValidImageColor(data.imageColor);
 }
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const nameSegmenter=new Intl.Segmenter("ja",{granularity:"grapheme"});
@@ -387,7 +389,7 @@ function validateData(data:LibraryCharacterData):string|null{
  if(data.age!==null&&(!Number.isInteger(data.age)||!numeric(data.age,0,3000)))return "age";
  if(data.birthday!==null&&typeof data.birthday!=="string")return "birthday";
  if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";
- if(data.imageColor!==null&&(typeof data.imageColor!=="string"||!imageColorPattern.test(data.imageColor)))return "imageColor";
+ if(data.imageColor!==null&&!isValidImageColor(data.imageColor))return "imageColor";
  for(const key of ["hp","mp","san"] as const){
   const resource=data.derived[key];
   if(!isObject(resource)||!nullableNumber(resource.current)||!validDerivedNumber(resource.max))return `derived.${key}`;
