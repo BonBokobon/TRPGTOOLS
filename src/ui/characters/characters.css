@@ -129,8 +129,9 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-points output{font-weight:700}
 .ce-skill-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 16px}
 .ce-skill-list li{display:flex;justify-content:space-between;border-bottom:1px dotted var(--ce-line);padding:4px 0}
-.ce-rows{display:grid;gap:10px}
-.ce-row{border:1px solid var(--ce-line);border-radius:8px;padding:10px 12px;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 12px}
+/* 追加ボタンのある項目の行は、下に12pxの余白（夏目さんの指定）。行と行の間もこの余白で空ける。 */
+.ce-rows{display:grid;gap:0}
+.ce-row{border:1px solid var(--ce-line);border-radius:8px;padding:10px 12px;margin:0 0 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 12px}
 .ce-row>legend{font-size:13px;font-weight:700;color:var(--ce-sub);padding:0 4px}
 .ce-row-actions{grid-column:1/-1;display:flex;justify-content:flex-end}
 .ce-row-fold{display:block}

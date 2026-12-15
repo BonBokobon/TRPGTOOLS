@@ -133,3 +133,10 @@ describe("隠す項目の切り替え", () => {
     expect(rule("input[type=checkbox].ce-hide-toggle:checked")).toContain("background:var(--ce-bad)"); // オンは赤（夏目さんの指定）
   });
 });
+
+describe("追加ボタンのある項目の行（夏目さんの指定）", () => {
+  it("各行の下に12pxの余白をつけ、行の間もその余白で空ける", () => {
+    expect(rule(".ce-row")).toContain("margin:0 0 12px");
+    expect(rule(".ce-rows")).toContain("gap:0");
+  });
+});
