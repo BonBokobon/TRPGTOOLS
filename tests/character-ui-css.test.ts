@@ -38,6 +38,14 @@ describe("作成者だけにするときの注意", () => {
   });
 });
 
+describe("保存ボタンの追従", () => {
+  it("変更があるときだけ浮かせ、削除ボタンの下に余白を足す（夏目さんの指定）", () => {
+    expect(rule(".ce-head-actions[data-dirty]")).toContain("position:fixed");
+    expect(rule(".ce-foot[data-dirty]")).toBe("padding-bottom:96px");
+    expect(css).not.toContain(".ce-head-actions:has(.ce-primary)");
+  });
+});
+
 describe("状態のバッジ", () => {
   it("死亡は赤地（#FF0000、夏目さんの指定）", () => {
     const dead = rule(".ce-badge-dead");

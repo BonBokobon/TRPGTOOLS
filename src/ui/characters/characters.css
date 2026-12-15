@@ -147,6 +147,10 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-add{justify-self:start;color:var(--ce-accent);border-style:dashed;font-weight:700}
 .ce-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px;align-items:center}
 .ce-foot{margin-top:32px;padding-top:16px;border-top:1px solid var(--ce-line)}
+/* 保存していない変更があるあいだ、保存ボタンは右下に浮かせて追従させる。削除ボタンに重ならないよう下に余白を足す。 */
+.ce-head-actions[data-dirty]{position:fixed;right:max(16px,3vw);bottom:calc(24px + env(safe-area-inset-bottom));z-index:5}
+.ce-head-actions[data-dirty] .ce-primary{min-height:48px;padding-inline:28px;box-shadow:0 4px 16px rgb(16 15 15 / .25)}
+.ce-foot[data-dirty]{padding-bottom:96px}
 .ce-missing{display:grid;gap:10px;justify-items:start;padding:24px 0}
 .ce-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);border:1px solid var(--ce-line);border-radius:10px;padding:16px;background:var(--ce-bg);color:var(--ce-ink)}
 .ce-dialog::backdrop{background:rgba(0,0,0,.45)}
@@ -169,8 +173,10 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
   .ce-ab-row>strong{grid-area:n}.ce-ab-row>.ce-temp{grid-area:x}.ce-ab-row>output{grid-area:t}
   .ce-derived-row{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ce-derived-row>strong{grid-column:1/-1;min-height:0}
-  .ce-head-actions:has(.ce-primary){position:fixed;left:0;right:0;bottom:0;z-index:5;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--ce-bg);border-top:1px solid var(--ce-line)}
-  .ce-head-actions .ce-primary{width:100%}
+  /* スマホ: 変更があるあいだは画面の下いっぱいの帯にする */
+  .ce-head-actions[data-dirty]{left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--ce-bg);border-top:1px solid var(--ce-line)}
+  .ce-head-actions[data-dirty] .ce-primary{width:100%;box-shadow:none}
+  .ce-foot[data-dirty]{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
 }
 /* 能力値のロール */
 .ce-roll-box{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 12px}
