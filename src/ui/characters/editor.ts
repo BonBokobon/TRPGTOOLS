@@ -244,7 +244,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       warning.hidden = !(W().visibility === "creator" && base?.visibility !== "creator" && W().creatorPlayerId !== identity.player.id);
     });
     return h("fieldset", { className: "ce-section" }, h("legend", { textContent: "公開範囲" }),
-      option("everyone", "全体公開・編集可能"), option("creator", "作成者だけが見て編集できる"), warning,
+      option("everyone", "全体公開・編集可能"), option("creator", "作成者のみ公開・編集可"), warning,
       h("small", { className: "ce-hint", textContent: "盤面での見せ方（名前と立ち絵／？？？）は、キャラを盤面に出すときに選びます。" }));
   }
   function displayBlock(): HTMLElement {

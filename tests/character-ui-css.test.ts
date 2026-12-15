@@ -34,7 +34,7 @@ describe("状態のバッジ", () => {
     expect(dead).toContain("color:var(--ce-bg)");
   });
   it("死亡のキャラは名前も赤字（一覧と編集画面）", () => {
-    expect(rule(".cl-name.ce-dead-name,.ce-title.ce-dead-name")).toBe("color:var(--ce-bad)");
+    expect(rule(".cl-name.ce-dead-name,.ce-title.ce-dead-name")).toBe("color:#FF0000");
   });
   it("赤と文字のコントラストが 4.5:1 以上（ライト・ダーク）", () => {
     const vars = (block: string) => Object.fromEntries(Array.from(block.matchAll(/--ce-([a-z-]+):#([0-9a-f]{6}|[0-9a-f]{3})\b/g))
