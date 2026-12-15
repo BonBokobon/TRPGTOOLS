@@ -3,6 +3,7 @@ import { ApiFailure, type Api } from "../images/api";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
 import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, hasNpcTag, matchesQuery, nameProblem } from "./logic";
+import { cardTintFor, normalizeImageColor } from "./image-color";
 
 export interface ListDeps {
   api: Api; identity: SessionIdentity; urls: UrlCache;
@@ -67,12 +68,19 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   };
 
   // カードの立ち絵。カード全面に敷き、下を黒へ溶かす（Figma のキャラカードを参考に）。
+  // 立ち絵の後ろにマーブル模様の丸いシェイプを敷き、イメージカラーを半透明で重ねる（夏目さんの指定・Figma のカード背景を参考に）。
   function portrait(character: LibraryCharacter): HTMLElement {
-    const frame = h("span", { className: "cl-art" });
+    const slot = h("span", { className: "cl-art-slot" });
+    const tint = normalizeImageColor(character.data.imageColor ?? "");
+    const orb = h("span", { className: tint ? "cl-orb cl-orb-tinted" : "cl-orb" });
+    orb.setAttribute("aria-hidden", "true");
+    // 明るさ+20（上限100）の色を乗算・不透明度80%で重ねる（夏目さんの指定）。
+    if (tint) orb.style.setProperty("--cl-tint", cardTintFor(tint));
+    const frame = h("span", { className: "cl-art" }, orb, slot);
     const id = character.data.portraitAssetId;
-    if (!id) { frame.replaceChildren(h("span", { className: "cl-art-empty", textContent: "立ち絵なし" })); return frame; }
-    urls.get(id).then((url) => { if (!destroyed) frame.replaceChildren(h("img", { src: url, alt: "", loading: "lazy" })); },
-      () => { if (!destroyed) frame.replaceChildren(h("span", { className: "cl-art-empty", textContent: "表示できません" })); });
+    if (!id) { slot.replaceChildren(h("span", { className: "cl-art-empty", textContent: "立ち絵なし" })); return frame; }
+    urls.get(id).then((url) => { if (!destroyed) slot.replaceChildren(h("img", { src: url, alt: "", loading: "lazy" })); },
+      () => { if (!destroyed) slot.replaceChildren(h("span", { className: "cl-art-empty", textContent: "表示できません" })); });
     return frame;
   }
   /** 見た目だけの飾り（読み上げは別に置いた「34歳」で行う）。 */

@@ -53,9 +53,13 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-kicker{flex:1 0 100%;margin:0;font-size:12px;line-height:1.2;font-weight:700;letter-spacing:.14em;color:var(--ce-sub)}
 .ce-head-actions{display:flex;gap:8px}
 .ce-back{border:0;padding-left:0;color:var(--ce-accent);font-weight:700}
+/* 戻るボタンの文字の下を、キャラクター名の和文のベースライン（字面の下）に揃える（夏目さんの指定 2026-12-15）。
+   名前と同じ大きさの見えない支柱を入れて行の高さと欧文ベースラインを名前と同じにし、和文の字面の下（約0.12em）の差の分だけ文字を下げる。 */
+.ce-head>.ce-back{align-self:flex-end;min-height:0;padding-block:0}
+.ce-head>.ce-back::before{content:"\200B";font-size:26px;line-height:1.25;vertical-align:calc((26px - 15px) * .12)}
 .ce-badges{display:flex;flex-wrap:wrap;gap:4px}
 .ce-badge{display:inline-block;font-size:12px;font-weight:700;border:1px solid var(--ce-line);border-radius:var(--ce-radius);padding:1px 8px;background:var(--ce-soft)}
-.ce-badge-draft{color:var(--ce-draft);background:var(--ce-draft-bg);border-color:transparent}
+.ce-badge-draft{color:#100F0F;background:#4385BE;border-color:#4385BE} /* 作成中の札：Flexokiの青ベタに黒文字（夏目さんの指定 2026-12-15）。黒との差は4.86:1 */
 .ce-badge-tag{font-weight:400}
 /* 死亡は赤地に白（ダークでは明るい赤地に暗い字）。どちらも文字のコントラスト 4.5:1 以上。 */
 .cl-name.ce-dead-name,.ce-title.ce-dead-name{color:#FF0000}
@@ -88,7 +92,13 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
   background-repeat:no-repeat;background-size:var(--ce-cut) var(--ce-cut);background-position:0 0,100% 0,100% 100%,0 100%;
   background-image:linear-gradient(to bottom right,var(--cl-edge) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--cl-edge) calc(50% + 1px),transparent 0),
     linear-gradient(to top left,var(--cl-edge) calc(50% + 1px),transparent 0),linear-gradient(to top right,var(--cl-edge) calc(50% + 1px),transparent 0)}
-.cl-art{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(120% 70% at 50% 30%,#282726,#100F0F 70%)}
+.cl-art{position:absolute;inset:0;background:#1C1B1A}
+/* マーブル模様の丸いシェイプ（Figma のカード背景 320×960 で、直径555・左-118・上83）。イメージカラーがあれば、明るさ+20の色を乗算・不透明度80%で重ねる（夏目さんの指定）。 */
+.cl-orb{position:absolute;left:-36.875%;top:8.646%;width:173.4375%;aspect-ratio:1;border-radius:50%;overflow:hidden;background:#403E3C url("./images/card-marble.webp") center/cover no-repeat}
+.cl-orb-tinted::after{content:"";position:absolute;inset:0;background:var(--cl-tint);mix-blend-mode:multiply;opacity:.8}
+.cl-art-slot{position:absolute;inset:0;display:grid;place-items:center}
+/* 盤面の「？？？」キャラを作成者以外に見せるカード。Figma の Character Card の画像だけ（夏目さんの指定）。 */
+.cl-plate-secret{background:#000 url("./images/secret-card.webp") center/cover no-repeat}
 .cl-art img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform .3s}
 .cl-art-empty{font-size:clamp(10px,8cqi,13px);color:#B7B5AC;margin-bottom:40%}
 /* 上は字が立ち絵に負けないよう薄く、下は文字の範囲を黒まで落とす */
@@ -143,7 +153,9 @@ input[type=checkbox].ce-hide-toggle:checked::before{transform:translateX(46px)}
 input[type=checkbox].ce-hide-toggle:checked::after{content:"非表示";color:var(--ce-on)}
 input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 @media (prefers-reduced-motion:reduce){input[type=checkbox].ce-hide-toggle,input[type=checkbox].ce-hide-toggle::before{transition:none}}
-.ce-details>summary{cursor:pointer;font-weight:700;min-height:32px}
+.ce-details>summary{cursor:pointer;font-weight:700;line-height:32px}
+/* 閉じているときはタイトルの下に余白を作らない（夏目さんの指定 2026-12-15） */
+.ce-details:not([open]){gap:0}
 .ce-fold:not([open]){gap:0}
 .ce-fold>summary{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer;list-style:none;border-radius:4px}
 .ce-fold>summary::-webkit-details-marker{display:none}
@@ -260,3 +272,13 @@ input:not([type=checkbox]):not([type=radio]),select,textarea,.ce-section,.cl-cre
 .ce-conflict{--ce-box-line:var(--ce-bad);--ce-box-w:2px}
 /* 斜めに落とした枠の外に出るフォーカス枠は切れるので、内側に描く */
 input:not([type=checkbox]):not([type=radio]):focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:-4px}
+
+/* イメージカラー（夏目さんの指定 2026-12-15・試作）: 色の見本・#RRGGBB の欄・「なし」を1行に並べる。 */
+.ce-color-row{display:flex;align-items:center;gap:8px}
+.ce-color-row .ce-color-hex{flex:1 1 auto;min-width:0;font-variant-numeric:tabular-nums}
+input[type=color].ce-color-swatch{flex:none;width:44px;min-height:44px;height:44px;padding:0;cursor:pointer} /* 枠は元の大きさ（44px） */
+/* 中の色の四角は24px（夏目さんの指定 2026-12-15：枠は元の大きさ、色の四角は16pxの1.5倍） */
+input[type=color].ce-color-swatch::-webkit-color-swatch-wrapper{padding:9px}
+input[type=color].ce-color-swatch::-webkit-color-swatch{border:0;border-radius:0}
+input[type=color].ce-color-swatch::-moz-color-swatch{border:0;border-radius:0;width:24px;height:24px;margin:auto}
+input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
