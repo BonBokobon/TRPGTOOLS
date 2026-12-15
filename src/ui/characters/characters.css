@@ -145,7 +145,9 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-remove{color:var(--ce-bad);border-color:transparent;background:none}
 .ce-add{justify-self:start;color:var(--ce-accent);border-style:dashed;font-weight:700}
 .ce-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px;align-items:center}
-.ce-foot{margin-top:32px;padding-top:16px;border-top:1px solid var(--ce-line)}
+.ce-foot{margin-top:32px;padding-top:16px;border-top:1px solid var(--ce-line);display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between}
+/* コピー用の一時的な入力欄（画面には出さない） */
+.ce-copy-buffer{position:fixed;top:0;left:-9999px;opacity:0}
 /* 保存していない変更があるあいだ、保存ボタンは右下に浮かせて追従させる。削除ボタンに重ならないよう下に余白を足す。 */
 .ce-head-actions[data-dirty]{position:fixed;right:max(16px,3vw);bottom:calc(24px + env(safe-area-inset-bottom));z-index:5}
 .ce-head-actions[data-dirty] .ce-primary{min-height:48px;padding-inline:28px;box-shadow:0 4px 16px rgb(16 15 15 / .25)}

@@ -11,6 +11,7 @@ import {
   checkDraft, clone, damageBonusModifierProblem, previewDamageBonus, toOneLine, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, previewEffective, resetCurrentValues, skillValue, statusBadgeClass, stepInteger,
 } from "./logic";
+import { ccfoliaText } from "./ccfolia";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
 const WHEEL_NOTCH = 40;
@@ -786,9 +787,29 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("span", { className: "ce-toast-dice", textContent: `${result.dice.join("+")}${bonus}` }));
   }
 
+  // ---------- ココフォリアのコマ形式で書き出す ----------
+  async function copyText(text: string): Promise<boolean> {
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch { /* 下の方法を試す */ }
+    const area = h("textarea", { value: text, readOnly: true, className: "ce-copy-buffer" });
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    area.remove();
+    return ok;
+  }
+  const ccfoliaButton = button("ココフォリア形式でコピー", () => void (async () => {
+    if (!work) return;
+    const ok = await copyText(ccfoliaText(W()));
+    showToast(h("span", { className: "ce-toast-text",
+      textContent: ok ? "ココフォリア形式でコピーしました" : "コピーできませんでした。もう一度押してください。" }));
+  })(), "ce-copy-ccfolia");
+
   const backButton = button("← キャラクター管理画面", () => deps.back(), "ce-back");
   const headActions = h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : saveButton);
-  const foot = h("div", { className: "ce-foot" }, deleteButton);
+  const foot = h("div", { className: "ce-foot" }, ccfoliaButton, deleteButton);
   fieldset.appendChild(panels);
   root.replaceChildren(
     h("div", { className: "ce-head" },
