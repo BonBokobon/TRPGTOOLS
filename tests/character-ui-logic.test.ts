@@ -17,7 +17,7 @@ function emptyData(): LibraryCharacterData {
     abilities: { str: ability(), con: ability(), pow: ability(), dex: ability(), app: ability(), siz: ability(), int: ability(), edu: ability() },
     derived: { hp: resource(), mp: resource(), san: resource(), idea: number(), luck: number(), knowledge: number(), damageBonus: { automatic: "", manualOverride: null } },
     skills: [], occupationPointsFormula: { type: "edu20" }, inventory: [], weapons: [], assets: "", income: "", cash: "",
-    realEstate: [], appearance: "", familyAndFriends: "", backstory: "", spells: "", mythosKnowledge: "", mythosItems: [],
+    realEstate: [], appearance: "", familyAndFriends: "", backstory: "", spells: [], mythosEncounters: [], mythosItems: [],
     scars: [], insanityRecords: [], freeFields: [], displaySettings: { hiddenFields: [], hiddenFreeFieldIds: [] }, memo: "",
     portraitAssetId: null,
   };

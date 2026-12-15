@@ -1,5 +1,5 @@
 import type {
-  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosItem, OccupationPointsFormula, SessionIdentity,
+  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Spell,
 } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { Lock } from "../images/lock";
@@ -130,25 +130,45 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
 
   interface Column<T> { label: string; render(item: T): HTMLElement; wide?: boolean }
   /** 行を足したり消したりできる一覧。配列は丸ごと置き換える（契約 5.3）。 */
-  function rows<T extends { id: string }>(title: string, get: () => T[], set: (v: T[]) => void, make: () => T, columns: Column<T>[], empty: string, foldable = false) {
+  type RowsOptions<T> = {
+    /** 項目のまとまりごと開け閉めする（所持品・資産、人物・経歴、呪文・狂気のタブ）。 */
+    foldable?: boolean;
+    /** 行ごとにも開け閉めする（呪文・遭遇した神話生物）。閉じたときに見せる行の名前。 */
+    rowName?: (item: T) => string;
+    /** 追加ボタンの文言。省略時は「＋ ○○を追加」。 */
+    addLabel?: string;
+    /** 行の見出しの呼び名。省略時は title。 */
+    rowLabel?: string;
+  };
+  function rows<T extends { id: string }>(title: string, get: () => T[], set: (v: T[]) => void, make: () => T, columns: Column<T>[], empty: string, opts: RowsOptions<T> = {}) {
     const list = h("div", { className: "ce-rows" });
+    const rowLabel = opts.rowLabel ?? title;
     const render = () => {
       const items = get();
       list.replaceChildren(...(items.length ? items.map((item, index) => {
         const remove = button("この行を消す", () => { set(get().filter((x) => x.id !== item.id)); render(); changed(); }, "ce-remove");
-        return h("fieldset", { className: "ce-row" },
-          h("legend", { textContent: `${title} ${index + 1}` }),
-          ...columns.map((column) => {
-            const wrapper = field(column.label, column.render(item));
-            if (column.wide) wrapper.classList.add("ce-wide");
-            return wrapper;
-          }),
-          h("div", { className: "ce-row-actions" }, remove));
+        const fields = columns.map((column) => {
+          const wrapper = field(column.label, column.render(item));
+          if (column.wide) wrapper.classList.add("ce-wide");
+          return wrapper;
+        });
+        const actions = h("div", { className: "ce-row-actions" }, remove);
+        const rowName = opts.rowName;
+        if (!rowName) return h("fieldset", { className: "ce-row" }, h("legend", { textContent: `${rowLabel} ${index + 1}` }), ...fields, actions);
+        // 行ごとに開け閉めできる形。閉じても何の行か分かるよう、見出しに名前を出す（入力に合わせて変わる）。
+        const heading = h("span", { className: "ce-row-title" });
+        const showName = () => { const name = rowName(item).trim(); heading.textContent = name ? `${rowLabel} ${index + 1}：${name}` : `${rowLabel} ${index + 1}`; };
+        showName();
+        const details = h("details", { className: "ce-row ce-row-fold", open: rowFoldState.get(item.id) ?? true },
+          h("summary", {}, heading), h("div", { className: "ce-row-body" }, ...fields, actions));
+        details.addEventListener("input", showName);
+        details.addEventListener("toggle", () => { rowFoldState.set(item.id, details.open); });
+        return details;
       }) : [h("p", { className: "ce-empty", textContent: empty })]));
     };
     render();
-    const add = button(`＋ ${title}を追加`, () => { set([...get(), make()]); render(); changed(); (list.lastElementChild?.querySelector("input,textarea,select") as HTMLElement | null)?.focus(); }, "ce-add");
-    return foldable ? fold(title, list, add) : h("section", { className: "ce-section" }, h("h3", { textContent: title }), list, add);
+    const add = button(opts.addLabel ?? `＋ ${title}を追加`, () => { set([...get(), make()]); render(); changed(); (list.lastElementChild?.querySelector("input,textarea,select") as HTMLElement | null)?.focus(); }, "ce-add");
+    return opts.foldable ? fold(title, list, add) : h("section", { className: "ce-section" }, h("h3", { textContent: title }), list, add);
   }
   /**
    * 項目ごとに開け閉めできるまとまり（閑さんの指定: 所持品・資産、人物・経歴、呪文・狂気のタブ）。
@@ -161,6 +181,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     return details;
   }
   const foldState = new Map<string, boolean>();
+  const rowFoldState = new Map<string, boolean>();
   const section = (title: string, ...children: (HTMLElement | null)[]) =>
     h("section", { className: "ce-section" }, h("h3", { textContent: title }), ...children);
   const grid = (...children: HTMLElement[]) => h("div", { className: "ce-grid" }, ...children);
@@ -454,7 +475,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
         { label: "数", render: (x) => integer(() => x.quantity, (v) => { x.quantity = v ?? 0; }, { wheel: true }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "所持品はまだありません。", true),
+      ], "所持品はまだありません。", { foldable: true }),
       rows("武器", () => D().weapons, (v) => { D().weapons = v; }, () => ({
         id: newId(), name: "", skill: "", damage: "", range: "", attacksPerRound: "",
         durability: { current: null, max: null }, ammunition: { current: null, max: null }, malfunctionNumber: "", memo: "",
@@ -468,7 +489,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         { label: "弾数（現在／最大）", render: (x) => pair(() => x.ammunition, "弾数") },
         { label: "故障ナンバー", render: (x) => text(() => x.malfunctionNumber, (v) => { x.malfunctionNumber = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "武器はまだありません。", true),
+      ], "武器はまだありません。", { foldable: true }),
       fold("資産",
         grid(field("現金", text(() => D().cash, (v) => { D().cash = v; })),
           field("収入", text(() => D().income, (v) => { D().income = v; }))),
@@ -478,11 +499,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         // 住所は1行（契約 3.6）。貼り付けで改行が入っても空白に置き換える。
         { label: "住所", wide: true, render: (x) => oneLine(() => x.address, (v) => { x.address = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "不動産はまだありません。", true),
+      ], "不動産はまだありません。", { foldable: true }),
     ];
   }
-
-  const labelled = (control: HTMLElement, label: string) => { control.setAttribute("aria-label", label); return control; };
 
   // ---------- タブ: 人物・経歴 ----------
   function personTab(): HTMLElement[] {
@@ -499,25 +518,36 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   // ---------- タブ: 呪文・狂気 ----------
   function mythosTab(): HTMLElement[] {
     return [
-      fold("呪文", labelled(text(() => D().spells, (v) => { D().spells = v; }, { multiline: true }), "呪文")),
-      fold("神話的知識", labelled(text(() => D().mythosKnowledge, (v) => { D().mythosKnowledge = v; }, { multiline: true }), "神話的知識")),
+      // 呪文と遭遇した神話生物は1件ずつの行（契約 3.6、閑さんの決定）。値はどれも自由な文字列で、形式は決めない。
+      rows("呪文", () => D().spells, (v) => { D().spells = v; }, (): Spell => ({ id: newId(), name: "", rulebookPage: "", cost: "", range: "", rounds: "", effect: "" }), [
+        { label: "名称", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
+        { label: "参照ルールブックページ", render: (x) => text(() => x.rulebookPage, (v) => { x.rulebookPage = v; }, { placeholder: "例: 基本p.250" }) },
+        { label: "コスト", render: (x) => text(() => x.cost, (v) => { x.cost = v; }, { placeholder: "例: MP5・SAN1D6" }) },
+        { label: "射程", render: (x) => text(() => x.range, (v) => { x.range = v; }) },
+        { label: "必要ラウンド数", render: (x) => text(() => x.rounds, (v) => { x.rounds = v; }, { placeholder: "例: 1ラウンド、5分" }) },
+        { label: "効果", wide: true, render: (x) => text(() => x.effect, (v) => { x.effect = v; }, { multiline: true }) },
+      ], "呪文はまだありません。", { foldable: true, rowName: (x) => x.name }),
+      rows("遭遇した神話生物", () => D().mythosEncounters, (v) => { D().mythosEncounters = v; }, (): MythosEncounter => ({ id: newId(), scenario: "", creature: "" }), [
+        { label: "シナリオ", render: (x) => text(() => x.scenario, (v) => { x.scenario = v; }) },
+        { label: "神話生物", render: (x) => text(() => x.creature, (v) => { x.creature = v; }) },
+      ], "遭遇した神話生物はまだありません。", { foldable: true, rowName: (x) => x.creature, addLabel: "＋ 遭遇記録を追加", rowLabel: "遭遇記録" }),
       rows("魔導書・アーティファクト", () => D().mythosItems, (v) => { D().mythosItems = v; }, (): MythosItem => ({ id: newId(), name: "", type: "spellbook", memo: "" }), [
         { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
         { label: "種類", render: (x) => select<"spellbook" | "artifact">([["spellbook", "魔導書"], ["artifact", "アーティファクト"]], () => x.type, (v) => { x.type = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "魔導書・アーティファクトはまだありません。", true),
+      ], "魔導書・アーティファクトはまだありません。", { foldable: true }),
       rows("傷跡", () => D().scars, (v) => { D().scars = v; }, () => ({ id: newId(), description: "", createdAt: null, memo: "" }), [
         { label: "内容", wide: true, render: (x) => text(() => x.description, (v) => { x.description = v; }) },
         { label: "いつ", render: (x) => nullableText(() => x.createdAt, (v) => { x.createdAt = v; }, "例: シナリオ名、日付") },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "傷跡はまだありません。", true),
+      ], "傷跡はまだありません。", { foldable: true }),
       rows("狂気の記録", () => D().insanityRecords, (v) => { D().insanityRecords = v; }, () => ({ id: newId(), type: "", description: "", startedAt: null, endedAt: null, memo: "" }), [
         { label: "種類", render: (x) => text(() => x.type, (v) => { x.type = v; }, { placeholder: "例: 一時的狂気" }) },
         { label: "内容", wide: true, render: (x) => text(() => x.description, (v) => { x.description = v; }) },
         { label: "始まり", render: (x) => nullableText(() => x.startedAt, (v) => { x.startedAt = v; }) },
         { label: "終わり", render: (x) => nullableText(() => x.endedAt, (v) => { x.endedAt = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "狂気の記録はまだありません。", true),
+      ], "狂気の記録はまだありません。", { foldable: true }),
     ];
   }
 

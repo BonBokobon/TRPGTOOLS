@@ -127,4 +127,44 @@ describe("legacy character normalization", () => {
     }, "legacy-knowledge-over-cap");
     expect(converted.derived.knowledge).toEqual({ automatic: 99, modifier: 51, legacyPendingValue: null });
   });
+
+  it("migrates legacy spell and mythos free text without losing the original wording", () => {
+    const data = normalizeLegacyCharacterData({
+      spells: "旧呪文の説明\n二行目も保持",
+      mythosKnowledge: "旧神話知識の記述",
+      displaySettings: { hiddenFields: ["spells", "mythosKnowledge"] },
+    }, "legacy-spell-mythos");
+
+    expect(data.spells).toHaveLength(1);
+    expect(data.spells[0]).toMatchObject({
+      name: "", rulebookPage: "", cost: "", range: "", rounds: "",
+      effect: "旧呪文の説明\n二行目も保持",
+    });
+    expect(data.mythosEncounters).toHaveLength(1);
+    expect(data.mythosEncounters[0]).toMatchObject({
+      scenario: "", creature: "旧神話知識の記述",
+    });
+    expect(data.displaySettings.hiddenFields).toEqual(["spells", "mythosEncounters"]);
+    expect(data).not.toHaveProperty("mythosKnowledge");
+  });
+
+  it("normalizes already structured spell and mythos arrays and keeps stable IDs", () => {
+    const source = {
+      spells: [{ name: "門の創造", rulebookPage: "p. 200", cost: "POW 1", range: "10m", rounds: "2", effect: "門を開く" }],
+      mythosEncounters: [{ scenario: "深海の呼び声", creature: "深きもの" }],
+    };
+    const first = normalizeLegacyCharacterData(source, "structured-spell-mythos");
+    const second = normalizeLegacyCharacterData(source, "structured-spell-mythos");
+
+    expect(first.spells[0]).toMatchObject(source.spells[0]);
+    expect(first.mythosEncounters[0]).toMatchObject(source.mythosEncounters[0]);
+    expect(first.spells[0].id).toBe(second.spells[0].id);
+    expect(first.mythosEncounters[0].id).toBe(second.mythosEncounters[0].id);
+  });
+
+  it("normalizes empty legacy spell and mythos strings to empty arrays", () => {
+    const data = normalizeLegacyCharacterData({ spells: "", mythosKnowledge: "" }, "legacy-empty-spell-mythos");
+    expect(data.spells).toEqual([]);
+    expect(data.mythosEncounters).toEqual([]);
+  });
 });

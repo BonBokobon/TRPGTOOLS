@@ -29,7 +29,7 @@ function normalizedCharacterName(value:unknown):string|null{
  return name&&Array.from(nameSegmenter.segment(name)).length<=120?name:null;
 }
 const abilityKeys:AbilityKey[]=["str","con","pow","dex","app","siz","int","edu"];
-const fieldKeys:CharacterFieldKey[]=["furigana","occupation","age","gender","height","weight","origin","hairColor","eyeColor","skinColor","birthday","personality","abilities","derived","skills","inventory","weapons","assets","income","cash","realEstate","appearance","familyAndFriends","backstory","spells","mythosKnowledge","mythosItems","scars","insanityRecords","memo"];
+const fieldKeys:CharacterFieldKey[]=["furigana","occupation","age","gender","height","weight","origin","hairColor","eyeColor","skinColor","birthday","personality","abilities","derived","skills","inventory","weapons","assets","income","cash","realEstate","appearance","familyAndFriends","backstory","spells","mythosEncounters","mythosItems","scars","insanityRecords","memo"];
 const alwaysVisible:CharacterFieldKey[]=["occupation","abilities","derived","skills"];
 const defaults=():LibraryCharacterData=>{
  const abilities={} as AbilityScores;
@@ -40,7 +40,7 @@ const defaults=():LibraryCharacterData=>{
  return {
   furigana:"",occupation:"",age:null,gender:"",height:"",weight:"",origin:"",hairColor:"",eyeColor:"",skinColor:"",birthday:null,personality:"",
   abilities,derived,skills:[],occupationPointsFormula:{type:"edu20"},inventory:[],weapons:[],
-  assets:"",income:"",cash:"",realEstate:[],appearance:"",familyAndFriends:"",backstory:"",spells:"",mythosKnowledge:"",
+  assets:"",income:"",cash:"",realEstate:[],appearance:"",familyAndFriends:"",backstory:"",spells:[],mythosEncounters:[],
   mythosItems:[],scars:[],insanityRecords:[],freeFields:[],displaySettings:{hiddenFields:[],hiddenFreeFieldIds:[]},memo:"",portraitAssetId:null
  };
 };
@@ -188,8 +188,11 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   isObject(oldDamage)?{automatic:text(oldDamage.automatic),manualOverride:nullableText(oldDamage.manualOverride)}:
   {automatic:"",manualOverride:null};
 
- const stringFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"] as const;
+ const stringFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","memo"] as const;
  for(const key of stringFields)(d as any)[key]=text(legacy[key]);
+ d.spells=typeof legacy.spells==="string"?(legacy.spells?[{id:stableLegacyId(`${stableKey}:spell:0`),name:"",rulebookPage:"",cost:"",range:"",rounds:"",effect:legacy.spells}]:[]):list(legacy.spells).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"spell",index),name:text(x.name),rulebookPage:text(x.rulebookPage),cost:text(x.cost),range:text(x.range),rounds:text(x.rounds),effect:text(x.effect)};});
+ const legacyEncounters=legacy.mythosEncounters??legacy.mythosKnowledge;
+ d.mythosEncounters=typeof legacyEncounters==="string"?(legacyEncounters?[{id:stableLegacyId(`${stableKey}:mythos-encounter:0`),scenario:"",creature:legacyEncounters}]:[]):list(legacyEncounters).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"mythosEncounter",index),scenario:text(x.scenario),creature:text(x.creature)};});
  d.age=legacy.age===null?null:(typeof legacy.age==="number"&&Number.isInteger(legacy.age)&&numeric(legacy.age,0,3000)?legacy.age:null);
  d.birthday=legacy.birthday===null?null:nullableText(legacy.birthday);
  d.portraitAssetId=legacy.portraitAssetId===null?null:typeof legacy.portraitAssetId==="string"&&idPattern.test(legacy.portraitAssetId)?legacy.portraitAssetId:null;
@@ -249,7 +252,7 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  d.freeFields=list(legacy.freeFields).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"freeField",index),label:text(x.label),value:text(x.value)};});
  const display=isObject(legacy.displaySettings)?legacy.displaySettings:{};
  const hiddenSource=list(display.hiddenFields??legacy.hiddenFields);
- const hiddenFields=hiddenSource.filter((v:any)=>typeof v==="string"&&fieldKeys.includes(v as CharacterFieldKey)) as CharacterFieldKey[];
+ const hiddenFields=hiddenSource.filter((v:any)=>typeof v==="string"&&(fieldKeys.includes(v as CharacterFieldKey)||v==="mythosKnowledge")).map((v:any)=>v==="mythosKnowledge"?"mythosEncounters":v) as CharacterFieldKey[];
  const oldFreeIds=hiddenSource.filter((v:any)=>typeof v==="string"&&!fieldKeys.includes(v as CharacterFieldKey)&&idPattern.test(v)) as string[];
  const explicitFreeIds=list(display.hiddenFreeFieldIds).filter((v:any)=>typeof v==="string"&&idPattern.test(v)) as string[];
  d.displaySettings={hiddenFields:[...new Set(hiddenFields)],hiddenFreeFieldIds:[...new Set([...explicitFreeIds,...oldFreeIds])]};
@@ -299,7 +302,7 @@ function clearPendingLegacyValueForExplicitModifier(data:LibraryCharacterData,pa
 function validateIds(data:LibraryCharacterData):{code:string;path:string;itemId?:string}|null{
  const arrays:[string,any[]][]=[
   ["skills",data.skills],["inventory",data.inventory],["weapons",data.weapons],["realEstate",data.realEstate],
-  ["mythosItems",data.mythosItems],["scars",data.scars],["insanityRecords",data.insanityRecords],["freeFields",data.freeFields],
+  ["mythosItems",data.mythosItems],["spells",data.spells],["mythosEncounters",data.mythosEncounters],["scars",data.scars],["insanityRecords",data.insanityRecords],["freeFields",data.freeFields],
   ...abilityKeys.map(k=>[`abilities.${k}.temporaryChanges`,data.abilities[k].temporaryChanges] as [string,any[]])
  ];
  const ids=new Set<string>();
@@ -337,7 +340,7 @@ function unknownDataField(data:unknown):string|null{
   bad=check(value,allowed,`data.derived.${key}`);if(bad)return bad;
   if(resource&&isObject(value)){bad=check(value.max,["automatic","modifier","legacyPendingValue"],`data.derived.${key}.max`);if(bad)return bad;}
  }
- const arrayShapes:Record<string,string[]>={skills:["id","key","name","category","specialty","baseValue","occupationPoints","interestPoints","growthPoints","otherPoints","growthChecked","isCustom"],inventory:["id","name","quantity","memo"],weapons:["id","name","skill","damage","range","attacksPerRound","durability","ammunition","malfunctionNumber","memo"],realEstate:["id","name","address","memo"],mythosItems:["id","name","type","memo"],scars:["id","description","createdAt","memo"],insanityRecords:["id","type","description","startedAt","endedAt","memo"],freeFields:["id","label","value"]};
+ const arrayShapes:Record<string,string[]>={skills:["id","key","name","category","specialty","baseValue","occupationPoints","interestPoints","growthPoints","otherPoints","growthChecked","isCustom"],inventory:["id","name","quantity","memo"],weapons:["id","name","skill","damage","range","attacksPerRound","durability","ammunition","malfunctionNumber","memo"],realEstate:["id","name","address","memo"],mythosItems:["id","name","type","memo"],spells:["id","name","rulebookPage","cost","range","rounds","effect"],mythosEncounters:["id","scenario","creature"],scars:["id","description","createdAt","memo"],insanityRecords:["id","type","description","startedAt","endedAt","memo"],freeFields:["id","label","value"]};
  for(const [key,allowed] of Object.entries(arrayShapes))if(Array.isArray(data[key]))for(let i=0;i<(data[key] as unknown[]).length;i++){bad=check((data[key] as unknown[])[i],allowed,`data.${key}[${i}]`);if(bad)return bad;}
  if(Array.isArray(data.weapons))for(let i=0;i<data.weapons.length;i++){
   const weapon=data.weapons[i];
@@ -363,8 +366,12 @@ function validateData(data:LibraryCharacterData):string|null{
    if(!isObject(item)||typeof item.label!=="string"||!numeric(item.amount,-Number.MAX_SAFE_INTEGER))return `abilities.${key}.temporaryChanges[${i}]`;
   }
  }
- const textFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","spells","mythosKnowledge","memo"];
+ const textFields=["furigana","occupation","gender","height","weight","origin","hairColor","eyeColor","skinColor","personality","assets","income","cash","appearance","familyAndFriends","backstory","memo"];
  for(const key of textFields)if(typeof (data as any)[key]!=="string")return key;
+ if(!Array.isArray(data.spells))return "spells";
+ for(let i=0;i<data.spells.length;i++){const item=data.spells[i] as unknown;if(!isObject(item)||["name","rulebookPage","cost","range","rounds","effect"].some(k=>typeof item[k]!=="string"))return `spells[${i}]`;}
+ if(!Array.isArray(data.mythosEncounters))return "mythosEncounters";
+ for(let i=0;i<data.mythosEncounters.length;i++){const item=data.mythosEncounters[i] as unknown;if(!isObject(item)||typeof item.scenario!=="string"||typeof item.creature!=="string")return `mythosEncounters[${i}]`;}
  if(data.age!==null&&(!Number.isInteger(data.age)||!numeric(data.age,0,3000)))return "age";
  if(data.birthday!==null&&typeof data.birthday!=="string")return "birthday";
  if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";

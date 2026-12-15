@@ -24,7 +24,7 @@ export const HIDEABLE_FIELDS: { key: CharacterFieldKey; label: string }[] = [
   { key: "inventory", label: "所持品" }, { key: "weapons", label: "武器" }, { key: "assets", label: "資産" },
   { key: "income", label: "収入" }, { key: "cash", label: "現金" }, { key: "realEstate", label: "不動産" },
   { key: "appearance", label: "容姿" }, { key: "familyAndFriends", label: "家族・友人" }, { key: "backstory", label: "経歴" },
-  { key: "spells", label: "呪文" }, { key: "mythosKnowledge", label: "神話的知識" }, { key: "mythosItems", label: "魔導書・アーティファクト" },
+  { key: "spells", label: "呪文" }, { key: "mythosEncounters", label: "遭遇した神話生物" }, { key: "mythosItems", label: "魔導書・アーティファクト" },
   { key: "scars", label: "傷跡" }, { key: "insanityRecords", label: "狂気の記録" }, { key: "memo", label: "メモ" },
 ];
 
