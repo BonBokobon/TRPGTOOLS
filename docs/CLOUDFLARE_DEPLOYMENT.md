@@ -45,7 +45,7 @@ npx wrangler d1 migrations list trpgtools --remote
 npx wrangler d1 migrations apply trpgtools --remote
 ```
 
-The repository currently has migrations `0001` through `0006`. Check the migration list and confirm the expected files before approving the apply prompt. D1 records applied migrations and takes a backup when applying them.
+The repository currently has migrations `0001` through `0007`. In particular, `0007_character_log_speaker.sql` adds `logs.speaker_display_name` and `logs.is_anonymous`, which the current RoomHub implementation requires. Before approving the apply prompt, compare `npx wrangler d1 migrations list trpgtools --remote` with the repository's `migrations/` directory and confirm that every migration through `0007` is applied exactly once. If any are pending, review the SQL and take/verify a current D1 backup before applying them. Do not treat `0006` as the latest migration.
 
 ## 4. Create the R2 image bucket
 
