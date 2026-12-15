@@ -455,7 +455,7 @@ describe("Library character contract API",()=>{
 
  it("validates damage-bonus modifiers and clears the legacy override only on explicit modifier updates",async()=>{
   const timestamp=new Date().toISOString(),legacyId=crypto.randomUUID();
-  const legacyData={derived:{damageBonus:{automatic:"+1D4",manualOverride:"+2D6"}}};
+  const legacyData={abilities:{str:{base:13},siz:{base:12}},derived:{damageBonus:{automatic:"+1D4",manualOverride:"+2D6"}}};
   await env.DB.prepare("INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(legacyId,playerId,playerId,"旧DB","alive","[]","everyone",JSON.stringify(legacyData),1,1,timestamp,timestamp).run();
   const legacy=await call(`/api/characters/${legacyId}`);
   expect(legacy.body.data.data.derived.damageBonus).toEqual({automatic:"+1D4",modifier:"",legacyOverride:"+2D6"});

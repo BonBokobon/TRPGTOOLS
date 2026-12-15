@@ -71,5 +71,5 @@ function signed(term:string):string{const value=term.trim();return /^[+-]/u.test
 export function calculateDamageBonusExpression(automatic:string,modifier:string,legacyOverride:string|null=null):string{
  if(!modifier.trim()&&legacyOverride!==null)return legacyOverride;
  const terms=[automatic,modifier].filter(significant);if(!terms.length)return "0";
- return terms.map((term,index)=>index===0?signed(term).replace(/^\+/u,""):signed(term)).join("");
+ return terms.map((term)=>signed(term)).join("");
 }
