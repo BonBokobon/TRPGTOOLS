@@ -13,3 +13,10 @@ describe("保存成功の吹き出し", () => {
     expect(toast).toBeLessThan(failure);
   });
 });
+
+// 前の版で手入力したダメージボーナスに「自動の値に戻す」ボタンは置かない（夏目さんの指定 2026-12-15）。
+describe("ダメージボーナスの前の版の値", () => {
+  it("「自動の値に戻す」ボタンがない", () => {
+    expect(readFileSync("src/ui/characters/editor.ts", "utf8")).not.toContain('button("自動の値に戻す"');
+  });
+});
