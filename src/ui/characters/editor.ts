@@ -430,7 +430,6 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const db = () => D().derived.damageBonus;
     const savedLegacy = () => base?.data.derived.damageBonus.legacyOverride ?? null;
     const savedModifier = () => base?.data.derived.damageBonus.modifier ?? "";
-    let dropped = false;
     const input = h("input", { type: "text", value: db().modifier, placeholder: "例: 1D4、+2、({STR}-10)/2", className: "ce-db-modifier" });
     input.setAttribute("aria-label", "ダメージボーナスの補正値");
     input.setAttribute("autocomplete", "off");
@@ -442,12 +441,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       if (problem) return;
       db().modifier = value;
       // 補正値を空に戻したときは、保存前なら前の版の値がまた使われる（サーバーも補正値を受け取らない限り外さない）。
-      db().legacyOverride = !value.trim() && !dropped && savedModifier() === "" ? savedLegacy() : null;
+      db().legacyOverride = !value.trim() && savedModifier() === "" ? savedLegacy() : null;
       changed();
     };
     const legacyText = h("span");
-    const stop = button("自動の値に戻す", () => { dropped = true; db().legacyOverride = null; changed(); });
-    const legacy = h("p", { className: "ce-hint ce-db-legacy" }, legacyText, " ", stop);
+    // 「自動の値に戻す」ボタンは置かない（夏目さんの指定 2026-12-15）。補正値を入れれば前の版の値は外れる。
+    const legacy = h("p", { className: "ce-hint ce-db-legacy" }, legacyText);
     const refresh = () => {
       const value = db().legacyOverride;
       legacy.hidden = value === null;
