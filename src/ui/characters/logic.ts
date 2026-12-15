@@ -301,3 +301,6 @@ export function rollFormula(f: DiceFormula, random: Random = cryptoRandom): Roll
 }
 export const rollAllAbilities = (random: Random = cryptoRandom): [AbilityKey, RollResult][] =>
   ABILITY_KEYS.map((key) => [key, rollFormula(ABILITY_ROLLS[key], random)]);
+
+/** 1行の欄（不動産の住所、契約 3.6）に入った改行を空白にする。CR/LF と Unicode の行区切り（U+2028・U+2029）が対象。 */
+export const toOneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]+/gu, " ");

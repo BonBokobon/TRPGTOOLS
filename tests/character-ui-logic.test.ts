@@ -3,6 +3,7 @@ import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/share
 import {
   buildPatch, canDelete, checkDraft, clone, damageBonus, graphemeLength, hasChanges, interestTotal, matchesQuery,
   nameProblem, occupationTotal, parseInteger, parseTags, previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
+  toOneLine,
 } from "../src/ui/characters/logic";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -254,5 +255,12 @@ describe("まとめて振ったあとの現在値", () => {
     data.abilities.con.base = null; data.abilities.pow.base = null;
     resetCurrentValues(data);
     expect([data.derived.hp.current, data.derived.mp.current, data.derived.san.current]).toEqual([3, 2, 40]);
+  });
+});
+
+describe("1行の欄", () => {
+  it("CR/LF と Unicode の行区切りを空白にする", () => {
+    expect(toOneLine("東京都\r\n千代田区\u2028一丁目\u20291-1\n")).toBe("東京都 千代田区 一丁目 1-1 ");
+    expect(toOneLine("改行なし")).toBe("改行なし");
   });
 });
