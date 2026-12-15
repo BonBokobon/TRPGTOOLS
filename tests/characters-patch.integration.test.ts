@@ -511,7 +511,7 @@ describe("Library character contract API",()=>{
   });
 
   it("rejects imageColor values that are not exactly #RRGGBB or null on POST and PATCH",async()=>{
-   const invalidValues:unknown[]=["red","#12345","#1234567","#GGGGGG"," #123456",123,{},false];
+   const invalidValues:unknown[]=["red","#12345","#1234567","#GGGGGG"," #123456","#123456\\n","#123456\\r\\n",123,{},false];
    for(const imageColor of invalidValues){
     const response=await call("/api/characters",{
      method:"POST",headers:{"content-type":"application/json"},
