@@ -42,7 +42,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   let picker: { destroy(): void; sync(): void } | null = null;
 
   const status = h("p", { className: "ce-status", role: "status" });
-  const setStatus = (text: string, kind: "" | "error" | "ok" = "") => { status.textContent = text; status.dataset.kind = kind; };
+  const setStatus = (text: string, kind: "" | "error" | "ok" | "dirty" = "") => { status.textContent = text; status.dataset.kind = kind; };
 
   const changed = () => { for (const refresh of refreshers) refresh(); };
   const W = () => work!;
@@ -260,7 +260,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       return h("label", { className: "ce-check" }, input, label);
     });
     return h("details", { className: "ce-section ce-details" },
-      h("summary", { textContent: "表示の設定（見る人の画面で隠す項目）" }),
+      h("summary", { textContent: "非表示項目設定" }),
       h("p", { className: "ce-hint", textContent: "オンにして「非表示」と出た項目は、キャラを見る画面で隠れます。この編集画面ではいつも見えます。名前・立ち絵・職業・状態・能力値・派生値・技能は隠せません。" }),
       h("div", { className: "ce-checks" }, ...boxes));
   }
@@ -309,7 +309,6 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           field("タグ", tags, "読点（、）かカンマで区切ります。"))),
       visibilityBlock(),
       displayBlock(),
-      freeFieldsBlock(),
     ];
   }
 
@@ -548,7 +547,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       return fold(label, control);
     };
     return [block("性格", "personality"), block("容姿", "appearance"), block("家族・友人", "familyAndFriends"),
-      block("経歴", "backstory"), block("メモ", "memo")];
+      block("経歴", "backstory"), block("メモ", "memo"),
+      // 自由な項目は人物・経歴のタブに置く（夏目さんの指定）。
+      freeFieldsBlock()];
   }
 
   // ---------- タブ: 呪文・狂気 ----------
@@ -654,7 +655,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       ].filter((x): x is HTMLSpanElement => !!x));
       const dirty = !!base && !!buildPatch(base, W());
       saveButton.disabled = readOnly || saving || !dirty;
-      if (!saving && !conflict && dirty) setStatus("保存していない変更があります。");
+      if (!saving && !conflict && dirty) setStatus("保存していない変更があります。", "dirty");
       else if (!saving && !conflict && status.dataset.kind !== "ok" && status.dataset.kind !== "error") setStatus("");
     });
     deleteButton.hidden = readOnly || !canDelete(W(), identity.player.id);
