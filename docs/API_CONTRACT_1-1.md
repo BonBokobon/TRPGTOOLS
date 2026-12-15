@@ -178,6 +178,8 @@ interface Weapon {
   malfunctionNumber: string; memo: string;
 }
 interface RealEstate { id: string; name: string; address: string; memo: string; }
+interface Spell { id: string; name: string; rulebookPage: string; cost: string; range: string; rounds: string; effect: string; }
+interface MythosEncounter { id: string; scenario: string; creature: string; }
 interface MythosItem { id: string; name: string; type: "spellbook" | "artifact"; memo: string; }
 interface ScarRecord { id: string; description: string; createdAt: string | null; memo: string; }
 interface InsanityRecord {
@@ -190,7 +192,7 @@ type CharacterFieldKey =
   | "origin" | "hairColor" | "eyeColor" | "skinColor" | "birthday" | "personality"
   | "abilities" | "derived" | "skills" | "inventory" | "weapons"
   | "assets" | "income" | "cash" | "realEstate" | "appearance"
-  | "familyAndFriends" | "backstory" | "spells" | "mythosKnowledge"
+  | "familyAndFriends" | "backstory" | "spells" | "mythosEncounters"
   | "mythosItems" | "scars" | "insanityRecords" | "memo";
 interface CharacterDisplaySettings {
   hiddenFields: CharacterFieldKey[];
@@ -215,7 +217,7 @@ interface LibraryCharacterData {
   inventory: InventoryItem[]; weapons: Weapon[];
   assets: string; income: string; cash: string; realEstate: RealEstate[];
   appearance: string; familyAndFriends: string; backstory: string;
-  spells: string; mythosKnowledge: string; mythosItems: MythosItem[];
+  spells: Spell[]; mythosEncounters: MythosEncounter[]; mythosItems: MythosItem[];
   scars: ScarRecord[]; insanityRecords: InsanityRecord[];
   freeFields: CharacterFreeField[];
   displaySettings: CharacterDisplaySettings;
@@ -292,7 +294,7 @@ BoardCharacterは既存WebSocketイベント `board-character:upsert` を通じ�
 | inventory | inventory、weapons、weapon ammunition current/max、weapon durability current/max |
 | status | CharacterStatus、生存状態、一時能力値変更temporaryChanges、scars、insanityRecords |
 
-能力値のbase（基本値）とincrease（恒久増加分）は反映対象外とし、Library正本を維持する。一時能力値変更temporaryChangesのみstatusとして持ち帰る。2-2の大分類選択・差分プレビュー・反映処理はこの分類を用い、表にない項目を暗黙に同期対象へ追加しない。assets、income、cash、realEstate、mythosItems、freeFields、displaySettings、portraitAssetId等は本表の手動反映対象外。
+能力値のbase（基本値）とincrease（恒久増加分）は反映対象外とし、Library正本を維持する。一時能力値変更temporaryChangesのみstatusとして持ち帰る。2-2の大分類選択・差分プレビュー・反映処理はこの分類を用い、表にない項目を暗黙に同期対象へ追加しない。assets、income、cash、realEstate、spells、mythosEncounters、mythosItems、freeFields、displaySettings、portraitAssetId等は本表の手動反映対象外。
 
 ### 4.3 snapshot revision・同期revision規則
 
@@ -357,7 +359,7 @@ interface PatchCharacterRequest {
 - revisionは必須。欠落・非整数・負数は400 `INVALID_INPUT`。
 - patchは必須の非空object。未知フィールドは400 `UNKNOWN_FIELD`。
 - ネストobjectは任意の深さで再帰的にフィールド単位mergeする。配列は深さにかかわらず全体置換する。明示的nullは型がnullを許容するフィールドに限り値として扱う。DeepPatch<T>はこの規則と一致させる。ただし `occupationPointsFormula` は例外として全体置換する。
-- 配列は配列全体を置換する。対象配列はskills、inventory、weapons、realEstate、mythosItems、scars、insanityRecords、freeFields、tags、および各abilityのtemporaryChanges、displaySettings.hiddenFields、displaySettings.hiddenFreeFieldIds。`occupationPointsFormula` は配列ではないが、PATCH時は同様に全体置換する。
+- 配列は配列全体を置換する。対象配列はskills、inventory、weapons、realEstate、spells、mythosEncounters、mythosItems、scars、insanityRecords、freeFields、tags、および各abilityのtemporaryChanges、displaySettings.hiddenFields、displaySettings.hiddenFreeFieldIds。`occupationPointsFormula` は配列ではないが、PATCH時は同様に全体置換する。
 - ネスト配列の要素更新も配列全体置換で表す。配列要素の一部だけをサーバーでmergeしない。
 - `derived.*.automatic` と `derived.*.legacyPendingValue` はサーバー専用であり、PATCHで指定した場合400 `UNKNOWN_FIELD`。`derived.*.modifier` とcurrentは許可された型に従い更新できる。modifierを明示更新した派生値にlegacyPendingValueがある場合、その保留値は解除し、利用者のmodifierを優先する。
 - id、ownerPlayerId、creatorPlayerId、revision、createdAt、updatedAt、lastUsedAtはサーバー管理で更新不可。
@@ -473,6 +475,9 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 | 旧income | incomeへそのまま保持 |
 | 旧realEstate[].value | addressは空文字。既存memoの末尾へ `旧『価値』欄: …` として追記し、旧valueは正規形に残さない |
 | 旧inventory / weapons | 既存要素を保持。不足フィールドは正規形の既定値を補完 |
+| 旧 `spells` string | 空文字なら空配列、非空なら単一Spellへ変換し、旧文を `effect` に原文のまま保持。他フィールドは空文字 |
+| 旧 `mythosKnowledge` string | 空文字なら空配列、非空なら単一MythosEncounterへ変換し、旧文を `creature` に原文のまま保持。`scenario` は空文字 |
+| 旧 `displaySettings.hiddenFields` の `mythosKnowledge` | `mythosEncounters` へ名称変更して保持 |
 | 旧scars string | 空文字なら空配列、非空なら単一ScarRecordへ変換 |
 | 旧insanityRecords string | 空文字なら空配列、非空なら単一InsanityRecordへ変換 |
 | 旧hiddenFields | CharacterFieldKeyとして認識できる値をhiddenFieldsへ移行。自由項目識別子はhiddenFreeFieldIdsへ移行 |
@@ -531,7 +536,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 ## 10. テスト・受け入れ条件
 
 - 作成時の全既定値と最小payload
-- 旧データ全変換表、assets/income保持、scars/insanityRecordsの構造化変換
+- 旧データ全変換表、assets/income保持、spells/mythosEncounters/scars/insanityRecordsの構造化変換と旧表示設定キーの移行
 - 能力値・一時変更・恒久増加・派生値modifier・旧manualOverride移行と保留値解決・初回current初期化
 - HP端数切り上げ、Knowledge上限99、SAN max、DB標準表全境界
 - 職業ポイント方式3種、恒久増加と一時変更の計算対象差
