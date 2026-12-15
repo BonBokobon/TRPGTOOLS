@@ -111,7 +111,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
 
   root.replaceChildren(
     h("div", { className: "ce-head" },
-      h("div", { className: "ce-head-title" }, h("h1", { className: "ce-title", textContent: "キャラ庫" })),
+      h("div", { className: "ce-head-title" }, h("h1", { className: "ce-title", textContent: "キャラクター管理画面" })),
       h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : newButton)),
     createForm, status,
     h("div", { className: "cl-tools" }, h("label", { for: searchId, className: "ce-visually-hidden", textContent: "探す" }), search, filters),

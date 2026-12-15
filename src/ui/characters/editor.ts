@@ -750,7 +750,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       if (!base) {
         root.replaceChildren(h("div", { className: "ce-missing" },
           h("p", { textContent: characterMessage(failure.code, failure.message) }),
-          button("キャラ庫へ戻る", () => deps.back())));
+          button("キャラクター管理画面へ戻る", () => deps.back())));
       } else setStatus(`読み込めませんでした。${characterMessage(failure.code, failure.message)}`, "error");
     }
   }
@@ -807,7 +807,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       textContent: ok ? "ココフォリア形式でコピーしました" : "コピーできませんでした。もう一度押してください。" }));
   })(), "ce-copy-ccfolia");
 
-  const backButton = button("← キャラ庫", () => deps.back(), "ce-back");
+  const backButton = button("← キャラクター管理画面", () => deps.back(), "ce-back");
   const headActions = h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : saveButton);
   const foot = h("div", { className: "ce-foot" }, ccfoliaButton, deleteButton);
   fieldset.appendChild(panels);
