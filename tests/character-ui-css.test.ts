@@ -140,3 +140,11 @@ describe("追加ボタンのある項目の行（夏目さんの指定）", () =
     expect(rule(".ce-rows")).toContain("gap:0");
   });
 });
+
+describe("編集画面の見出し（夏目さんの指定）", () => {
+  it("戻る・保存のボタンを名前のベースラインに揃える（使えないブラウザでは下揃え）", () => {
+    const r = rule(".ce-head");
+    expect(r).toContain("align-items:flex-end;align-items:last baseline");
+    expect(r).not.toContain("align-items:center");
+  });
+});

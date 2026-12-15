@@ -713,6 +713,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       conflictBox.hidden = true;
       renderAll();
       setStatus(`保存しました。${data.isDraft ? "" : "「作成中」は外れています。"}${warning}`, "ok");
+      showToast(h("span", { className: "ce-toast-text", textContent: "保存しました" })); // 保存成功の吹き出し（夏目さんの指定）
     } catch (error) {
       const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "保存できませんでした。");
       if (failure.code === "CHARACTER_REVISION_CONFLICT") {
