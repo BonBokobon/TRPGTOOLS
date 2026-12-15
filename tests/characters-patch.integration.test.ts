@@ -38,6 +38,26 @@ describe("Library character contract API",()=>{
   expect(conflict.status).toBe(409);
   expect(conflict.body.error.code).toBe("CHARACTER_REVISION_CONFLICT");
  });
+ it("creates and replaces structured spells and mythos encounters as whole arrays",async()=>{
+  const spellId=crypto.randomUUID(),encounterId=crypto.randomUUID();
+  const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+   name:"探索者",
+   data:{
+    spells:[{id:spellId,name:"門の創造",rulebookPage:"p. 200",cost:"POW 1",range:"10m",rounds:"2",effect:"門を開く"}],
+    mythosEncounters:[{id:encounterId,scenario:"深海の呼び声",creature:"深きもの"}]
+   }
+  })});
+  expect(created.status).toBe(201);
+  expect(created.body.data.data.spells).toEqual([{id:spellId,name:"門の創造",rulebookPage:"p. 200",cost:"POW 1",range:"10m",rounds:"2",effect:"門を開く"}]);
+  expect(created.body.data.data.mythosEncounters).toEqual([{id:encounterId,scenario:"深海の呼び声",creature:"深きもの"}]);
+  const id=created.body.data.id;
+  const replaced=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({
+   revision:1,patch:{data:{spells:[],mythosEncounters:[]}}
+  })});
+  expect(replaced.status).toBe(200);
+  expect(replaced.body.data.data.spells).toEqual([]);
+  expect(replaced.body.data.data.mythosEncounters).toEqual([]);
+ });
  it("rejects one of two concurrent PATCH requests using the same revision",async()=>{
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者"})});
   const id=created.body.data.id;
