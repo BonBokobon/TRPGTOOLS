@@ -473,9 +473,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     return [
       rows("所持品", () => D().inventory, (v) => { D().inventory = v; }, () => ({ id: newId(), name: "", quantity: 1, memo: "" }), [
         { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
-        { label: "数", render: (x) => integer(() => x.quantity, (v) => { x.quantity = v ?? 0; }, { wheel: true }) },
+        { label: "数", render: (x) => integer(() => x.quantity, (v) => { x.quantity = v ?? 0; }, { wheel: true, alignLeft: true }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "所持品はまだありません。", { foldable: true }),
+      ], "所持品はまだありません。", { foldable: true, rowName: (x) => x.name }),
       rows("武器", () => D().weapons, (v) => { D().weapons = v; }, () => ({
         id: newId(), name: "", skill: "", damage: "", range: "", attacksPerRound: "",
         durability: { current: null, max: null }, ammunition: { current: null, max: null }, malfunctionNumber: "", memo: "",
@@ -489,7 +489,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         { label: "弾数（現在／最大）", render: (x) => pair(() => x.ammunition, "弾数") },
         { label: "故障ナンバー", render: (x) => text(() => x.malfunctionNumber, (v) => { x.malfunctionNumber = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "武器はまだありません。", { foldable: true }),
+      ], "武器はまだありません。", { foldable: true, rowName: (x) => x.name }),
       fold("資産",
         grid(field("現金", text(() => D().cash, (v) => { D().cash = v; })),
           field("収入", text(() => D().income, (v) => { D().income = v; }))),
@@ -530,24 +530,24 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       rows("遭遇した神話生物", () => D().mythosEncounters, (v) => { D().mythosEncounters = v; }, (): MythosEncounter => ({ id: newId(), scenario: "", creature: "" }), [
         { label: "シナリオ", render: (x) => text(() => x.scenario, (v) => { x.scenario = v; }) },
         { label: "神話生物", render: (x) => text(() => x.creature, (v) => { x.creature = v; }) },
-      ], "遭遇した神話生物はまだありません。", { foldable: true, rowName: (x) => x.creature, addLabel: "＋ 遭遇記録を追加", rowLabel: "遭遇記録" }),
+      ], "遭遇した神話生物はまだありません。", { foldable: true, rowName: (x) => x.scenario, addLabel: "＋ 遭遇記録を追加", rowLabel: "遭遇記録" }),
       rows("魔導書・アーティファクト", () => D().mythosItems, (v) => { D().mythosItems = v; }, (): MythosItem => ({ id: newId(), name: "", type: "spellbook", memo: "" }), [
         { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
         { label: "種類", render: (x) => select<"spellbook" | "artifact">([["spellbook", "魔導書"], ["artifact", "アーティファクト"]], () => x.type, (v) => { x.type = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "魔導書・アーティファクトはまだありません。", { foldable: true }),
+      ], "魔導書・アーティファクトはまだありません。", { foldable: true, rowName: (x) => x.name }),
       rows("傷跡", () => D().scars, (v) => { D().scars = v; }, () => ({ id: newId(), description: "", createdAt: null, memo: "" }), [
         { label: "内容", wide: true, render: (x) => text(() => x.description, (v) => { x.description = v; }) },
         { label: "いつ", render: (x) => nullableText(() => x.createdAt, (v) => { x.createdAt = v; }, "例: シナリオ名、日付") },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "傷跡はまだありません。", { foldable: true }),
-      rows("狂気の記録", () => D().insanityRecords, (v) => { D().insanityRecords = v; }, () => ({ id: newId(), type: "", description: "", startedAt: null, endedAt: null, memo: "" }), [
+      ], "傷跡はまだありません。", { foldable: true, rowName: (x) => x.description }),
+      rows("発狂", () => D().insanityRecords, (v) => { D().insanityRecords = v; }, () => ({ id: newId(), type: "", description: "", startedAt: null, endedAt: null, memo: "" }), [
         { label: "種類", render: (x) => text(() => x.type, (v) => { x.type = v; }, { placeholder: "例: 一時的狂気" }) },
         { label: "内容", wide: true, render: (x) => text(() => x.description, (v) => { x.description = v; }) },
         { label: "始まり", render: (x) => nullableText(() => x.startedAt, (v) => { x.startedAt = v; }) },
         { label: "終わり", render: (x) => nullableText(() => x.endedAt, (v) => { x.endedAt = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "狂気の記録はまだありません。", { foldable: true }),
+      ], "発狂の記録はまだありません。", { foldable: true, rowName: (x) => x.type || x.description }),
     ];
   }
 

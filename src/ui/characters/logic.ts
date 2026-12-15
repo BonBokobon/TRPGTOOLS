@@ -25,7 +25,7 @@ export const HIDEABLE_FIELDS: { key: CharacterFieldKey; label: string }[] = [
   { key: "income", label: "収入" }, { key: "cash", label: "現金" }, { key: "realEstate", label: "不動産" },
   { key: "appearance", label: "容姿" }, { key: "familyAndFriends", label: "家族・友人" }, { key: "backstory", label: "経歴" },
   { key: "spells", label: "呪文" }, { key: "mythosEncounters", label: "遭遇した神話生物" }, { key: "mythosItems", label: "魔導書・アーティファクト" },
-  { key: "scars", label: "傷跡" }, { key: "insanityRecords", label: "狂気の記録" }, { key: "memo", label: "メモ" },
+  { key: "scars", label: "傷跡" }, { key: "insanityRecords", label: "発狂" }, { key: "memo", label: "メモ" },
 ];
 
 type Ability = LibraryCharacterData["abilities"][AbilityKey];
