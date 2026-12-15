@@ -26,6 +26,12 @@ describe("編集画面のタブ", () => {
   });
 });
 
+describe("保存していない変更の知らせ", () => {
+  it("太字で強調の色（夏目さんの指定）", () => {
+    expect(rule(".ce-status[data-kind=dirty]")).toBe("color:var(--ce-accent);font-weight:700");
+  });
+});
+
 describe("状態のバッジ", () => {
   it("死亡は赤地（#FF0000、夏目さんの指定）", () => {
     const dead = rule(".ce-badge-dead");
@@ -103,5 +109,6 @@ describe("隠す項目の切り替え", () => {
     expect(rule("input[type=checkbox].ce-hide-toggle:checked::before")).toContain("transform:translateX(46px)");
     expect(rule("input[type=checkbox].ce-hide-toggle::after")).toContain('content:""');
     expect(rule("input[type=checkbox].ce-hide-toggle:checked::after")).toContain('content:"非表示"');
+    expect(rule("input[type=checkbox].ce-hide-toggle:checked")).toContain("background:var(--ce-bad)"); // オンは赤（夏目さんの指定）
   });
 });
