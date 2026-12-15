@@ -343,10 +343,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     }));
     const table = h("div", { className: "ce-abilities" },
       h("div", { className: "ce-ab-head" }, h("span", { textContent: "能力値" }), h("span", { textContent: "基本値" }),
-        h("span", { textContent: "修整値" }), h("span", { textContent: "一時変更" }), h("span", { textContent: "合計" })),
+        h("span", { textContent: "補正値" }), h("span", { textContent: "一時変更" }), h("span", { textContent: "合計" })),
       ...ABILITY_KEYS.map((key) => abilityRow(key, baseInputs)));
     return [
-      section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋修整値＋一時変更。派生値には一時変更も含めます。" }),
+      section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋補正値＋一時変更。派生値には一時変更も含めます。" }),
         h("div", { className: "ce-roll-box" }, rollAll, single),
         table),
       derivedSection(currentInputs),
@@ -373,7 +373,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     return h("div", { className: "ce-ab-row" },
       h("strong", { textContent: label }),
       baseCell(),
-      integer(() => a().increase, (v) => { a().increase = v ?? 0; }, { label: `${label}の修整値`, wheel: true }),
+      integer(() => a().increase, (v) => { a().increase = v ?? 0; }, { label: `${label}の補正値`, wheel: true }),
       temporary,
       live(() => show(effectiveAbility(a()))));
   }
@@ -404,11 +404,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       return h("div", { className: "ce-derived-row" },
         h("strong", { textContent: label }),
         shown("自動", () => preview()[key]),
-        field("修整値", modifier(() => n().modifier, (v) => { n().modifier = v; }, `${label}の修整値（派生値）`)),
+        field("補正値", modifier(() => n().modifier, (v) => { n().modifier = v; }, `${label}の補正値（派生値）`)),
         shown("使う値（99まで）", () => effective()[key]));
     };
     return section("派生値",
-      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「使う値」＝自動の値＋最大値増減（HP・MP）または修整値（アイデア・幸運・知識）で、0より下にはなりません。ここの修整値は派生値に足す値で、能力値の修整値とは別です。" }),
+      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「使う値」＝自動の値＋最大値増減（HP・MP）または補正値（アイデア・幸運・知識）で、0より下にはなりません。ここの補正値は派生値に足す値で、能力値の補正値とは別です。" }),
       h("p", { className: "ce-hint", textContent: "現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。" }),
       resource("hp", "HP"),
       resource("mp", "MP"),
@@ -416,14 +416,14 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("strong", { textContent: "SAN" }),
         current("san", "SAN"),
         shown("最大値（99−クトゥルフ神話）", () => preview().sanMax),
-        h("p", { className: "ce-hint ce-derived-fixed", textContent: "SANの最大値は修整できません。" })),
+        h("p", { className: "ce-hint ce-derived-fixed", textContent: "SANの最大値は補正できません。" })),
       number("idea", "アイデア"),
       number("luck", "幸運"),
       number("knowledge", "知識"),
       h("div", { className: "ce-derived-row" },
         h("strong", { textContent: "ダメージボーナス" }),
         shown("自動", () => preview().damageBonus),
-        field("手で決める", text(() => D().derived.damageBonus.manualOverride ?? "", (v) => { D().derived.damageBonus.manualOverride = v.trim() ? v : null; }, { placeholder: "例: +1D4" })),
+        field("補正値", text(() => D().derived.damageBonus.manualOverride ?? "", (v) => { D().derived.damageBonus.manualOverride = v.trim() ? v : null; }, { placeholder: "例: +1D4" })),
         shown("使う値", () => D().derived.damageBonus.manualOverride ?? preview().damageBonus)));
   }
 
