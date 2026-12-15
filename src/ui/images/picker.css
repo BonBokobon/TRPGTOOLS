@@ -1,5 +1,5 @@
-.ip{--ip-line:#c9d2cf;--ip-accent:#0c6b58;--ip-panel:#fff;--ip-sub:#56635e;--ip-bad:#a32d23;--ip-on:#fff;display:flex;flex-direction:column;gap:14px}
-@media(prefers-color-scheme:dark){.ip{--ip-line:#2d3935;--ip-accent:#5cc7ad;--ip-panel:#171e1b;--ip-sub:#91a09a;--ip-bad:#f0847a;--ip-on:#08201a}}
+.ip{--ip-line:#CECDC3;--ip-accent:#1C6C66;--ip-panel:#FFFCF0;--ip-sub:#6F6E69;--ip-bad:#AF3029;--ip-on:#FFFCF0;display:flex;flex-direction:column;gap:14px}
+@media(prefers-color-scheme:dark){.ip{--ip-line:#403E3C;--ip-accent:#3AA99F;--ip-panel:#1C1B1A;--ip-sub:#878580;--ip-bad:#E8705F;--ip-on:#100F0F}}
 .ip h2{font-size:14px;margin:0}
 .ip p{margin:0}
 .ip button{font:inherit;min-height:44px;padding:6px 14px;border:1px solid var(--ip-line);border-radius:4px;background:var(--ip-panel);color:inherit;cursor:pointer}
@@ -22,4 +22,4 @@
 .ip-detail{display:flex;flex-direction:column;gap:8px}
 .ip button:disabled{opacity:.45;cursor:default}
 .ip-portrait button{font:inherit;min-height:44px;padding:6px 14px}
-.ip-portrait .ip-error{color:#c0392b}
+.ip-portrait .ip-error{color:var(--ip-bad)}
