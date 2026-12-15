@@ -96,7 +96,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 /* マーブル模様の丸いシェイプ（Figma のカード背景 320×960 で、直径555・左-118・上83）。イメージカラーがあれば、明るさ+20の色を乗算・不透明度80%で重ねる（夏目さんの指定）。 */
 .cl-orb{position:absolute;left:-36.875%;top:8.646%;width:173.4375%;aspect-ratio:1;border-radius:50%;overflow:hidden;background:#403E3C url("./images/card-marble.webp") center/cover no-repeat}
 .cl-orb-tinted::after{content:"";position:absolute;inset:0;background:var(--cl-tint);mix-blend-mode:multiply;opacity:.8}
-.cl-art-slot{position:absolute;inset:0;display:grid;place-items:center}
+/* 立ち絵は「AGE」の字の上の高さから表示する（夏目さんの指定）。上の余白 = .cl-top の上の余白 + 年齢の数字 */
+.cl-art-slot{position:absolute;inset:calc(7cqi + 20cqi) 0 0;display:grid;place-items:center}
 /* 盤面の「？？？」キャラを作成者以外に見せるカード。Figma の Character Card の画像だけ（夏目さんの指定）。 */
 .cl-plate-secret{background:#000 url("./images/secret-card.webp") center/cover no-repeat}
 .cl-art img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform .3s}
