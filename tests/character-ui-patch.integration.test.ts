@@ -37,12 +37,12 @@ describe("キャラ庫の画面が送る PATCH", () => {
       d.abilities[key as keyof typeof d.abilities].base = value;
     d.abilities.str.increase = 1;
     d.abilities.con.temporaryChanges = [{ id: id(1), label: "負傷", amount: -2 }];
-    d.derived.hp.max.manualOverride = 20; d.derived.idea.manualOverride = 70; d.derived.damageBonus.manualOverride = "+1D6";
+    d.derived.hp.max.modifier = 7; d.derived.idea.modifier = -10; d.derived.damageBonus.manualOverride = "+1D6";
     d.occupationPointsFormula = { type: "manual", value: 100 };
     d.skills = [{ id: id(2), key: null, name: "独自技能", category: "knowledge", specialty: null, baseValue: 1, occupationPoints: 100, interestPoints: 160, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true }];
     d.inventory = [{ id: id(3), name: "懐中電灯", quantity: 1, memo: "" }];
     d.weapons = [{ id: id(4), name: "拳銃", skill: "拳銃", damage: "1D10", range: "15m", attacksPerRound: "2", durability: { current: 8, max: 8 }, ammunition: { current: 6, max: 6 }, malfunctionNumber: "00", memo: "" }];
-    d.realEstate = [{ id: id(5), name: "家", value: "", memo: "" }];
+    d.realEstate = [{ id: id(5), name: "家", address: "東京都千代田区1-1", memo: "" }];
     d.mythosItems = [{ id: id(6), name: "写本", type: "spellbook", memo: "" }];
     d.scars = [{ id: id(7), description: "左腕の傷", createdAt: null, memo: "" }];
     d.insanityRecords = [{ id: id(8), type: "一時的狂気", description: "恐怖症", startedAt: "1話", endedAt: null, memo: "" }];
@@ -54,7 +54,11 @@ describe("キャラ庫の画面が送る PATCH", () => {
     const after = saved.body.data as LibraryCharacter;
     expect(after).toMatchObject({ name: "新しい名前", status: "missing", tags: ["継続"], isDraft: false, revision: 2 });
     expect(after.data.weapons[0].ammunition).toEqual({ current: 6, max: 6 });
-    expect(after.data.derived.hp.max).toEqual({ automatic: 13, manualOverride: 20 });
+    expect(after.data.derived.hp.max).toEqual({ automatic: 13, modifier: 7, legacyPendingValue: null });
+    expect(after.data.derived.idea).toEqual({ automatic: 80, modifier: -10, legacyPendingValue: null });
+    expect(after.data.realEstate).toEqual([{ id: id(5), name: "家", address: "東京都千代田区1-1", memo: "" }]);
+    const reread = (await call(`/api/characters/${created.id}`)).body.data as LibraryCharacter;
+    expect(reread.data.realEstate[0].address).toBe("東京都千代田区1-1");
     expect(after.data.displaySettings.hiddenFreeFieldIds).toEqual([id(9)]);
 
     const undo = clone(after);

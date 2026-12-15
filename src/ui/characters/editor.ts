@@ -9,7 +9,7 @@ import { button, h, uid } from "./dom";
 import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
-  previewDerived, resetCurrentValues, skillValue, statusBadgeClass, stepInteger,
+  previewDerived, previewEffective, resetCurrentValues, skillValue, statusBadgeClass, stepInteger,
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
 
@@ -71,6 +71,16 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       ? h("textarea", { value: get(), rows: 4, placeholder: opts.placeholder ?? "" })
       : h("input", { type: "text", value: get(), placeholder: opts.placeholder ?? "" });
     control.oninput = () => { set(control.value); changed(); };
+    return control;
+  }
+  /** 1行の欄。改行は受け付けない（貼り付けた改行は空白にする）。 */
+  function oneLine(get: () => string, set: (v: string) => void) {
+    const control = h("input", { type: "text", value: get() });
+    control.oninput = () => {
+      const value = control.value.replace(/[\r\n]+/g, " ");
+      if (value !== control.value) control.value = value;
+      set(value); changed();
+    };
     return control;
   }
   function nullableText(get: () => string | null, set: (v: string | null) => void, placeholder = "") {
@@ -359,41 +369,52 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   }
   function derivedSection(currentInputs: Map<"hp" | "mp" | "san", HTMLInputElement>): HTMLElement {
     const preview = () => previewDerived(D());
-    const effective = (manual: number | string | null, automatic: number | string | null) => manual ?? automatic;
-    const resource = (key: "hp" | "mp" | "san", label: string, max: () => number | null) => {
-      const r = () => D().derived[key];
+    const effective = () => previewEffective(D());
+    // 派生値の修整値（契約 3.2 の modifier）。能力値の「修整値」（increase）とは別の値。既定0で、負数も入れられる。
+    const modifier = (get: () => number, set: (v: number) => void, label: string) =>
+      integer(get, (v) => set(v ?? 0), { min: -Number.MAX_SAFE_INTEGER, label, wheel: true });
+    const current = (key: "hp" | "mp" | "san", label: string) => field("現在値", (() => {
+      const input = integer(() => D().derived[key].current, (v) => { D().derived[key].current = v; }, { nullable: true, label: `${label}の現在値` });
+      currentInputs.set(key, input);
+      return input;
+    })());
+    const shown = (label: string, value: () => number | string | null) =>
+      h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: label }), live(() => show(value())));
+    const resource = (key: "hp" | "mp", label: string) => {
+      const max = () => D().derived[key].max;
       return h("div", { className: "ce-derived-row" },
         h("strong", { textContent: label }),
-        field("現在値", (() => {
-          const input = integer(() => r().current, (v) => { r().current = v; }, { nullable: true });
-          currentInputs.set(key, input);
-          return input;
-        })()),
-        h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: "最大値（自動）" }), live(() => show(max()))),
-        field("最大値を手で決める", integer(() => r().max.manualOverride, (v) => { r().max.manualOverride = v; }, { nullable: true }), "空欄なら自動の値を使います。"),
-        h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: "使う最大値" }), live(() => show(effective(r().max.manualOverride, max())))));
+        current(key, label),
+        shown("最大値（自動）", () => preview()[`${key}Max`]),
+        field("最大値の修整値", modifier(() => max().modifier, (v) => { max().modifier = v; }, `${label}最大値の修整値`)),
+        shown("使う最大値", () => effective()[`${key}Max`]));
     };
-    const number = (key: "idea" | "luck" | "knowledge", label: string, auto: () => number | null) => {
+    const number = (key: "idea" | "luck" | "knowledge", label: string) => {
       const n = () => D().derived[key];
       return h("div", { className: "ce-derived-row" },
         h("strong", { textContent: label }),
-        h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: "自動" }), live(() => show(auto()))),
-        field("手で決める", integer(() => n().manualOverride, (v) => { n().manualOverride = v; }, { nullable: true })),
-        h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: "使う値" }), live(() => show(effective(n().manualOverride, auto())))));
+        shown("自動", () => preview()[key]),
+        field("修整値", modifier(() => n().modifier, (v) => { n().modifier = v; }, `${label}の修整値（派生値）`)),
+        shown("使う値（99まで）", () => effective()[key]));
     };
     return section("派生値",
-      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。" }),
-      resource("hp", "HP", () => preview().hpMax),
-      resource("mp", "MP", () => preview().mpMax),
-      resource("san", "SAN", () => preview().sanMax),
-      number("idea", "アイデア", () => preview().idea),
-      number("luck", "幸運", () => preview().luck),
-      number("knowledge", "知識", () => preview().knowledge),
+      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「使う値」＝自動の値＋派生値の修整値で、0より下にはなりません。ここの修整値は派生値に足す値で、能力値の修整値とは別です。" }),
+      h("p", { className: "ce-hint", textContent: "現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。" }),
+      resource("hp", "HP"),
+      resource("mp", "MP"),
+      h("div", { className: "ce-derived-row" },
+        h("strong", { textContent: "SAN" }),
+        current("san", "SAN"),
+        shown("最大値（99−クトゥルフ神話）", () => preview().sanMax),
+        h("p", { className: "ce-hint ce-derived-fixed", textContent: "SANの最大値は修整できません。" })),
+      number("idea", "アイデア"),
+      number("luck", "幸運"),
+      number("knowledge", "知識"),
       h("div", { className: "ce-derived-row" },
         h("strong", { textContent: "ダメージボーナス" }),
-        h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: "自動" }), live(() => show(preview().damageBonus))),
+        shown("自動", () => preview().damageBonus),
         field("手で決める", text(() => D().derived.damageBonus.manualOverride ?? "", (v) => { D().derived.damageBonus.manualOverride = v.trim() ? v : null; }, { placeholder: "例: +1D4" })),
-        h("div", { className: "ce-field" }, h("span", { className: "ce-label", textContent: "使う値" }), live(() => show(D().derived.damageBonus.manualOverride ?? preview().damageBonus)))));
+        shown("使う値", () => D().derived.damageBonus.manualOverride ?? preview().damageBonus)));
   }
 
   // ---------- タブ: 技能 ----------
@@ -463,9 +484,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         grid(field("現金", text(() => D().cash, (v) => { D().cash = v; })),
           field("収入", text(() => D().income, (v) => { D().income = v; }))),
         field("資産", text(() => D().assets, (v) => { D().assets = v; }, { multiline: true }))),
-      rows("不動産", () => D().realEstate, (v) => { D().realEstate = v; }, () => ({ id: newId(), name: "", value: "", memo: "" }), [
-        { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
-        { label: "価値", render: (x) => text(() => x.value, (v) => { x.value = v; }) },
+      rows("不動産", () => D().realEstate, (v) => { D().realEstate = v; }, () => ({ id: newId(), name: "", address: "", memo: "" }), [
+        { label: "名称", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
+        // 住所は1行（契約 3.6）。貼り付けで改行が入っても空白に置き換える。
+        { label: "住所", wide: true, render: (x) => oneLine(() => x.address, (v) => { x.address = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
       ], "不動産はまだありません。"),
     ];

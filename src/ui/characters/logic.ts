@@ -1,3 +1,4 @@
+import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../../shared/derived-values";
 import type {
   AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, LibraryCharacterData, OccupationPointsFormula,
 } from "../../shared/models";
@@ -47,6 +48,7 @@ export function damageBonus(total: number): string | null {
   return `+${5 + Math.floor((total - 89) / 16)}D6`;
 }
 
+/** 能力値から出す自動計算値の見込み（契約 3.2 の automatic。保存するとサーバーの値で確定する）。 */
 export interface DerivedPreview {
   hpMax: number | null; mpMax: number | null; sanMax: number | null;
   idea: number | null; luck: number | null; knowledge: number | null; damageBonus: string | null;
@@ -58,28 +60,49 @@ export function previewDerived(data: LibraryCharacterData): DerivedPreview {
   return {
     hpMax: con === null || siz === null ? null : Math.ceil((con + siz) / 2),
     mpMax: pow,
-    sanMax: pow === null ? null : Math.max(0, 99 - (mythos ? skillValue(mythos) : 0)),
+    // SAN 最大は修整値のない固定値。POW が空でもクトゥルフ神話技能から出せる（契約 3.2）。
+    sanMax: Math.max(0, 99 - (mythos ? skillValue(mythos) : 0)),
     idea: int === null ? null : int * 5,
     luck: pow === null ? null : pow * 5,
-    knowledge: edu === null ? null : Math.min(edu * 5, 99),
+    knowledge: calculateKnowledgeAutomatic(edu),
     damageBonus: str === null || siz === null ? null : damageBonus(str + siz),
+  };
+}
+
+/** 修整値を足した有効値。式・上限・null の扱いは共有の calculateDerivedEffective に任せる（画面で式を持たない）。 */
+export function derivedEffective(automatic: number | null, modifier: number, capAt99: boolean): number | null {
+  try {
+    return calculateDerivedEffective(automatic, modifier, capAt99);
+  } catch {
+    return null; // 安全な整数の範囲を超える組み合わせ。保存するとサーバーが入力エラーを返す。
+  }
+}
+/** 画面に出す「使う値」の見込み。HP・MP 最大は上限なし、アイデア・幸運・知識は 0〜99、SAN 最大は固定値。 */
+export function previewEffective(data: LibraryCharacterData): Omit<DerivedPreview, "damageBonus"> {
+  const p = previewDerived(data);
+  const d = data.derived;
+  return {
+    hpMax: derivedEffective(p.hpMax, d.hp.max.modifier, false),
+    mpMax: derivedEffective(p.mpMax, d.mp.max.modifier, false),
+    sanMax: p.sanMax,
+    idea: derivedEffective(p.idea, d.idea.modifier, true),
+    luck: derivedEffective(p.luck, d.luck.modifier, true),
+    knowledge: derivedEffective(p.knowledge, d.knowledge.modifier, true),
   };
 }
 
 /**
  * 能力値をまとめて振り直したあと、HP・MP・SAN の現在値を新しい能力値に合わせる（夏目さんの指定）。
- * 値の決め方は保存時の初期値と同じ（契約 3.2）: HP・MP は使う最大値、SAN は POW×5（使う最大値を超えない）。
+ * 値の決め方は保存時の初期値と同じ（契約 3.2）: HP・MP は修整後の最大値、SAN は POW×5（SAN 最大を超えない）。
  * 必要な能力値が空なら、その現在値は変えない。
  */
 export function resetCurrentValues(data: LibraryCharacterData): void {
-  const preview = previewDerived(data);
+  const e = previewEffective(data);
+  const pow = effectiveAbility(data.abilities.pow);
   const d = data.derived;
-  const hpMax = d.hp.max.manualOverride ?? preview.hpMax;
-  const mpMax = d.mp.max.manualOverride ?? preview.mpMax;
-  const sanMax = d.san.max.manualOverride ?? preview.sanMax;
-  if (hpMax !== null) d.hp.current = hpMax;
-  if (mpMax !== null) d.mp.current = mpMax;
-  if (preview.luck !== null && sanMax !== null) d.san.current = Math.min(preview.luck, sanMax);
+  if (e.hpMax !== null) d.hp.current = e.hpMax;
+  if (e.mpMax !== null) d.mp.current = e.mpMax;
+  if (pow !== null && e.sanMax !== null) d.san.current = Math.min(pow * 5, e.sanMax);
 }
 
 export const skillValue = (s: LibraryCharacterData["skills"][number]) =>
@@ -178,15 +201,19 @@ function diff(before: unknown, after: unknown, wholeKeys: Set<string>): unknown 
   }
   return JSON.stringify(before) === JSON.stringify(after) ? undefined : after;
 }
-/** サーバー専用の automatic を送らないよう、派生値から外す。 */
+/** サーバー専用の automatic と legacyPendingValue を送らないよう、派生値から外す（契約 3.2）。 */
 function withoutAutomatic(data: LibraryCharacterData): Record<string, unknown> {
   const copy = clone(data) as unknown as Record<string, unknown>;
   const derived = copy.derived as Record<string, Record<string, unknown>>;
   for (const key of Object.keys(derived)) {
     const item = derived[key];
     delete item.automatic;
-    if (isPlainObject(item.max)) delete item.max.automatic;
+    delete item.legacyPendingValue;
+    if (isPlainObject(item.max)) { delete item.max.automatic; delete item.max.legacyPendingValue; }
   }
+  // SAN 最大は修整できない。画面からは何も送らない。
+  const san = derived.san;
+  if (isPlainObject(san?.max)) delete san.max.modifier;
   return copy;
 }
 

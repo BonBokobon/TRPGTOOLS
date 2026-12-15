@@ -2,6 +2,7 @@ import type {
   AbilityKey, AbilityScores, CharacterFieldKey, CharacterStatus, CoC6Derived, LibraryCharacter,
   LibraryCharacterData, OccupationPointsFormula, Skill, SkillCategory
 } from "../shared/models";
+import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../shared/derived-values";
 import { authenticate, type Env } from "./auth";
 
 type Row = {
@@ -33,7 +34,7 @@ const alwaysVisible:CharacterFieldKey[]=["occupation","abilities","derived","ski
 const defaults=():LibraryCharacterData=>{
  const abilities={} as AbilityScores;
  for(const key of abilityKeys)abilities[key]={base:null,increase:0,temporaryChanges:[]};
- const number=()=>({automatic:null,manualOverride:null});
+ const number=()=>({automatic:null,modifier:0,legacyPendingValue:null});
  const resource=()=>({current:null,max:number()});
  const derived:CoC6Derived={hp:resource(),mp:resource(),san:resource(),idea:number(),luck:number(),knowledge:number(),damageBonus:{automatic:"",manualOverride:null}};
  return {
@@ -55,13 +56,30 @@ function damageBonus(total:number):string{
 function effective(v:LibraryCharacterData["abilities"][AbilityKey]):number|null{
  return v.base===null?null:v.base+v.increase+v.temporaryChanges.reduce((n,x)=>n+x.amount,0);
 }
+function effectiveDerivedNumber(value:LibraryCharacterData["derived"]["hp"]["max"],capAt99=false):number|null{
+ return calculateDerivedEffective(value.automatic,value.modifier,capAt99);
+}
+function setDerivedNumber(target:LibraryCharacterData["derived"]["hp"]["max"],automatic:number|null,capAt99=false):number|null{
+ target.automatic=automatic;
+ if(target.legacyPendingValue!==null&&automatic!==null){
+  target.modifier=target.legacyPendingValue-automatic;
+  target.legacyPendingValue=null;
+ }
+ return effectiveDerivedNumber(target,capAt99);
+}
+function setFixedDerivedNumber(target:LibraryCharacterData["derived"]["hp"]["max"],automatic:number|null):number|null{
+ target.automatic=automatic;
+ target.modifier=0;
+ target.legacyPendingValue=null;
+ return automatic===null?null:Math.max(0,automatic);
+}
 function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):void{
  const a=data.abilities, e=(k:AbilityKey)=>effective(a[k]);
- const str=e("str"),con=e("con"),pow=e("pow"),dex=e("dex"),siz=e("siz"),int=e("int"),edu=e("edu");
+ const str=e("str"),con=e("con"),pow=e("pow"),siz=e("siz"),int=e("int"),edu=e("edu");
  const mythos=data.skills.find(s=>s.key==="cthulhuMythos");
  const maxHp=con===null||siz===null?null:Math.ceil((con+siz)/2);
  const maxMp=pow;
- const maxSan=pow===null?null:Math.max(0,99-(mythos?currentValue(mythos):0));
+ const maxSan=Math.max(0,99-(mythos?currentValue(mythos):0));
  const effectiveValues=abilityKeys.map(key=>effective(a[key]));
  const calculatedValues=[
   ...effectiveValues,str===null||siz===null?null:str+siz,
@@ -70,23 +88,23 @@ function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):voi
  ];
  if(calculatedValues.some(value=>value!==null&&(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER)))
   throw new Error("CALCULATED_VALUE_RANGE");
- const setMax=(key:"hp"|"mp"|"san",value:number|null)=>{
+ const setMax=(key:"hp"|"mp",value:number|null)=>{
   const r=data.derived[key];
-  const previousResource=previous?.derived[key];
-  const previousEffectiveMax=previousResource?.max.manualOverride??previousResource?.max.automatic??null;
-  r.max.automatic=value;
-  const effectiveMax=r.max.manualOverride??value;
-  const firstAvailableMaximum=previous===undefined||previousEffectiveMax===null;
-  if(r.current===null&&effectiveMax!==null&&firstAvailableMaximum){
-   r.current=key==="san"&&pow!==null?Math.min(pow*5,effectiveMax):effectiveMax;
-  }
+  const previousAutomatic=previous?.derived[key].max.automatic??null;
+  const effectiveMax=setDerivedNumber(r.max,value);
+  const firstAvailableMaximum=previous===undefined||(previous!==data&&previousAutomatic===null);
+  if(r.current===null&&effectiveMax!==null&&firstAvailableMaximum)r.current=effectiveMax;
  };
  setMax("hp",maxHp);
  setMax("mp",maxMp);
- setMax("san",maxSan);
- data.derived.idea.automatic=int===null?null:int*5;
- data.derived.luck.automatic=pow===null?null:pow*5;
- data.derived.knowledge.automatic=edu===null?null:Math.min(edu*5,99);
+ const effectiveSanMax=setFixedDerivedNumber(data.derived.san.max,maxSan);
+ const previousSanAutomatic=previous?.derived.san.max.automatic??null;
+ const firstSanMaximum=previous===undefined||(previous!==data&&previousSanAutomatic===null);
+ if(data.derived.san.current===null&&effectiveSanMax!==null&&firstSanMaximum&&pow!==null)
+  data.derived.san.current=Math.min(pow*5,effectiveSanMax);
+ setDerivedNumber(data.derived.idea,int===null?null:int*5,true);
+ setDerivedNumber(data.derived.luck,pow===null?null:pow*5,true);
+ setDerivedNumber(data.derived.knowledge,calculateKnowledgeAutomatic(edu),true);
  data.derived.damageBonus.automatic=str===null||siz===null?"":damageBonus(str+siz);
 }
 function stableLegacyId(seed:string):string{
@@ -130,11 +148,18 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  const nullableNum=(v:unknown)=>numeric(v)?v:null;
  const list=(v:unknown)=>Array.isArray(v)?v:[];
  const itemId=(item:any,kind:string,index:number)=>typeof item?.id==="string"&&idPattern.test(item.id)?item.id:stableLegacyId(`${stableKey}:${kind}:${index}`);
- const normalizePair=(v:any)=>({
-  current:nullableNum(v?.current),
-  max:{automatic:nullableNum(isObject(v?.max)?v.max.automatic:typeof v?.max==="number"?v.max:null),
-       manualOverride:nullableNum(isObject(v?.max)?v.max.manualOverride:null)}
- });
+ const normalizeDerivedNumber=(v:any)=>{
+  const automatic=nullableNum(v?.automatic);
+  if(isObject(v)&&own(v,"modifier"))return {
+   automatic,modifier:numeric(v.modifier,-Number.MAX_SAFE_INTEGER)?v.modifier:0,
+   legacyPendingValue:nullableNum(v.legacyPendingValue)
+  };
+  return {automatic,modifier:0,legacyPendingValue:nullableNum(v?.manualOverride)};
+ };
+ const normalizePair=(v:any)=>{
+  const rawMax=isObject(v?.max)?v.max:typeof v?.max==="number"?{automatic:v.max}:{};
+  return {current:nullableNum(v?.current),max:normalizeDerivedNumber(rawMax)};
+ };
  const oldAbilities=isObject(legacy.abilities)?legacy.abilities:{};
  for(const key of abilityKeys){
   const value=oldAbilities[key];
@@ -150,10 +175,13 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  }
  const oldDerived=isObject(legacy.derived)?legacy.derived:{};
  for(const key of ["hp","mp","san"] as const)d.derived[key]=normalizePair(oldDerived[key]);
+ // SAN maximum is fixed by 99 - Cthulhu Mythos; legacy manual overrides are intentionally discarded.
+ d.derived.san.max.modifier=0;
+ d.derived.san.max.legacyPendingValue=null;
  for(const key of ["idea","luck","knowledge"] as const){
   const value=oldDerived[key];
-  if(typeof value==="number"||value===null)d.derived[key]={automatic:nullableNum(value),manualOverride:null};
-  else if(isObject(value))d.derived[key]={automatic:nullableNum(value.automatic),manualOverride:nullableNum(value.manualOverride)};
+  if(typeof value==="number"||value===null)d.derived[key]={automatic:nullableNum(value),modifier:0,legacyPendingValue:null};
+  else if(isObject(value))d.derived[key]=normalizeDerivedNumber(value);
  }
  const oldDamage=oldDerived.damageBonus;
  d.derived.damageBonus=typeof oldDamage==="string"?{automatic:oldDamage,manualOverride:null}:
@@ -206,7 +234,15 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
    attacksPerRound:text(x.attacksPerRound),durability:isObject(x.durability)?pair(x.durability):{current:null,max:null},
    ammunition,malfunctionNumber:text(x.malfunctionNumber),memo};
  });
- d.realEstate=list(legacy.realEstate).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"realEstate",index),name:text(x.name),value:text(x.value),memo:text(x.memo)};});
+ d.realEstate=list(legacy.realEstate).map((source:any,index:number)=>{
+  const x=isObject(source)?source:{};
+  const memo=text(x.memo),oldValue=text(x.value);
+  const legacyNote=oldValue?"旧『価値』欄: "+oldValue:"";
+  return {
+   id:itemId(x,"realEstate",index),name:text(x.name),address:text(x.address),
+   memo:legacyNote&&!memo.includes(legacyNote)?[memo,legacyNote].filter(Boolean).join("\n"):memo
+  };
+ });
  d.mythosItems=list(legacy.mythosItems).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"mythosItem",index),name:text(x.name),type:x.type==="spellbook"?"spellbook":"artifact",memo:text(x.memo)};});
  d.scars=typeof legacy.scars==="string"?(legacy.scars?[{id:stableLegacyId(`${stableKey}:scar:0`),description:legacy.scars,createdAt:null,memo:""}]:[]):list(legacy.scars).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"scar",index),description:text(x.description),createdAt:nullableText(x.createdAt),memo:text(x.memo)};});
  d.insanityRecords=typeof legacy.insanityRecords==="string"?(legacy.insanityRecords?[{id:stableLegacyId(`${stableKey}:insanity:0`),type:"",description:legacy.insanityRecords,startedAt:null,endedAt:null,memo:""}]:[]):list(legacy.insanityRecords).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"insanity",index),type:text(x.type),description:text(x.description),startedAt:nullableText(x.startedAt),endedAt:nullableText(x.endedAt),memo:text(x.memo)};});
@@ -249,6 +285,17 @@ function deepMerge(target:any,patch:any):any{
  for(const [k,v] of Object.entries(patch))out[k]=k==="occupationPointsFormula"||Array.isArray(v)?v:isObject(v)?deepMerge(out[k],v):v;
  return out;
 }
+function clearPendingLegacyValueForExplicitModifier(data:LibraryCharacterData,patchData:unknown):void{
+ if(!isObject(patchData)||!isObject(patchData.derived))return;
+ for(const key of ["hp","mp","san"] as const){
+  const item=patchData.derived[key];
+  if(isObject(item)&&isObject(item.max)&&own(item.max,"modifier"))data.derived[key].max.legacyPendingValue=null;
+ }
+ for(const key of ["idea","luck","knowledge"] as const){
+  const item=patchData.derived[key];
+  if(isObject(item)&&own(item,"modifier"))data.derived[key].legacyPendingValue=null;
+ }
+}
 function validateIds(data:LibraryCharacterData):{code:string;path:string;itemId?:string}|null{
  const arrays:[string,any[]][]=[
   ["skills",data.skills],["inventory",data.inventory],["weapons",data.weapons],["realEstate",data.realEstate],
@@ -286,10 +333,11 @@ function unknownDataField(data:unknown):string|null{
  bad=check(data.derived,["hp","mp","san","idea","luck","knowledge","damageBonus"],"data.derived");if(bad)return bad;
  if(isObject(data.derived))for(const [key,value] of Object.entries(data.derived)){
   const resource=["hp","mp","san"].includes(key);
-  bad=check(value,resource?["current","max"]:["automatic","manualOverride"],`data.derived.${key}`);if(bad)return bad;
-  if(resource&&isObject(value)){bad=check(value.max,["automatic","manualOverride"],`data.derived.${key}.max`);if(bad)return bad;}
+  const allowed=resource?["current","max"]:key==="damageBonus"?["automatic","manualOverride"]:["automatic","modifier","legacyPendingValue"];
+  bad=check(value,allowed,`data.derived.${key}`);if(bad)return bad;
+  if(resource&&isObject(value)){bad=check(value.max,["automatic","modifier","legacyPendingValue"],`data.derived.${key}.max`);if(bad)return bad;}
  }
- const arrayShapes:Record<string,string[]>={skills:["id","key","name","category","specialty","baseValue","occupationPoints","interestPoints","growthPoints","otherPoints","growthChecked","isCustom"],inventory:["id","name","quantity","memo"],weapons:["id","name","skill","damage","range","attacksPerRound","durability","ammunition","malfunctionNumber","memo"],realEstate:["id","name","value","memo"],mythosItems:["id","name","type","memo"],scars:["id","description","createdAt","memo"],insanityRecords:["id","type","description","startedAt","endedAt","memo"],freeFields:["id","label","value"]};
+ const arrayShapes:Record<string,string[]>={skills:["id","key","name","category","specialty","baseValue","occupationPoints","interestPoints","growthPoints","otherPoints","growthChecked","isCustom"],inventory:["id","name","quantity","memo"],weapons:["id","name","skill","damage","range","attacksPerRound","durability","ammunition","malfunctionNumber","memo"],realEstate:["id","name","address","memo"],mythosItems:["id","name","type","memo"],scars:["id","description","createdAt","memo"],insanityRecords:["id","type","description","startedAt","endedAt","memo"],freeFields:["id","label","value"]};
  for(const [key,allowed] of Object.entries(arrayShapes))if(Array.isArray(data[key]))for(let i=0;i<(data[key] as unknown[]).length;i++){bad=check((data[key] as unknown[])[i],allowed,`data.${key}[${i}]`);if(bad)return bad;}
  if(Array.isArray(data.weapons))for(let i=0;i<data.weapons.length;i++){
   const weapon=data.weapons[i];
@@ -303,6 +351,8 @@ function unknownDataField(data:unknown):string|null{
 }
 function validateData(data:LibraryCharacterData):string|null{
  const nullableNumber=(v:unknown,min=0)=>v===null||numeric(v,min);
+ const validDerivedNumber=(v:unknown)=>isObject(v)&&nullableNumber(v.automatic)&&
+  numeric(v.modifier,-Number.MAX_SAFE_INTEGER)&&nullableNumber(v.legacyPendingValue);
  const stringOrNull=(v:unknown)=>v===null||typeof v==="string";
  if(!isObject(data)||!isObject(data.abilities)||!isObject(data.derived))return "data";
  for(const key of abilityKeys){
@@ -320,11 +370,12 @@ function validateData(data:LibraryCharacterData):string|null{
  if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";
  for(const key of ["hp","mp","san"] as const){
   const resource=data.derived[key];
-  if(!isObject(resource)||!nullableNumber(resource.current)||!isObject(resource.max)||!nullableNumber(resource.max.automatic)||!nullableNumber(resource.max.manualOverride))return `derived.${key}`;
+  if(!isObject(resource)||!nullableNumber(resource.current)||!validDerivedNumber(resource.max))return `derived.${key}`;
+  if(key==="san"&&(resource.max.modifier!==0||resource.max.legacyPendingValue!==null))return "derived.san.max";
  }
  for(const key of ["idea","luck","knowledge"] as const){
   const value=data.derived[key];
-  if(!isObject(value)||!nullableNumber(value.automatic)||!nullableNumber(value.manualOverride))return `derived.${key}`;
+  if(!validDerivedNumber(value))return `derived.${key}`;
  }
  if(!isObject(data.derived.damageBonus)||typeof data.derived.damageBonus.automatic!=="string"||!stringOrNull(data.derived.damageBonus.manualOverride))return "derived.damageBonus";
  if(!Array.isArray(data.skills))return "skills";
@@ -350,7 +401,7 @@ function validateData(data:LibraryCharacterData):string|null{
  if(!Array.isArray(data.realEstate))return "realEstate";
  for(let i=0;i<data.realEstate.length;i++){
   const item=data.realEstate[i] as unknown;
-  if(!isObject(item)||typeof item.name!=="string"||typeof item.value!=="string"||typeof item.memo!=="string")return `realEstate[${i}]`;
+  if(!isObject(item)||typeof item.name!=="string"||typeof item.address!=="string"||/[\r\n\u2028\u2029]/u.test(item.address)||typeof item.memo!=="string")return `realEstate[${i}]`;
  }
  if(!Array.isArray(data.mythosItems))return "mythosItems";
  for(let i=0;i<data.mythosItems.length;i++){
@@ -473,7 +524,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const timestamp=now(),id=crypto.randomUUID(),data=defaults();
   if(body.data!==undefined){
    if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
-   const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
+   const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||k==="legacyPendingValue")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
    const forbiddenPath=scan(body.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
    const candidate=deepMerge(data,body.data);
    const unknown=unknownDataField(candidate);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
@@ -532,7 +583,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  for(const key of Object.keys(body.patch)){if(forbidden.has(key))return fail(400,"UNKNOWN_FIELD",`Field ${key} is server-managed.`);if(!allowedTop.has(key))return fail(400,"UNKNOWN_FIELD",`Unknown field: ${key}.`);}
  if(body.patch.data!==undefined&&!isObject(body.patch.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
  if(isObject(body.patch.data)){
-  const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
+  const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||k==="legacyPendingValue")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
   const forbiddenPath=scan(body.patch.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
  }
  if(body.patch.visibility!==undefined&&!["everyone","creator"].includes(body.patch.visibility))return fail(422,"VALIDATION_ERROR","visibility is invalid.");
@@ -541,6 +592,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const patchedName=body.patch.name===undefined?undefined:normalizedCharacterName(body.patch.name);
  if(body.patch.name!==undefined&&patchedName===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
  const next={...before,...body.patch,...(patchedName!==undefined?{name:patchedName}:{}),data:body.patch.data?deepMerge(before.data,body.patch.data):before.data} as LibraryCharacter;
+ if(body.patch.data)clearPendingLegacyValueForExplicitModifier(next.data,body.patch.data);
  if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
  if(body.patch.tags!==undefined&&(!Array.isArray(body.patch.tags)||!body.patch.tags.every((x:unknown)=>typeof x==="string")))return fail(422,"VALIDATION_ERROR","tags must be strings.");
  if(body.patch.isDraft!==undefined&&typeof body.patch.isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","isDraft must be boolean.");
