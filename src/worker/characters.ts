@@ -2,7 +2,7 @@ import type {
   AbilityKey, AbilityScores, CharacterFieldKey, CharacterStatus, CoC6Derived, LibraryCharacter,
   LibraryCharacterData, OccupationPointsFormula, Skill, SkillCategory
 } from "../shared/models";
-import { calculateDerivedEffective } from "../shared/derived-values";
+import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../shared/derived-values";
 import { authenticate, type Env } from "./auth";
 
 type Row = {
@@ -104,7 +104,7 @@ function recompute(data:LibraryCharacterData,previous?:LibraryCharacterData):voi
   data.derived.san.current=Math.min(pow*5,effectiveSanMax);
  setDerivedNumber(data.derived.idea,int===null?null:int*5,true);
  setDerivedNumber(data.derived.luck,pow===null?null:pow*5,true);
- setDerivedNumber(data.derived.knowledge,edu===null?null:Math.min(edu*5,99),true);
+ setDerivedNumber(data.derived.knowledge,calculateKnowledgeAutomatic(edu),true);
  data.derived.damageBonus.automatic=str===null||siz===null?"":damageBonus(str+siz);
 }
 function stableLegacyId(seed:string):string{
