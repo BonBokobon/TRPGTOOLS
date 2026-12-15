@@ -27,7 +27,8 @@ input[type=checkbox],input[type=radio]{width:20px;min-height:20px;margin:0;accen
 .ce-who{margin-left:auto;color:var(--ce-sub);overflow-wrap:anywhere}
 main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 
-.ce-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:8px}
+/* 戻る・保存のボタンは、名前（和文）のベースラインに揃える（夏目さんの指定）。last baseline が使えないブラウザでは下揃え。 */
+.ce-head{display:flex;flex-wrap:wrap;align-items:flex-end;align-items:last baseline;gap:10px 16px;margin-bottom:8px}
 .ce-head-title{flex:1 1 220px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .ce-title{font-size:24px;line-height:1.25;margin:0;overflow-wrap:anywhere}
 .ce-head-actions{display:flex;gap:8px}
