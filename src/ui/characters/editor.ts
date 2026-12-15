@@ -48,7 +48,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
 
   const changed = () => { for (const refresh of refreshers) refresh(); applyAccent(); };
   /**
-   * イメージカラーを設定したキャラの編集画面では、アクセントカラーをその色にする（夏目さんの指定 2026-12-15・試作）。
+   * イメージカラーを設定したキャラの編集画面では、アクセントカラーをその色にする（夏目さんの指定 2026-12-15・閑さん承認、SPEC 3.6）。
    * 入力中の色をすぐ反映し、画面を離れたら元の色に戻す。暗すぎる色は読めるように明るくして使う（image-color.ts）。
    */
   function applyAccent() {
