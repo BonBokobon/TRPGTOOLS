@@ -64,30 +64,158 @@ describe("Library character contract API",()=>{
    {name:"formula",data:{occupationPointsFormula:null}},
    {name:"invalid ability bounds",data:{abilities:{str:{base:0},siz:{base:0}}}},
    {name:"server automatic",data:{derived:{hp:{max:{automatic:10}}}}},
+   {name:"server migration marker",data:{derived:{hp:{max:{legacyPendingValue:20}}}}},
   ];
   for(const item of invalidBodies){
    const response=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:item.data})});
-   expect(response.status,item.name).toBe(item.name==="server automatic"?400:422);
+   expect(response.status,item.name).toBe(item.name==="server automatic"||item.name==="server migration marker"?400:422);
    expect(response.status,item.name).not.toBe(500);
   }
   const unknown=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",ownerPlayerId:"spoof"})});
   expect(unknown.status).toBe(400);
   expect(unknown.body.error.code).toBe("UNKNOWN_FIELD");
  });
- it("keeps an explicitly cleared resource current null across unrelated PATCHes and uses manual max on initialization",async()=>{
+ it("keeps an explicitly cleared resource current null across unrelated PATCHes and initializes from the adjusted maximum",async()=>{
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
    name:"探索者",
-   data:{abilities:{con:{base:10},siz:{base:10}},derived:{hp:{max:{manualOverride:15}}}}
+   data:{abilities:{con:{base:10},siz:{base:10}},derived:{hp:{max:{modifier:5}}}}
   })});
   expect(created.status).toBe(201);
   const id=created.body.data.id;
-  expect(created.body.data.data.derived.hp.current).toBe(15);
+  expect(created.body.data.data.derived.hp).toMatchObject({
+   current:15,max:{automatic:10,modifier:5,legacyPendingValue:null}
+  });
   const cleared=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{data:{derived:{hp:{current:null}}}}})});
   expect(cleared.status).toBe(200);
   expect(cleared.body.data.data.derived.hp.current).toBeNull();
   const unrelated=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:2,patch:{name:"探索者・更新"}})});
   expect(unrelated.status).toBe(200);
   expect(unrelated.body.data.data.derived.hp.current).toBeNull();
+ });
+ it("migrates legacy character data on write and lets an explicit modifier replace an uncalculated legacy maximum",async()=>{
+  const timestamp=new Date().toISOString();
+  const legacyId=crypto.randomUUID();
+  const estateId=crypto.randomUUID();
+  const legacyData={
+   abilities:{con:{base:10},siz:{base:10},pow:{base:12},int:{base:14},edu:{base:8}},
+   derived:{
+    hp:{current:6,max:{automatic:null,manualOverride:14}},
+    mp:{current:5,max:{automatic:null,manualOverride:15}},
+    san:{current:40,max:{automatic:null,manualOverride:70}},
+    idea:{automatic:null,manualOverride:75},luck:{automatic:null,manualOverride:65},
+    knowledge:{automatic:null,manualOverride:45}
+   },
+   realEstate:[{id:estateId,name:"自宅",value:"旧価格",memo:"既存メモ"}]
+  };
+  await env.DB.prepare(
+   "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+  ).bind(legacyId,playerId,playerId,"旧データ","alive","[]","everyone",JSON.stringify(legacyData),1,1,timestamp,timestamp).run();
+
+  const fetched=await call("/api/characters/"+legacyId);
+  expect(fetched.status).toBe(200);
+  expect(fetched.body.data.data.derived.hp.max).toEqual({automatic:10,modifier:4,legacyPendingValue:null});
+  expect(fetched.body.data.data.derived.san.max).toEqual({automatic:99,modifier:0,legacyPendingValue:null});
+  expect(fetched.body.data.data.realEstate[0]).toMatchObject({
+   id:estateId,address:"",memo:"既存メモ\n旧『価値』欄: 旧価格"
+  });
+  expect(fetched.body.data.data.derived.hp.current).toBe(6);
+
+  const saved=await call("/api/characters/"+legacyId,{
+   method:"PATCH",headers:{"content-type":"application/json"},
+   body:JSON.stringify({revision:1,patch:{name:"旧データ・移行済み"}})
+  });
+  expect(saved.status).toBe(200);
+  const stored=await env.DB.prepare("SELECT data_json FROM library_characters WHERE id=?").bind(legacyId).first<{data_json:string}>();
+  const storedData=JSON.parse(stored!.data_json);
+  expect(storedData.derived.hp.max).toEqual({automatic:10,modifier:4,legacyPendingValue:null});
+  expect(storedData.realEstate[0]).toMatchObject({address:"",memo:"既存メモ\n旧『価値』欄: 旧価格"});
+  expect(storedData.derived.hp.max).not.toHaveProperty("manualOverride");
+  expect(storedData.realEstate[0]).not.toHaveProperty("value");
+
+  const pendingId=crypto.randomUUID();
+  const pendingData={derived:{hp:{current:null,max:{automatic:null,manualOverride:20}}}};
+  await env.DB.prepare(
+   "INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+  ).bind(pendingId,playerId,playerId,"未算出","alive","[]","everyone",JSON.stringify(pendingData),1,1,timestamp,timestamp).run();
+  const pending=await call("/api/characters/"+pendingId);
+  expect(pending.body.data.data.derived.hp.max).toEqual({automatic:null,modifier:0,legacyPendingValue:20});
+
+  const edited=await call("/api/characters/"+pendingId,{
+   method:"PATCH",headers:{"content-type":"application/json"},
+   body:JSON.stringify({revision:1,patch:{data:{derived:{hp:{max:{modifier:2}}}}}})
+  });
+  expect(edited.status).toBe(200);
+  expect(edited.body.data.data.derived.hp.max).toEqual({automatic:null,modifier:2,legacyPendingValue:null});
+  const calculated=await call("/api/characters/"+pendingId,{
+   method:"PATCH",headers:{"content-type":"application/json"},
+   body:JSON.stringify({revision:2,patch:{data:{abilities:{con:{base:10},siz:{base:10}}}}})
+  });
+  expect(calculated.status).toBe(200);
+  expect(calculated.body.data.data.derived.hp).toMatchObject({
+   current:12,max:{automatic:10,modifier:2,legacyPendingValue:null}
+  });
+ });
+ it("does not reduce current HP when a recalculated maximum becomes lower",async()=>{
+  const created=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"現在値保持",data:{abilities:{con:{base:10},siz:{base:10}}}})
+  });
+  expect(created.status).toBe(201);
+  expect(created.body.data.data.derived.hp.current).toBe(10);
+  const updated=await call("/api/characters/"+created.body.data.id,{
+   method:"PATCH",headers:{"content-type":"application/json"},
+   body:JSON.stringify({revision:1,patch:{data:{abilities:{con:{base:2},siz:{base:2}}}}})
+  });
+  expect(updated.status).toBe(200);
+  expect(updated.body.data.data.derived.hp).toMatchObject({
+   current:10,max:{automatic:2,modifier:0,legacyPendingValue:null}
+  });
+ });
+ it("allows negative modifiers but clamps effective derived values at zero",async()=>{
+  const created=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({
+    name:"負の修整値",
+    data:{abilities:{con:{base:10},siz:{base:10}},derived:{hp:{max:{modifier:-15}}}}
+   })
+  });
+  expect(created.status).toBe(201);
+  expect(created.body.data.data.derived.hp).toMatchObject({
+   current:0,max:{automatic:10,modifier:-15,legacyPendingValue:null}
+  });
+ });
+ it("keeps SAN maximum fixed and caps adjusted idea, luck, and knowledge at 99",async()=>{
+  const created=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"上限検証",data:{
+    abilities:{con:{base:10},siz:{base:10},pow:{base:20},int:{base:20},edu:{base:20}},
+    skills:[{id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false}],
+    derived:{idea:{modifier:50},luck:{modifier:50},knowledge:{modifier:50},san:{max:{modifier:10}}}
+   }})
+  });
+  expect(created.status).toBe(422);
+  const valid=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"上限検証",data:{
+    abilities:{con:{base:10},siz:{base:10},pow:{base:20},int:{base:20},edu:{base:20}},
+    skills:[{id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false}],
+    derived:{idea:{modifier:50},luck:{modifier:50},knowledge:{modifier:50}}
+   }})
+  });
+  expect(valid.status).toBe(201);
+  expect(valid.body.data.data.derived.idea).toMatchObject({automatic:100,modifier:50});
+  expect(Math.min(99,valid.body.data.data.derived.idea.automatic+valid.body.data.data.derived.idea.modifier)).toBe(99);
+  expect(valid.body.data.data.derived.luck).toMatchObject({automatic:100,modifier:50});
+  expect(valid.body.data.data.derived.knowledge).toMatchObject({automatic:99,modifier:50});
+  expect(valid.body.data.data.derived.san.max).toEqual({automatic:99,modifier:0,legacyPendingValue:null});
+ });
+ it("rejects multi-line real-estate addresses",async()=>{
+  const estate={id:crypto.randomUUID(),name:"家",address:"東京\n渋谷",memo:""};
+  const response=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({name:"住所検証",data:{realEstate:[estate]}})
+  });
+  expect(response.status).toBe(422);
  });
  it("does not allow the Cthulhu Mythos skill to be removed",async()=>{
   const skill={id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false};
@@ -235,7 +363,7 @@ describe("Library character contract API",()=>{
       str:{base:1000,increase:1000,temporaryChanges:[{id:temporaryId,label:"一時強化",amount:1000}]},
       con:{base:1000},pow:{base:1000},siz:{base:1000},int:{base:1000},edu:{base:1000}
      },
-     derived:{hp:{max:{manualOverride:1200}}},
+     derived:{hp:{max:{modifier:200}}},
      occupationPointsFormula:{type:"manual",value:120001}
     }
    })
@@ -245,7 +373,7 @@ describe("Library character contract API",()=>{
   expect(created.body.data.data).toMatchObject({
    age:3000,
    abilities:{str:{base:1000,increase:1000,temporaryChanges:[{id:temporaryId,amount:1000}]}},
-   derived:{hp:{current:1200,max:{automatic:1000,manualOverride:1200}},mp:{current:1000},idea:{automatic:5000},luck:{automatic:5000},knowledge:{automatic:99}},
+   derived:{hp:{current:1200,max:{automatic:1000,modifier:200,legacyPendingValue:null}},mp:{current:1000},idea:{automatic:5000,modifier:0,legacyPendingValue:null},luck:{automatic:5000,modifier:0,legacyPendingValue:null},knowledge:{automatic:99,modifier:0,legacyPendingValue:null}},
    occupationPointsFormula:{type:"manual",value:120001}
   });
   const updated=await call(`/api/characters/${created.body.data.id}`,{
@@ -255,7 +383,7 @@ describe("Library character contract API",()=>{
   expect(updated.status).toBe(200);
   expect(updated.body.data.data).toMatchObject({
    abilities:{str:{base:1000,increase:1000,temporaryChanges:[{id:temporaryId,amount:1000}]}},
-   derived:{hp:{current:1200,max:{automatic:1000,manualOverride:1200}},idea:{automatic:5000},luck:{automatic:5000}},
+   derived:{hp:{current:1200,max:{automatic:1000,modifier:200,legacyPendingValue:null}},idea:{automatic:5000,modifier:0,legacyPendingValue:null},luck:{automatic:5000,modifier:0,legacyPendingValue:null}},
    occupationPointsFormula:{type:"manual",value:120001}
   });
  });

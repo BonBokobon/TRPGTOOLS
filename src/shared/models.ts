@@ -18,7 +18,7 @@ export type AbilityKey = "str" | "con" | "pow" | "dex" | "app" | "siz" | "int" |
 export interface TemporaryAbilityChange { id: Id; label: string; amount: number; }
 export interface AbilityValue { base: number | null; increase: number; temporaryChanges: TemporaryAbilityChange[]; }
 export type AbilityScores = Record<AbilityKey, AbilityValue>;
-export interface DerivedNumber { automatic: number | null; manualOverride: number | null; }
+export interface DerivedNumber { automatic: number | null; modifier: number; legacyPendingValue: number | null; }
 export interface DerivedText { automatic: string; manualOverride: string | null; }
 export interface DerivedResource { current: number | null; max: DerivedNumber; }
 export interface CoC6Derived {
@@ -42,7 +42,7 @@ export interface Weapon {
   ammunition: { current: number | null; max: number | null };
   malfunctionNumber: string; memo: string;
 }
-export interface RealEstate { id: Id; name: string; value: string; memo: string; }
+export interface RealEstate { id: Id; name: string; address: string; memo: string; }
 export interface MythosItem { id: Id; name: string; type: "spellbook" | "artifact"; memo: string; }
 export interface ScarRecord { id: Id; description: string; createdAt: string | null; memo: string; }
 export interface InsanityRecord {

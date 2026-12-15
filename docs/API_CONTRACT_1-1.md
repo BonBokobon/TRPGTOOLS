@@ -73,14 +73,15 @@ type AbilityScores = Record<AbilityKey, AbilityValue>;
 
 有効能力値は `base + increase + sum(temporaryChanges.amount)`。baseがnullの場合は未入力であり、派生値計算は未算出（null）とする。temporaryChangesは能力値ごとの配列で対象能力値を暗黙に決定する。期限・自動失効は設けず、項目は後から編集・削除できる。一時変更はLibraryへ持ち帰り、恒久増加分へ統合しない。
 
-数値フィールドはJSON numberとして有限であり、絶対値は `Number.MAX_SAFE_INTEGER` 以下とする。能力値base/increase、派生値current/max/manualOverride、技能ポイント各項目、所持品quantity、武器のdurability/ammunition各値、手動職業ポイントは0以上とする。`temporaryChanges[].amount` のみ負数を許容し、範囲は `-Number.MAX_SAFE_INTEGER` 以上 `Number.MAX_SAFE_INTEGER` 以下とする。999等のゲーム上の上限は設けない。計算結果が有限値の範囲を超える入力は422とする。
+数値フィールドはJSON numberとして有限であり、絶対値は `Number.MAX_SAFE_INTEGER` 以下とする。能力値base/increase、派生値current/automatic/legacyPendingValue、技能ポイント各項目、所持品quantity、武器のdurability/ammunition各値、手動職業ポイントは0以上とする。派生値modifierと `temporaryChanges[].amount` は負数を許容し、範囲は `-Number.MAX_SAFE_INTEGER` 以上 `Number.MAX_SAFE_INTEGER` 以下とする。999等のゲーム上の上限は設けない。計算結果が有限値の範囲を超える入力は422とする。
 
 ### 3.2 派生値
 
 ```ts
 interface DerivedNumber {
   automatic: number | null; // サーバー計算専用
-  manualOverride: number | null;
+  modifier: number; // 利用者が入力する加減値。既定0
+  legacyPendingValue: number | null; // 旧manualOverrideの一時保存。サーバー管理・移行専用
 }
 interface DerivedText {
   automatic: string;
@@ -93,7 +94,7 @@ interface DerivedResource {
 interface CoC6Derived {
   hp: DerivedResource;
   mp: DerivedResource;
-  san: DerivedResource;
+  san: DerivedResource; // max は自動計算専用。modifier は常に0、legacyPendingValueは常にnull
   idea: DerivedNumber;
   luck: DerivedNumber;
   knowledge: DerivedNumber;
@@ -101,16 +102,16 @@ interface CoC6Derived {
 }
 ```
 
-`automatic` はサーバー専用フィールドであり、PATCH入力で指定・上書きできない。サーバーは能力値・技能の変更時に再計算する。表示・ゲーム上の有効値はmanualOverrideがnullでなければmanualOverride、それ以外はautomaticとする。手動修正中もautomaticは常に最新値へ更新する。数値制約は3.1に従い、能力値から算出される派生値に999等の上限を設けない。
+`automatic` と `legacyPendingValue` はサーバー専用フィールドであり、PATCH入力で指定・上書きできない。`modifier` は既定0の利用者入力値で、負数を許容する。サーバーは能力値・技能の変更時に `automatic` を再計算し、有効値を `automatic === null ? null : max(0, automatic + modifier)` とする。修整値の変更後も自動計算値は常に最新値へ更新し、有効値は0未満にしない。Idea/Luck/Knowledgeは修整後の有効値を0〜99に制限する。SAN最大値は修整対象外であり、常に `max(0, 99 - Cthulhu Mythos skill.currentValue)` とする。SANのmodifierは常に0、legacyPendingValueは常にnullで、利用者入力では変更できない。旧SAN manualOverrideは移行時に引き継がず、固定計算値へ正規化する。HP/MP/Idea/Luck/Knowledgeの旧manualOverrideが存在するデータは、自動計算値が得られる場合 `modifier = oldManualOverride - automatic` として有効値を維持する。自動計算値が未算出なら旧値を `legacyPendingValue` に保持し、計算可能になった時点で差分へ変換する。変換前に利用者がmodifierを明示更新した場合は利用者入力を優先し、pending値を解除する。`DerivedText.manualOverride` はダメージボーナスの文字列上書きとして残す。
 
 計算式（入力値は有効能力値）：
 
-- Idea = INT × 5
-- Luck = POW × 5
-- Knowledge = min(EDU × 5, 99)
-- HP max = ceil((CON + SIZ) / 2)
-- MP max = POW
-- SAN max = max(0, 99 - Cthulhu Mythos skill.currentValue)
+- Idea automatic = INT × 5; effective = min(99, max(0, automatic + modifier))
+- Luck automatic = POW × 5; effective = min(99, max(0, automatic + modifier))
+- Knowledge automatic = min(EDU × 5, 99); effective = min(99, max(0, automatic + modifier))
+- HP max = max(0, ceil((CON + SIZ) / 2) + modifier)
+- MP max = max(0, POW + modifier)
+- SAN max = max(0, 99 - Cthulhu Mythos skill.currentValue)（修整値なし・固定）
 - Damage Bonus = STR + SIZによるCoC6標準表
 
 | STR + SIZ | DB |
@@ -176,7 +177,7 @@ interface Weapon {
   ammunition: { current: number | null; max: number | null };
   malfunctionNumber: string; memo: string;
 }
-interface RealEstate { id: string; name: string; value: string; memo: string; }
+interface RealEstate { id: string; name: string; address: string; memo: string; }
 interface MythosItem { id: string; name: string; type: "spellbook" | "artifact"; memo: string; }
 interface ScarRecord { id: string; description: string; createdAt: string | null; memo: string; }
 interface InsanityRecord {
@@ -199,7 +200,7 @@ interface CharacterDisplaySettings {
 
 `assets` は従来の資産・資産状況の自由記述文字列として保持する。`income` は収入の自由記述文字列として保持する。`cash` は手持ち現金、`realEstate` は不動産の構造化配列であり、assets/incomeをcash/realEstateへ統合・置換しない。4項目はそれぞれ独立して保持する。
 
-`scars` と `insanityRecords` は独立した構造化レコード配列。文字列に統合しない。`freeFields` はキャラクターごとに複数保持できる自由項目であり、安定IDで識別する。固定項目の表示切替はhiddenFields、自由項目の表示切替はhiddenFreeFieldIdsで指定する。いずれも値を削除せず、閲覧権限のある閲覧者に同じ表示設定を適用する。常時表示項目（name、portrait、occupation、status、abilities、derived、skills）の非表示指定は422。
+`realEstate[].address` は1行テキストとし、CR/LF・Unicode行区切りを含めない。`scars` と `insanityRecords` は独立した構造化レコード配列。文字列に統合しない。`freeFields` はキャラクターごとに複数保持できる自由項目であり、安定IDで識別する。固定項目の表示切替はhiddenFields、自由項目の表示切替はhiddenFreeFieldIdsで指定する。いずれも値を削除せず、閲覧権限のある閲覧者に同じ表示設定を適用する。常時表示項目（name、portrait、occupation、status、abilities、derived、skills）の非表示指定は422。
 
 ### 3.6 LibraryCharacter完全型
 
@@ -286,7 +287,7 @@ BoardCharacterは既存WebSocketイベント `board-character:upsert` を通じ�
 
 | category | 対象 |
 |---|---|
-| currentValues | HP/MP/SAN current、派生値のmanualOverride |
+| currentValues | HP/MP/SAN current、HP/MP最大・Idea/Luck/Knowledgeのmodifier（SAN最大は固定値のため対象外） |
 | skills | skills配列、成長チェックを含む技能内訳 |
 | inventory | inventory、weapons、weapon ammunition current/max、weapon durability current/max |
 | status | CharacterStatus、生存状態、一時能力値変更temporaryChanges、scars、insanityRecords |
@@ -358,7 +359,7 @@ interface PatchCharacterRequest {
 - ネストobjectは任意の深さで再帰的にフィールド単位mergeする。配列は深さにかかわらず全体置換する。明示的nullは型がnullを許容するフィールドに限り値として扱う。DeepPatch<T>はこの規則と一致させる。ただし `occupationPointsFormula` は例外として全体置換する。
 - 配列は配列全体を置換する。対象配列はskills、inventory、weapons、realEstate、mythosItems、scars、insanityRecords、freeFields、tags、および各abilityのtemporaryChanges、displaySettings.hiddenFields、displaySettings.hiddenFreeFieldIds。`occupationPointsFormula` は配列ではないが、PATCH時は同様に全体置換する。
 - ネスト配列の要素更新も配列全体置換で表す。配列要素の一部だけをサーバーでmergeしない。
-- `derived.*.automatic` はサーバー専用であり、PATCHで指定した場合400 `UNKNOWN_FIELD`。manualOverrideおよびcurrentは許可された型に従い更新できる。
+- `derived.*.automatic` と `derived.*.legacyPendingValue` はサーバー専用であり、PATCHで指定した場合400 `UNKNOWN_FIELD`。`derived.*.modifier` とcurrentは許可された型に従い更新できる。modifierを明示更新した派生値にlegacyPendingValueがある場合、その保留値は解除し、利用者のmodifierを優先する。
 - id、ownerPlayerId、creatorPlayerId、revision、createdAt、updatedAt、lastUsedAtはサーバー管理で更新不可。
 - portraitAssetIdは `patch.data.portraitAssetId`。値が現在値から変わる場合に限り、アセットの存在・所有権を検証する。同値PATCHでは再度の所有権検証を行わない。
 - 一時変更・技能等の配列ID重複、skill.key重複、常時表示項目の非表示指定は422。
@@ -449,7 +450,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 - nullable number / date: null
 - 配列: 空配列
 - AbilityValue: `{ base: null, increase: 0, temporaryChanges: [] }`
-- DerivedNumber: `{ automatic: null, manualOverride: null }`
+- DerivedNumber: `{ automatic: null, modifier: 0, legacyPendingValue: null }`
 - DerivedText: `{ automatic: "", manualOverride: null }`
 - Resource current: null（能力値入力時の初期化規則は3.2）
 - CharacterDisplaySettings: hiddenFields / hiddenFreeFieldIdsとも空配列
@@ -462,12 +463,15 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 | 旧データ | 正規形への変換 |
 |---|---|
 | 能力値number/null | baseへ移し、increase=0、temporaryChanges=[] |
-| 旧Derived Resource current/max number | currentを保持。maxをautomaticへ移しmanualOverride=null |
-| 旧idea/luck/knowledge number/null | automaticへ移しmanualOverride=null |
+| 旧Derived Resource current/max number | currentを保持。数値maxはautomaticへ移しmodifier=0、legacyPendingValue=null |
+| 旧HP/MP max・Idea/Luck/KnowledgeのmanualOverride | 自動計算値が得られる場合は、上限適用後のautomaticを基準に `modifier = manualOverride - automatic` とする。Idea/Luck/Knowledgeの有効値は99で止めるため、旧手動値が99を超えていても移行後の有効値は99。automaticがnullなら旧manualOverrideをlegacyPendingValueへ保持し、後日、上限適用後のautomaticを基準に差分へ変換 |
+| 旧SAN max manualOverride | 破棄し、`max(0, 99 - Cthulhu Mythos skill.currentValue)` の固定値へ正規化。modifier=0、legacyPendingValue=null |
+| 旧idea/luck/knowledge number/null | automaticへ移しmodifier=0、legacyPendingValue=null |
 | 旧damageBonus string | automaticへ移しmanualOverride=null |
 | 旧Skill.currentValue | baseValue等の既存内訳を正とし、currentValueは移行照合にのみ使用。内訳欠落時は旧baseValueと残存内訳を使い、差分はotherPointsへ格納 |
 | 旧assets | assetsへそのまま保持 |
 | 旧income | incomeへそのまま保持 |
+| 旧realEstate[].value | addressは空文字。既存memoの末尾へ `旧『価値』欄: …` として追記し、旧valueは正規形に残さない |
 | 旧inventory / weapons | 既存要素を保持。不足フィールドは正規形の既定値を補完 |
 | 旧scars string | 空文字なら空配列、非空なら単一ScarRecordへ変換 |
 | 旧insanityRecords string | 空文字なら空配列、非空なら単一InsanityRecordへ変換 |
@@ -528,7 +532,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 
 - 作成時の全既定値と最小payload
 - 旧データ全変換表、assets/income保持、scars/insanityRecordsの構造化変換
-- 能力値・一時変更・恒久増加・派生値・manualOverride・初回current初期化
+- 能力値・一時変更・恒久増加・派生値modifier・旧manualOverride移行と保留値解決・初回current初期化
 - HP端数切り上げ、Knowledge上限99、SAN max、DB標準表全境界
 - 職業ポイント方式3種、恒久増加と一時変更の計算対象差
 - skill.currentValue導出、cthulhuMythos固定key、重複key拒否
@@ -575,7 +579,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 以下は決定済みであり、再確認事項ではない。
 
 1. roleはセッションのroom roleで判定し、spectator sessionではLibraryもread-only。
-2. 派生値はIdea/Luck/Knowledge/HP/MP/DB/SANを再計算し、manualOverrideは別保持。
+2. 派生値はIdea/Luck/Knowledge/HP/MP/DB/SANを再計算する。modifier対象はHP/MP最大・Idea/Luck/Knowledgeの5項目。SAN最大は固定式でmodifierなし、DBは文字列manualOverrideを保持。
 3. 一時変更は職業ポイント・技能初期値に含めず、恒久増加は含める。
 4. 匿名ログはcreatorの画面でも「？？？」。
 5. 盤面初期表示は名前＋立ち絵を既定とし、投入時にcreatorが「？？？」を選べる。
