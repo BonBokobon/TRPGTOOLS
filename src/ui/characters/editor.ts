@@ -814,7 +814,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   root.replaceChildren(
     h("div", { className: "ce-head" },
       backButton,
-      h("div", { className: "ce-head-title" }, titleText, badges),
+      h("div", { className: "ce-head-title" }, h("p", { className: "ce-kicker", textContent: "CHARACTER" }), titleText, badges),
       headActions),
     status, conflictBox, tabList, fieldset,
     foot,

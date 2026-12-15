@@ -64,7 +64,8 @@ describe("状態のバッジ", () => {
       return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
     };
     const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x! + 0.05) / (y! + 0.05); };
-    const dark = vars(css.slice(0, css.indexOf("}") + 1));
+    const root = css.indexOf(":root{");
+    const dark = vars(css.slice(root, css.indexOf("}", root) + 1));
     for (const theme of [dark]) {
       expect(ratio(theme["bad"]!, theme["bg"]!)).toBeGreaterThanOrEqual(4.5);
       expect(ratio(theme["accent"]!, theme["bg"]!)).toBeGreaterThanOrEqual(4.5);
@@ -131,6 +132,75 @@ describe("隠す項目の切り替え", () => {
     expect(rule("input[type=checkbox].ce-hide-toggle::after")).toContain('content:""');
     expect(rule("input[type=checkbox].ce-hide-toggle:checked::after")).toContain('content:"非表示"');
     expect(rule("input[type=checkbox].ce-hide-toggle:checked")).toContain("background:var(--ce-bad)"); // オンは赤（夏目さんの指定）
+  });
+});
+
+describe("キャラ庫のカード（Figma のキャラカードを参考に）", () => {
+  it("黒い板の四隅を斜めに落とし、縦横 1:3（夏目さんの指定で縦長に）", () => {
+    const plate = rule(".cl-plate");
+    expect(plate).toContain("aspect-ratio:1/3");
+    expect(plate).toContain("background:#100F0F");
+    expect(plate).toMatch(/clip-path:polygon\(/);
+  });
+  it("斜めの切り落としは板だけにかけ、押せる範囲のフォーカス枠は欠けない", () => {
+    expect(rule(".cl-card")).not.toContain("clip-path");
+    expect(rule(".cl-card:focus-visible")).toContain("outline:3px solid var(--ce-accent)");
+  });
+  it("PC は6列、スマホは3列（夏目さんの指定）", () => {
+    expect(rule(".cl-grid")).toContain("grid-template-columns:repeat(6,minmax(0,1fr))");
+    const media = css.slice(css.indexOf("@media (max-width:720px)"));
+    expect(media).toContain(".cl-grid{grid-template-columns:repeat(3,minmax(0,1fr))");
+  });
+  it("Blanka は英字の見出しだけ（夏目さんの指定）", () => {
+    expect(css).toContain('@font-face{font-family:"Blanka";src:url(fonts/blanka-regular.woff2) format("woff2")');
+    expect(css).not.toContain('--ce-font:"Blanka",');
+    expect(rule(".ce-title-en")).toContain('font-family:"Blanka",var(--ce-font)');
+    // 字間は .06em の1.2倍をさらに倍（夏目さんの指定）
+    expect(rule(".ce-title-en")).toContain("letter-spacing:.144em");
+  });
+  it("縁に白い1pxの線（斜めの辺にも）", () => {
+    expect(rule(".cl-plate")).toContain("--cl-edge:#FFFCF0;");
+    expect(rule(".cl-plate::after")).toContain("box-shadow:inset 0 0 0 1px var(--cl-edge)");
+    expect(rule(".cl-plate::after")).toContain("linear-gradient(to bottom right,var(--cl-edge) calc(50% + 1px),transparent 0)");
+  });
+  it("死亡は縁が赤（夏目さんの指定）", () => {
+    expect(rule(".cl-card-dead .cl-plate")).toBe("--cl-edge:#FF0000");
+  });
+  it("死亡の名前は赤のまま", () => {
+    expect(rule(".cl-name.ce-dead-name")).toBe("color:#FF0000");
+  });
+});
+
+describe("ボタンの面取り（夏目さんの指定）", () => {
+  it("四角いボタンは四隅を斜めに落とし、斜めの辺にも線を描く", () => {
+    expect(rule("button")).toMatch(/clip-path:polygon\(var\(--ce-btn-cut\) 0/);
+    expect(rule("button")).toContain("border-radius:0");
+    expect(rule("button::after")).toContain("linear-gradient(to bottom right,var(--ce-btn-line)");
+  });
+  it("縦の余白は以前の半分（夏目さんの指定）", () => {
+    expect(rule("button")).toContain("min-height:34px;padding:3px 14px");
+    expect(rule(".ce-small")).toContain("min-height:28px;padding:1px 10px");
+    expect(rule(".ce-head-actions[data-dirty] .ce-primary")).toContain("min-height:36px");
+  });
+  it("フォーカス枠は内側に描き、切れない", () => {
+    expect(rule("button:focus-visible")).toBe("outline-offset:-5px");
+  });
+  it("丸いボタン・枠のないボタン・タブ・カードは面取りしない", () => {
+    expect(rule(".cl-card,.ce-back,.ce-portrait-add,.ce-tabs button")).toBe("clip-path:none");
+  });
+  it("入力欄・各セクションなどの枠も面取りし、斜めの辺に線を描く（夏目さんの指定）", () => {
+    const sel = "input:not([type=checkbox]):not([type=radio]),select,textarea,.ce-section,.cl-create,.ce-conflict,.ce-row,.ce-dialog,.ce-badge,.ce-notice,.ce-draft";
+    expect(rule(sel)).toContain("border-radius:0");
+    expect(rule(sel)).toMatch(/clip-path:polygon\(var\(--ce-box-cut\) 0/);
+    expect(rule(sel)).toContain("linear-gradient(to bottom right,var(--ce-box-line) calc(50% + var(--ce-box-w)),transparent 0)");
+    expect(rule("input:not([type=checkbox]):not([type=radio]):focus-visible,select:focus-visible,textarea:focus-visible")).toBe("outline-offset:-4px");
+  });
+  it("吹き出しだけは丸いまま（夏目さんの指定）", () => {
+    expect(rule(".ce-toast")).toContain("border-radius:16px 16px 4px 16px");
+  });
+  it("スマホでは一覧のカードの更新日時を隠す", () => {
+    const media = css.slice(css.indexOf("@media (max-width:720px)"));
+    expect(media).toContain(".cl-updated{display:none}");
   });
 });
 

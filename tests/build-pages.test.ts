@@ -23,6 +23,10 @@ describe("Pages build", () => {
     const wasm = readdirSync("dist/images").filter((name) => name.endsWith(".wasm"));
     expect(wasm).toHaveLength(1);
     expect(readFileSync("dist/images/optimize.worker.js", "utf8")).toContain(wasm[0]);
+    // キャラ庫の英字フォント（Blanka）はページに埋め込み、CSS から読める場所に置く。
+    const fonts = readdirSync("dist/images").filter((name) => name.endsWith(".woff2"));
+    expect(fonts).toHaveLength(1);
+    expect(readFileSync("dist/images/characters.css", "utf8")).toContain(fonts[0]);
     // 画面側のバンドルには WASM を読み込むコードを入れない。
     for (const bundle of ["main.js", "characters.js"]) {
       expect(readFileSync(`dist/images/${bundle}`, "utf8"), bundle).not.toMatch(/\.wasm|oxipng_bg/);

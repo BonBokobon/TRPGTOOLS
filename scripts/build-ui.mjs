@@ -8,7 +8,7 @@ await rm(output, { recursive: true, force: true });
 await build({
   entryPoints: ["src/ui/images/main.ts", "src/ui/images/optimize.worker.ts", "src/ui/characters/characters.ts"],
   bundle: true, format: "esm", target: "es2022", minify: true,
-  outdir: "dist-ui", entryNames: "[name]", loader: { ".wasm": "file" }, logLevel: "info",
+  outdir: "dist-ui", entryNames: "[name]", loader: { ".wasm": "file", ".woff2": "file" }, logLevel: "info",
 });
 await cp(new URL("../src/ui/images/images.html", import.meta.url), new URL("images.html", output));
 await cp(new URL("../src/ui/characters/characters.html", import.meta.url), new URL("characters.html", output));

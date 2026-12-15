@@ -66,27 +66,40 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     }
   };
 
-  function thumbnail(character: LibraryCharacter): HTMLElement {
-    const frame = h("div", { className: "cl-thumb", ariaLabel: "立ち絵" });
+  // カードの立ち絵。カード全面に敷き、下を黒へ溶かす（Figma のキャラカードを参考に）。
+  function portrait(character: LibraryCharacter): HTMLElement {
+    const frame = h("span", { className: "cl-art" });
     const id = character.data.portraitAssetId;
-    if (!id) { frame.textContent = "立ち絵なし"; return frame; }
+    if (!id) { frame.replaceChildren(h("span", { className: "cl-art-empty", textContent: "立ち絵なし" })); return frame; }
     urls.get(id).then((url) => { if (!destroyed) frame.replaceChildren(h("img", { src: url, alt: "", loading: "lazy" })); },
-      () => { if (!destroyed) frame.textContent = "表示できません"; });
+      () => { if (!destroyed) frame.replaceChildren(h("span", { className: "cl-art-empty", textContent: "表示できません" })); });
     return frame;
   }
+  /** 見た目だけの飾り（読み上げは別に置いた「34歳」で行う）。 */
+  function hidden<T extends HTMLElement>(element: T): T { element.setAttribute("aria-hidden", "true"); return element; }
   function card(character: LibraryCharacter): HTMLElement {
-    const sub = [character.data.occupation, character.data.age === null ? "" : `${character.data.age}歳`].filter(Boolean).join("・");
-    const open = h("button", { type: "button", className: "cl-card", onclick: () => deps.open(character.id) },
-      thumbnail(character),
-      h("span", { className: "cl-body" },
-        h("strong", { className: character.status === "dead" ? "cl-name ce-dead-name" : "cl-name", textContent: character.name }),
-        h("span", { className: "cl-sub", textContent: sub || "職業未入力" }),
-        h("span", { className: "ce-badges" },
-          character.isDraft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "作成中" }) : null,
-          character.visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
-          character.status !== "alive" ? h("span", { className: statusBadgeClass(character.status), textContent: STATUS_LABELS[character.status] }) : null,
-          ...character.tags.slice(0, 3).map((tag) => h("span", { className: "ce-badge ce-badge-tag", textContent: tag }))),
-        h("small", { className: "cl-updated", textContent: `更新 ${formatUpdated(character.updatedAt)}` })));
+    const age = character.data.age;
+    const ageText = age === null ? "---" : String(age).padStart(3, "0");
+    const open = h("button", { type: "button", className: character.status === "dead" ? "cl-card cl-card-dead" : "cl-card", onclick: () => deps.open(character.id) },
+      h("span", { className: "cl-plate" },
+        portrait(character),
+        h("span", { className: "cl-top" },
+          // 作成中と死亡の札はカードに出さない（夏目さんの指定）。死亡は赤い縁と赤い名前で示し、読み上げ用の文字だけ残す。
+          h("span", { className: "ce-badges cl-flags" },
+            character.isDraft ? h("span", { className: "ce-visually-hidden", textContent: "作成中" }) : null,
+            character.visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
+            character.status === "dead" ? h("span", { className: "ce-visually-hidden", textContent: STATUS_LABELS.dead }) : null,
+            character.status !== "alive" && character.status !== "dead" ? h("span", { className: statusBadgeClass(character.status), textContent: STATUS_LABELS[character.status] }) : null),
+          h("span", { className: "cl-age" },
+            hidden(h("span", { className: "cl-age-num", textContent: ageText })),
+            hidden(h("span", { className: "cl-kicker", textContent: "AGE" })),
+            h("span", { className: "ce-visually-hidden", textContent: age === null ? "年齢未入力" : `${age}歳` }))),
+        h("span", { className: "cl-body" },
+          h("span", { className: "cl-sub", textContent: character.data.occupation || "職業未入力" }),
+          h("strong", { className: character.status === "dead" ? "cl-name ce-dead-name" : "cl-name", textContent: character.name }),
+          character.tags.length ? h("span", { className: "ce-badges cl-tags" },
+            ...character.tags.slice(0, 3).map((tag) => h("span", { className: "ce-badge ce-badge-tag", textContent: tag }))) : null,
+          h("small", { className: "cl-updated", textContent: `更新 ${formatUpdated(character.updatedAt)}` }))));
     return h("li", {}, open);
   }
   function render() {
@@ -111,7 +124,8 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
 
   root.replaceChildren(
     h("div", { className: "ce-head" },
-      h("div", { className: "ce-head-title" }, h("h1", { className: "ce-title", textContent: "キャラクター管理画面" })),
+      // 大きな見出しは英字、日本語の「キャラクター管理画面」は上の小さな添え字（夏目さんの指定）。
+      h("div", { className: "ce-head-title" }, h("p", { className: "ce-kicker", textContent: "キャラクター管理画面" }), h("h1", { className: "ce-title ce-title-en", textContent: "CHARACTER LIBRARY" })),
       h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : newButton)),
     createForm, status,
     h("div", { className: "cl-tools" }, h("label", { for: searchId, className: "ce-visually-hidden", textContent: "探す" }), search, filters),
