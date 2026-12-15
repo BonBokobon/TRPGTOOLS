@@ -224,7 +224,7 @@ interface LibraryCharacterData {
   scars: ScarRecord[]; insanityRecords: InsanityRecord[];
   freeFields: CharacterFreeField[];
   displaySettings: CharacterDisplaySettings;
-  memo: string; portraitAssetId: string | null;
+  memo: string; portraitAssetId: string | null; imageColor: string | null;
 }
 interface LibraryCharacter {
   id: string; ownerPlayerId: string; creatorPlayerId: string;
@@ -234,6 +234,8 @@ interface LibraryCharacter {
   revision: number; createdAt: string; updatedAt: string; lastUsedAt: string | null;
 }
 ```
+
+`imageColor` は任意のキャラクターイメージカラーで、正規形は `string | null`。入力は `#` と6桁の16進数からなる `#RRGGBB` のみを受け付け、大文字・小文字を許容するが、サーバーは大文字に正規化して保存する。欠落・既存データで未設定の場合は `null`、明示的な `null` は解除を意味する。形式不正は400 `INVALID_INPUT`。`imageColor` は表示属性であり、`CharacterFieldKey` / `displaySettings.hiddenFields` の対象に含めない。
 
 `name` はPOST / PATCH共通で、前後空白をtrimした保存値を1〜120書記素（grapheme cluster）とする。絵文字・結合文字・ZWJシーケンスは書記素単位で数え、空白のみは不可。`age` はPOST / PATCH共通で `null` または0〜3000の整数とする。小数、負数、3001以上は422 `VALIDATION_ERROR` とする。旧データ正規化でも同じage範囲を適用し、範囲外・整数でない値はnullへ正規化する。
 
@@ -367,6 +369,7 @@ interface PatchCharacterRequest {
 - `derived.*.automatic` と `derived.*.legacyPendingValue` はサーバー専用であり、PATCHで指定した場合400 `UNKNOWN_FIELD`。`derived.*.modifier` とcurrentは許可された型に従い更新できる。modifierを明示更新した派生値にlegacyPendingValueがある場合、その保留値は解除し、利用者のmodifierを優先する。
 - id、ownerPlayerId、creatorPlayerId、revision、createdAt、updatedAt、lastUsedAtはサーバー管理で更新不可。
 - portraitAssetIdは `patch.data.portraitAssetId`。値が現在値から変わる場合に限り、アセットの存在・所有権を検証する。同値PATCHでは再度の所有権検証を行わない。
+- `data.imageColor` は `null` または `#RRGGBB` の6桁16進色のみを受け付ける。大文字・小文字を許容し、保存時は大文字へ正規化する。`null` で解除する。形式不正・文字列以外は400 `INVALID_INPUT`。hiddenFieldsには追加できない。
 - 一時変更・技能等の配列ID重複、skill.key重複、常時表示項目の非表示指定は422。
 - spectatorは403。creator-onlyキャラクターを閲覧・編集できるのはcreatorのみ。creator以外が切り替えた場合も直後から閲覧・編集不可となる。削除できるのはownerまたはcreatorのみ。
 - revision不一致は409 `CHARACTER_REVISION_CONFLICT`。
@@ -459,6 +462,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 - DerivedText: `{ automatic: "", manualOverride: null }`
 - Resource current: null（能力値入力時の初期化規則は3.2）
 - CharacterDisplaySettings: hiddenFields / hiddenFreeFieldIdsとも空配列
+- imageColor: null
 - occupationPointsFormula: `{ type: "edu20" }`（EDU×20）
 - visibility=everyone、isDraft=true、status=alive、tags=[]
 - revision=1
@@ -489,7 +493,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 | 旧Skillでkey/category/specialty/isCustom/otherPointsが欠落 | 既知の標準技能名から固定keyとcategoryを付与し、専門技能はspecialtyへ移す。標準技能以外はkey=null、categoryは既存分類またはknowledge、specialty=null、isCustom=trueとする。旧「クトゥルフ神話」はkey=`cthulhuMythos` とする。otherPointsは既存currentValueと他の内訳の差分を格納する |
 | `occupationPointsFormula` 欠落 | `{ type: "edu20" }` を設定する（EDU×20）。 |
 | 欠落文字列 | 空文字 |
-| 欠落nullable項目 | null |
+| imageColor欠落 / null | null。正規形式の既存値は大文字に正規化し、形式不正な旧値はnullへ正規化 |
 
 変換はGET/PATCH/一覧のAPI境界で一貫して適用し、UIへ旧新2形式を露出しない。変換後の正規形保存は、当該レコードを更新するトランザクション内で行う。
 
@@ -517,7 +521,7 @@ HTTP statusとcode：
 
 | HTTP | code | 条件 |
 |---:|---|---|
-| 400 | INVALID_INPUT | JSON/body形式不正、ID構文不正、revision欠落・非整数・負数 |
+| 400 | INVALID_INPUT | JSON/body形式不正、ID構文不正、revision欠落・非整数・負数、`data.imageColor` の形式不正 |
 | 400 | UNKNOWN_FIELD | PATCHの未知キー、サーバー専用フィールド指定 |
 | 401 | UNAUTHENTICATED | 未認証 |
 | 403 | FORBIDDEN | roleまたは操作権限なし |
@@ -534,7 +538,7 @@ HTTP statusとcode：
 | 422 | IMAGE_DIMENSIONS_INVALID | 画像寸法不正 |
 | 503 | ASSET_STORAGE_CLEANUP_PENDING | ストレージ後処理が未完了 |
 
-fieldsは必要な場合に付与する。pathはドット区切り。配列要素のエラーはindexだけに依存せずitemIdを含める。fields内codeは大文字スネークケースとし、トップレベルcodeとは別に項目固有の原因を示す。入力値不正は422、未知フィールド・リクエスト構造不正は400、revision競合は409と混同しない。
+fieldsは必要な場合に付与する。pathはドット区切り。配列要素のエラーはindexだけに依存せずitemIdを含める。fields内codeは大文字スネークケースとし、トップレベルcodeとは別に項目固有の原因を示す。入力値不正は原則422、未知フィールド・リクエスト構造不正は400、revision競合は409と混同しない。ただし `data.imageColor` は契約で定めた形式（`#RRGGBB` またはnull）に適合しない場合、400 `INVALID_INPUT` とする。
 
 ## 10. テスト・受け入れ条件
 
@@ -565,6 +569,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - 発言者名列の追加と既存ログ移行
 - 削除時の履歴削除とログ保持
 - 不正URLエンコードIDが500にならないこと
+- POST / PATCH共通で、`imageColor` はnullまたは `#RRGGBB` のみ受け付け、小文字入力は大文字に正規化する。形式不正・文字列以外は400 `INVALID_INPUT` とする。既定値と旧データ欠落値はnull。
 - POST / PATCH共通で、nameはtrim後1〜120書記素（grapheme cluster）、ageはnullまたは0〜3000の整数とする。絵文字を含むnameの120 / 121書記素、ageの0 / 3000 / 3001 / 小数 / 負数をPOST / PATCH双方で検証すること
 - 数値フィールドは3.1の有限値・`Number.MAX_SAFE_INTEGER` 範囲に従い、999を超える能力値・派生値が作成後の無関係なPATCHでも422にならず保持されること
 - 配列要素ID、portraitAssetId、hiddenFreeFieldIds、アセットIDのUUID形式を検証し、不正形式は契約どおり400または422とすること
