@@ -32,7 +32,7 @@ describe("キャラ庫の画面が送る PATCH", () => {
     work.name = "新しい名前"; work.status = "missing"; work.tags = ["継続"];
     const d = work.data;
     Object.assign(d, { furigana: "しんしい", occupation: "探偵", age: 30, birthday: "4月1日", personality: "慎重", assets: "持ち家", income: "月20万", cash: "3万円",
-      appearance: "背が高い", familyAndFriends: "妹", backstory: "元刑事", spells: "なし", mythosKnowledge: "少し", memo: "メモ" });
+      appearance: "背が高い", familyAndFriends: "妹", backstory: "元刑事", memo: "メモ" });
     for (const [key, value] of Object.entries({ str: 10, con: 12, pow: 13, dex: 14, app: 9, siz: 15, int: 16, edu: 17 }))
       d.abilities[key as keyof typeof d.abilities].base = value;
     d.abilities.str.increase = 1;
@@ -47,7 +47,9 @@ describe("キャラ庫の画面が送る PATCH", () => {
     d.scars = [{ id: id(7), description: "左腕の傷", createdAt: null, memo: "" }];
     d.insanityRecords = [{ id: id(8), type: "一時的狂気", description: "恐怖症", startedAt: "1話", endedAt: null, memo: "" }];
     d.freeFields = [{ id: id(9), label: "好物", value: "カレー" }];
-    d.displaySettings = { hiddenFields: ["backstory", "memo"], hiddenFreeFieldIds: [id(9)] };
+    d.spells = [{ id: id(10), name: "ナーク＝ティトの障壁の創造", rulebookPage: "基本p.250", cost: "MP可変・SAN1D4", range: "術者の周囲", rounds: "1ラウンド", effect: "障壁を作る" }];
+    d.mythosEncounters = [{ id: id(11), scenario: "悪霊の家", creature: "ウォルター・コービット" }];
+    d.displaySettings = { hiddenFields: ["backstory", "memo", "mythosEncounters"], hiddenFreeFieldIds: [id(9)] };
 
     const saved = await patch(created, work);
     expect(saved.status).toBe(200);
@@ -60,12 +62,50 @@ describe("キャラ庫の画面が送る PATCH", () => {
     const reread = (await call(`/api/characters/${created.id}`)).body.data as LibraryCharacter;
     expect(reread.data.realEstate[0].address).toBe("東京都千代田区1-1");
     expect(after.data.displaySettings.hiddenFreeFieldIds).toEqual([id(9)]);
+    expect(reread.data.displaySettings.hiddenFields).toEqual(["backstory", "memo", "mythosEncounters"]);
+    expect(reread.data.spells).toEqual(d.spells);
+    expect(reread.data.mythosEncounters).toEqual(d.mythosEncounters);
 
     const undo = clone(after);
     undo.data.skills[0].interestPoints = 150;
     const reverted = await patch(after, undo);
     expect(reverted.status).toBe(200);
     expect(reverted.body.data).toMatchObject({ isDraft: true, revision: 3 });
+  });
+
+  it("呪文と遭遇記録を追加・編集・削除でき、ID と並び順を保つ。片方を直してももう片方や他の値は変わらない", async () => {
+    const created = (await call("/api/characters", { method: "POST", body: JSON.stringify({ name: "探索者" }) })).body.data as LibraryCharacter;
+    const spell = (n: number, name: string) => ({ id: id(n), name, rulebookPage: `p.${n}`, cost: "MP5・SAN1D6", range: "5m", rounds: "5分", effect: `${name}の効果` });
+    const first = clone(created);
+    first.data.memo = "残すメモ";
+    first.data.spells = [spell(21, "一"), spell(22, "二"), spell(23, "三")];
+    first.data.mythosEncounters = [{ id: id(31), scenario: "A", creature: "深きもの" }, { id: id(32), scenario: "B", creature: "ミ＝ゴ" }];
+    const r1 = await patch(created, first);
+    expect(r1.status).toBe(200);
+    const after1 = r1.body.data as LibraryCharacter;
+    expect(after1.data.spells.map((s) => s.id)).toEqual([id(21), id(22), id(23)]);
+    expect(after1.data.mythosEncounters.map((e) => e.id)).toEqual([id(31), id(32)]);
+
+    // 呪文だけを直す: 真ん中を消し、先頭を編集し、末尾に足す。PATCH は呪文の配列全体だけを持つ。
+    const second = clone(after1);
+    second.data.spells = [{ ...second.data.spells[0], cost: "MP10" }, second.data.spells[2], spell(24, "四")];
+    const sentPatch = buildPatch(after1, second)!;
+    expect(sentPatch.data).toEqual({ spells: second.data.spells });
+    const r2 = await patch(after1, second);
+    expect(r2.status).toBe(200);
+    const reread = (await call(`/api/characters/${created.id}`)).body.data as LibraryCharacter;
+    expect(reread.data.spells.map((s) => [s.id, s.name, s.cost])).toEqual([[id(21), "一", "MP10"], [id(23), "三", "MP5・SAN1D6"], [id(24), "四", "MP5・SAN1D6"]]);
+    expect(reread.data.mythosEncounters).toEqual(first.data.mythosEncounters);
+    expect(reread.data.memo).toBe("残すメモ");
+
+    // 遭遇記録を全部消す（空の配列で置き換える）。呪文は変わらない。
+    const third = clone(reread);
+    third.data.mythosEncounters = [];
+    expect(buildPatch(reread, third)!.data).toEqual({ mythosEncounters: [] });
+    const r3 = await patch(reread, third);
+    expect(r3.status).toBe(200);
+    expect((r3.body.data as LibraryCharacter).data.mythosEncounters).toEqual([]);
+    expect((r3.body.data as LibraryCharacter).data.spells).toEqual(reread.data.spells);
   });
 
   it("古い revision のまま保存すると 409 になり、内容は変わらない", async () => {
