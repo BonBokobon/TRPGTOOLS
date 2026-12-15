@@ -251,7 +251,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   function displayBlock(): HTMLElement {
     const hidden = () => D().displaySettings.hiddenFields;
     const boxes = HIDEABLE_FIELDS.map(({ key, label }) => {
-      const input = h("input", { type: "checkbox", checked: hidden().includes(key) });
+      const input = h("input", { type: "checkbox", checked: hidden().includes(key), className: "ce-hide-toggle" });
       input.onchange = () => {
         const next = hidden().filter((k) => k !== key);
         if (input.checked) next.push(key as CharacterFieldKey);
@@ -262,7 +262,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     });
     return h("details", { className: "ce-section ce-details" },
       h("summary", { textContent: "表示の設定（見る人の画面で隠す項目）" }),
-      h("p", { className: "ce-hint", textContent: "チェックした項目は、キャラを見る画面で隠れます。この編集画面ではいつも見えます。名前・立ち絵・職業・状態・能力値・派生値・技能は隠せません。" }),
+      h("p", { className: "ce-hint", textContent: "オンにして「非表示」と出た項目は、キャラを見る画面で隠れます。この編集画面ではいつも見えます。名前・立ち絵・職業・状態・能力値・派生値・技能は隠せません。" }),
       h("div", { className: "ce-checks" }, ...boxes));
   }
   function freeFieldsBlock(): HTMLElement {
@@ -274,7 +274,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       { label: "項目名", render: (f) => text(() => f.label, (v) => { f.label = v; }) },
       { label: "内容", wide: true, render: (f) => text(() => f.value, (v) => { f.value = v; }, { multiline: true }) },
       { label: "見る人の画面で隠す", render: (f) => {
-        const input = h("input", { type: "checkbox", checked: hiddenIds().includes(f.id) });
+        const input = h("input", { type: "checkbox", checked: hiddenIds().includes(f.id), className: "ce-hide-toggle" });
         input.onchange = () => {
           const next = hiddenIds().filter((id) => id !== f.id);
           if (input.checked) next.push(f.id);
