@@ -498,7 +498,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         // 住所は1行（契約 3.6）。貼り付けで改行が入っても空白に置き換える。
         { label: "住所", wide: true, render: (x) => oneLine(() => x.address, (v) => { x.address = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "不動産はまだありません。", { foldable: true }),
+      ], "不動産はまだありません。", { foldable: true, rowName: (x) => x.name }),
     ];
   }
 
