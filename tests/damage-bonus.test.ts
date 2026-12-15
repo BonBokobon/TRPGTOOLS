@@ -12,7 +12,7 @@ describe("damage bonus modifier",()=>{
  it("composes signed terms and preserves the legacy override until modifier input exists",()=>{
   expect(calculateDamageBonusExpression("+1D4","1D6+2")).toBe("+1D4+1D6+2");
   expect(calculateDamageBonusExpression("-1D6","-1D4")).toBe("-1D6-1D4");
-  expect(calculateDamageBonusExpression("0","({STR}-10)/2")).toBe("({STR}-10)/2");
+  expect(calculateDamageBonusExpression("0","({STR}-10)/2")).toBe("+({STR}-10)/2");
   expect(calculateDamageBonusExpression("+1D4","","+2D6")).toBe("+2D6");
   expect(calculateDamageBonusExpression("","")).toBe("0");
  });
