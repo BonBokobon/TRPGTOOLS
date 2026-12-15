@@ -3,7 +3,8 @@
 //   { kind: "character", data: { name, initiative, status[{label,value,max}], params[{label,value}], commands, ... } }
 // data の項目はすべて省略できる。立ち絵（iconUrl）は外部の画像を入れられないので含めない。
 import type { AbilityKey, LibraryCharacter } from "../../shared/models";
-import { ABILITY_KEYS, ABILITY_LABELS, derivedEffective, effectiveAbility, previewDerived, previewEffective, skillValue } from "./logic";
+import { calculateDamageBonusExpression, isValidDamageBonusModifier } from "../../shared/damage-bonus";
+import { ABILITY_KEYS, ABILITY_LABELS, derivedEffective, effectiveAbility, previewDamageBonus, previewDerived, previewEffective, skillValue } from "./logic";
 
 export interface CcfoliaStatus { label: string; value: number; max: number }
 export interface CcfoliaParam { label: string; value: string }
@@ -30,6 +31,18 @@ export function signedDamageBonus(db: string): string | null {
   return signed.replace(/d/g, "D");
 }
 
+/**
+ * 前の版で手入力した DB（legacyOverride）を「1d3{DB}」に続けられる形にする。
+ * 単純な値は符号付きにそろえ、ダイスの式として読めるものは先頭に符号を補う。読めない値（例: 「なし」）は null。
+ */
+export function legacyDamageBonus(db: string): string | null {
+  const simple = signedDamageBonus(db);
+  if (simple) return simple;
+  const text = db.trim();
+  if (!text || !isValidDamageBonusModifier(text)) return null;
+  return /^[+-]/u.test(text) ? text : `+${text}`;
+}
+
 /** 技能の表示名。専門があれば「運転（自動車）」のようにつなぐ。 */
 export const skillLabel = (name: string, specialty: string | null) =>
   specialty && specialty.trim() ? `${name}（${specialty.trim()}）` : name;
@@ -50,7 +63,12 @@ export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
   const idea = use(effective.idea, derived.idea, true);
   const luck = use(effective.luck, derived.luck, true);
   const knowledge = use(effective.knowledge, derived.knowledge, true);
-  const db = derived.damageBonus.manualOverride ?? preview.damageBonus ?? (derived.damageBonus.automatic || null);
+  // DB は画面の「使う値」と同じ共有の計算（自動＋補正値。補正値が空で前の版の値があればその値）。
+  // 能力値が空で見込みが出せないときは、サーバーの自動値で同じ計算をする。
+  const savedDb = derived.damageBonus;
+  const db = previewDamageBonus(data).used
+    ?? (savedDb.automatic ? calculateDamageBonusExpression(savedDb.automatic, savedDb.modifier, savedDb.legacyOverride) : null);
+  const usingLegacy = savedDb.legacyOverride !== null && !savedDb.modifier.trim();
 
   // 現在値が空なら、保存時の既定と同じ考え方で埋める（HP・MPは最大値、SANはPOW×5）。
   const status: CcfoliaStatus[] = [];
@@ -73,7 +91,7 @@ export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
     if (value !== null) params.push({ label: ABILITY_LABELS[key], value: String(value) });
   }
   if (luck !== null) params.push({ label: "幸運", value: String(luck) });
-  const dbSigned = db === null ? null : signedDamageBonus(db);
+  const dbSigned = db === null ? null : usingLegacy ? legacyDamageBonus(db) : db === "0" ? "+0" : db;
   if (db) params.push({ label: "DB", value: dbSigned ?? db });
 
   // チャットパレット。能力値・SAN・幸運は {ラベル} で参照し、ココフォリア側で値を変えても追従させる。
@@ -83,8 +101,8 @@ export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
   if (luck !== null) lines.push("CCB<={幸運} 【幸運】");
   if (knowledge !== null) lines.push(`CCB<=${knowledge} 【知識】`);
   for (const skill of data.skills) lines.push(`CCB<=${skillValue(skill)} 【${skillLabel(skill.name, skill.specialty)}】`);
-  // 基本攻撃のダメージ。DB は符号付き（+1D4 / -1D4 / +0）で持つので「1d3{DB}」のまま式になる。
-  // DB が式として読めないとき（手で決めた値が数式でない等）は、DB を付けずに書く。
+  // 基本攻撃のダメージ。DB は符号付き（+1D4 / -1D4 / +0 / +1D4+({STR}-10)/2）で持つので「1d3{DB}」のまま式になる。
+  // 補正値の中の変数（{STR} など）はそのまま残す。前の版の値が式として読めないとき（「なし」等）は DB を付けずに書く。
   for (const [label, dice] of UNARMED_ATTACKS) lines.push(`${dice}${dbSigned ? "{DB}" : ""} 【${label}ダメージ】`);
   for (const key of ABILITY_KEYS) {
     if (ability(key) === null) continue;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
-import { ccfoliaText, signedDamageBonus, skillLabel, toCcfoliaPiece } from "../src/ui/characters/ccfolia";
+import { ccfoliaText, legacyDamageBonus, signedDamageBonus, skillLabel, toCcfoliaPiece } from "../src/ui/characters/ccfolia";
+import { previewDamageBonus } from "../src/ui/characters/logic";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 function emptyData(): LibraryCharacterData {
@@ -11,7 +12,7 @@ function emptyData(): LibraryCharacterData {
     furigana: "", occupation: "", age: null, gender: "", height: "", weight: "", origin: "", hairColor: "", eyeColor: "",
     skinColor: "", birthday: null, personality: "",
     abilities: { str: ability(), con: ability(), pow: ability(), dex: ability(), app: ability(), siz: ability(), int: ability(), edu: ability() },
-    derived: { hp: resource(), mp: resource(), san: resource(), idea: number(), luck: number(), knowledge: number(), damageBonus: { automatic: "", manualOverride: null } },
+    derived: { hp: resource(), mp: resource(), san: resource(), idea: number(), luck: number(), knowledge: number(), damageBonus: { automatic: "", modifier: "", legacyOverride: null } },
     skills: [], occupationPointsFormula: { type: "edu20" }, inventory: [], weapons: [], assets: "", income: "", cash: "",
     realEstate: [], appearance: "", familyAndFriends: "", backstory: "", spells: [], mythosEncounters: [], mythosItems: [],
     scars: [], insanityRecords: [], freeFields: [], displaySettings: { hiddenFields: [], hiddenFreeFieldIds: [] }, memo: "",
@@ -110,17 +111,45 @@ describe("ココフォリアのコマ形式", () => {
       expect(line.replace("{DB}", db).split(" ")[0]).toBe(expected);
     }
   });
-  it("手で決めた DB も符号付きにそろえる。式でなければダメージ行に DB を付けない", () => {
+  it("前の版で手入力した DB も符号付きにそろえる。式でなければダメージ行に DB を付けない", () => {
     expect(signedDamageBonus("1d4")).toBe("+1D4");
     expect(signedDamageBonus("0")).toBe("+0");
     expect(signedDamageBonus(" -1D6 ")).toBe("-1D6");
     expect(signedDamageBonus("＋１Ｄ４")).toBe("+1D4");
     expect(signedDamageBonus("なし")).toBeNull();
-    const c = filled(); c.data.derived.damageBonus.manualOverride = "なし";
+    expect(legacyDamageBonus("1D4+1")).toBe("+1D4+1");
+    expect(legacyDamageBonus("+2D6")).toBe("+2D6");
+    const c = filled(); c.data.derived.damageBonus.legacyOverride = "なし";
     const { params, commands } = toCcfoliaPiece(c).data;
     expect(params.find((p) => p.label === "DB")).toEqual({ label: "DB", value: "なし" });
     expect(commands).toContain("1d3 【こぶしダメージ】");
     expect(commands).not.toContain("{DB}");
+  });
+  it("DB は画面の「使う値」と同じ共有の計算。補正値を足し、変数の入った式も壊さない", () => {
+    const dbOf = (c: LibraryCharacter) => {
+      const { params, commands } = toCcfoliaPiece(c).data;
+      const db = params.find((p) => p.label === "DB")?.value;
+      const fist = commands.split("\n").find((l) => l.includes("こぶし"))!.split(" ")[0];
+      return { db, fist: db === undefined ? fist : fist.replace("{DB}", db) };
+    };
+    for (const [modifier, expected] of [["1D6+2", "+1D4+1D6+2"], ["-1D4", "+1D4-1D4"], ["({STR}-10)/2", "+1D4+({STR}-10)/2"], ["2*{STR}", "+1D4+2*{STR}"]] as const) {
+      const c = filled(); c.data.abilities.str.base = 10; c.data.abilities.siz.base = 15; c.data.derived.damageBonus.modifier = modifier;
+      expect(dbOf(c).db).toBe(expected);
+      expect(dbOf(c).db).toBe(previewDamageBonus(c.data).used);
+      expect(dbOf(c).fist).toBe(`1d3${expected}`);
+    }
+    // 自動が 0 で補正値もないときは +0、自動が 0 でも補正値があれば補正値だけ。
+    const zero = filled(); zero.data.abilities.str.base = 9; zero.data.abilities.siz.base = 9;
+    expect(dbOf(zero).db).toBe("+0");
+    zero.data.derived.damageBonus.modifier = "1D4";
+    expect(dbOf(zero).db).toBe("+1D4");
+  });
+  it("前の版の手入力の DB は、補正値が空のあいだはそのまま使い、補正値を入れると自動の値に足す", () => {
+    const c = filled(); c.data.abilities.str.base = 10; c.data.abilities.siz.base = 15;
+    c.data.derived.damageBonus.legacyOverride = "+2D6";
+    expect(toCcfoliaPiece(c).data.params.find((p) => p.label === "DB")?.value).toBe("+2D6");
+    c.data.derived.damageBonus.modifier = "+1";
+    expect(toCcfoliaPiece(c).data.params.find((p) => p.label === "DB")?.value).toBe("+1D4+1");
   });
   it("パレットが参照するラベルはすべてステータスかパラメータにある", () => {
     const { status, params, commands } = toCcfoliaPiece(filled()).data;
