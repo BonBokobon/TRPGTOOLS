@@ -37,7 +37,7 @@ describe("キャラ庫の画面が送る PATCH", () => {
       d.abilities[key as keyof typeof d.abilities].base = value;
     d.abilities.str.increase = 1;
     d.abilities.con.temporaryChanges = [{ id: id(1), label: "負傷", amount: -2 }];
-    d.derived.hp.max.modifier = 7; d.derived.idea.modifier = -10; d.derived.damageBonus.manualOverride = "+1D6";
+    d.derived.hp.max.modifier = 7; d.derived.idea.modifier = -10; d.derived.damageBonus.modifier = "1D4+{STR}/2";
     d.occupationPointsFormula = { type: "manual", value: 100 };
     d.skills = [{ id: id(2), key: null, name: "独自技能", category: "knowledge", specialty: null, baseValue: 1, occupationPoints: 100, interestPoints: 160, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true }];
     d.inventory = [{ id: id(3), name: "懐中電灯", quantity: 1, memo: "" }];
@@ -58,6 +58,7 @@ describe("キャラ庫の画面が送る PATCH", () => {
     expect(after.data.weapons[0].ammunition).toEqual({ current: 6, max: 6 });
     expect(after.data.derived.hp.max).toEqual({ automatic: 13, modifier: 7, legacyPendingValue: null });
     expect(after.data.derived.idea).toEqual({ automatic: 80, modifier: -10, legacyPendingValue: null });
+    expect(after.data.derived.damageBonus).toEqual({ automatic: "+1D4", modifier: "1D4+{STR}/2", legacyOverride: null });
     expect(after.data.realEstate).toEqual([{ id: id(5), name: "家", address: "東京都千代田区1-1", memo: "" }]);
     const reread = (await call(`/api/characters/${created.id}`)).body.data as LibraryCharacter;
     expect(reread.data.realEstate[0].address).toBe("東京都千代田区1-1");
@@ -117,5 +118,29 @@ describe("キャラ庫の画面が送る PATCH", () => {
     expect(conflict.status).toBe(409);
     expect(conflict.body.error.code).toBe("CHARACTER_REVISION_CONFLICT");
     expect((await call(`/api/characters/${created.id}`)).body.data.data.memo).toBe("先");
+  });
+  it("前の版の手入力のダメージボーナスは、そのままなら残り、やめると外れ、補正値を入れると足し算になる", async () => {
+    const created = (await call("/api/characters", { method: "POST", body: JSON.stringify({ name: "旧DB" }) })).body.data as LibraryCharacter;
+    const old = { abilities: { str: { base: 13 }, siz: { base: 12 } }, derived: { damageBonus: { automatic: "+1D4", manualOverride: "+2D6" } } };
+    await env.DB.prepare("UPDATE library_characters SET data_json = ? WHERE id = ?").bind(JSON.stringify(old), created.id).run();
+    const legacy = (await call(`/api/characters/${created.id}`)).body.data as LibraryCharacter;
+    expect(legacy.data.derived.damageBonus).toEqual({ automatic: "+1D4", modifier: "", legacyOverride: "+2D6" });
+
+    const rename = clone(legacy); rename.name = "旧DB・改";
+    const renamed = await patch(legacy, rename);
+    expect(renamed.status).toBe(200);
+    const kept = renamed.body.data as LibraryCharacter;
+    expect(kept.data.derived.damageBonus.legacyOverride).toBe("+2D6");
+
+    const drop = clone(kept); drop.data.derived.damageBonus.legacyOverride = null;
+    const dropped = await patch(kept, drop);
+    expect(dropped.status).toBe(200);
+    const auto = dropped.body.data as LibraryCharacter;
+    expect(auto.data.derived.damageBonus).toEqual({ automatic: "+1D4", modifier: "", legacyOverride: null });
+
+    const add = clone(auto); add.data.derived.damageBonus.modifier = "({STR}-10)/2";
+    const added = await patch(auto, add);
+    expect(added.status).toBe(200);
+    expect((added.body.data as LibraryCharacter).data.derived.damageBonus).toEqual({ automatic: "+1D4", modifier: "({STR}-10)/2", legacyOverride: null });
   });
 });

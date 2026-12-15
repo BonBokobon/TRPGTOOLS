@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import {
-  buildPatch, canDelete, checkDraft, clone, damageBonus, graphemeLength, hasChanges, interestTotal, matchesQuery,
-  nameProblem, occupationTotal, parseInteger, parseTags, previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
+  buildPatch, canDelete, checkDraft, clone, damageBonus, damageBonusModifierProblem, graphemeLength, hasChanges, interestTotal, matchesQuery,
+  nameProblem, occupationTotal, parseInteger, parseTags, previewDamageBonus, previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
   toOneLine,
 } from "../src/ui/characters/logic";
 
@@ -15,7 +15,7 @@ function emptyData(): LibraryCharacterData {
     furigana: "", occupation: "", age: null, gender: "", height: "", weight: "", origin: "", hairColor: "", eyeColor: "",
     skinColor: "", birthday: null, personality: "",
     abilities: { str: ability(), con: ability(), pow: ability(), dex: ability(), app: ability(), siz: ability(), int: ability(), edu: ability() },
-    derived: { hp: resource(), mp: resource(), san: resource(), idea: number(), luck: number(), knowledge: number(), damageBonus: { automatic: "", manualOverride: null } },
+    derived: { hp: resource(), mp: resource(), san: resource(), idea: number(), luck: number(), knowledge: number(), damageBonus: { automatic: "", modifier: "", legacyOverride: null } },
     skills: [], occupationPointsFormula: { type: "edu20" }, inventory: [], weapons: [], assets: "", income: "", cash: "",
     realEstate: [], appearance: "", familyAndFriends: "", backstory: "", spells: [], mythosEncounters: [], mythosItems: [],
     scars: [], insanityRecords: [], freeFields: [], displaySettings: { hiddenFields: [], hiddenFreeFieldIds: [] }, memo: "",
@@ -141,6 +141,25 @@ describe("保存する中身（変更分だけ）", () => {
     work.data.derived.knowledge.modifier = -3;
     expect(buildPatch(base, work)?.data).toEqual({ derived: { knowledge: { modifier: -3 } } });
   });
+  it("ダメージボーナスは補正値だけを送り、automatic と legacyOverride は送らない", () => {
+    const base = character();
+    base.data.derived.damageBonus = { automatic: "+1D4", modifier: "", legacyOverride: null };
+    const work = clone(base);
+    work.data.derived.damageBonus.automatic = "+2D6";
+    expect(buildPatch(base, work)).toBeNull();
+    work.data.derived.damageBonus.modifier = "1D4+{STR}/2";
+    expect(buildPatch(base, work)?.data).toEqual({ derived: { damageBonus: { modifier: "1D4+{STR}/2" } } });
+  });
+  it("前の版の値をやめたときは、補正値が空でも送る（サーバーがその時点で旧い値を外す）", () => {
+    const base = character();
+    base.data.derived.damageBonus = { automatic: "+1D4", modifier: "", legacyOverride: "+2D6" };
+    const work = clone(base);
+    expect(buildPatch(base, work)).toBeNull();
+    work.data.derived.damageBonus.legacyOverride = null;
+    expect(buildPatch(base, work)?.data).toEqual({ derived: { damageBonus: { modifier: "" } } });
+    work.data.derived.damageBonus.modifier = "+2";
+    expect(buildPatch(base, work)?.data).toEqual({ derived: { damageBonus: { modifier: "+2" } } });
+  });
   it("不動産は名称・住所・メモで送り、価値は送らない", () => {
     const base = character();
     const work = clone(base);
@@ -262,5 +281,34 @@ describe("1行の欄", () => {
   it("CR/LF と Unicode の行区切りを空白にする", () => {
     expect(toOneLine("東京都\r\n千代田区\u2028一丁目\u20291-1\n")).toBe("東京都 千代田区 一丁目 1-1 ");
     expect(toOneLine("改行なし")).toBe("改行なし");
+  });
+});
+
+describe("ダメージボーナスの補正値", () => {
+  const withDb = (str: number | null, siz: number | null, modifier: string, legacyOverride: string | null) => {
+    const data = emptyData();
+    data.abilities.str.base = str; data.abilities.siz.base = siz;
+    data.derived.damageBonus = { automatic: "", modifier, legacyOverride };
+    return data;
+  };
+  it("自動の値に補正値を足した式を出す（共有の計算）", () => {
+    expect(previewDamageBonus(withDb(13, 13, "", null))).toEqual({ automatic: "+1D4", used: "+1D4" });
+    expect(previewDamageBonus(withDb(13, 13, "1D6+2", null)).used).toBe("+1D4+1D6+2");
+    expect(previewDamageBonus(withDb(10, 10, "({STR}-10)/2", null)).used).toBe("+({STR}-10)/2");
+    expect(previewDamageBonus(withDb(6, 6, "-1D4", null)).used).toBe("-1D6-1D4");
+  });
+  it("補正値が空のあいだは前の版の値を使い、補正値を入れると足し算に変わる", () => {
+    expect(previewDamageBonus(withDb(13, 13, "", "+2D6")).used).toBe("+2D6");
+    expect(previewDamageBonus(withDb(13, 13, "+1", "+2D6")).used).toBe("+1D4+1");
+  });
+  it("能力値がまだなら、補正値も空のときは使う値を出さない", () => {
+    expect(previewDamageBonus(withDb(null, null, "", null))).toEqual({ automatic: null, used: null });
+    expect(previewDamageBonus(withDb(null, 10, "1D4", null)).used).toBe("+1D4");
+  });
+  it("式の誤りは保存前に知らせる", () => {
+    for (const ok of ["", "1D4", "+2", "({STR}-10)/2", "1/2F+5/10R", "{人数}D6"]) expect(damageBonusModifierProblem(ok), ok).toBeNull();
+    for (const bad of ["2D6>=7", "1D6+", "choice[A,B]", "(1D6"]) expect(damageBonusModifierProblem(bad), bad).toMatch("ダイスの式");
+    expect(damageBonusModifierProblem("1".repeat(129))).toBe("128文字までです。");
+    expect(damageBonusModifierProblem("1D4\n+2")).toBe("改行は入れられません。");
   });
 });
