@@ -1,9 +1,10 @@
 :root{color-scheme:light dark;
-  --ce-bg:#fff;--ce-ink:#18201d;--ce-sub:#56635e;--ce-line:#d3dbd8;--ce-soft:#eef4f1;--ce-accent:#0c6b58;--ce-on:#fff;
-  --ce-bad:#a32d23;--ce-warn-bg:#fff4e0;--ce-warn:#7a4b00;--ce-draft:#8a5a00;--ce-draft-bg:#fff1cf}
+  /* 色は Flexoki（夏目さんの指定）。明るい画面は paper・base・600〜700 番台、暗い画面は black・base・300〜400 番台（文字が読みやすい濃さを優先）。 */
+  --ce-bg:#FFFCF0;--ce-ink:#100F0F;--ce-sub:#6F6E69;--ce-line:#CECDC3;--ce-soft:#F2F0E5;--ce-accent:#1C6C66;--ce-on:#FFFCF0;
+  --ce-bad:#AF3029;--ce-warn-bg:#FFE7CE;--ce-warn:#9D4310;--ce-draft:#9D4310;--ce-draft-bg:#FAEEC6}
 @media(prefers-color-scheme:dark){:root{
-  --ce-bg:#0f1513;--ce-ink:#e8eeeb;--ce-sub:#a3b0ab;--ce-line:#2d3935;--ce-soft:#17221e;--ce-accent:#5cc7ad;--ce-on:#08201a;
-  --ce-bad:#f0847a;--ce-warn-bg:#3a2a0c;--ce-warn:#f5c97a;--ce-draft:#f5c97a;--ce-draft-bg:#3a2a0c}}
+  --ce-bg:#100F0F;--ce-ink:#CECDC3;--ce-sub:#878580;--ce-line:#403E3C;--ce-soft:#1C1B1A;--ce-accent:#3AA99F;--ce-on:#100F0F;
+  --ce-bad:#E8705F;--ce-warn-bg:#282726;--ce-warn:#EC8B49;--ce-draft:#D0A215;--ce-draft-bg:#282726}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--ce-bg);color:var(--ce-ink);font:15px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif}
 [hidden]{display:none!important}
@@ -40,7 +41,7 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-badge-tag{font-weight:400}
 /* 死亡は赤地に白（ダークでは明るい赤地に暗い字）。どちらも文字のコントラスト 4.5:1 以上。 */
 .cl-name.ce-dead-name,.ce-title.ce-dead-name{color:#FF0000}
-.ce-badge-dead{color:var(--ce-bg);background:#FF0000;border-color:#FF0000}
+.ce-badge-dead{color:#100F0F;background:#FF0000;border-color:#FF0000}
 .ce-status{min-height:1.6em;margin:4px 0 8px;color:var(--ce-sub)}
 .ce-status[data-kind=error]{color:var(--ce-bad);font-weight:700}
 .ce-status[data-kind=ok]{color:var(--ce-accent);font-weight:700}
@@ -88,7 +89,7 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 /* 隠す項目の切り替え（夏目さんの指定）。丸いつまみがオフで左、オンで右に動くスイッチで、オンのときは左側に「非表示」と出る。
    複数を別々にオン・オフできるよう中身はチェックボックスのまま。 */
 input[type=checkbox].ce-hide-toggle{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:76px;min-height:30px;height:30px;margin:0;border:none;border-radius:99px;background:var(--ce-line);cursor:pointer;transition:background-color .2s}
-input[type=checkbox].ce-hide-toggle::before{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+input[type=checkbox].ce-hide-toggle::before{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#FFFCF0;box-shadow:0 1px 3px rgba(16,15,15,.3);transition:transform .2s}
 input[type=checkbox].ce-hide-toggle::after{content:"";position:absolute;top:0;left:10px;line-height:30px;font-size:12px;font-weight:700}
 input[type=checkbox].ce-hide-toggle:checked{background:var(--ce-accent)}
 input[type=checkbox].ce-hide-toggle:checked::before{transform:translateX(46px)}
