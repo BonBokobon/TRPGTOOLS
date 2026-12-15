@@ -84,7 +84,7 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-wide{grid-column:1/-1}
 .ce-actions{display:flex;flex-wrap:wrap;gap:8px}
 .ce-notice{margin:0;padding:10px 12px;border-radius:6px;background:var(--ce-soft)}
-.ce-warn{margin:0;padding:8px 10px;border-radius:6px;background:var(--ce-warn-bg);color:var(--ce-warn);font-weight:700}
+.ce-warn{margin:0;color:var(--ce-bad);font-weight:700}
 .ce-radio,.ce-check{display:flex;align-items:center;gap:8px;min-height:40px}
 .ce-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px 12px}
 /* 隠す項目の切り替え（夏目さんの指定）。丸いつまみがオフで左、オンで右に動くスイッチで、オンのときは左側に「非表示」と出る。

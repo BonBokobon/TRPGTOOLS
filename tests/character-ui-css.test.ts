@@ -32,6 +32,12 @@ describe("保存していない変更の知らせ", () => {
   });
 });
 
+describe("作成者だけにするときの注意", () => {
+  it("赤い文字だけで、塗りはない（夏目さんの指定）", () => {
+    expect(rule(".ce-warn")).toBe("margin:0;color:var(--ce-bad);font-weight:700");
+  });
+});
+
 describe("状態のバッジ", () => {
   it("死亡は赤地（#FF0000、夏目さんの指定）", () => {
     const dead = rule(".ce-badge-dead");
