@@ -8,7 +8,7 @@ import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
 import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
-  checkDraft, clone, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
+  checkDraft, clone, toOneLine, effectiveAbility, interestTotal, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, previewEffective, resetCurrentValues, skillValue, statusBadgeClass, stepInteger,
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
@@ -77,7 +77,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   function oneLine(get: () => string, set: (v: string) => void) {
     const control = h("input", { type: "text", value: get() });
     control.oninput = () => {
-      const value = control.value.replace(/[\r\n]+/g, " ");
+      const value = toOneLine(control.value);
       if (value !== control.value) control.value = value;
       set(value); changed();
     };
