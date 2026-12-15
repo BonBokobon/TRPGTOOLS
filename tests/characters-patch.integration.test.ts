@@ -453,4 +453,22 @@ describe("Library character contract API",()=>{
   expect(unchanged.body.data.revision).toBe(1);
  });
 
+ it("validates damage-bonus modifiers and clears the legacy override only on explicit modifier updates",async()=>{
+  const timestamp=new Date().toISOString(),legacyId=crypto.randomUUID();
+  const legacyData={derived:{damageBonus:{automatic:"+1D4",manualOverride:"+2D6"}}};
+  await env.DB.prepare("INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(legacyId,playerId,playerId,"旧DB","alive","[]","everyone",JSON.stringify(legacyData),1,1,timestamp,timestamp).run();
+  const legacy=await call(`/api/characters/${legacyId}`);
+  expect(legacy.body.data.data.derived.damageBonus).toEqual({automatic:"+1D4",modifier:"",legacyOverride:"+2D6"});
+  const unrelated=await call(`/api/characters/${legacyId}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{name:"旧DB・更新"}})});
+  expect(unrelated.body.data.data.derived.damageBonus.legacyOverride).toBe("+2D6");
+  const changed=await call(`/api/characters/${legacyId}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:2,patch:{data:{derived:{damageBonus:{modifier:"({STR}-10)/2"}}}}})});
+  expect(changed.status).toBe(200);
+  expect(changed.body.data.data.derived.damageBonus).toEqual({automatic:"+1D4",modifier:"({STR}-10)/2",legacyOverride:null});
+  const invalid=await call(`/api/characters/${legacyId}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:3,patch:{data:{derived:{damageBonus:{modifier:"2D6>=7"}}}}})});
+  expect(invalid.status).toBe(422);
+  expect(invalid.body.error.fields[0].path).toBe("derived.damageBonus.modifier");
+  const spoof=await call(`/api/characters/${legacyId}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:3,patch:{data:{derived:{damageBonus:{legacyOverride:"+9D6"}}}}})});
+  expect(spoof.status).toBe(400);
+ });
+
 });
