@@ -396,7 +396,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("strong", { textContent: label }),
         current(key, label),
         shown("最大値（自動）", () => preview()[`${key}Max`]),
-        field("最大値の修整値", modifier(() => max().modifier, (v) => { max().modifier = v; }, `${label}最大値の修整値`)),
+        field("最大値増減", modifier(() => max().modifier, (v) => { max().modifier = v; }, `${label}の最大値増減`)),
         shown("使う最大値", () => effective()[`${key}Max`]));
     };
     const number = (key: "idea" | "luck" | "knowledge", label: string) => {
@@ -408,7 +408,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         shown("使う値（99まで）", () => effective()[key]));
     };
     return section("派生値",
-      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「使う値」＝自動の値＋派生値の修整値で、0より下にはなりません。ここの修整値は派生値に足す値で、能力値の修整値とは別です。" }),
+      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「使う値」＝自動の値＋最大値増減（HP・MP）または修整値（アイデア・幸運・知識）で、0より下にはなりません。ここの修整値は派生値に足す値で、能力値の修整値とは別です。" }),
       h("p", { className: "ce-hint", textContent: "現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。" }),
       resource("hp", "HP"),
       resource("mp", "MP"),
