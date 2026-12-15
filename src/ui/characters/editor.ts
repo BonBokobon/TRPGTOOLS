@@ -648,6 +648,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       api, urls, lock,
       canSelect: () => !saving && !readOnly,
       onSelect: (asset) => { D().portraitAssetId = asset.id; changed(); dialog.close(); },
+      // 立ち絵の枠（縦横 1:2）に合わせて、追加する前に切り抜く（夏目さんの指定）
+      cropAspect: 1 / 2,
     });
     dialog.showModal();
   }

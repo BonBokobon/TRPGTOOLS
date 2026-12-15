@@ -6,6 +6,7 @@ import {
 import { optimizeWithinLimit } from "./flow";
 import type { Lock } from "./lock";
 import { optimizeInWorker } from "./optimize-client";
+import { createCropper, type Cropper } from "./crop";
 import type { UrlCache } from "./url-cache";
 
 export interface PickerOptions {
@@ -18,6 +19,8 @@ export interface PickerOptions {
   /** 「この画像を立ち絵にする」。portraitAssetId の更新は呼び出し側が行う。 */
   onSelect(asset: AssetMeta): void;
   timeoutMs?: number;
+  /** 指定すると、追加する前にこの縦横比（幅/高さ）で切り抜く工程を挟む（立ち絵は 1/2・夏目さんの指定）。 */
+  cropAspect?: number;
 }
 
 type Child = Node | string;
@@ -50,6 +53,8 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
   let abort: AbortController | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   let destroyed = false;
+  let cropper: Cropper | null = null;
+  const dropCropper = () => { cropper?.destroy(); cropper = null; };
 
   const choose = () => { input.value = ""; input.click(); };
   input.onchange = () => { const file = input.files?.[0]; input.value = ""; if (file) void start(file); };
@@ -69,6 +74,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
   /** 状態表示を差し替える。busy の間は次のファイルを受け付けない。 */
   function show(state: string, ...children: Child[]) {
     clearInterval(timer);
+    if (state !== "cropping") dropCropper();
     // 押したボタンが消える場合も、キーボードの位置を状態表示に残す。
     const hadFocus = status.contains(document.activeElement);
     status.dataset.state = state;
@@ -96,9 +102,12 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
   const problem = (state: string, heading: string, body: string, ...buttons: HTMLButtonElement[]) =>
     show(state, title(heading, true), h("p", { textContent: body }), actions(...buttons));
 
-  async function start(file: File) {
+  async function start(file: File, crop = options.cropAspect !== undefined) {
     const png = file.type === "image/png" ? readPngDimensions(await file.slice(0, 24).arrayBuffer()) : null;
     const result = precheck(file, png);
+    // 大きすぎる画像も、切り抜けば小さくなることがあるので先に切り抜きへ進める。
+    const unreadable = result.kind === "reject" && (result.reason === "type" || result.reason === "empty" || result.reason === "dimensions");
+    if (crop && options.cropAspect !== undefined && !unreadable) return cropStep(file, options.cropAspect, result.kind !== "reject");
     if (result.kind === "reject") {
       return problem("rejected", "この画像は追加できません",
         `${file.name}（${formatBytes(file.size)}${png ? `、${png.width}×${png.height}px` : ""}）：${REJECT_TEXT[result.reason]}`,
@@ -111,6 +120,33 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
         actions(button("軽くして追加", () => void optimize(file), true), button("小さい画像を選ぶ", choose), button("やめる", idle)));
     }
     return optimize(file);
+  }
+
+  /** 追加する前に切り抜く範囲を決める。切り抜いたファイルは、いつもの確認（大きさ・軽くする）を通して追加する。 */
+  async function cropStep(file: File, aspect: number, canSkip: boolean) {
+    dropCropper();
+    let next: Cropper;
+    try {
+      next = await createCropper(file, aspect);
+    } catch {
+      if (destroyed) return;
+      return problem("rejected", "この画像を読み込めません", `${file.name}：ファイルが壊れているか、このブラウザでは開けない画像です。`,
+        button("選び直す", choose, true), button("閉じる", idle));
+    }
+    if (destroyed) return next.destroy();
+    cropper = next;
+    const confirm = button("この範囲で追加", () => {
+      confirm.disabled = true;
+      void next.toFile().then(
+        (cropped) => { if (!destroyed) void start(cropped, false); },
+        () => { if (!destroyed) problem("rejected", "切り抜けませんでした", "画像が大きすぎるか、このブラウザでは書き出せません。切り抜かずに追加するか、小さい画像を選び直してください。",
+          ...(canSkip ? [button("切り抜かずに追加", () => void start(file, false), true)] : []), button("選び直す", choose), button("閉じる", idle)); });
+    }, true);
+    show("cropping", title(`${file.name} の切り抜く範囲`),
+      h("p", { className: "ip-crop-hint", textContent: "枠の中が立ち絵になります。ドラッグで位置を、下のつまみか＋−で大きさを変えられます。" }),
+      next.element,
+      ...(file.type === "image/gif" ? [h("p", { className: "ip-crop-hint", textContent: "GIF は切り抜くと動かない画像になります。" })] : []),
+      actions(confirm, ...(canSkip ? [button("切り抜かずに追加", () => void start(file, false))] : []), button("選び直す", choose), button("やめる", idle)));
   }
 
   async function optimize(file: File) {
@@ -269,6 +305,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
     destroy() {
       destroyed = true;
       abort?.abort();
+      dropCropper();
       clearInterval(timer);
       observer.disconnect();
       unsubscribe();
