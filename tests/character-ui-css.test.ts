@@ -87,3 +87,13 @@ describe("名前とタブのあいだ（スマホ）", () => {
     expect(m).toContain(".ce-status:not(:empty)~.ce-tabs{margin-top:4px}");
   });
 });
+
+describe("隠す項目の切り替え", () => {
+  it("丸いボタンで、オンのときだけ中に「非表示」と出る", () => {
+    const base = rule("input[type=checkbox].ce-hide-toggle");
+    expect(base).toContain("appearance:none");
+    expect(base).toContain("border-radius:99px");
+    expect(rule("input[type=checkbox].ce-hide-toggle::after")).toContain('content:""');
+    expect(rule("input[type=checkbox].ce-hide-toggle:checked::after")).toContain('content:"非表示"');
+  });
+});
