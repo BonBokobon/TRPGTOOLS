@@ -261,18 +261,18 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     });
     return h("details", { className: "ce-section ce-details" },
       h("summary", { textContent: "非表示項目設定" }),
-      h("p", { className: "ce-hint", textContent: "オンにして「非表示」と出た項目は、キャラを見る画面で隠れます。この編集画面ではいつも見えます。名前・立ち絵・職業・状態・能力値・派生値・技能は隠せません。" }),
+      h("p", { className: "ce-hint", textContent: "閲覧画面に表示しない項目を選択。" }),
       h("div", { className: "ce-checks" }, ...boxes));
   }
   function freeFieldsBlock(): HTMLElement {
     const hiddenIds = () => D().displaySettings.hiddenFreeFieldIds;
-    return rows("自由な項目", () => D().freeFields, (v) => {
+    return rows("追記事項", () => D().freeFields, (v) => {
       D().freeFields = v;
       D().displaySettings.hiddenFreeFieldIds = hiddenIds().filter((id) => v.some((f) => f.id === id));
     }, () => ({ id: newId(), label: "", value: "" }), [
       { label: "項目名", render: (f) => text(() => f.label, (v) => { f.label = v; }) },
       { label: "内容", wide: true, render: (f) => text(() => f.value, (v) => { f.value = v; }, { multiline: true }) },
-      { label: "見る人の画面で隠す", render: (f) => {
+      { label: "非公開", render: (f) => {
         const input = h("input", { type: "checkbox", checked: hiddenIds().includes(f.id), className: "ce-hide-toggle" });
         input.onchange = () => {
           const next = hiddenIds().filter((id) => id !== f.id);
@@ -548,7 +548,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     };
     return [block("性格", "personality"), block("容姿", "appearance"), block("家族・友人", "familyAndFriends"),
       block("経歴", "backstory"), block("メモ", "memo"),
-      // 自由な項目は人物・経歴のタブに置く（夏目さんの指定）。
+      // 追記事項（自由な項目）は人物・経歴のタブに置く（夏目さんの指定）。
       freeFieldsBlock()];
   }
 
