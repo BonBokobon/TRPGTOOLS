@@ -106,11 +106,11 @@ interface CoC6Derived {
 
 計算式（入力値は有効能力値）：
 
-- Idea = min(99, max(0, INT × 5 + modifier))
-- Luck = min(99, max(0, POW × 5 + modifier))
-- Knowledge = min(99, max(0, EDU × 5 + modifier))
-- HP max = ceil((CON + SIZ) / 2)
-- MP max = POW
+- Idea automatic = INT × 5; effective = min(99, max(0, automatic + modifier))
+- Luck automatic = POW × 5; effective = min(99, max(0, automatic + modifier))
+- Knowledge automatic = min(EDU × 5, 99); effective = min(99, max(0, automatic + modifier))
+- HP max = max(0, ceil((CON + SIZ) / 2) + modifier)
+- MP max = max(0, POW + modifier)
 - SAN max = max(0, 99 - Cthulhu Mythos skill.currentValue)（修整値なし・固定）
 - Damage Bonus = STR + SIZによるCoC6標準表
 
@@ -287,7 +287,7 @@ BoardCharacterは既存WebSocketイベント `board-character:upsert` を通じ�
 
 | category | 対象 |
 |---|---|
-| currentValues | HP/MP/SAN current、HP/MP/SAN最大・Idea/Luck/Knowledgeのmodifier |
+| currentValues | HP/MP/SAN current、HP/MP最大・Idea/Luck/Knowledgeのmodifier（SAN最大は固定値のため対象外） |
 | skills | skills配列、成長チェックを含む技能内訳 |
 | inventory | inventory、weapons、weapon ammunition current/max、weapon durability current/max |
 | status | CharacterStatus、生存状態、一時能力値変更temporaryChanges、scars、insanityRecords |
@@ -464,7 +464,8 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 |---|---|
 | 能力値number/null | baseへ移し、increase=0、temporaryChanges=[] |
 | 旧Derived Resource current/max number | currentを保持。数値maxはautomaticへ移しmodifier=0、legacyPendingValue=null |
-| 旧Derived Resource / DerivedNumberのmanualOverride | 自動計算値が得られる場合は `modifier = manualOverride - automatic` とし、有効値を維持。automaticがnullなら旧manualOverrideをlegacyPendingValueへ保持し、後日自動計算できる時点で差分へ変換 |
+| 旧HP/MP max・Idea/Luck/KnowledgeのmanualOverride | 自動計算値が得られる場合は、上限適用後のautomaticを基準に `modifier = manualOverride - automatic` とする。Idea/Luck/Knowledgeの有効値は99で止めるため、旧手動値が99を超えていても移行後の有効値は99。automaticがnullなら旧manualOverrideをlegacyPendingValueへ保持し、後日、上限適用後のautomaticを基準に差分へ変換 |
+| 旧SAN max manualOverride | 破棄し、`max(0, 99 - Cthulhu Mythos skill.currentValue)` の固定値へ正規化。modifier=0、legacyPendingValue=null |
 | 旧idea/luck/knowledge number/null | automaticへ移しmodifier=0、legacyPendingValue=null |
 | 旧damageBonus string | automaticへ移しmanualOverride=null |
 | 旧Skill.currentValue | baseValue等の既存内訳を正とし、currentValueは移行照合にのみ使用。内訳欠落時は旧baseValueと残存内訳を使い、差分はotherPointsへ格納 |
@@ -578,7 +579,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 以下は決定済みであり、再確認事項ではない。
 
 1. roleはセッションのroom roleで判定し、spectator sessionではLibraryもread-only。
-2. 派生値はIdea/Luck/Knowledge/HP/MP/DB/SANを再計算し、HP/MP/SAN最大・Idea/Luck/Knowledgeはmodifierを加算、DBは文字列manualOverrideを保持。
+2. 派生値はIdea/Luck/Knowledge/HP/MP/DB/SANを再計算する。modifier対象はHP/MP最大・Idea/Luck/Knowledgeの5項目。SAN最大は固定式でmodifierなし、DBは文字列manualOverrideを保持。
 3. 一時変更は職業ポイント・技能初期値に含めず、恒久増加は含める。
 4. 匿名ログはcreatorの画面でも「？？？」。
 5. 盤面初期表示は名前＋立ち絵を既定とし、投入時にcreatorが「？？？」を選べる。
