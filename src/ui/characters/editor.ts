@@ -656,6 +656,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       ].filter((x): x is HTMLSpanElement => !!x));
       const dirty = !!base && !!buildPatch(base, W());
       saveButton.disabled = readOnly || saving || !dirty;
+      // 保存していない変更があるあいだ、保存ボタンを画面の下に浮かせて追従させる（夏目さんの指定）。
+      // 一番下の「このキャラを削除」に重ならないよう、下に余白を足す。
+      headActions.toggleAttribute("data-dirty", !readOnly && dirty);
+      foot.toggleAttribute("data-dirty", !readOnly && dirty);
       if (!saving && !conflict && dirty) setStatus("保存していない変更があります。", "dirty");
       else if (!saving && !conflict && status.dataset.kind !== "ok" && status.dataset.kind !== "error") setStatus("");
     });
@@ -804,14 +808,16 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   })(), "ce-copy-ccfolia");
 
   const backButton = button("← キャラ庫", () => deps.back(), "ce-back");
+  const headActions = h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : saveButton);
+  const foot = h("div", { className: "ce-foot" }, ccfoliaButton, deleteButton);
   fieldset.appendChild(panels);
   root.replaceChildren(
     h("div", { className: "ce-head" },
       backButton,
       h("div", { className: "ce-head-title" }, titleText, badges),
-      h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : saveButton)),
+      headActions),
     status, conflictBox, tabList, fieldset,
-    h("div", { className: "ce-foot" }, ccfoliaButton, deleteButton),
+    foot,
     toasts, dialog);
   setStatus("読み込んでいます…");
   void reload(false);
