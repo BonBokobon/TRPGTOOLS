@@ -1,20 +1,28 @@
 .ip{--ip-line:#403E3C;--ip-accent:#3AA99F;--ip-panel:#1C1B1A;--ip-sub:#878580;--ip-bad:#E8705F;--ip-on:#100F0F;display:flex;flex-direction:column;gap:14px}
 .ip h2{font-size:14px;margin:0}
 .ip p{margin:0}
-.ip button{font:inherit;min-height:44px;padding:6px 14px;border:1px solid var(--ip-line);border-radius:4px;background:var(--ip-panel);color:inherit;cursor:pointer}
-.ip button.ip-primary{background:var(--ip-accent);border-color:var(--ip-accent);color:var(--ip-on)}
-.ip button:focus-visible{outline:2px solid var(--ip-accent);outline-offset:1px}
-.ip-drop{display:flex;flex-direction:column;align-items:center;gap:8px;padding:20px;border:2px dashed var(--ip-line);border-radius:6px;text-align:center}
+.ip button{position:relative;font:inherit;min-height:44px;padding:6px 14px;border:1px solid var(--ip-line);border-radius:0;background:var(--ip-panel);color:inherit;cursor:pointer;
+  /* キャラ庫と同じく四隅を斜めに落とす（夏目さんの指定）。斜めの辺の線は ::after で描く。 */
+  --ip-cut:8px;--ip-btn-line:var(--ip-line);
+  clip-path:polygon(var(--ip-cut) 0,calc(100% - var(--ip-cut)) 0,100% var(--ip-cut),100% calc(100% - var(--ip-cut)),calc(100% - var(--ip-cut)) 100%,var(--ip-cut) 100%,0 calc(100% - var(--ip-cut)),0 var(--ip-cut))}
+.ip button::after{content:"";position:absolute;inset:-1px;pointer-events:none;background-repeat:no-repeat;background-size:var(--ip-cut) var(--ip-cut);background-position:0 0,100% 0,100% 100%,0 100%;
+  background-image:linear-gradient(to bottom right,var(--ip-btn-line) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--ip-btn-line) calc(50% + 1px),transparent 0),
+    linear-gradient(to top left,var(--ip-btn-line) calc(50% + 1px),transparent 0),linear-gradient(to top right,var(--ip-btn-line) calc(50% + 1px),transparent 0)}
+.ip button.ip-primary{background:var(--ip-accent);border-color:var(--ip-accent);color:var(--ip-on);--ip-btn-line:var(--ip-accent)}
+/* 面取りで外側の枠が切れるので、フォーカス枠は内側に描く */
+.ip button:focus-visible{outline:2px solid var(--ip-accent);outline-offset:-5px}
+.ip button.ip-primary:focus-visible{outline-color:var(--ip-on)}
+.ip-drop{display:flex;flex-direction:column;align-items:center;gap:8px;padding:20px;border:2px dashed var(--ip-line);border-radius:0;--ip-box-w:2px;text-align:center}
 .ip-drop small,.ip-item small,.ip-empty{color:var(--ip-sub)}
 .ip-busy{opacity:.45}
-.ip-status:not([data-state=idle]){display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--ip-line);border-radius:6px;background:var(--ip-panel)}
+.ip-status:not([data-state=idle]){display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--ip-line);border-radius:0;background-color:var(--ip-panel)}
 .ip-status progress{width:100%}
 .ip-actions{display:flex;gap:8px;flex-wrap:wrap}
 .ip-error{color:var(--ip-bad);font-weight:700}
 .ip-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;list-style:none;margin:0;padding:0}
 .ip-empty{grid-column:1/-1}
 .ip .ip-item{width:100%;display:flex;flex-direction:column;gap:4px;padding:6px}
-.ip .ip-item[aria-pressed=true]{border:2px solid var(--ip-accent)}
+.ip .ip-item[aria-pressed=true]{border:2px solid var(--ip-accent);--ip-btn-line:var(--ip-accent)}
 .ip-item img{width:100%;aspect-ratio:1;object-fit:contain;background:#8882}
 .ip-item span{font-size:12px;overflow-wrap:anywhere}
 .ip-detail img{max-width:100%;max-height:360px;object-fit:contain;display:block}
@@ -22,3 +30,21 @@
 .ip button:disabled{opacity:.45;cursor:default}
 .ip-portrait button{font:inherit;min-height:44px;padding:6px 14px}
 .ip-portrait .ip-error{color:var(--ip-bad)}
+/* 画像を落とす枠と進み具合の枠も、ボタンと同じく四隅を斜めに落とす（夏目さんの指定） */
+.ip-drop,.ip-status:not([data-state=idle]){--ip-cut:8px;clip-path:polygon(var(--ip-cut) 0,calc(100% - var(--ip-cut)) 0,100% var(--ip-cut),100% calc(100% - var(--ip-cut)),calc(100% - var(--ip-cut)) 100%,var(--ip-cut) 100%,0 calc(100% - var(--ip-cut)),0 var(--ip-cut));
+  background-repeat:no-repeat;background-origin:border-box;background-size:var(--ip-cut) var(--ip-cut);background-position:0 0,100% 0,100% 100%,0 100%;
+  background-image:linear-gradient(to bottom right,var(--ip-line) calc(50% + var(--ip-box-w,1px)),transparent 0),linear-gradient(to bottom left,var(--ip-line) calc(50% + var(--ip-box-w,1px)),transparent 0),linear-gradient(to top left,var(--ip-line) calc(50% + var(--ip-box-w,1px)),transparent 0),linear-gradient(to top right,var(--ip-line) calc(50% + var(--ip-box-w,1px)),transparent 0)}
+/* 追加する前の切り抜き（夏目さんの指定）。枠の中が立ち絵になる。 */
+.ip-crop{display:flex;flex-direction:column;align-items:center;gap:10px}
+.ip-crop-frame{position:relative;width:min(220px,60vw);overflow:hidden;background:#000;outline:1px solid var(--ip-sub);cursor:grab;touch-action:none;user-select:none}
+.ip-crop-frame.ip-crop-dragging{cursor:grabbing}
+.ip-crop-frame:focus-visible{outline:2px solid var(--ip-accent);outline-offset:2px}
+/* 三分割の目安線 */
+.ip-crop-frame::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(to right,transparent calc(100%/3 - .5px),rgb(255 252 240 / .35) 0 calc(100%/3 + .5px),transparent 0 calc(200%/3 - .5px),rgb(255 252 240 / .35) 0 calc(200%/3 + .5px),transparent 0),
+    linear-gradient(to bottom,transparent calc(100%/3 - .5px),rgb(255 252 240 / .35) 0 calc(100%/3 + .5px),transparent 0 calc(200%/3 - .5px),rgb(255 252 240 / .35) 0 calc(200%/3 + .5px),transparent 0)}
+.ip-crop-image{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none}
+.ip-crop-zoom-row{display:flex;align-items:center;gap:8px;width:min(320px,100%)}
+.ip-crop-zoom{flex:1;accent-color:var(--ip-accent)}
+.ip .ip-crop-zoom-row button{min-width:44px;padding:6px}
+.ip-crop-hint{color:var(--ip-sub);font-size:13px}

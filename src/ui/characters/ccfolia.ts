@@ -4,6 +4,7 @@
 // data の項目はすべて省略できる。立ち絵（iconUrl）は外部の画像を入れられないので含めない。
 import type { AbilityKey, LibraryCharacter } from "../../shared/models";
 import { calculateDamageBonusExpression, isValidDamageBonusModifier } from "../../shared/damage-bonus";
+import { normalizeImageColor } from "./image-color";
 import { ABILITY_KEYS, ABILITY_LABELS, derivedEffective, effectiveAbility, previewDamageBonus, previewDerived, previewEffective, skillValue } from "./logic";
 
 export interface CcfoliaStatus { label: string; value: number; max: number }
@@ -13,6 +14,8 @@ export interface CcfoliaPiece {
   data: {
     name: string; initiative: number;
     status: CcfoliaStatus[]; params: CcfoliaParam[]; commands: string;
+    /** コマの色（発言の名前の色）。イメージカラーがあるときだけ入れる（夏目さんの指定 2026-12-15）。 */
+    color?: string;
   };
 }
 
@@ -110,6 +113,7 @@ export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
     lines.push(`CCB<={${label}}*5 【${label} × 5】`);
   }
 
+  const color = normalizeImageColor(character.data.imageColor ?? "");
   return {
     kind: "character",
     data: {
@@ -117,6 +121,7 @@ export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
       initiative: ability("dex") ?? 0,
       status, params,
       commands: lines.join("\n"),
+      ...(color ? { color } : {}),
     },
   };
 }

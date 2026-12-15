@@ -169,3 +169,16 @@ describe("ココフォリアのコマ形式", () => {
     expect(skillLabel("芸術", " 絵画 ")).toBe("芸術（絵画）");
   });
 });
+
+// イメージカラーをココフォリアのコマの色に使う（夏目さんの指定 2026-12-15・試作）。
+describe("ココフォリアのコマの色", () => {
+  it("イメージカラーがあれば color に #RRGGBB で入れる", () => {
+    const c = filled(); c.data.imageColor = "#ce5d97";
+    expect(toCcfoliaPiece(c).data.color).toBe("#CE5D97");
+  });
+  it("イメージカラーがなければ color を入れない", () => {
+    const c = filled(); c.data.imageColor = null;
+    expect("color" in toCcfoliaPiece(c).data).toBe(false);
+    expect("color" in toCcfoliaPiece(filled()).data).toBe(false);
+  });
+});
