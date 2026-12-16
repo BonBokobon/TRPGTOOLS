@@ -273,6 +273,8 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  if(isObject(formula)&&formula.type==="ability10Edu10"&&abilityKeys.includes(formula.ability as AbilityKey)&&formula.ability!=="edu")d.occupationPointsFormula={type:"ability10Edu10",ability:formula.ability as Exclude<AbilityKey,"edu">};
  else if(isObject(formula)&&formula.type==="manual"&&numeric(formula.value,0))d.occupationPointsFormula={type:"manual",value:formula.value};
  else d.occupationPointsFormula={type:"edu20"};
+ const normalizedLegacy=structuredClone(d);
+ if(normalizeSkillData(normalizedLegacy,normalizedLegacy.skills)===null)d.skills=normalizedLegacy.skills;
  try{recompute(d,d);}catch(error){
   if(error instanceof Error&&error.message==="DB_RANGE")d.derived.damageBonus.automatic="";
   else if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE"){
@@ -373,6 +375,8 @@ function unknownDataField(data:unknown):string|null{
  return null;
 }
 function normalizeSkillData(data:LibraryCharacterData,previousSkills:Skill[]=[]):string|null {
+ if(!Array.isArray(data.skills))return "skills";
+ if(!isObject(data.abilities)||!isObject(data.abilities.dex)||!isObject(data.abilities.edu))return "skills.abilities";
  const seen=new Set<string>();
  const normalized:Skill[]=[];
  for(const source of data.skills){
