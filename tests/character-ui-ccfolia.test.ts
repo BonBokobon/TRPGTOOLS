@@ -27,7 +27,7 @@ function character(data = emptyData()): LibraryCharacter {
 }
 const skill = (name: string, value: number, extra: Partial<Skill> = {}): Skill => ({
   id: "22222222-2222-4222-8222-222222222222", key: null, name, category: "exploration", specialty: null,
-  baseValue: value, occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true, ...extra,
+  baseValue: value, baseValueAdjustment: 0, occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true, ...extra,
 });
 
 function filled(): LibraryCharacter {
