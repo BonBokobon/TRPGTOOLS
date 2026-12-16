@@ -106,7 +106,7 @@ function lookup(pairs: Map<string, string>, aliases: string[]): string | null {
   for (const alias of aliases) {
     const target = NORMALIZE_LABEL(alias);
     for (const [label, value] of pairs) {
-      if (label === target || label.startsWith(target)) return value;
+      if (label === target || label.startsWith(target) || label.endsWith(target)) return value;
     }
   }
   return null;
