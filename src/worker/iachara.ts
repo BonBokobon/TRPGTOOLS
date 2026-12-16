@@ -222,7 +222,10 @@ function parseIacharaHtml(html: string) {
     for (const row of rows) {
       for (let i = 0; i + 1 < row.length; i += 2) {
         const label = row[i].trim();
-        if (INFO_LABELS.has(label) && row[i + 1]) info.push([label, row[i + 1]]);
+        if (INFO_LABELS.has(label) && row[i + 1]) {
+          const value = label === "年齢" ? String(firstInteger(row[i + 1]) ?? row[i + 1]) : row[i + 1];
+          info.push([label, value]);
+        }
       }
     }
   }
