@@ -26,6 +26,8 @@ export interface IacharaSheet {
   skills: IacharaSkill[];
   /** 立ち絵の画像の場所（なければ null）。 */
   portraitUrl: string | null;
+  /** Worker が返す未対応機能などの警告コード。 */
+  warnings?: string[];
 }
 
 /** いあきゃらの閲覧リンクから番号を取り出す。閲覧リンクでなければ null。 */
