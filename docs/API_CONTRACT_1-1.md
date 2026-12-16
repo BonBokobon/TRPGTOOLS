@@ -154,7 +154,60 @@ interface Skill {
 }
 ```
 
-`currentValue` は保存せず、`baseValue + occupationPoints + interestPoints + growthPoints + otherPoints` で導出する。標準技能は固定keyを持ち、クトゥルフ神話技能のkeyは `cthulhuMythos`。表示名変更でkeyを変えない。クトゥルフ神話技能は削除不可。存在しない場合SAN max計算上はcurrentValue=0とする。自由追加技能はkey=null。技能keyは配列内・キャラクター内で重複不可。技能idはクライアント生成とし、サーバーが形式および重複を検証する。
+`currentValue` は保存せず、`baseValue + occupationPoints + interestPoints + growthPoints + otherPoints` で導出する。各ポイントは0以上の整数とする。技能idはクライアント生成とし、サーバーがUUID形式・配列内重複を検証する。
+
+#### 3.3.1 CoC第6版標準技能カタログ
+
+標準技能カタログはDOM非依存の `src/shared/skills.ts` に置き、WorkerとUIが同一の定義・計算関数を使う。カタログは以下の5分類とし、分類名・技能の配置はCoC第6版シートの分類に合わせる。分類順は戦闘、探索、行動、交渉、知識とする。
+
+| category | 表示名 | 標準技能 |
+|---|---|---|
+| combat | 戦闘技能 | 回避（`dodge`、DEX×2）、キック（`kick`、25）、組み付き（`grapple`、25）、こぶし（パンチ）（`fighting`、50）、頭突き（`headbutt`、10）、投擲（`throw`、25）、マーシャルアーツ（`martialArts`、1）、拳銃（`handgun`、20）、サブマシンガン（`submachineGun`、15）、ショットガン（`shotgun`、30）、マシンガン（`machineGun`、15）、ライフル（`rifle`、25） |
+| exploration | 探索技能 | 応急手当（`firstAid`、30）、鍵開け（`locksmith`、1）、隠す（`conceal`、15）、隠れる（`hide`、10）、聞き耳（`listen`、25）、忍び歩き（`stealth`、10）、写真術（`photography`、10）、精神分析（`psychoanalysis`、1）、追跡（`track`、10）、登攀（`climb`、40）、図書館（`libraryUse`、25）、目星（`spotHidden`、25） |
+| action | 行動技能 | 運転（`driveAuto`、20）、機械修理（`mechanicalRepair`、20）、重機械操作（`operateHeavyMachinery`、1）、乗馬（`ride`、5）、水泳（`swim`、25）、製作（`craft`、5）、操縦（`pilot`、1）、跳躍（`jump`、25）、電気修理（`electricalRepair`、10）、ナビゲート（`navigate`、10）、変装（`disguise`、1） |
+| social | 交渉技能 | 言いくるめ（`fastTalk`、5）、信用（`creditRating`、15）、説得（`persuade`、15）、値切り（`bargain`、5）、母国語（`nativeLanguage`、EDU×5）、他の言語（`otherLanguage`、1） |
+| knowledge | 知識技能 | 医学（`medicine`、5）、オカルト（`occult`、5）、化学（`chemistry`、1）、クトゥルフ神話（`cthulhuMythos`、0）、芸術（`art`、5）、経理（`accounting`、10）、考古学（`archaeology`、1）、コンピューター（`computer`、1）、心理学（`psychology`、5）、人類学（`anthropology`、1）、生物学（`biology`、1）、地質学（`geology`、1）、電子工学（`electronics`、1）、天文学（`astronomy`、1）、博物学（`naturalHistory`、10）、物理学（`physics`、1）、法律（`law`、5）、薬学（`pharmacy`、1）、歴史（`history`、20） |
+
+上表の括弧内数値は標準初期値である。回避は恒久DEX×2、母国語は恒久EDU×5で算出し、一時変更は含めない。必要能力値が未入力の場合の保存値は0とし、能力値が入力・変更された保存時にサーバーが再計算する。既存データの回避・母国語も同じ規則で正規化する。標準技能は合計60件である。
+
+標準技能の表示名・category・baseValueはカタログを正本とする。標準技能（`key !== null` かつ `isCustom === false`）について、クライアントから送られたname/category/baseValueがカタログと異なる場合、サーバーはクライアント値を採用せずカタログ値へ正規化する。標準表示名の変更でkeyを変更しない。Fightingのkeyは `fighting`、標準表示名は「こぶし（パンチ）」とする。
+
+#### 3.3.2 標準技能と自由追加技能の識別
+
+- 標準技能は `key` がカタログに存在する文字列、`isCustom: false` の組み合わせに限る。
+- 自由追加技能は `key: null`、`isCustom: true` の組み合わせに限る。
+- `key: null, isCustom: false` および `key !== null, isCustom: true` は422 `INVALID_SKILL_IDENTITY`。
+- 標準技能の複数専門分野は、2件目以降も同じ標準keyを保持する。`key: null` へ変換してはならない。
+- 標準技能の専門分野を許すkeyは `driveAuto`、`craft`、`pilot`、`otherLanguage`、`art` とする。それ以外の標準技能にspecialtyが指定された場合は422 `INVALID_SKILL_SPECIALTY`。クトゥルフ神話技能は常にspecialty=null。
+- `specialty` はUnicode NFKC正規化と前後空白除去を行う。正規化後の空文字はnullとして保存する。表示値も正規化後の値とする。
+- 標準技能の一意性は `(key, normalized specialty)` で判定する。同一keyでspecialtyが異なる行は複数保存できる。同一組の重複は422 `DUPLICATE_SKILL_KEY`。
+- 自由追加技能の一意性は `(normalized name, normalized specialty)` で判定する。nameもUnicode NFKC正規化・前後空白除去を行い、空文字は不可。同一組の重複は422 `DUPLICATE_CUSTOM_SKILL`。
+- `cthulhuMythos` は専門分野なしの単一行とし、一度保存された行はPATCHで削除できない。行が未保存の場合SAN max計算上の技能値は0とする。
+
+#### 3.3.3 標準技能の永続化
+
+保存判定は「技能ポイントが0か」ではなく「その行に保持すべき情報があるか」で行う。
+
+- 標準技能で、occupationPoints / interestPoints / growthPoints / otherPoints がすべて0、growthChecked=false、specialty=nullの場合は永続化しない。画面表示時は標準カタログから行を再構成する。
+- 上記4内訳のいずれかが1以上、growthChecked=true、またはspecialtyがnull以外の場合は、合計ポイントが0でも永続化する。
+- 自由追加技能は、ポイントがすべて0でも明示的に作成された行として永続化する。
+- `cthulhuMythos` は未保存なら、他の標準技能と同じく意味のある入力がある場合にのみ新規保存する。一度保存された行は、内訳がすべて0かつgrowthChecked=falseとなっても保持し、通常PATCHで削除しない。
+- 戸鈴テンプレートの固定技能行は、固定値を保持するため永続化する。
+- PATCHのskillsは配列全体置換である。サーバーは受信配列を検証・正規化した後、上記規則に従って不要な標準ゼロ行のみ除外する。既存クトゥルフ神話技能の欠落は削除要求として扱い、422 `CTHULHU_MYTHOS_SKILL_REQUIRED`。ポイント0でもgrowthChecked・specialty等の意味ある情報を除去してはならない。
+
+#### 3.3.4 共有計算関数
+
+`src/shared/skills.ts` は少なくとも次のDOM非依存関数を提供する。WorkerとUIは同じ関数を使う。
+
+- `standardSkillBaseValue(definition, abilities)`
+- `skillCurrentValue(skill)`
+- `occupationPointsTotal(data)`
+- `interestPointsTotal(data)`
+- `skillPointsRemaining(data)`
+- `normalizeSkills(data)`
+- `normalizeSkillName(name, specialty)`
+
+職業ポイントは `occupationPointsFormula` から算出し、興味ポイントは恒久INT×10とする。職業・興味ポイント算出に一時変更は含めない。技能初期値の計算も恒久能力値を使う。
 
 ### 3.4 職業ポイント
 
@@ -226,9 +279,14 @@ interface LibraryCharacterData {
   displaySettings: CharacterDisplaySettings;
   memo: string; portraitAssetId: string | null; imageColor: string | null;
 }
+type CharacterTemplate =
+  | { type: "general" }
+  | { type: "tosuzu"; grade: 1 | 2 | 3 | null; class: "A" | "B" | "C" | "D" | "E" | null };
+
 interface LibraryCharacter {
   id: string; ownerPlayerId: string; creatorPlayerId: string;
   name: string; status: CharacterStatus; tags: string[];
+  template: CharacterTemplate;
   visibility: "everyone" | "creator";
   isDraft: boolean; data: LibraryCharacterData;
   revision: number; createdAt: string; updatedAt: string; lastUsedAt: string | null;
@@ -238,6 +296,17 @@ interface LibraryCharacter {
 `imageColor` は任意のキャラクターイメージカラーで、正規形は `string | null`。入力は `#` と6桁の16進数からなる `#RRGGBB` のみを受け付け、大文字・小文字を許容するが、サーバーは大文字に正規化して保存する。欠落・既存データで未設定の場合は `null`、明示的な `null` は解除を意味する。形式不正は400 `INVALID_INPUT`。`imageColor` は表示属性であり、`CharacterFieldKey` / `displaySettings.hiddenFields` の対象に含めない。
 
 `name` はPOST / PATCH共通で、前後空白をtrimした保存値を1〜120書記素（grapheme cluster）とする。絵文字・結合文字・ZWJシーケンスは書記素単位で数え、空白のみは不可。`age` はPOST / PATCH共通で `null` または0〜3000の整数とする。小数、負数、3001以上は422 `VALIDATION_ERROR` とする。旧データ正規化でも同じage範囲を適用し、範囲外・整数でない値はnullへ正規化する。
+
+### 3.6.1 キャラクターテンプレート
+
+`LibraryCharacter.template` は編集可能なtagsとは独立したサーバー管理情報である。既定値は `{ type: "general" }`。戸鈴高等学校探索者は `{ type: "tosuzu", grade, class }` とし、gradeは1〜3、classはA〜E。旧データ移行で学年・クラスを復元できない場合に限りnullを許容する。新規作成APIではgrade/classを必須とする。
+
+戸鈴テンプレートの制約:
+- occupationは常に「学生」。サーバーは作成時に設定し、PATCHで別の値が指定された場合は422 `TOSUZU_TEMPLATE_CONSTRAINT`。
+- 標準技能 `dodge`（回避）、`hide`（隠れる）、`stealth`（忍び歩き）の `otherPoints` は常に15。作成時に3行を初期化し、PATCHで行が欠落した場合はサーバーが補完する。15以外が指定された場合は422 `TOSUZU_TEMPLATE_CONSTRAINT`。他の内訳は通常どおり編集できる。
+- tagsの「戸鈴高校」「学年・クラス」表記は初期タグにすぎず、削除・変更してもtemplateおよび制約は変わらない。戸鈴高校の検索・絞り込みはtemplate.typeを参照する。
+- templateは通常PATCHで変更不可。一般探索者への変換機能は本契約の範囲外であり、タグ操作で変換してはならない。
+- 戸鈴の能力値ロール式はSIZ/EDU=2d6+3、INT=2d6+6、その他=3d6。いあきゃら取り込み時は範囲外値を警告し、利用者の明示的な確認なしに確定しない。
 
 ### 3.7 ID生成・配列規則
 
@@ -324,9 +393,10 @@ BoardCharacterは独立したrevisionを持つ。snapshot作成時は初期revis
 `POST /api/characters`
 
 - 認証必須。spectator roleは403 `FORBIDDEN`。
-- 最小payloadは `{ name: string }`。data等は省略可能。
+- 最小payloadは `{ name: string }`。data等は省略可能。任意の `template` を受け付け、省略時は `{ type: "general" }`。
+- 戸鈴作成時のpayloadは `{ name, template: { type: "tosuzu", grade: 1 | 2 | 3, class: "A" | "B" | "C" | "D" | "E" } }`。サーバーは一つのD1トランザクションでtemplate、occupation="学生"、初期タグ「戸鈴高校」と「{grade}年{class}組」、回避・隠れる・忍び歩きのotherPoints=15を初期化する。部分的な作成状態を公開しない。
 - サーバーは3.6の正規形と3.7の既定値に従い全フィールドを初期化する。
-- ownerPlayerId / creatorPlayerIdは認証済みプレイヤーから設定する。revisionは1。visibilityはeveryone、isDraftはtrue、statusはalive、tagsは空配列。
+- ownerPlayerId / creatorPlayerIdは認証済みプレイヤーから設定する。revisionは1。visibilityはeveryone、isDraftはtrue、statusはalive。
 - 作成者・所有者のIDをクライアント入力から受け取らない。
 - 盤面投入時のsecretPresentationは本APIではなく4.1のBoardCharacter作成payloadで指定する。
 - 成功時 `ApiResponse<LibraryCharacter>`。
@@ -370,7 +440,10 @@ interface PatchCharacterRequest {
 - id、ownerPlayerId、creatorPlayerId、revision、createdAt、updatedAt、lastUsedAtはサーバー管理で更新不可。
 - portraitAssetIdは `patch.data.portraitAssetId`。値が現在値から変わる場合に限り、アセットの存在・所有権を検証する。同値PATCHでは再度の所有権検証を行わない。
 - `data.imageColor` は `null` または `#RRGGBB` の6桁16進色のみを受け付ける。大文字・小文字を許容し、保存時は大文字へ正規化する。`null` で解除する。形式不正・文字列以外は400 `INVALID_INPUT`。hiddenFieldsには追加できない。
-- 一時変更・技能等の配列ID重複、skill.key重複、常時表示項目の非表示指定は422。
+- 一時変更・技能等の配列ID重複、技能の `(key, normalized specialty)` または `(normalized name, normalized specialty)` 重複、技能識別子の不正な組み合わせ、常時表示項目の非表示指定は422。
+- 標準技能のbaseValue/name/categoryは3.3の共有カタログからサーバーが正規化する。回避・母国語は能力値変更時にも再計算する。
+- skills配列は3.3.3の永続化規則を適用する。クトゥルフ神話技能の既存行は削除不可。
+- templateはPATCH対象外。戸鈴テンプレートの場合、occupationと固定技能otherPointsが3.6.1に適合しないPATCHは422とし、欠落した固定技能行はサーバーが補完する。tagsを変更してもtemplateは変更しない。
 - spectatorは403。creator-onlyキャラクターを閲覧・編集できるのはcreatorのみ。creator以外が切り替えた場合も直後から閲覧・編集不可となる。削除できるのはownerまたはcreatorのみ。
 - revision不一致は409 `CHARACTER_REVISION_CONFLICT`。
 - 同値PATCHは保存値・revision・updatedAt・通知を変更せず、現在のLibraryCharacterを返す。
@@ -478,6 +551,9 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 | 旧idea/luck/knowledge number/null | automaticへ移しmodifier=0、legacyPendingValue=null |
 | 旧damageBonus string | automaticへ移しmanualOverride=null |
 | 旧Skill.currentValue | baseValue等の既存内訳を正とし、currentValueは移行照合にのみ使用。内訳欠落時は旧baseValueと残存内訳を使い、差分はotherPointsへ格納 |
+| 旧技能のkey単独重複 | specialtyをNFKC・trim正規化したうえで `(key, specialty)` へ移行。同一keyでspecialtyが異なる行は両方を保持する。同一組の重複は自動削除せず移行エラーとして記録し、手動解消対象にする |
+| 旧 `key:null, isCustom:false` 技能 | nameが標準カタログに一致し、同一標準技能の別specialty行として一意に復元できる場合は該当keyを付与して標準技能へ戻す。復元できない行は内容を保持した自由追加技能（key=null, isCustom=true）へ正規化する |
+| 旧タグ「戸鈴高校」を持つキャラクター | templateを `type:"tosuzu"` に移行する。タグ内の「1年A組」等からgrade/classを復元できる場合は設定し、復元できない場合はnullとする。occupationと固定技能は3.6.1の制約へ正規化する。タグがないキャラクターは `{ type:"general" }` |
 | 旧assets | assetsへそのまま保持 |
 | 旧income | incomeへそのまま保持 |
 | 旧realEstate[].value | addressは空文字。既存memoの末尾へ `旧『価値』欄: …` として追記し、旧valueは正規形に残さない |
@@ -547,7 +623,17 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - 能力値・一時変更・恒久増加・派生値modifier・旧manualOverride移行と保留値解決・初回current初期化
 - HP端数切り上げ、Knowledge上限99、SAN max、DB標準表全境界
 - 職業ポイント方式3種、恒久増加と一時変更の計算対象差
-- skill.currentValue導出、cthulhuMythos固定key、重複key拒否
+- 標準技能カタログ60件のkey・表示名・category・初期値と6版シート分類の一致
+- 標準技能baseValue/name/categoryのクライアント改変をサーバーが採用せず、カタログ値へ正規化すること
+- 回避DEX×2・母国語EDU×5の再計算（能力値未入力・入力後・変更後）
+- skill.currentValue導出、fighting key維持と「こぶし（パンチ）」表示
+- 同一keyで異なるspecialtyを複数保存でき、NFKC・trim・空欄/null統一後の同一組重複を拒否すること
+- key/isCustom不正組み合わせ、specialty非対応key、クトゥルフ神話技能へのspecialty指定を拒否すること
+- 標準技能の不要なゼロ行は保存しないが、成長チェック・specialty・内訳ポイントがあれば保存すること。自由追加技能は0ポイントでも保存すること
+- 既存クトゥルフ神話技能は0ポイントでも保持され、PATCHで削除できないこと。未保存時のSAN max計算値は技能値0として扱うこと
+- 旧key:null / isCustom:falseの専門技能行と旧key単独重複データの移行・衝突検出
+- 戸鈴templateの作成時原子初期化、職業学生、固定+15、タグ削除後も制約維持、PATCH不正値拒否・欠落行補完
+- 旧タグから戸鈴templateへの移行と学年・クラスを復元できないケースの保持
 - 配列ID重複、nested merge、配列replace、同値PATCH、automatic拒否
 - spectatorのLibrary書き込み・作成・画像変更拒否
 - creator-onlyの一覧・取得・編集・owner削除・creator削除
@@ -585,7 +671,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - 1-6: 変更履歴機能。削除時の対象履歴削除は1-1。
 - TASKS.mdのタスク追加・担当整理は本PRでは行わない。2-5の追加と2-2の同期分類追記は、別途ぼんがTASKS.mdへ反映する。
 
-実装時に対応する事項：upsert競合対策、fieldsの詳細検証、Durable Objects配信の再送・再同期、技能key重複検証。これらは契約の曖昧さを理由に実装を止める未決事項ではない。
+実装時に対応する事項：upsert競合対策、fieldsの詳細検証、Durable Objects配信の再送・再同期。技能カタログ・正規化・永続化・戸鈴テンプレートの検証は1-2の実装と受け入れテストで対応する。
 
 ## 12. 2026-12-13 閑承認事項
 
@@ -609,3 +695,15 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 16. 配列要素IDはクライアント生成、サーバーは重複検証。
 17. 能力値baseとincreaseは2-2の反映対象外。一時変更temporaryChangesのみstatusとして持ち帰る。
 18. owner向け削除対象一覧は1-5へ移す。
+
+
+## 13. 2026-12-17 M1-2 閑決定事項
+
+1. 技能分類はCoC第6版シートの分類に合わせる（戦闘・探索・行動・交渉・知識の5分類）。
+2. Fightingの標準表示名は「こぶし（パンチ）」、keyは `fighting` を維持する。
+3. 分野違いの標準技能は `key + specialty` の組で複数保持する。2件目以降を `key:null` にしない。
+4. 戸鈴判定はtagsではなくtemplateで保持し、タグ削除後も制約を維持する。
+5. 戸鈴の「その他+15」はサーバー側でも固定し、作成APIで原子的に初期化する。
+6. いあきゃら取り込みは閲覧リンク取得方式とし、取り込み操作直前に利用上の注意書きを表示する。1リンク1回取得、許可ドメイン検査、認証情報を受け取らない、HTMLを保存しない、失敗時に部分保存しない条件を維持する。立ち絵取り込みは任意チェックで初期OFF。
+7. いあきゃら側の初期値が標準カタログより小さい場合は確認画面で警告し、利用者の手動調整が終わるまで確定できない。
+8. 0ポイント技能は、ポイント0だけを理由に削除しない。標準技能のうち保持すべき情報がない行のみ省略し、成長チェック・専門分野・ポイント内訳があれば保存する。自由追加技能は0ポイントでも保存し、既存クトゥルフ神話技能は保持する。
