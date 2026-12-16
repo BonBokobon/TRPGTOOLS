@@ -39,7 +39,7 @@ describe("キャラ庫の画面が送る PATCH", () => {
     d.abilities.con.temporaryChanges = [{ id: id(1), label: "負傷", amount: -2 }];
     d.derived.hp.max.modifier = 7; d.derived.idea.modifier = -10; d.derived.damageBonus.modifier = "1D4+{STR}/2";
     d.occupationPointsFormula = { type: "manual", value: 100 };
-    d.skills = [{ id: id(2), key: null, name: "独自技能", category: "knowledge", specialty: null, baseValue: 1, occupationPoints: 100, interestPoints: 160, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true }];
+    d.skills = [{ id: id(2), key: null, name: "独自技能", category: "knowledge", specialty: null, baseValue: 1, baseValueAdjustment: 0, occupationPoints: 100, interestPoints: 160, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true }];
     d.inventory = [{ id: id(3), name: "懐中電灯", quantity: 1, memo: "" }];
     d.weapons = [{ id: id(4), name: "拳銃", skill: "拳銃", damage: "1D10", range: "15m", attacksPerRound: "2", durability: { current: 8, max: 8 }, ammunition: { current: 6, max: 6 }, malfunctionNumber: "00", memo: "" }];
     d.realEstate = [{ id: id(5), name: "家", address: "東京都千代田区1-1", memo: "" }];

@@ -237,14 +237,27 @@ describe("Library character contract API",()=>{
   });
   expect(response.status).toBe(422);
  });
+ it("uses canonical skill bases and signed base adjustments in derived SAN",async()=>{
+  const mythos={id:crypto.randomUUID(),key:"cthulhuMythos",name:"偽の技能名",category:"combat",specialty:null,baseValue:999,baseValueAdjustment:10,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:5,growthChecked:false,isCustom:false};
+  const response=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"技能補正",data:{skills:[mythos]}})});
+  expect(response.status).toBe(201);
+  expect(response.body.data.data.skills[0]).toMatchObject({key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",baseValue:0,baseValueAdjustment:10});
+  expect(response.body.data.data.derived.san.max.automatic).toBe(84);
+ });
+ it("rejects a non-integer base value adjustment",async()=>{
+  const skill={id:crypto.randomUUID(),key:"spotHidden",name:"目星",category:"exploration",specialty:null,baseValue:25,baseValueAdjustment:1.5,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false};
+  const response=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"不正補正",data:{skills:[skill]}})});
+  expect(response.status).toBe(422);
+  expect(response.body.error.code).toBe("INVALID_SKILL_ADJUSTMENT");
+ });
  it("does not allow the Cthulhu Mythos skill to be removed",async()=>{
-  const skill={id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false};
+  const skill={id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,baseValueAdjustment:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:1,growthChecked:false,isCustom:false};
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:{skills:[skill]}})});
   expect(created.status).toBe(201);
   const id=created.body.data.id;
   const removed=await call(`/api/characters/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{data:{skills:[]}}})});
   expect(removed.status).toBe(422);
-  expect(removed.body.error.fields[0].code).toBe("REQUIRED_SKILL");
+  expect(removed.body.error.code).toBe("CTHULHU_MYTHOS_SKILL_REQUIRED");
   const current=await call(`/api/characters/${id}`);
   expect(current.body.data.data.skills).toHaveLength(1);
  });
@@ -547,5 +560,40 @@ describe("Library character contract API",()=>{
    expect(response.status).toBe(422);
    expect(response.body.error.code).toBe("VALIDATION_ERROR");
   });
+
+ it("stores a per-character native language label independently of the native-language skill",async()=>{
+  const created=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"母国語既定"})
+  });
+  expect(created.status).toBe(201);
+  expect(created.body.data.data.nativeLanguageName).toBe("日本語");
+
+  const changed=await call(`/api/characters/${created.body.data.id}`,{
+   method:"PATCH",headers:{"content-type":"application/json"},
+   body:JSON.stringify({revision:1,patch:{data:{nativeLanguageName:"アイヌ語"}}})
+  });
+  expect(changed.status).toBe(200);
+  expect(changed.body.data.data.nativeLanguageName).toBe("アイヌ語");
+  expect(changed.body.data.data.skills).toEqual([]);
+
+  for(const invalidName of ["", "   ", "あ".repeat(65)]){
+   const invalid=await call(`/api/characters/${created.body.data.id}`,{
+    method:"PATCH",headers:{"content-type":"application/json"},
+    body:JSON.stringify({revision:2,patch:{data:{nativeLanguageName:invalidName}}})
+   });
+   expect(invalid.status).toBe(422);
+   expect(invalid.body.error.fields?.[0]?.path??invalid.body.error.message).toBeTruthy();
+  }
+
+  const legacy=normalizeLegacyCharacterData({skills:[{
+   id:crypto.randomUUID(),key:"nativeLanguage",name:"母国語",category:"social",specialty:"英語",
+   baseValue:85,baseValueAdjustment:0,occupationPoints:0,interestPoints:10,growthPoints:0,otherPoints:0,
+   growthChecked:false,isCustom:false
+  }]},"legacy-native-language");
+  expect(legacy.nativeLanguageName).toBe("英語");
+  expect(legacy.skills).toHaveLength(1);
+  expect(legacy.skills[0]).toMatchObject({key:"nativeLanguage",specialty:null,name:"母国語"});
+  expect(normalizeLegacyCharacterData({},"legacy-native-language-default").nativeLanguageName).toBe("日本語");
+ });
 
 });
