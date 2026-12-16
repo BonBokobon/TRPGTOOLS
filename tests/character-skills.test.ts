@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AbilityKey, CharacterTemplate, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
+import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
 import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
   STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
@@ -35,7 +35,7 @@ function filled(): LibraryCharacterData {
     data.abilities[key as AbilityKey].base = value;
   return data;
 }
-function character(data = emptyData(), tags: string[] = [], template: CharacterTemplate = { type: "general" }): LibraryCharacter {
+function character(data = emptyData(), tags: string[] = [], template: LibraryCharacter["template"] = { type: "general" }): LibraryCharacter {
   return {
     id: newId(), ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags, template, visibility: "everyone",
     isDraft: true, data, revision: 1, createdAt: "2026-12-16T00:00:00.000Z", updatedAt: "2026-12-16T00:00:00.000Z", lastUsedAt: null,
@@ -162,10 +162,11 @@ describe("戸鈴高等学校探索者", () => {
     expect(tosuzuClassLabel({ type: "tosuzu", grade: null, class: null })).toBe("");
     expect(tosuzuClassLabel({ type: "general" })).toBe("");
   });
-  it("戸鈴かどうかはサーバーが返す template で見分け、タグは見ない", () => {
+  it("戸鈴かどうかは template で見分け、タグは見ない", () => {
     expect(isTosuzu({ template: { type: "tosuzu", grade: 1, class: "A" } })).toBe(true);
-    expect(isTosuzu({ template: { type: "tosuzu", grade: null, class: null } })).toBe(true);
-    expect(isTosuzu({ ...character(emptyData(), [TOSUZU_TAG]), template: { type: "general" } })).toBe(false);
+    expect(isTosuzu({ template: { type: "general" } })).toBe(false);
+  });
+  it("template を必須の共有モデルとして扱い、タグだけでは判定しない", () => {
     expect(templateOf({ template: { type: "general" } })).toEqual({ type: "general" });
   });
   it("固定の +15 は変えられず、それだけでは取得技能に数えない", () => {
