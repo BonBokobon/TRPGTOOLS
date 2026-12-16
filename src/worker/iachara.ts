@@ -272,9 +272,9 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
   if (!UUID.test(characterId)) return fail(400, "INVALID_INPUT", "Character ID is invalid.");
 
   const character = await env.DB.prepare(
-    "SELECT creator_player_id,visibility FROM library_characters WHERE id=?"
-  ).bind(characterId).first<{ creator_player_id: string; visibility: "everyone" | "creator" }>();
-  if (!character || (character.visibility !== "everyone" && character.creator_player_id !== auth.player.id)) {
+    "SELECT owner_player_id,creator_player_id FROM library_characters WHERE id=?"
+  ).bind(characterId).first<{ owner_player_id: string; creator_player_id: string }>();
+  if (!character || (character.owner_player_id !== auth.player.id && character.creator_player_id !== auth.player.id)) {
     return fail(404, "CHARACTER_NOT_FOUND", "Character not found.");
   }
 
