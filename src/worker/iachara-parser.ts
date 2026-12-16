@@ -69,7 +69,6 @@ export function parseIacharaRenderedHtml(html: string): IacharaSheet {
       for(let i=0;i+1<row.length;i+=2)if(row[i])pairs.set(row[i].replace(/[：:]$/,"").trim(),row[i+1]);
     }
   }
-  const bodyText=decodeText(html);
   const heading=html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]??html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]??"";
   const name=pairs.get("名前")?.trim()||decodeText(heading).replace(/\s*[-|｜].*$/,"").trim();
   const abilities={} as IacharaSheet["abilities"];
