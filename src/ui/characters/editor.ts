@@ -1021,20 +1021,20 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         if (blocker?.kind === "range") {
           rangeLeft.textContent = "範囲外の能力値があります";
           rangeLeft.hidden = false;
-          focusOn(preview.querySelector("#ia-range-ok") as HTMLInputElement | null);
+          focusOn(preview.querySelector("#ia-range-ok") as HTMLElement | null);
           return;
         }
         if (blocker?.kind === "category") {
           catLeft.textContent = "未分類の技能があります";
           catLeft.hidden = false;
-          focusOn(preview.querySelector(`#ia-cat-${blocker.index}`) as HTMLSelectElement | null);
+          focusOn(preview.querySelector(`#ia-cat-${blocker.index}`) as HTMLElement | null);
           return;
         }
         if (blocker?.kind === "adjustment") {
           const wrong = items[blocker.index] && badAdjustment(items[blocker.index]!);
           adjustLeft.textContent = wrong ? "補正後の初期値が0より下になる技能があります" : "初期値の補正を確認してください";
           adjustLeft.hidden = false;
-          focusOn(preview.querySelector(wrong ? `#ia-adj-${blocker.index}` : "#ia-adjust-ok") as HTMLInputElement | null);
+          focusOn(preview.querySelector(wrong ? `#ia-adj-${blocker.index}` : "#ia-adjust-ok") as HTMLElement | null);
           return;
         }
         const portrait = portraitBox.checked;
