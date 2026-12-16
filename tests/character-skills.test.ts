@@ -3,7 +3,7 @@ import type { AbilityKey, LibraryCharacter, LibraryCharacterData, SkillCategory 
 import { applyIacharaImport, derivedMismatches, iacharaViewId, importBlocker, importSkills, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
   STANDARD_SKILLS, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowTotal, rowsToSkills, skillRows, startTosuzu,
-  tosuzuOutOfRange,
+  tosuzuOutOfRange, rowLabel,
 } from "../src/ui/characters/skills";
 
 // 技能の内訳（TASKS 1-2）と戸鈴高等学校探索者（2026-12-16 夏目さんの決定）。見本のキャラは使わず、作った値で確かめる。
@@ -43,6 +43,13 @@ describe("技能の表", () => {
     expect(rows).toHaveLength(STANDARD_SKILLS.length);
     expect(rows.every((row) => !row.stored)).toBe(true);
   });
+  it("母国語の表示ラベルは探索者ごとの言語名を使い、specialtyには保存しない", () => {
+    const data = filled();
+    const native = skillRows(data, false, newId).find((row) => row.std?.key === "nativeLanguage")!;
+    expect(rowLabel(native, "英語")).toBe("母国語（英語）");
+    expect(native.skill.specialty).toBeNull();
+  });
+
   it("回避は DEX×2、母国語は EDU×5 で初期値を出す", () => {
     const data = filled();
     const rows = skillRows(data, false, newId);
@@ -175,6 +182,14 @@ describe("いあきゃらからの取り込み", () => {
     const work = character(data);
     applyIacharaImport(work, sheet(), new Map<number, SkillCategory>([[5, "action"]]), false, newId);
     expect(work.data.skills.some((s) => s.key === "cthulhuMythos")).toBe(true);
+  });
+  it("いあきゃら取り込み時、母国語の分野を言語名フィールドへ移す", () => {
+    const work = character();
+    const source = sheet();
+    source.skills.push({ name: "母国語", specialty: "英語", base: 85, occupation: 0, interest: 0, growth: 0, other: 0, total: 85 });
+    applyIacharaImport(work, source, new Map<number, SkillCategory>(), false, newId);
+    expect((work.data as LibraryCharacterData & { nativeLanguageName: string }).nativeLanguageName).toBe("英語");
+    expect(work.data.skills.find((item) => item.key === "nativeLanguage")).toMatchObject({ specialty: null, name: "母国語" });
   });
   it("戸鈴は職業を学生に書き換え、タグはそのまま、固定の +15 は残す", () => {
     const work = character(emptyData(), [TOSUZU_TAG, "1年A組"]);
