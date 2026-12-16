@@ -24,7 +24,7 @@ function emptyData(): LibraryCharacterData {
 }
 function character(data = emptyData()): LibraryCharacter {
   return {
-    id: ID, ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags: [], visibility: "everyone",
+    id: ID, ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags: [], template: { type: "general" }, visibility: "everyone",
     isDraft: true, data, revision: 1, createdAt: "2026-12-14T00:00:00.000Z", updatedAt: "2026-12-14T00:00:00.000Z", lastUsedAt: null,
   };
 }
