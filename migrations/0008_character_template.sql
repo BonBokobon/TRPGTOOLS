@@ -24,11 +24,11 @@ SET template_json = json_object(
          EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value = '3年E組') THEN 3
     ELSE NULL END,
   'class', CASE
-    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value LIKE '%A組') THEN 'A'
-    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value LIKE '%B組') THEN 'B'
-    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value LIKE '%C組') THEN 'C'
-    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value LIKE '%D組') THEN 'D'
-    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value LIKE '%E組') THEN 'E'
+    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value IN ('1年A組','2年A組','3年A組')) THEN 'A'
+    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value IN ('1年B組','2年B組','3年B組')) THEN 'B'
+    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value IN ('1年C組','2年C組','3年C組')) THEN 'C'
+    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value IN ('1年D組','2年D組','3年D組')) THEN 'D'
+    WHEN EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value IN ('1年E組','2年E組','3年E組')) THEN 'E'
     ELSE NULL END
 )
 WHERE EXISTS (SELECT 1 FROM json_each(library_characters.tags_json) WHERE value = '戸鈴高校');
