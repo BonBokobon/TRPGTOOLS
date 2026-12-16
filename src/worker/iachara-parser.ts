@@ -49,7 +49,8 @@ function cellRows(table: string): string[][] {
     [...row[1].matchAll(/<(?:td|th)\b[^>]*>([\s\S]*?)<\/(?:td|th)>/gi)].map(cell=>decodeText(cell[1]))
   ).filter(row=>row.length>0);
 }
-function numeric(value: string): number | null {
+function numeric(value: string, blankAsZero = false): number | null {
+  if(!value.trim())return blankAsZero?0:null;
   const match=value.replace(/,/g,"").match(/-?\d+/);
   if(!match)return null;
   const n=Number(match[0]);
