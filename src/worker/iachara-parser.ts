@@ -64,12 +64,16 @@ export function parseIacharaRenderedHtml(html: string): IacharaSheet {
   if(!html||html.length>4_000_000)throw new IacharaParseError();
   const tables=[...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map(m=>cellRows(m[1]));
   const pairs = new Map<string,string>();
-  for(const rows of tables)for(const row of rows){
+  const skillHeaders=["初期","職業","興味","成長","他","合計"];
+  for(const rows of tables){
+    const isSkillTable=rows.some(row=>skillHeaders.every(h=>row.some(cell=>cell===h||cell.startsWith(h+"値"))));
+    if(isSkillTable)continue;
+    for(const row of rows){
     if(row.length===2&&row[0])pairs.set(row[0].replace(/[：:]$/,"").trim(),row[1]);
     if(row.length>=4){
       for(let i=0;i+1<row.length;i+=2)if(row[i])pairs.set(row[i].replace(/[：:]$/,"").trim(),row[i+1]);
     }
-  }
+  }}
   const heading=html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]??html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]??"";
   const name=pairs.get("名前")?.trim()||decodeText(heading).replace(/\s*[-|｜].*$/,"").trim();
   const abilities={} as IacharaSheet["abilities"];
@@ -96,7 +100,7 @@ export function parseIacharaRenderedHtml(html: string): IacharaSheet {
   for(const label of INFO_LABELS){const value=pairs.get(label);if(value!==undefined&&value.trim())info.push([label,value.trim()]);}
 
   let skills:IacharaSkill[]=[];
-  const headers=["初期","職業","興味","成長","他","合計"];
+  const headers=skillHeaders;
   for(const rows of tables){
     const headerIndex=rows.findIndex(row=>headers.every(h=>row.some(cell=>cell===h||cell.startsWith(h+"値"))));
     if(headerIndex<0)continue;
