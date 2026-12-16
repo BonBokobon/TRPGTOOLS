@@ -157,6 +157,25 @@ describe("いあきゃら preview API", () => {
     expect(quickAction).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts an empty redirect chain when the final URL remains on the allowlisted host", async () => {
+    quickAction.mockResolvedValueOnce(Response.json({
+      success: true, result: SHEET_HTML,
+      meta: { finalUrl: VIEW_URL, redirectChain: [], status: 200 },
+    }));
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, {
+      method: "POST", body: JSON.stringify({ url: VIEW_URL }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.name).toBe("テスト探索者");
+  });
+
+  it("rejects oversized request bodies before Browser Run", async () => {
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, {
+      method: "POST", headers: { "content-length": "5000" }, body: JSON.stringify({ url: VIEW_URL }),
+    });
+    expect(response.status).toBe(413);
+    expect(quickAction).not.toHaveBeenCalled();
+  });
   it("requires authentication", async () => {
     const response = await call(`/api/characters/${characterId}/iachara-preview`, {
       method: "POST", body: JSON.stringify({ url: VIEW_URL }),
