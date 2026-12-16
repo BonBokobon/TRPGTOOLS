@@ -145,6 +145,7 @@ interface Skill {
   category: SkillCategory;
   specialty: string | null;
   baseValue: number;
+  baseValueAdjustment: number; // default 0; signed integer
   occupationPoints: number;
   interestPoints: number;
   growthPoints: number;
@@ -154,7 +155,7 @@ interface Skill {
 }
 ```
 
-`currentValue` は保存せず、`baseValue + occupationPoints + interestPoints + growthPoints + otherPoints` で導出する。各ポイントは0以上の整数とする。技能idはクライアント生成とし、サーバーがUUID形式・配列内重複を検証する。
+`currentValue` は保存せず、`max(0, baseValue + baseValueAdjustment) + occupationPoints + interestPoints + growthPoints + otherPoints` で導出する。`baseValueAdjustment` は符号付き整数（Number.isSafeInteger）で既定値0とし、標準技能のカタログ初期値自体は変更しない。補正後の基礎値は0未満にしない。occupationPoints / interestPoints / growthPoints / otherPointsは0以上の整数とする。技能idはクライアント生成とし、サーバーがUUID形式・配列内重複を検証する。
 
 #### 3.3.1 CoC第6版標準技能カタログ
 
@@ -170,7 +171,7 @@ interface Skill {
 
 上表の括弧内数値は標準初期値である。回避は恒久DEX×2、母国語は恒久EDU×5で算出し、一時変更は含めない。必要能力値が未入力の場合の保存値は0とし、能力値が入力・変更された保存時にサーバーが再計算する。既存データの回避・母国語も同じ規則で正規化する。標準技能は合計60件である。
 
-標準技能の表示名・category・baseValueはカタログを正本とする。標準技能（`key !== null` かつ `isCustom === false`）について、クライアントから送られたname/category/baseValueがカタログと異なる場合、サーバーはクライアント値を採用せずカタログ値へ正規化する。標準表示名の変更でkeyを変更しない。Fightingのkeyは `fighting`、標準表示名は「こぶし（パンチ）」とする。
+標準技能の表示名・category・baseValueはカタログを正本とする。標準技能（`key !== null` かつ `isCustom === false`）について、クライアントから送られたname/category/baseValueがカタログと異なる場合、サーバーはクライアント値を採用せずカタログ値へ正規化する。`baseValueAdjustment` は利用者が編集できる符号付き整数であり、標準技能のカタログ初期値を変更せずに個別の初期値差を表現する。標準表示名の変更でkeyを変更しない。Fightingのkeyは `fighting`、標準表示名は「こぶし（パンチ）」とする。
 
 #### 3.3.2 標準技能と自由追加技能の識別
 
@@ -188,8 +189,8 @@ interface Skill {
 
 保存判定は「技能ポイントが0か」ではなく「その行に保持すべき情報があるか」で行う。
 
-- 標準技能で、occupationPoints / interestPoints / growthPoints / otherPoints がすべて0、growthChecked=false、specialty=nullの場合は永続化しない。画面表示時は標準カタログから行を再構成する。
-- 上記4内訳のいずれかが1以上、growthChecked=true、またはspecialtyがnull以外の場合は、合計ポイントが0でも永続化する。
+- 標準技能で、baseValueAdjustment=0、occupationPoints / interestPoints / growthPoints / otherPoints がすべて0、growthChecked=false、specialty=nullの場合は永続化しない。画面表示時は標準カタログから行を再構成する。
+- baseValueAdjustmentが0以外、上記4内訳のいずれかが1以上、growthChecked=true、またはspecialtyがnull以外の場合は、合計ポイントが0でも永続化する。
 - 自由追加技能は、ポイントがすべて0でも明示的に作成された行として永続化する。
 - `cthulhuMythos` は未保存なら、他の標準技能と同じく意味のある入力がある場合にのみ新規保存する。一度保存された行は、内訳がすべて0かつgrowthChecked=falseとなっても保持し、通常PATCHで削除しない。
 - 戸鈴テンプレートの固定技能行は、固定値を保持するため永続化する。
@@ -200,6 +201,7 @@ interface Skill {
 `src/shared/skills.ts` は少なくとも次のDOM非依存関数を提供する。WorkerとUIは同じ関数を使う。
 
 - `standardSkillBaseValue(definition, abilities)`
+- `effectiveSkillBaseValue(skill)`
 - `skillCurrentValue(skill)`
 - `occupationPointsTotal(data)`
 - `interestPointsTotal(data)`
@@ -517,7 +519,7 @@ responseは解析結果のpreviewのみとし、このAPIではLibraryCharacter�
 - 解析失敗、timeout、DOM変更、必須項目欠落、許可外リダイレクト、未分類技能がある場合はfail-closedとし、部分保存しない。
 - 立ち絵取り込みは任意チェックで初期OFF。ONの場合のみ既存画像ライブラリのアップロード経路を利用し、利用者が確定する前にキャラクターのportraitAssetIdを変更しない。
 - いあきゃら側の標準初期値が本カタログより大きい場合は差分をotherPointsへ移し、合計値を維持する。
-- いあきゃら側の標準初期値が本カタログより小さい場合は警告し、利用者の手動調整が終わるまで確定を止める。ただし現行Skill型はポイント内訳を0以上に制限し、標準baseValueはサーバーカタログ固定であるため、低い初期値を表す補正フィールドが未定義である。**このケースは補正フィールドの契約追加まで未対応・実装ブロッカー**とする。画面上で調整できるように見せかけたり、otherPointsを負数にしたりしてはならない。
+- いあきゃら側の標準初期値が本カタログより小さい場合は差分（取り込み初期値 - カタログ初期値）を`baseValueAdjustment`へ設定し、previewで差分を警告表示する。利用者はpreviewで補正値を確認・編集できる。補正後の基礎値は0未満にしない。これによりカタログ初期値を維持したまま、取り込み元の技能値を再現できる。
 - 取り込みはユーザー自身が利用・管理するキャラクターを対象とする。注意書きは規約・著作権上の許諾を代替しない。実装直前に公式規約・Browser Runの現行条件を確認し、確認日・URL・判断を記録する。
 
 
@@ -653,6 +655,7 @@ HTTP statusとcode：
 | 422 | INVALID_SKILL_SPECIALTY | 専門分野非対応または形式不正 |
 | 422 | CTHULHU_MYTHOS_SKILL_REQUIRED | 既存クトゥルフ神話技能の削除要求 |
 | 422 | TOSUZU_TEMPLATE_CONSTRAINT | 戸鈴テンプレートの固定条件違反 |
+| 422 | INVALID_SKILL_ADJUSTMENT | baseValueAdjustmentが安全な整数でない、または補正後の基礎値が不正 |
 | 422 | IMAGE_DIMENSIONS_INVALID | 画像寸法不正 |
 | 503 | ASSET_STORAGE_CLEANUP_PENDING | ストレージ後処理が未完了 |
 
@@ -742,6 +745,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 ## 13. 2026-12-17 M1-2 閑決定事項
 
 1. 技能分類はCoC第6版シートの分類に合わせる（戦闘・探索・行動・交渉・知識の5分類）。
+9. 標準技能のカタログ初期値はサーバー正本として固定し、個別の初期値差は符号付き整数`baseValueAdjustment`（既定0）で表現する。補正後の基礎値は0未満にしない。
 2. Fightingの標準表示名は「こぶし（パンチ）」、keyは `fighting` を維持する。
 3. 分野違いの標準技能は `key + specialty` の組で複数保持する。2件目以降を `key:null` にしない。
 4. 戸鈴判定はtagsではなくtemplateで保持し、タグ削除後も制約を維持する。
