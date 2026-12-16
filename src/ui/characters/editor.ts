@@ -71,6 +71,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   }
   const W = () => work!;
   const D = () => work!.data;
+  const nativeLanguageName = () => (D() as LibraryCharacterData & { nativeLanguageName?: string }).nativeLanguageName ?? "日本語";
+  const setNativeLanguageName = (value: string) => { (D() as LibraryCharacterData & { nativeLanguageName: string }).nativeLanguageName = value; };
 
   // ---------- 入力部品 ----------
   function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
@@ -632,6 +634,16 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const tools = h("div", { className: "sk-tools" }, search, h("label", { className: "sk-only" }, only, " 取得技能だけ表示"));
 
     const rowEls = new Map<SkillRow, { el: HTMLElement; baseCell: HTMLElement; total: HTMLElement }>();
+    const nativeLanguageInput = h("input", { type: "text", value: nativeLanguageName(), maxLength: 64, placeholder: "例: 日本語" });
+    nativeLanguageInput.setAttribute("aria-label", "母国語の言語名");
+    nativeLanguageInput.oninput = () => {
+      setNativeLanguageName(nativeLanguageInput.value);
+      const nativeRow = rows.find((row) => row.std?.key === "nativeLanguage");
+      const label = nativeRow ? rowEls.get(nativeRow)?.el.querySelector("b") : null;
+      if (label) label.textContent = rowLabel(nativeRow!, nativeLanguageName());
+      changed();
+    };
+    const nativeLanguageField = field("母国語の言語名", nativeLanguageInput, "探索者ごとに設定できます。技能名は「母国語（言語名）」と表示されます。");
     const groups = h("div");
     const headLefts: [HTMLElement, "occupation" | "interest"][] = [];
     const groupEls: { wrap: HTMLDetailsElement; count: HTMLElement; list: HTMLElement; rows: SkillRow[] }[] = [];
@@ -654,14 +666,14 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       const k = row.skill;
       // append は Workers の型と名前がぶつかるので、子は配列に集めて replaceChildren で入れる。
       const nameParts: (HTMLElement | string)[] = [];
-      const label = () => (row.std ? rowLabel(row) : k.name || "追加した技能");
+      const label = () => (row.std ? rowLabel(row, nativeLanguageName()) : k.name || "追加した技能");
       if (!row.std) {
         const name = h("input", { type: "text", className: "sk-custom-name", value: k.name, placeholder: "技能名" });
         name.setAttribute("aria-label", "技能名");
         name.oninput = () => { k.name = name.value; commit(); };
         nameParts.push(name, button("削除", () => removeRow(row), "ce-small sk-del"));
       } else {
-        nameParts.push(h("b", { textContent: row.std.name }));
+        nameParts.push(h("b", { textContent: row.std.key === "nativeLanguage" ? rowLabel(row, nativeLanguageName()) : row.std.name }));
         if (row.std.specialty !== undefined) {
           const spec = h("input", { type: "text", value: k.specialty ?? "", placeholder: "分野" });
           spec.setAttribute("aria-label", `${row.std.name}の分野`);
@@ -732,7 +744,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     };
     const filterRows = () => {
       const q = search.value.trim();
-      for (const [row, { el }] of rowEls) el.hidden = (only.checked && !isAcquired(row)) || (q !== "" && !rowLabel(row).includes(q));
+      for (const [row, { el }] of rowEls) el.hidden = (only.checked && !isAcquired(row)) || (q !== "" && !rowLabel(row, nativeLanguageName()).includes(q));
       for (const g of groupEls) {
         const on = g.rows.filter(isAcquired).length;
         g.count.textContent = on ? `取得技能数 ${on}` : "";
@@ -756,7 +768,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       rowEls.get(row)?.el.querySelector<HTMLInputElement>("input")?.focus();
     };
     renderGroups();
-    return [draft, formulaBox, meters, tools, groups];
+    return [draft, nativeLanguageField, formulaBox, meters, tools, groups];
   }
 
   // ---------- タブ: 所持品・資産 ----------
