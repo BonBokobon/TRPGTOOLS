@@ -16,7 +16,7 @@ function emptyData(): LibraryCharacterData {
     skinColor: "", birthday: null, personality: "",
     abilities: { str: ability(), con: ability(), pow: ability(), dex: ability(), app: ability(), siz: ability(), int: ability(), edu: ability() },
     derived: { hp: resource(), mp: resource(), san: resource(), idea: number(), luck: number(), knowledge: number(), damageBonus: { automatic: "", modifier: "", legacyOverride: null } },
-    skills: [], occupationPointsFormula: { type: "edu20" }, inventory: [], weapons: [], assets: "", income: "", cash: "",
+    skills: [], nativeLanguageName: "日本語", occupationPointsFormula: { type: "edu20" }, inventory: [], weapons: [], assets: "", income: "", cash: "",
     realEstate: [], appearance: "", familyAndFriends: "", backstory: "", spells: [], mythosEncounters: [], mythosItems: [],
     scars: [], insanityRecords: [], freeFields: [], displaySettings: { hiddenFields: [], hiddenFreeFieldIds: [] }, memo: "",
     portraitAssetId: null, imageColor: null,
@@ -30,7 +30,7 @@ function character(data = emptyData()): LibraryCharacter {
 }
 const skill = (occupationPoints: number, interestPoints: number, extra: Partial<Skill> = {}): Skill => ({
   id: "22222222-2222-4222-8222-222222222222", key: null, name: "自由技能", category: "knowledge", specialty: null,
-  baseValue: 5, occupationPoints, interestPoints, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true, ...extra,
+  baseValue: 5, baseValueAdjustment: 0, occupationPoints, interestPoints, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true, ...extra,
 });
 function filled(): LibraryCharacterData {
   const data = emptyData();

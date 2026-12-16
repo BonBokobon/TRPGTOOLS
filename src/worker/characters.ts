@@ -4,6 +4,7 @@ import type {
 } from "../shared/models";
 import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../shared/derived-values";
 import { isValidDamageBonusModifier } from "../shared/damage-bonus";
+import { STANDARD_SKILL_BY_KEY, STANDARD_SKILL_BY_NAME, normalizeSkillName, skillCurrentValue, standardSkillBaseValue } from "../shared/skills";
 import { authenticate, type Env } from "./auth";
 
 type Row = {
@@ -39,6 +40,11 @@ function normalizedCharacterName(value:unknown):string|null{
  const name=value.trim();
  return name&&Array.from(nameSegmenter.segment(name)).length<=120?name:null;
 }
+function normalizedNativeLanguageName(value:unknown):string|null{
+ if(typeof value!=="string")return null;
+ const name=value.trim();
+ return name&&Array.from(name).length<=64?name:null;
+}
 const abilityKeys:AbilityKey[]=["str","con","pow","dex","app","siz","int","edu"];
 const fieldKeys:CharacterFieldKey[]=["furigana","occupation","age","gender","height","weight","origin","hairColor","eyeColor","skinColor","birthday","personality","abilities","derived","skills","inventory","weapons","assets","income","cash","realEstate","appearance","familyAndFriends","backstory","spells","mythosEncounters","mythosItems","scars","insanityRecords","memo"];
 const alwaysVisible:CharacterFieldKey[]=["occupation","abilities","derived","skills"];
@@ -50,13 +56,13 @@ const defaults=():LibraryCharacterData=>{
  const derived:CoC6Derived={hp:resource(),mp:resource(),san:resource(),idea:number(),luck:number(),knowledge:number(),damageBonus:{automatic:"",modifier:"",legacyOverride:null}};
  return {
   furigana:"",occupation:"",age:null,gender:"",height:"",weight:"",origin:"",hairColor:"",eyeColor:"",skinColor:"",birthday:null,personality:"",
-  abilities,derived,skills:[],occupationPointsFormula:{type:"edu20"},inventory:[],weapons:[],
+  abilities,derived,skills:[],nativeLanguageName:"日本語",occupationPointsFormula:{type:"edu20"},inventory:[],weapons:[],
   assets:"",income:"",cash:"",realEstate:[],appearance:"",familyAndFriends:"",backstory:"",spells:[],mythosEncounters:[],
   mythosItems:[],scars:[],insanityRecords:[],freeFields:[],displaySettings:{hiddenFields:[],hiddenFreeFieldIds:[]},memo:"",portraitAssetId:null,imageColor:null
  };
 };
 function numeric(v:unknown,min=0,max=Number.MAX_SAFE_INTEGER):v is number{return typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;}
-function currentValue(s:Skill):number{return s.baseValue+s.occupationPoints+s.interestPoints+s.growthPoints+s.otherPoints;}
+function currentValue(s:Skill):number{return skillCurrentValue(s);}
 function damageBonus(total:number):string{
  if(total<2)throw new Error("DB_RANGE");
  if(total<=12)return "-1D6";if(total<=16)return "-1D4";if(total<=24)return "0";
@@ -159,6 +165,9 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  const nullableNum=(v:unknown)=>numeric(v)?v:null;
  const list=(v:unknown)=>Array.isArray(v)?v:[];
  const itemId=(item:any,kind:string,index:number)=>typeof item?.id==="string"&&idPattern.test(item.id)?item.id:stableLegacyId(`${stableKey}:${kind}:${index}`);
+ const oldNativeSkill=list(legacy.skills).find((source:any)=>isObject(source)&&(source.key==="nativeLanguage"||source.name==="母国語"||typeof source.name==="string"&&/^母国語[（(].+[）)]$/u.test(source.name)));
+ const oldNativeNameFromLabel=typeof oldNativeSkill?.name==="string"?oldNativeSkill.name.match(/^母国語[（(](.+)[）)]$/u)?.[1]:null;
+ d.nativeLanguageName=normalizedNativeLanguageName(legacy.nativeLanguageName)??normalizedNativeLanguageName(oldNativeSkill?.specialty)??normalizedNativeLanguageName(oldNativeNameFromLabel)??"日本語";
  const normalizeDerivedNumber=(v:any)=>{
   const automatic=nullableNum(v?.automatic);
   if(isObject(v)&&own(v,"modifier"))return {
@@ -214,8 +223,9 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   const sourceName=text(item.name);
   const specialtyMatch=sourceName.match(/^(.+?)[（(](.+?)[）)]$/u);
   const name=specialtyMatch?.[1]?.trim()||sourceName;
-  const standard=standardSkillByName[name];
-  const specialty=nullableText(item.specialty)??(specialtyMatch?.[2]?.trim()||null);
+  const standard=standardSkillByName[name]??STANDARD_SKILL_BY_NAME.get(name);
+  const key=typeof item.key==="string"&&item.key.trim()?item.key:(!item.isCustom&&standard?standard.key:null);
+  const specialty=key==="nativeLanguage"?null:(nullableText(item.specialty)??(specialtyMatch?.[2]?.trim()||null));
   const current=numeric(item.currentValue)?item.currentValue:0;
   const baseValue=numeric(item.baseValue)?item.baseValue:0;
   const occupationPoints=numeric(item.occupationPoints)?item.occupationPoints:0;
@@ -223,9 +233,9 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   const growthPoints=numeric(item.growthPoints)?item.growthPoints:0;
   const otherPoints=numeric(item.otherPoints)?item.otherPoints:Math.max(0,current-baseValue-occupationPoints-interestPoints-growthPoints);
   return {
-   id:itemId(item,"skill",index),key:typeof item.key==="string"&&item.key.trim()?item.key:standard?.key??null,name,
+   id:itemId(item,"skill",index),key,name,
    category:(categoriesValid(item.category)?item.category:standard?.category??"knowledge") as SkillCategory,
-   specialty,baseValue,occupationPoints,interestPoints,growthPoints,otherPoints,
+   specialty,baseValue,baseValueAdjustment:typeof item.baseValueAdjustment==="number"&&Number.isSafeInteger(item.baseValueAdjustment)?item.baseValueAdjustment:0,occupationPoints,interestPoints,growthPoints,otherPoints,
    growthChecked:typeof item.growthChecked==="boolean"?item.growthChecked:false,
    isCustom:typeof item.isCustom==="boolean"?item.isCustom:!standard&&!(typeof item.key==="string"&&item.key.trim())
   };
@@ -272,6 +282,8 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  if(isObject(formula)&&formula.type==="ability10Edu10"&&abilityKeys.includes(formula.ability as AbilityKey)&&formula.ability!=="edu")d.occupationPointsFormula={type:"ability10Edu10",ability:formula.ability as Exclude<AbilityKey,"edu">};
  else if(isObject(formula)&&formula.type==="manual"&&numeric(formula.value,0))d.occupationPointsFormula={type:"manual",value:formula.value};
  else d.occupationPointsFormula={type:"edu20"};
+ const normalizedLegacy=structuredClone(d);
+ if(normalizeSkillData(normalizedLegacy,normalizedLegacy.skills)===null)d.skills=normalizedLegacy.skills;
  try{recompute(d,d);}catch(error){
   if(error instanceof Error&&error.message==="DB_RANGE")d.derived.damageBonus.automatic="";
   else if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE"){
@@ -328,8 +340,13 @@ function validateIds(data:LibraryCharacterData):{code:string;path:string;itemId?
    ids.add(item.id);
   }
  }
- const keys=new Set<string>();
- for(const s of data.skills){if(s.key){if(keys.has(s.key))return {code:"DUPLICATE_SKILL_KEY",path:"skills",itemId:s.id};keys.add(s.key);}}
+ const skillIdentities=new Set<string>();
+ for(const s of data.skills){
+  const normalized=normalizeSkillName(s.name,s.specialty);
+  const identity=s.key!==null?`standard:${s.key}:${normalized.specialty??""}`:`custom:${normalized.name}:${normalized.specialty??""}`;
+  if(skillIdentities.has(identity))return {code:s.key!==null?"DUPLICATE_SKILL_KEY":"DUPLICATE_CUSTOM_SKILL",path:"skills",itemId:s.id};
+  skillIdentities.add(identity);
+ }
  if(alwaysVisible.some(k=>data.displaySettings.hiddenFields.includes(k)))return {code:"ALWAYS_VISIBLE_FIELD",path:"displaySettings.hiddenFields"};
  return null;
 }
@@ -354,7 +371,7 @@ function unknownDataField(data:unknown):string|null{
   bad=check(value,allowed,`data.derived.${key}`);if(bad)return bad;
   if(resource&&isObject(value)){bad=check(value.max,["automatic","modifier","legacyPendingValue"],`data.derived.${key}.max`);if(bad)return bad;}
  }
- const arrayShapes:Record<string,string[]>={skills:["id","key","name","category","specialty","baseValue","occupationPoints","interestPoints","growthPoints","otherPoints","growthChecked","isCustom"],inventory:["id","name","quantity","memo"],weapons:["id","name","skill","damage","range","attacksPerRound","durability","ammunition","malfunctionNumber","memo"],realEstate:["id","name","address","memo"],mythosItems:["id","name","type","memo"],spells:["id","name","rulebookPage","cost","range","rounds","effect"],mythosEncounters:["id","scenario","creature"],scars:["id","description","createdAt","memo"],insanityRecords:["id","type","description","startedAt","endedAt","memo"],freeFields:["id","label","value"]};
+ const arrayShapes:Record<string,string[]>={skills:["id","key","name","category","specialty","baseValue","baseValueAdjustment","occupationPoints","interestPoints","growthPoints","otherPoints","growthChecked","isCustom"],inventory:["id","name","quantity","memo"],weapons:["id","name","skill","damage","range","attacksPerRound","durability","ammunition","malfunctionNumber","memo"],realEstate:["id","name","address","memo"],mythosItems:["id","name","type","memo"],spells:["id","name","rulebookPage","cost","range","rounds","effect"],mythosEncounters:["id","scenario","creature"],scars:["id","description","createdAt","memo"],insanityRecords:["id","type","description","startedAt","endedAt","memo"],freeFields:["id","label","value"]};
  for(const [key,allowed] of Object.entries(arrayShapes))if(Array.isArray(data[key]))for(let i=0;i<(data[key] as unknown[]).length;i++){bad=check((data[key] as unknown[])[i],allowed,`data.${key}[${i}]`);if(bad)return bad;}
  if(Array.isArray(data.weapons))for(let i=0;i<data.weapons.length;i++){
   const weapon=data.weapons[i];
@@ -364,6 +381,48 @@ function unknownDataField(data:unknown):string|null{
  }
  bad=check(data.displaySettings,["hiddenFields","hiddenFreeFieldIds"],"data.displaySettings");if(bad)return bad;
  bad=check(data.occupationPointsFormula,["type","ability","value"],"data.occupationPointsFormula");if(bad)return bad;
+ return null;
+}
+function normalizeSkillData(data:LibraryCharacterData,previousSkills:Skill[]=[]):string|null {
+ if(!Array.isArray(data.skills))return "skills";
+ if(!isObject(data.abilities)||!isObject(data.abilities.dex)||!isObject(data.abilities.edu))return "skills.abilities";
+ const seen=new Set<string>();
+ const normalized:Skill[]=[];
+ for(const source of data.skills){
+  if(!isObject(source))return "skills";
+  const skill=source as Skill;
+  if(typeof skill.name!=="string"||!(skill.specialty===null||typeof skill.specialty==="string"))return "skills.shape";
+  if(!(skill.key===null||typeof skill.key==="string")||typeof skill.isCustom!=="boolean")return "skills.identity";
+  const specialty=normalizeSkillName(skill.name,skill.specialty).specialty;
+  skill.specialty=specialty;
+  if(skill.baseValueAdjustment===undefined)skill.baseValueAdjustment=0;
+  else if(!Number.isSafeInteger(skill.baseValueAdjustment))return "skills.adjustment";
+  if(skill.key!==null&&!skill.isCustom){
+   const definition=STANDARD_SKILL_BY_KEY.get(skill.key);
+   if(!definition)return "skills.identity";
+   if(specialty!==null&&!["driveAuto","craft","pilot","otherLanguage","art"].includes(skill.key))return "skills.specialty";
+   const canonical=normalizeSkillName(definition.name,specialty);
+   skill.name=canonical.name;
+   skill.category=definition.category;
+   skill.baseValue=standardSkillBaseValue(definition,data.abilities)??0;
+   skill.isCustom=false;
+   const identity=`standard:${skill.key}:${specialty??""}`;
+   if(seen.has(identity))return "skills.duplicate";
+   seen.add(identity);
+   const hasMeaning=skill.baseValueAdjustment!==0||skill.occupationPoints!==0||skill.interestPoints!==0||
+    skill.growthPoints!==0||skill.otherPoints!==0||skill.growthChecked||specialty!==null;
+   if(hasMeaning||(skill.key==="cthulhuMythos"&&previousSkills.some(previous=>previous.key==="cthulhuMythos")))normalized.push(skill);
+  }else if(skill.key===null&&skill.isCustom){
+   const canonical=normalizeSkillName(skill.name,specialty);
+   if(!canonical.name)return "skills.name";
+   skill.name=canonical.name;
+   const identity=`custom:${canonical.name}:${canonical.specialty??""}`;
+   if(seen.has(identity))return "skills.duplicateCustom";
+   seen.add(identity);
+   normalized.push(skill);
+  }else return "skills.identity";
+ }
+ data.skills=normalized;
  return null;
 }
 function validateData(data:LibraryCharacterData):string|null{
@@ -390,6 +449,7 @@ function validateData(data:LibraryCharacterData):string|null{
  if(data.birthday!==null&&typeof data.birthday!=="string")return "birthday";
  if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";
  if(data.imageColor!==null&&!isValidImageColor(data.imageColor))return "imageColor";
+ if(normalizedNativeLanguageName(data.nativeLanguageName)!==data.nativeLanguageName)return "nativeLanguageName";
  for(const key of ["hp","mp","san"] as const){
   const resource=data.derived[key];
   if(!isObject(resource)||!nullableNumber(resource.current)||!validDerivedNumber(resource.max))return `derived.${key}`;
@@ -405,7 +465,7 @@ function validateData(data:LibraryCharacterData):string|null{
  const categories=["combat","exploration","action","social","knowledge"];
  for(let i=0;i<data.skills.length;i++){
   const skill=data.skills[i] as unknown;
-  if(!isObject(skill)||!(skill.key===null||typeof skill.key==="string")||typeof skill.name!=="string"||!categories.includes(String(skill.category))||!stringOrNull(skill.specialty)||!numeric(skill.baseValue)||!numeric(skill.occupationPoints)||!numeric(skill.interestPoints)||!numeric(skill.growthPoints)||!numeric(skill.otherPoints)||typeof skill.growthChecked!=="boolean"||typeof skill.isCustom!=="boolean")return `skills[${i}]`;
+  if(!isObject(skill)||!(skill.key===null||typeof skill.key==="string")||typeof skill.name!=="string"||!categories.includes(String(skill.category))||!stringOrNull(skill.specialty)||!Number.isSafeInteger(skill.baseValue)||!numeric(skill.baseValue)||!Number.isSafeInteger(skill.baseValueAdjustment)||!Number.isSafeInteger(skill.occupationPoints)||!numeric(skill.occupationPoints)||!Number.isSafeInteger(skill.interestPoints)||!numeric(skill.interestPoints)||!Number.isSafeInteger(skill.growthPoints)||!numeric(skill.growthPoints)||!Number.isSafeInteger(skill.otherPoints)||!numeric(skill.otherPoints)||typeof skill.growthChecked!=="boolean"||typeof skill.isCustom!=="boolean")return `skills[${i}]`;
  }
  if(!Array.isArray(data.inventory))return "inventory";
  for(let i=0;i<data.inventory.length;i++){
@@ -552,6 +612,10 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    const forbiddenPath=scan(body.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
    const candidate=deepMerge(data,body.data);
    candidate.imageColor=canonicalImageColor(candidate.imageColor);
+   const nativeLanguageName=normalizedNativeLanguageName(candidate.nativeLanguageName);
+   if(nativeLanguageName===null)return fail(422,"VALIDATION_ERROR","data.nativeLanguageName must contain 1 to 64 characters after trimming.");
+   candidate.nativeLanguageName=nativeLanguageName;
+   const skillError=normalizeSkillData(candidate);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.adjustment"?"INVALID_SKILL_ADJUSTMENT":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
    const unknown=unknownDataField(candidate);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
    const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);
    Object.assign(data,candidate);
@@ -618,7 +682,12 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const patchedName=body.patch.name===undefined?undefined:normalizedCharacterName(body.patch.name);
  if(body.patch.name!==undefined&&patchedName===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
  const next={...before,...body.patch,...(patchedName!==undefined?{name:patchedName}:{}),data:body.patch.data?deepMerge(before.data,body.patch.data):before.data} as LibraryCharacter;
+ if(before.data.skills.some(skill=>skill.key==="cthulhuMythos")&&(!Array.isArray(next.data.skills)||!next.data.skills.some(skill=>skill.key==="cthulhuMythos")))return fail(422,"CTHULHU_MYTHOS_SKILL_REQUIRED","The Cthulhu Mythos skill cannot be removed.");
  next.data.imageColor=canonicalImageColor(next.data.imageColor);
+ const nativeLanguageName=normalizedNativeLanguageName(next.data.nativeLanguageName);
+ if(nativeLanguageName===null)return fail(422,"VALIDATION_ERROR","data.nativeLanguageName must contain 1 to 64 characters after trimming.");
+ next.data.nativeLanguageName=nativeLanguageName;
+ const skillError=normalizeSkillData(next.data,before.data.skills);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.adjustment"?"INVALID_SKILL_ADJUSTMENT":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
  if(body.patch.data)clearPendingLegacyValueForExplicitModifier(next.data,body.patch.data);
  if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
  if(body.patch.tags!==undefined&&(!Array.isArray(body.patch.tags)||!body.patch.tags.every((x:unknown)=>typeof x==="string")))return fail(422,"VALIDATION_ERROR","tags must be strings.");
