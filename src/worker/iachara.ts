@@ -9,9 +9,7 @@ type BrowserContentResult = {
     finalUrl?: string;
     redirectChain?: Array<string | { url?: string }>;
     status?: number;
-    statusCode?: number;
   };
-  error?: string;
 };
 
 const fail = (status: number, code: string, message: string) =>
@@ -305,13 +303,14 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
   } catch {
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   }
-  if (result.success === false || typeof result.result !== "string" || result.result.length === 0 ||
-      result.result.length > MAX_HTML_BYTES) {
+  if (result.success !== true || typeof result.result !== "string" || result.result.length === 0 ||
+      result.result.length > MAX_HTML_BYTES || !result.meta?.finalUrl) {
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   }
-  const redirects = result.meta?.redirectChain ?? [];
-  if (redirects.some((entry) => !isAllowedRedirect(entry)) ||
-      (result.meta?.finalUrl && !isAllowedRedirect(result.meta.finalUrl))) {
+  const redirects = result.meta.redirectChain;
+  if ((Array.isArray(redirects) && redirects.length === 0) ||
+      (redirects?.some((entry) => !isAllowedRedirect(entry)) ?? false) ||
+      !isAllowedRedirect(result.meta.finalUrl)) {
     return fail(400, "IACHARA_REDIRECT_BLOCKED", "The character page redirected to an unapproved address.");
   }
   if (result.meta?.finalUrl) {
