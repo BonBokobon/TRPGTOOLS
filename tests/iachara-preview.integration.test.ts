@@ -74,10 +74,10 @@ describe("いあきゃら preview API", () => {
       body: JSON.stringify({ name: "変更前の探索者" }),
     });
     characterId = created.body.data.id;
-    quickAction = vi.fn().mockResolvedValue({
+    quickAction = vi.fn().mockResolvedValue(Response.json({
       success: true, result: SHEET_HTML,
       meta: { finalUrl: VIEW_URL, status: 200 },
-    });
+    }));
     env.BROWSER = { quickAction } as unknown as Env["BROWSER"];
   });
 
@@ -121,10 +121,10 @@ describe("いあきゃら preview API", () => {
   });
 
   it("blocks a redirect outside the allowlisted host", async () => {
-    quickAction.mockResolvedValueOnce({
+    quickAction.mockResolvedValueOnce(Response.json({
       success: true, result: SHEET_HTML,
       meta: { finalUrl: "https://evil.example/steal", redirectChain: [VIEW_URL, "https://evil.example/steal"], status: 200 },
-    });
+    }));
     const response = await call(`/api/characters/${characterId}/iachara-preview`, {
       method: "POST", body: JSON.stringify({ url: VIEW_URL }),
     });
@@ -133,10 +133,10 @@ describe("いあきゃら preview API", () => {
   });
 
   it("fails closed on an unrecognized page and never saves partial values", async () => {
-    quickAction.mockResolvedValueOnce({
+    quickAction.mockResolvedValueOnce(Response.json({
       success: true, result: "<html><body><h1>Not a character sheet</h1></body></html>",
       meta: { finalUrl: VIEW_URL, status: 200 },
-    });
+    }));
     const response = await call(`/api/characters/${characterId}/iachara-preview`, {
       method: "POST", body: JSON.stringify({ url: VIEW_URL }),
     });
