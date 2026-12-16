@@ -378,6 +378,8 @@ function normalizeSkillData(data:LibraryCharacterData,previousSkills:Skill[]=[])
  for(const source of data.skills){
   if(!isObject(source))return "skills";
   const skill=source as Skill;
+  if(typeof skill.name!=="string"||!(skill.specialty===null||typeof skill.specialty==="string"))return "skills.shape";
+  if(!(skill.key===null||typeof skill.key==="string")||typeof skill.isCustom!=="boolean")return "skills.identity";
   const specialty=normalizeSkillName(skill.name,skill.specialty).specialty;
   skill.specialty=specialty;
   if(skill.baseValueAdjustment===undefined)skill.baseValueAdjustment=0;
