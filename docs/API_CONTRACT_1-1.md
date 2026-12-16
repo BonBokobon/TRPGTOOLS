@@ -179,7 +179,7 @@ interface Skill {
 - 自由追加技能は `key: null`、`isCustom: true` の組み合わせに限る。
 - `key: null, isCustom: false` および `key !== null, isCustom: true` は422 `INVALID_SKILL_IDENTITY`。
 - 標準技能の複数専門分野は、2件目以降も同じ標準keyを保持する。`key: null` へ変換してはならない。
-- 標準技能の専門分野を許すkeyは `driveAuto`、`craft`、`pilot`、`otherLanguage`、`art` とする。それ以外の標準技能にspecialtyが指定された場合は422 `INVALID_SKILL_SPECIALTY`。クトゥルフ神話技能は常にspecialty=null。
+- 標準技能の専門分野を許すkeyは `driveAuto`、`craft`、`pilot`、`otherLanguage`、`art` とする。それ以外の標準技能にspecialtyが指定された場合は422 `INVALID_SKILL_SPECIALTY`。クトゥルフ神話技能と母国語は常にspecialty=null。母国語の言語名は `LibraryCharacterData.nativeLanguageName` で保持し、技能の識別キー・specialtyには含めない。母国語技能はキャラクターごとに1行のみとする。
 - `specialty` はUnicode NFKC正規化と前後空白除去を行う。正規化後の空文字はnullとして保存する。表示値も正規化後の値とする。
 - 標準技能の一意性は `(key, normalized specialty)` で判定する。同一keyでspecialtyが異なる行は複数保存できる。同一組の重複は422 `DUPLICATE_SKILL_KEY`。
 - 自由追加技能の一意性は `(normalized name, normalized specialty)` で判定する。nameもUnicode NFKC正規化・前後空白除去を行い、空文字は不可。同一組の重複は422 `DUPLICATE_CUSTOM_SKILL`。
@@ -271,6 +271,7 @@ interface LibraryCharacterData {
   height: string; weight: string; origin: string; hairColor: string;
   eyeColor: string; skinColor: string; birthday: string | null; personality: string;
   abilities: AbilityScores; derived: CoC6Derived; skills: Skill[];
+  nativeLanguageName: string; // 母国語の表示用言語名。技能specialtyとは独立
   occupationPointsFormula: OccupationPointsFormula;
   inventory: InventoryItem[]; weapons: Weapon[];
   assets: string; income: string; cash: string; realEstate: RealEstate[];
@@ -294,6 +295,8 @@ interface LibraryCharacter {
   revision: number; createdAt: string; updatedAt: string; lastUsedAt: string | null;
 }
 ```
+
+`nativeLanguageName` は母国語技能の表示用言語名で、探索者ごとに編集できる文字列とする。前後空白をtrimし、1〜64文字とする。新規作成時の既定値は `日本語`。母国語技能の表示は `母国語（${nativeLanguageName}）` とし、言語名の変更は技能値・技能識別・ポイント計算・成長チェックに影響しない。PATCHで変更でき、BoardCharacterSnapshotにも投入時点の値を複製する。旧データに `nativeLanguageName` がない場合は `日本語` を補完する。旧nativeLanguage技能のspecialtyに非空文字列がある場合は、その値をnativeLanguageNameへ移し、specialtyをnullに正規化する。
 
 `imageColor` は任意のキャラクターイメージカラーで、正規形は `string | null`。入力は `#` と6桁の16進数からなる `#RRGGBB` のみを受け付け、大文字・小文字を許容するが、サーバーは大文字に正規化して保存する。欠落・既存データで未設定の場合は `null`、明示的な `null` は解除を意味する。形式不正は400 `INVALID_INPUT`。`imageColor` は表示属性であり、`CharacterFieldKey` / `displaySettings.hiddenFields` の対象に含めない。
 
@@ -323,6 +326,7 @@ interface BoardCharacterSnapshot {
   abilities: AbilityScores;
   derived: CoC6Derived;
   skills: Skill[];
+  nativeLanguageName: string;
   inventory: InventoryItem[];
   weapons: Weapon[];
   scars: ScarRecord[];
@@ -607,7 +611,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 | 旧 `ammunition`（文字列） | 旧武器レコードに属する場合、数値として解釈できる値は `weapons[].ammunition.current` へ移し、maxはnull。数値化できない値は原文を武器memoへ保持する。 |
 | 旧Skillでkey/category/specialty/isCustom/otherPointsが欠落 | 既知の標準技能名から固定keyとcategoryを付与し、専門技能はspecialtyへ移す。標準技能以外はkey=null、categoryは既存分類またはknowledge、specialty=null、isCustom=trueとする。旧「クトゥルフ神話」はkey=`cthulhuMythos` とする。otherPointsは既存currentValueと他の内訳の差分を格納する |
 | `occupationPointsFormula` 欠落 | `{ type: "edu20" }` を設定する（EDU×20）。 |
-| 欠落文字列 | 空文字 |
+| 欠落文字列 | 空文字。ただしnativeLanguageNameの欠落は「日本語」へ補完する |
 | imageColor欠落 / null | null。正規形式の既存値は大文字に正規化し、形式不正な旧値はnullへ正規化 |
 
 変換はGET/PATCH/一覧のAPI境界で一貫して適用し、UIへ旧新2形式を露出しない。変換後の正規形保存は、当該レコードを更新するトランザクション内で行う。
@@ -673,6 +677,8 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - baseValueAdjustmentの既定0、正負整数の保存、補正後基礎値の0下限、SAN maxを含むcurrentValueへの反映
 - いあきゃら初期値がカタログより低い技能をbaseValueAdjustmentで再現し、preview上で利用者が確認・編集できること
 - 回避DEX×2・母国語EDU×5の再計算（能力値未入力・入力後・変更後）
+- nativeLanguageNameの新規既定値「日本語」、探索者ごとの変更・取得・盤面snapshotへの引き継ぎ、空文字・長さ超過の拒否
+- 旧nativeLanguage.specialtyの言語名をnativeLanguageNameへ移行し、specialty=nullへ正規化すること
 - skill.currentValue導出、fighting key維持と「こぶし（パンチ）」表示
 - 同一keyで異なるspecialtyを複数保存でき、NFKC・trim・空欄/null統一後の同一組重複を拒否すること
 - key/isCustom不正組み合わせ、specialty非対応key、クトゥルフ神話技能へのspecialty指定を拒否すること
