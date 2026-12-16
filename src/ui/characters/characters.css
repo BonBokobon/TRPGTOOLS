@@ -288,3 +288,133 @@ input[type=color].ce-color-swatch::-webkit-color-swatch-wrapper{padding:9px}
 input[type=color].ce-color-swatch::-webkit-color-swatch{border:0;border-radius:0}
 input[type=color].ce-color-swatch::-moz-color-swatch{border:0;border-radius:0;width:24px;height:24px;margin:auto}
 input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
+
+/* ---- 作成メニュー（一般探索者／戸鈴高等学校探索者。夏目さんの指定 2026-12-16） ---- */
+.cl-menu{gap:8px}
+.cl-menu-home,.cl-create-form{display:grid;gap:8px}
+.cl-menu-title{margin:0 0 4px;font-size:16px}
+.cl-menu-choices{display:grid;gap:8px}
+.cl-menu-choices button{justify-content:flex-start;text-align:left;padding-inline:14px}
+.cl-field{display:grid;gap:4px}
+.cl-field label{font-size:.875rem;color:var(--ce-sub)}
+.cl-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cl-pair[hidden]{display:none}
+/* 名前の欄の下と、学年・クラスの欄の下に16pxの余白（夏目さんの指定） */
+.cl-create-form>.cl-field,.cl-create-form>.cl-pair{padding-bottom:16px}
+/* 「＋ 新しく作る」: 全角の＋の左の空きを打ち消して、左右の余白をそろえる（中央揃え） */
+.cl-new .cl-plus{display:inline-block;margin-left:-.18em}
+
+/* ---- 変えられない欄（戸鈴の職業・固定の +15）はグレーアウト。文字は背景とのコントラスト 4.5:1 以上 ---- */
+.ce-panel input:disabled{background-color:var(--ce-soft);color:var(--ce-sub);-webkit-text-fill-color:var(--ce-sub);cursor:not-allowed;opacity:1}
+
+/* ---- 技能の内訳（TASKS 1-2。2026-12-16 夏目さんが確認ページで決定） ---- */
+.sk-draft{border-left:4px solid #4385BE;background:var(--ce-soft);padding:10px 14px;display:grid;gap:4px;
+  clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%)}
+.sk-draft[hidden]{display:none}
+.sk-draft p{margin:0}
+.sk-draft-title{font-weight:700;color:#4385BE}
+.sk-draft ul{margin:0;padding:0;list-style:none}
+.sk-draft li::before{content:"・"}
+.sk-draft li.bad,.sk-draft li.over{color:var(--ce-bad);font-weight:700}
+/* 残りポイント（下へスクロールしても上に残す） */
+.sk-meters{position:sticky;top:0;z-index:4;background:var(--ce-bg);border-bottom:1px solid var(--ce-line);padding:10px 0;
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px}
+.sk-meter{display:grid;gap:4px}
+.sk-meter-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sk-meter-name{font-size:13px;font-weight:700;color:var(--ce-sub)}
+.sk-meter-left{font-size:22px;font-weight:700;line-height:1.1;color:var(--ce-accent)}
+.sk-meter-sub{font-size:12px;color:var(--ce-sub)}
+.sk-bar{height:6px;background:var(--ce-line);position:relative;overflow:hidden}
+.sk-bar i{position:absolute;inset:0 auto 0 0;background:var(--ce-accent);transition:width .2s}
+.sk-meter[data-state=over] .sk-meter-left{color:var(--ce-bad)}
+.sk-meter[data-state=over] .sk-bar i{background:var(--ce-bad)}
+.sk-meter[data-state=zero] .sk-meter-left{color:color-mix(in srgb,var(--ce-accent) 50%,transparent)}
+.sk-meter[data-state=unknown] .sk-meter-left{color:var(--ce-sub)}
+@media (prefers-reduced-motion:reduce){.sk-bar i{transition:none}}
+.sk-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.sk-tools input[type=search]{flex:1 1 200px;width:auto}
+.sk-only{display:flex;align-items:center;gap:8px;min-height:44px;white-space:nowrap}
+/* 技能の表（縦を詰める: 夏目さんの指定）。PC では初期値を技能名の右に置く。 */
+.ce-fold>summary .sk-count{margin-left:auto;font-size:13px;font-weight:400;color:var(--ce-sub)}
+.sk-head,.sk-row{display:grid;grid-template-columns:minmax(0,1fr) 48px repeat(4,60px) 44px;gap:6px;align-items:center}
+.sk-head{font-size:12px;font-weight:700;color:var(--ce-sub);padding:2px 8px 2px 11px;line-height:1.25}
+/* 列ラベルは分けの枠の中だけで上に貼りつく（夏目さんの指定） */
+.sk-group>.sk-head{position:sticky;top:var(--sk-sticky-top,0px);z-index:3;background:var(--ce-bg);box-shadow:0 1px 0 var(--ce-line)}
+.sk-head span{text-align:center}
+.sk-head .sk-h-n{text-align:left}
+.sk-head .sk-h-left{display:block;font-weight:400;font-size:11px}
+.sk-head .sk-h-left.over{color:var(--ce-bad);font-weight:700}
+.sk-head .sk-h-left.zero{color:color-mix(in srgb,var(--ce-accent) 50%,transparent);font-weight:700}
+.sk-row{padding:2px 8px;border-top:1px solid var(--ce-line);border-left:3px solid transparent}
+.sk-row[hidden]{display:none}
+.sk-row.sk-on{border-left-color:var(--ce-accent)}
+.sk-name{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-height:30px;line-height:1.3}
+.sk-name>b{font-weight:400}
+.sk-row.sk-on .sk-name>b{font-weight:700}
+.sk-spec{display:flex;align-items:center;gap:2px}
+.sk-spec input{width:7em;min-height:26px;height:26px;padding:1px 6px;font-size:14px;--ce-box-cut:5px}
+.sk-name .ce-small{min-height:24px;padding:0 8px;font-size:12px;--ce-btn-cut:5px}
+.sk-name input.sk-custom-name{flex:1 1 8em;width:auto;min-height:30px;height:30px;padding:2px 8px}
+.sk-base{text-align:right;color:var(--ce-sub);line-height:1.15}
+.sk-base-num{display:block}
+.sk-base-f{display:block;font-size:10px}
+.sk-cell{display:block}
+.sk-cell input,.sk-base input{min-height:30px;height:30px;padding:2px 8px;font-size:14px;--ce-box-cut:5px}
+.sk-base input{padding:2px 4px}
+.sk-cell input::placeholder{color:#575653}
+.sk-l{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* 合計（最終技能値）は入力欄と縦の中央をそろえる（夏目さんの指定） */
+.sk-total{display:flex;align-items:center;justify-content:flex-end;min-height:30px;text-align:right;font-size:17px;font-weight:700;line-height:1;color:var(--ce-sub)}
+.sk-row.sk-on .sk-total{color:var(--ce-ink)}
+.sk-del{color:var(--ce-bad);border-color:transparent;background:none}
+/* いあきゃらから取り込む */
+.sk-import{display:flex;margin:14px 0}
+.sk-dialog-body{display:grid;gap:10px}
+.sk-dialog-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.sk-ia h3{margin:8px 0 2px;font-size:14px;color:var(--ce-sub)}
+.sk-ia-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.sk-ia-url{flex:1 1 260px}
+.sk-ia-err{color:var(--ce-bad);margin:0 0 6px}
+.sk-ia-note{margin:4px 0 0;font-size:13px;color:var(--ce-sub)}
+.sk-ia-note.warn,.sk-ia-notes .warn{color:#D0A215}
+.sk-ia-note[hidden]{display:none}
+.sk-ia-dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:2px 12px;margin:0}
+.sk-ia-dl>dt{font-size:12px;color:var(--ce-sub);margin:0}
+.sk-ia-dl>dd{margin:0 0 4px;font-weight:700}
+.sk-ia-scroll{overflow:auto;max-height:300px}
+.sk-ia-table{border-collapse:collapse;width:100%;font-size:13px}
+.sk-ia-table th,.sk-ia-table td{padding:3px 6px;border-bottom:1px solid var(--ce-line);text-align:left;white-space:nowrap}
+.sk-ia-table thead th{position:sticky;top:0;background:var(--ce-bg);color:var(--ce-sub);font-weight:700}
+.sk-ia-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.sk-ia-notes{white-space:normal!important;display:flex;flex-wrap:wrap;gap:2px 8px;min-width:180px}
+.sk-ia-cat{display:flex;align-items:center;gap:12px;margin:0 0 6px}
+.sk-ia-cat>label{font-weight:700;flex:1 1 auto;min-width:0}
+.sk-ia-cat>select{flex:0 0 auto;width:auto}
+.sk-ia-portrait{display:flex;gap:12px;align-items:center}
+.sk-ia-thumb{width:40px;height:80px;flex:none;display:grid;place-items:center;font-size:11px;color:var(--ce-sub);border:1px dashed var(--ce-line);object-fit:cover}
+
+/* スマホ: 技能の1行を2段（名前・計算式／初期値・職業・興味・成長・その他・合計）。欄の名前は分けの見出しに1回だけ出す。
+   「新しく作る」は右下に浮かぶボタン、検索欄の下は16pxあける（夏目さんの指定）。 */
+@media (max-width:720px){
+  .cl-new{position:fixed;right:max(16px,3vw);bottom:calc(16px + env(safe-area-inset-bottom));z-index:6;min-height:48px;padding-inline:20px;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .5))}
+  .cl-grid{padding-bottom:80px}
+  .cl-tools input[type=search]{flex-basis:100%;margin-bottom:8px}
+  .sk-meters{gap:8px 14px;padding:8px 0}
+  .sk-meter-left{font-size:19px}
+  .sk-head,.sk-row{grid-template-columns:40px repeat(4,minmax(0,1fr)) 40px;gap:2px 5px}
+  .sk-head{grid-template-areas:"b o i g x t"}
+  .sk-head .sk-h-n{display:none}
+  .sk-head .sk-h-t{grid-area:t;font-size:10px;line-height:1.1}
+  .sk-head .sk-h-b{grid-area:b;font-size:10px;line-height:1.1}
+  .sk-head .sk-h-o{grid-area:o}.sk-head .sk-h-i{grid-area:i}.sk-head .sk-h-g{grid-area:g}.sk-head .sk-h-x{grid-area:x}
+  .sk-row{grid-template-areas:"n n n n n f" "b o i g x t";padding:4px 8px 6px}
+  .sk-row>.sk-name{grid-area:n;min-height:28px}
+  .sk-row>.sk-base{display:contents}
+  .sk-base-num{grid-area:b;text-align:right;font-size:14px;color:var(--ce-sub)}
+  .sk-base-f{grid-area:f;text-align:right;color:var(--ce-sub);white-space:nowrap}
+  .sk-row>.sk-total{grid-area:t;min-height:34px}
+  .sk-row>.sk-c-o{grid-area:o}.sk-row>.sk-c-i{grid-area:i}.sk-row>.sk-c-g{grid-area:g}.sk-row>.sk-c-x{grid-area:x}
+  .sk-cell input,.sk-base input{min-height:34px;height:34px;font-size:16px;padding:2px 4px}
+  .sk-spec input{font-size:16px;height:28px;min-height:28px}
+  .sk-name input.sk-custom-name{font-size:16px}
+}
