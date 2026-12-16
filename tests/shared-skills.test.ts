@@ -43,4 +43,10 @@ describe("shared CoC6 skill catalog", () => {
     expect(normalizeSkillName("　芸術　", "  ＡＢＣ  ")).toEqual({ name: "芸術", specialty: "ABC" });
     expect(normalizeSkillName("芸術", "　")).toEqual({ name: "芸術", specialty: null });
   });
+  it("does not assign a specialty to the native-language catalog entry", () => {
+    const nativeLanguage = STANDARD_SKILL_BY_KEY.get("nativeLanguage")!;
+    expect(nativeLanguage).toMatchObject({ name: "母国語", formula: "edu5" });
+    expect(nativeLanguage.specialty).toBeUndefined();
+  });
+
 });
