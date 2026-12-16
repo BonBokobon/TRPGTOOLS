@@ -589,7 +589,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 | 旧SAN max manualOverride | 破棄し、`max(0, 99 - Cthulhu Mythos skill.currentValue)` の固定値へ正規化。modifier=0、legacyPendingValue=null |
 | 旧idea/luck/knowledge number/null | automaticへ移しmodifier=0、legacyPendingValue=null |
 | 旧damageBonus string | automaticへ移しmanualOverride=null |
-| 旧Skill.currentValue | baseValue等の既存内訳を正とし、currentValueは移行照合にのみ使用。内訳欠落時は旧baseValueと残存内訳を使い、差分はotherPointsへ格納 |
+| 旧Skill.currentValue | baseValue等の既存内訳を正とし、currentValueは移行照合にのみ使用。内訳欠落時は旧baseValueと残存内訳を使い、差分はotherPointsへ格納。baseValueAdjustmentは0で初期化 |
 | 旧技能のkey単独重複 | specialtyをNFKC・trim正規化したうえで `(key, specialty)` へ移行。同一keyでspecialtyが異なる行は両方を保持する。同一組の重複は自動削除せず移行エラーとして記録し、手動解消対象にする |
 | 旧 `key:null, isCustom:false` 技能 | nameが標準カタログに一致し、同一標準技能の別specialty行として一意に復元できる場合は該当keyを付与して標準技能へ戻す。復元できない行は内容を保持した自由追加技能（key=null, isCustom=true）へ正規化する |
 | 旧タグ「戸鈴高校」を持つキャラクター | templateを `type:"tosuzu"` に移行する。タグ内の「1年A組」等からgrade/classを復元できる場合は設定し、復元できない場合はnullとする。occupationと固定技能は3.6.1の制約へ正規化する。タグがないキャラクターは `{ type:"general" }` |
@@ -670,6 +670,8 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - 職業ポイント方式3種、恒久増加と一時変更の計算対象差
 - 標準技能カタログ60件のkey・表示名・category・初期値と6版シート分類の一致
 - 標準技能baseValue/name/categoryのクライアント改変をサーバーが採用せず、カタログ値へ正規化すること
+- baseValueAdjustmentの既定0、正負整数の保存、補正後基礎値の0下限、SAN maxを含むcurrentValueへの反映
+- いあきゃら初期値がカタログより低い技能をbaseValueAdjustmentで再現し、preview上で利用者が確認・編集できること
 - 回避DEX×2・母国語EDU×5の再計算（能力値未入力・入力後・変更後）
 - skill.currentValue導出、fighting key維持と「こぶし（パンチ）」表示
 - 同一keyで異なるspecialtyを複数保存でき、NFKC・trim・空欄/null統一後の同一組重複を拒否すること
@@ -745,7 +747,6 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 ## 13. 2026-12-17 M1-2 閑決定事項
 
 1. 技能分類はCoC第6版シートの分類に合わせる（戦闘・探索・行動・交渉・知識の5分類）。
-9. 標準技能のカタログ初期値はサーバー正本として固定し、個別の初期値差は符号付き整数`baseValueAdjustment`（既定0）で表現する。補正後の基礎値は0未満にしない。
 2. Fightingの標準表示名は「こぶし（パンチ）」、keyは `fighting` を維持する。
 3. 分野違いの標準技能は `key + specialty` の組で複数保持する。2件目以降を `key:null` にしない。
 4. 戸鈴判定はtagsではなくtemplateで保持し、タグ削除後も制約を維持する。
@@ -753,3 +754,4 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 6. いあきゃら取り込みは閲覧リンク取得方式とし、取り込み操作直前に利用上の注意書きを表示する。1リンク1回取得、許可ドメイン検査、認証情報を受け取らない、HTMLを保存しない、失敗時に部分保存しない条件を維持する。立ち絵取り込みは任意チェックで初期OFF。
 7. いあきゃら側の初期値が標準カタログより小さい場合は確認画面で警告し、利用者の手動調整が終わるまで確定できない。
 8. 0ポイント技能は、ポイント0だけを理由に削除しない。標準技能のうち保持すべき情報がない行のみ省略し、成長チェック・専門分野・ポイント内訳があれば保存する。自由追加技能は0ポイントでも保存し、既存クトゥルフ神話技能は保持する。
+9. 標準技能のカタログ初期値はサーバー正本として固定し、個別の初期値差は符号付き整数`baseValueAdjustment`（既定0）で表現する。補正後の基礎値は0未満にしない。
