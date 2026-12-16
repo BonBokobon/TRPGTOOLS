@@ -26,16 +26,18 @@
 - [x] 0-2 データモデル定義（担当: GPT主、Claudeレビュー）
   - Player / Invite / LibraryCharacter / Room / BoardCharacter / RoomVariable / Log / History
   - 完了条件: スキーマ（型定義）がコードにあり、SPEC.md の登場人物と対応している
-- [ ] 0-3 招待リンク認証（担当: GPT）
+- [x] 0-3 招待リンク認証（担当: GPT）
   - [x] 招待リンク認証、再発行・無効化、表示名変更のAPI実装
   - [x] 初回KP作成の同時実行をD1のsingleton lockで防止
   - [x] 招待の再発行・無効化を同じルームのKPに限定
-  - [ ] 2ブラウザで別PLとして入室し、無効化済みリンクが拒否されることを確認
+  - [x] 2ブラウザで別playerとして入室し、招待取り消し後の接続切断と無効化済みリンクの拒否を確認（検証環境、2026-12-16）
 - [ ] 0-4 リアルタイム同期の基盤（担当: GPT基盤、Claude接続側）
   - [x] Durable ObjectsのWebSocket接続、イベント検証、recipient別秘匿フィルタ
   - [x] D1を正本とし、シーン・盤面キャラ・ルーム変数・ログ・revisionを永続化
   - [x] ログ連番・roomId・playerId・createdAtをサーバー側で確定し、boardCharacterIdを検証
-  - [ ] 2ブラウザで同時操作・競合・再接続復元を確認
+  - [x] 2ブラウザで同時接続・双方向ログ同期・再接続後のスナップショット復元を確認（検証環境、2026-12-16）
+  - [ ] 同時更新の競合・古いrevisionによる更新拒否を確認
+  - 受け入れ記録: `docs/ACCEPTANCE_M0_2026-12-16.md`
 - [ ] 0-5 画像アップロードとプレイヤー単位ライブラリ（担当: GPT、Claudeは選択UI）
   - [x] R2保存、D1メタデータ、プレイヤー所有権、一覧・配信API
   - [x] Workerは最適化を行わず、形式を問わず10 MB超過を拒否
