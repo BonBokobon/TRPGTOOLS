@@ -31,6 +31,8 @@ describe("いあきゃら preview API", () => {
   let env: Env;
   let token = "";
   let characterId = "";
+  let roomId = "";
+  let nonOwnerToken = "";
   let quickAction: ReturnType<typeof vi.fn>;
 
   const call = async (path: string, init: RequestInit = {}, withAuth = true) => {
@@ -69,11 +71,15 @@ describe("いあきゃら preview API", () => {
       body: JSON.stringify({ roomName: "preview", displayName: "KP" }),
     });
     token = boot.body.data.sessionToken;
+    roomId = boot.body.data.identity.roomId;
     const created = await call("/api/characters", {
       method: "POST",
       body: JSON.stringify({ name: "変更前の探索者" }),
     });
     characterId = created.body.data.id;
+    const invite = await call(`/api/rooms/${roomId}/invites`, { method: "POST", body: JSON.stringify({ displayName: "PL", role: "player" }) });
+    const consumed = await call("/api/invites/consume", { method: "POST", body: JSON.stringify({ token: decodeURIComponent(invite.body.data.url.split("#invite=")[1]) }) }, false);
+    nonOwnerToken = consumed.body.data.sessionToken;
     quickAction = vi.fn().mockResolvedValue(Response.json({
       success: true, result: SHEET_HTML,
       meta: { finalUrl: VIEW_URL, status: 200 },
@@ -176,6 +182,25 @@ describe("いあきゃら preview API", () => {
     expect(response.status).toBe(413);
     expect(quickAction).not.toHaveBeenCalled();
   });
+  it("rejects a non-owner and non-creator before Browser Run", async () => {
+    const ownerToken = token;
+    token = nonOwnerToken;
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, {
+      method: "POST", body: JSON.stringify({ url: VIEW_URL }),
+    });
+    token = ownerToken;
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe("CHARACTER_NOT_FOUND");
+    expect(quickAction).not.toHaveBeenCalled();
+  });
+
+  it("returns 405 for non-POST requests to the preview route", async () => {
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, { method: "GET" });
+    expect(response.status).toBe(405);
+    expect(response.body.error.code).toBe("METHOD_NOT_ALLOWED");
+    expect(quickAction).not.toHaveBeenCalled();
+  });
+
   it("requires authentication", async () => {
     const response = await call(`/api/characters/${characterId}/iachara-preview`, {
       method: "POST", body: JSON.stringify({ url: VIEW_URL }),
