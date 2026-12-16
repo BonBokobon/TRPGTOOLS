@@ -1,7 +1,9 @@
 import { authenticate, type Env } from "./auth";
 
 type BrowserContentResult = {
-  content?: string;
+  success?: boolean;
+  result?: string;
+  errors?: Array<{ code?: number; message?: string }>;
   status?: number;
   meta?: {
     finalUrl?: string;
@@ -303,8 +305,8 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
   } catch {
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   }
-  if (result.error || typeof result.content !== "string" || result.content.length === 0 ||
-      result.content.length > MAX_HTML_BYTES) {
+  if (result.success === false || typeof result.result !== "string" || result.result.length === 0 ||
+      result.result.length > MAX_HTML_BYTES) {
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   }
   const redirects = result.meta?.redirectChain ?? [];
@@ -318,13 +320,13 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
       return fail(400, "IACHARA_REDIRECT_BLOCKED", "The character page redirected to an unapproved address.");
     }
   }
-  const status = result.meta?.statusCode ?? result.meta?.status ?? result.status;
+  const status = result.meta?.status ?? result.status;
   if (status !== undefined && (status < 200 || status >= 300)) {
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   }
 
   try {
-    const preview = parseIacharaHtml(result.content);
+    const preview = parseIacharaHtml(result.result);
     if (input.includePortrait === true) preview.warnings.push("portrait-not-imported");
     return ok(preview);
   } catch {
