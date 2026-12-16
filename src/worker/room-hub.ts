@@ -37,9 +37,18 @@ function parseJson<T>(value:string|null|undefined,fallback:T):T {
  try{return JSON.parse(value) as T;}catch{return fallback;}
 }
 function boardFromRow(row:BoardRow):BoardCharacter {
+ const snapshot=parseJson(row.snapshot_json,{derived:{} as BoardCharacter["snapshot"]["derived"],skills:[],nativeLanguageName:"日本語",inventory:[],status:"alive"} as unknown as BoardCharacter["snapshot"]);
+ const nativeSkill=snapshot.skills.find(skill=>skill.key==="nativeLanguage");
+ if(typeof snapshot.nativeLanguageName!=="string"||!snapshot.nativeLanguageName.trim()||Array.from(snapshot.nativeLanguageName.trim()).length>64){
+  const fromSpecialty=nativeSkill?.specialty?.trim();
+  const fromLabel=nativeSkill?.name.match(/^母国語[（(](.+)[）)]$/u)?.[1]?.trim();
+  const legacyName=fromSpecialty||fromLabel;
+  snapshot.nativeLanguageName=legacyName&&Array.from(legacyName).length<=64?legacyName:"日本語";
+ }
+ snapshot.skills=snapshot.skills.map(skill=>skill.key==="nativeLanguage"?{...skill,name:"母国語",specialty:null}:skill);
  return {
   id:row.id,roomId:row.room_id,libraryCharacterId:row.library_character_id,name:row.name,
-  snapshot:parseJson(row.snapshot_json,{derived:{} as BoardCharacter["snapshot"]["derived"],skills:[],nativeLanguageName:"日本語",inventory:[],status:"alive"} as unknown as BoardCharacter["snapshot"]),
+  snapshot,
   portraitAssetId:row.portrait_asset_id,displayNameOverride:row.display_name_override,
   secretPresentation:row.secret_presentation,libraryVisibility:row.library_visibility,
   creatorPlayerId:row.creator_player_id,libraryRevision:Number(row.library_revision),
