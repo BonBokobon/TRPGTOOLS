@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
-import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, importBlocker, importSkills, type IacharaSheet } from "../src/ui/characters/iachara";
+import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
   STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
   skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuOutOfRange, rowLabel,
@@ -220,6 +220,13 @@ describe("いあきゃらからの取り込み", () => {
   it("閲覧リンクから番号を取り出す", () => {
     expect(iacharaViewId("https://iachara.com/view/123")).toBe("123");
     expect(iacharaViewId("https://example.com/view/123")).toBeNull();
+  });
+  it("送る閲覧リンクは https で ? や # の付かない形にそろえる（サーバーはその形だけ受け付ける）", () => {
+    expect(iacharaViewUrl(" http://iachara.com/view/123/?tab=1#skills ")).toBe("https://iachara.com/view/123");
+    expect(iacharaViewUrl("https://www.iachara.com/view/456")).toBe("https://www.iachara.com/view/456");
+    expect(iacharaViewUrl("iachara.com/view/789")).toBe("https://iachara.com/view/789");
+    expect(iacharaViewUrl("https://iachara.com/user/123")).toBeNull();
+    expect(iacharaViewUrl("https://evil.example/iachara.com/view/123")).toBeNull();
   });
   it("一覧にない技能の分けを選ぶまで、範囲外を許すまで確定できない", () => {
     const items = importSkills(sheet(), false);

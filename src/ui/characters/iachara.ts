@@ -8,7 +8,7 @@ import {
  * いあきゃらの閲覧ページから取り込む（2026-12-16 夏目さんの決定「リンクを基本に。」）。DOM に依存しない部分。
  * 閲覧ページを読むのはサーバー（契約 5.7 の POST /api/characters/:id/iachara-preview）。このAPIはキャラを変えず、読み取った結果だけ返す。
  * 画面はその結果を確認画面に出し、利用者が確かめてから通常の PATCH で保存する。
- * 返ってくる形は契約でまだ決まっていないので、下の IacharaSheet を画面側の案として使う。
+ * 返ってくる形は画面側の案（下の IacharaSheet）で、サーバーの PR #45 もこの形に合わせている。
  */
 export interface IacharaSkill {
   /** いあきゃらの技能名（例: 「他の言語〈英語〉」「運転(原付二種)」）。 */
@@ -26,11 +26,27 @@ export interface IacharaSheet {
   skills: IacharaSkill[];
   /** 立ち絵の画像の場所（なければ null）。 */
   portraitUrl: string | null;
+  /** 読み取りの注意（例: 立ち絵を取り込めなかったときの "portrait-not-imported"）。古い形では無いことがある。 */
+  warnings?: string[];
 }
+
+/** 立ち絵を選んだが、サーバーがまだ立ち絵を取り込めないときの注意。 */
+export const PORTRAIT_NOT_IMPORTED = "portrait-not-imported";
+
+const VIEW_LINK = /^(?:https?:\/\/)?(www\.)?iachara\.com\/view\/(\d+)\/?(?:[?#].*)?$/i;
 
 /** いあきゃらの閲覧リンクから番号を取り出す。閲覧リンクでなければ null。 */
 export function iacharaViewId(url: string): string | null {
-  return url.trim().match(/^https?:\/\/(?:www\.)?iachara\.com\/view\/(\d+)\/?(?:[?#].*)?$/)?.[1] ?? null;
+  return url.trim().match(VIEW_LINK)?.[2] ?? null;
+}
+
+/**
+ * サーバーへ送る閲覧リンク。サーバーは https で、? や # の付かない形だけ受け付ける（PR #45）。
+ * 貼られたリンクが http だったり、末尾に ? や # が付いていたりしても、ここで https の形にそろえる。閲覧リンクでなければ null。
+ */
+export function iacharaViewUrl(url: string): string | null {
+  const match = url.trim().match(VIEW_LINK);
+  return match ? `https://${match[1] ? "www." : ""}iachara.com/view/${match[2]}` : null;
 }
 
 const INFO_FIELDS: Record<string, "furigana" | "occupation" | "age" | "gender" | "height" | "weight" | "origin" | "birthday" | "hairColor" | "eyeColor" | "skinColor"> = {

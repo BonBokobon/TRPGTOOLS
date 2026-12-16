@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import {
-  buildPatch, canDelete, checkDraft, clone, damageBonus, damageBonusModifierProblem, graphemeLength, hasChanges, hasNpcTag, interestTotal, matchesQuery,
+  buildPatch, canDelete, characterMessage, checkDraft, clone, damageBonus, damageBonusModifierProblem, graphemeLength, hasChanges, hasNpcTag, interestTotal, matchesQuery,
   nameProblem, occupationTotal, parseInteger, parseTags, previewDamageBonus, previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
   toOneLine,
 } from "../src/ui/characters/logic";
@@ -318,5 +318,15 @@ describe("ダメージボーナスの補正値", () => {
     for (const bad of ["2D6>=7", "1D6+", "choice[A,B]", "(1D6"]) expect(damageBonusModifierProblem(bad), bad).toMatch("ダイスの式");
     expect(damageBonusModifierProblem("1".repeat(129))).toBe("128文字までです。");
     expect(damageBonusModifierProblem("1D4\n+2")).toBe("改行は入れられません。");
+  });
+});
+
+describe("いあきゃら読み取りの失敗の文言", () => {
+  it("サーバーの理由ごとに日本語の文言を出し、知らない理由は渡された文言を使う", () => {
+    for (const code of ["IACHARA_URL_INVALID", "IACHARA_FETCH_UNAVAILABLE", "IACHARA_FETCH_FAILED", "IACHARA_REDIRECT_BLOCKED", "IACHARA_PARSE_FAILED"]) {
+      expect(characterMessage(code, "fallback")).not.toBe("fallback");
+    }
+    expect(characterMessage("IACHARA_PARSE_FAILED", "")).toContain("キャラは変えていません");
+    expect(characterMessage("SOMETHING_NEW", "読み込めませんでした。")).toBe("読み込めませんでした。");
   });
 });

@@ -17,7 +17,7 @@ import {
   pointsLeft, rowBase, rowEffectiveBase, rowLabel, rowTotal, rowsToSkills, skillProblem, skillRows, tosuzuOutOfRange, type SkillRow,
 } from "./skills";
 import {
-  applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, importBlocker, importSkills, type IacharaSheet, type ImportSkill,
+  applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewUrl, importBlocker, PORTRAIT_NOT_IMPORTED, importSkills, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
 
@@ -921,12 +921,17 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const close = () => { if (iaDialog.open) iaDialog.close(); };
     async function load() {
       sheet = null; apply.disabled = true; categories.clear(); rangeAccepted = false; adjustmentChecked = false;
-      const id = iacharaViewId(url.value);
-      if (!id) return showError("いあきゃらの閲覧リンク（https://iachara.com/view/ と番号）を入れてください。");
+      // サーバーは https で ? や # の付かない閲覧リンクだけ受け付けるので、送る前にその形にそろえる（PR #45）。
+      const link = iacharaViewUrl(url.value);
+      if (!link) return showError(characterMessage("IACHARA_URL_INVALID", ""));
       preview.replaceChildren(h("p", { className: "sk-ia-note", textContent: "読み込んでいます…" }));
       read.disabled = true;
-      try { sheet = await readSheet(W().id, url.value.trim(), portraitBox.checked); } catch { sheet = null; } finally { read.disabled = !agree.checked; }
-      if (!sheet) return showError("読み込めませんでした。リンクが公開された閲覧ページか確かめてください。");
+      let failure: ApiFailure | null = null;
+      try { sheet = await readSheet(W().id, link, portraitBox.checked); }
+      catch (error) { sheet = null; failure = error instanceof ApiFailure ? error : null; }
+      finally { read.disabled = !agree.checked; }
+      // 失敗の理由ごとに文言を分ける（リンク違い・ページを読めない・表を読めない・権限がない など）。
+      if (!sheet) return showError(failure ? characterMessage(failure.code, `読み込めませんでした。${failure.message}`) : "読み込めませんでした。リンクが公開された閲覧ページか確かめてください。");
       items = importSkills(sheet, tosuzu);
       render();
     }
@@ -1011,8 +1016,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         }), catLeft);
       }
       if (portraitBox.checked) {
-        parts.push(h("h3", { textContent: "立ち絵" }), h("div", { className: "sk-ia-portrait" },
-          s.portraitUrl ? h("img", { className: "sk-ia-thumb", src: s.portraitUrl, alt: "" }) : h("div", { className: "sk-ia-thumb", textContent: "なし" })));
+        // 立ち絵の取り込み（画像ライブラリへの追加）はサーバー側がまだ。そのときは「なし」ではなく、まだ使えないことを書く。
+        const notImported = !s.portraitUrl || (s.warnings ?? []).includes(PORTRAIT_NOT_IMPORTED);
+        parts.push(h("h3", { textContent: "立ち絵" }), notImported
+          ? h("p", { className: "sk-ia-note warn", textContent: "立ち絵の取り込みはまだ使えません。立ち絵は、基本タブで画像ライブラリから選べます。" })
+          : h("div", { className: "sk-ia-portrait" }, h("img", { className: "sk-ia-thumb", src: s.portraitUrl!, alt: "" })));
       }
       preview.replaceChildren(...parts);
       const focusOn = (el: HTMLElement | null) => { el?.scrollIntoView?.({ block: "center" }); el?.focus(); };
@@ -1037,7 +1045,6 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           focusOn(preview.querySelector(wrong ? `#ia-adj-${blocker.index}` : "#ia-adjust-ok") as HTMLElement | null);
           return;
         }
-        const portrait = portraitBox.checked;
         applyIacharaImport(W(), s, categories, tosuzu, newId, items);
         close();
         renderAll();
@@ -1045,8 +1052,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         void save().then((saved) => {
           if (!saved) return;
           showToast(h("span", { className: "ce-toast-text", textContent: `いあきゃらから${items.length}技能を取り込みました` }));
-          // 立ち絵の保存（画像ライブラリへの追加と 1:2 の切り抜き）は、サーバーの読み取りの返し方が決まってからつなぐ。
-          if (portrait) showToast(h("span", { className: "ce-toast-text", textContent: "立ち絵の取り込みは、サーバー側の準備ができてから使えます" }));
+          // 立ち絵の保存（画像ライブラリへの追加と 1:2 の切り抜き）は、サーバー側が立ち絵を返すようになってからつなぐ。
         });
       };
     }

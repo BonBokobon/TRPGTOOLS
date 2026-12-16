@@ -289,6 +289,11 @@ const SERVER_MESSAGES: Record<string, string> = {
   CTHULHU_MYTHOS_SKILL_REQUIRED: "クトゥルフ神話の技能は消せません。",
   TOSUZU_TEMPLATE_CONSTRAINT: "戸鈴高校の探索者は、職業「学生」と回避・隠れる・忍び歩きのその他 +15 を変えられません。",
   ASSET_NOT_FOUND: "立ち絵の画像が見つかりません。選び直してください。",
+  IACHARA_URL_INVALID: "いあきゃらの閲覧リンク（https://iachara.com/view/ と番号）を入れてください。",
+  IACHARA_FETCH_UNAVAILABLE: "いあきゃらの読み取りは、いまサーバー側で使えません。時間をおいて試してください。",
+  IACHARA_FETCH_FAILED: "いあきゃらのページを読めませんでした。公開された閲覧ページか確かめてから、もう一度押してください。",
+  IACHARA_REDIRECT_BLOCKED: "リンク先がいあきゃら以外のページへ移ったので、読むのをやめました。閲覧リンクを確かめてください。",
+  IACHARA_PARSE_FAILED: "いあきゃらのページの表を読み取れませんでした。キャラは変えていません。",
   NETWORK: "通信に失敗しました。接続を確認してください。",
 };
 export const characterMessage = (code: string, fallback: string) => SERVER_MESSAGES[code] ?? fallback;
