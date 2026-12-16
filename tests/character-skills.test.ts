@@ -189,7 +189,7 @@ describe("いあきゃらからの取り込み", () => {
     source.skills.push({ name: "母国語", specialty: "英語", base: 85, occupation: 0, interest: 0, growth: 0, other: 0, total: 85 });
     applyIacharaImport(work, source, new Map<number, SkillCategory>(), false, newId);
     expect((work.data as LibraryCharacterData & { nativeLanguageName: string }).nativeLanguageName).toBe("英語");
-    expect(work.data.skills.find((item) => item.key === "nativeLanguage")).toMatchObject({ specialty: null, name: "母国語" });
+    expect(work.data.skills.some((item) => item.key === "nativeLanguage")).toBe(false);
   });
   it("戸鈴は職業を学生に書き換え、タグはそのまま、固定の +15 は残す", () => {
     const work = character(emptyData(), [TOSUZU_TAG, "1年A組"]);
