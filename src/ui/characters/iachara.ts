@@ -124,6 +124,7 @@ export function applyIacharaImport(work: LibraryCharacter, sheet: IacharaSheet, 
   const used = new Set<(typeof rows)[number]>();
   importSkills(sheet, tosuzu).forEach((item, index) => {
     const src = item.source;
+    if (item.key === "nativeLanguage" && item.specialty) (data as LibraryCharacter["data"] & { nativeLanguageName: string }).nativeLanguageName = item.specialty;
     if (!item.key) {
       rows.push({ skill: { id: newId(), key: null, name: item.name, category: categories.get(index) ?? "knowledge", specialty: null,
         baseValue: src.base, occupationPoints: src.occupation, interestPoints: src.interest, growthPoints: src.growth, otherPoints: src.other,
