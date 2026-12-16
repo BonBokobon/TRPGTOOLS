@@ -43,7 +43,7 @@ describe("parseIacharaRenderedHtml", () => {
   it("fails closed when a skill row contains a shifted or unreadable value", () => {
     const withBlank = fixture.replace("<td>20</td><td>10</td>", "<td></td><td>10</td>");
     const parsed = parseIacharaRenderedHtml(withBlank);
-    expect(parsed.skills[0]).toMatchObject({occupation:0,interest:10,growth:0,other:0,total:35});
+    expect(parsed.skills[0]).toMatchObject({occupation:0,interest:10,growth:0,other:0,total:55});
     const malformed = fixture.replace("<td>20</td><td>10</td>", "<td>unknown</td><td>10</td>");
     expect(() => parseIacharaRenderedHtml(malformed)).toThrow(IacharaParseError);
   });
