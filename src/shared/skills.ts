@@ -78,7 +78,9 @@ export function occupationPointsTotal(data: LibraryCharacterData): number | null
   const ability = formula.type === "edu20" ? data.abilities.edu : data.abilities[formula.ability];
   const permanent = permanentSkillAbility(ability);
   if (permanent === null) return null;
-  return formula.type === "edu20" ? permanent * 20 : permanent * 10 + (permanentSkillAbility(data.abilities.edu) ?? 0) * 10;
+  if (formula.type === "edu20") return permanent * 20;
+  const edu = permanentSkillAbility(data.abilities.edu);
+  return edu === null ? null : permanent * 10 + edu * 10;
 }
 
 export function interestPointsTotal(data: LibraryCharacterData): number | null {
