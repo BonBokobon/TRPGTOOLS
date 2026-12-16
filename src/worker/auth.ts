@@ -6,7 +6,7 @@ export interface BrowserRunBinding {
     waitForTimeout?: number;
     actionTimeout?: number;
     allowRequestPattern?: string[];
-  }): Promise<unknown>;
+  }): Promise<Response>;
 }
 export interface Env {
   DB: D1Database; APP_ORIGIN: string; SESSION_SECRET: string; BOOTSTRAP_SECRET: string;
