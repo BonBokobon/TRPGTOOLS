@@ -311,7 +311,7 @@ function parseCharacterTemplate(value:unknown):CharacterTemplate|null{
  return {type:"tosuzu",grade:value.grade as 1|2|3,class:value.class as "A"|"B"|"C"|"D"|"E"};
 }
 function ensureTosuzuSkills(data:LibraryCharacterData):boolean{
- if(!Array.isArray(data.skills))return false;
+ if(!Array.isArray(data.skills)||!isObject(data.abilities)||!isObject(data.abilities.dex)||!isObject(data.abilities.edu))return false;
  for(const key of ["dodge","hide","stealth"]){
   const existing=data.skills.find(skill=>isObject(skill)&&skill.key===key);
   if(existing){if(!isObject(existing)||existing.otherPoints!==15)return false;continue;}
