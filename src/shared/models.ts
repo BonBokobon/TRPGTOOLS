@@ -73,9 +73,12 @@ export interface LibraryCharacterData {
   freeFields: CharacterFreeField[]; displaySettings: CharacterDisplaySettings;
   memo: string; portraitAssetId: Id | null; imageColor: string | null;
 }
+export type CharacterTemplate =
+  | { type: "general" }
+  | { type: "tosuzu"; grade: 1 | 2 | 3 | null; class: "A" | "B" | "C" | "D" | "E" | null };
 export interface LibraryCharacter {
   id: Id; ownerPlayerId: Id; creatorPlayerId: Id; name: string; status: CharacterStatus;
-  tags: string[]; visibility: Visibility; isDraft: boolean; data: LibraryCharacterData;
+  tags: string[]; template: CharacterTemplate; visibility: Visibility; isDraft: boolean; data: LibraryCharacterData;
   revision: number; createdAt: ISODateTime; updatedAt: ISODateTime; lastUsedAt: ISODateTime | null;
 }
 export interface BoardCharacterSnapshot {
