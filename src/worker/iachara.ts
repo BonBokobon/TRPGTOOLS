@@ -22,6 +22,8 @@ const ok = (data: unknown) =>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VIEW_PATH = /^\/view\/[0-9]+\/?$/;
 const MAX_HTML_BYTES = 5 * 1024 * 1024;
+const htmlWithinLimit = (html: string) =>
+  html.length <= MAX_HTML_BYTES && new TextEncoder().encode(html).byteLength <= MAX_HTML_BYTES;
 
 const INFO_LABELS = new Set([
   "ふりがな", "職業", "年齢", "性別", "身長", "体重", "出身", "誕生日",
@@ -195,7 +197,7 @@ function parseName(html: string): string {
 }
 
 function parseIacharaHtml(html: string) {
-  if (!html || html.length > MAX_HTML_BYTES) throw new Error("html-size");
+  if (!html || !htmlWithinLimit(html)) throw new Error("html-size");
   const tables = readTables(html);
   const pairs = readPairs(html, tables);
   const name = parseName(html);
@@ -278,6 +280,10 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
     return fail(404, "CHARACTER_NOT_FOUND", "Character not found.");
   }
 
+  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > 4096) {
+    return fail(413, "INVALID_INPUT", "Preview request body is too large.");
+  }
   const body = await request.json().catch(() => null) as unknown;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return fail(400, "INVALID_INPUT", "A JSON object is required.");
@@ -306,7 +312,7 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
   if (!browserResponse.ok) return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   const result = await browserResponse.json().catch(() => null) as BrowserContentResult | null;
   if (!result || result.success !== true || typeof result.result !== "string" || result.result.length === 0 ||
-      result.result.length > MAX_HTML_BYTES || !result.meta?.finalUrl) {
+      !htmlWithinLimit(result.result) || !result.meta?.finalUrl) {
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   }
   const redirects = result.meta.redirectChain;
