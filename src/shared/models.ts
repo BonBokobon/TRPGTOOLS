@@ -28,7 +28,7 @@ export interface CoC6Derived {
 export type SkillCategory = "combat" | "exploration" | "action" | "social" | "knowledge";
 export interface Skill {
   id: Id; key: string | null; name: string; category: SkillCategory; specialty: string | null;
-  baseValue: number; occupationPoints: number; interestPoints: number; growthPoints: number;
+  baseValue: number; baseValueAdjustment: number; occupationPoints: number; interestPoints: number; growthPoints: number;
   otherPoints: number; growthChecked: boolean; isCustom: boolean;
 }
 export type OccupationPointsFormula =
