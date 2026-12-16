@@ -27,7 +27,8 @@ const INFO_LABELS = new Set([
   "ふりがな", "職業", "年齢", "性別", "身長", "体重", "出身", "誕生日",
   "髪の色", "瞳の色", "肌の色",
 ]);
-const ABILITY_LABELS: Record<string, string[]> = {
+type AbilityKey = "str" | "con" | "pow" | "dex" | "app" | "siz" | "int" | "edu";
+const ABILITY_LABELS: Record<AbilityKey, string[]> = {
   str: ["str", "筋力"],
   con: ["con", "耐久力", "体力"],
   pow: ["pow", "精神力"],
@@ -200,8 +201,8 @@ function parseIacharaHtml(html: string) {
   const name = parseName(html);
   if (!name) throw new Error("name-missing");
 
-  const abilities = {} as Record<"str" | "con" | "pow" | "dex" | "app" | "siz" | "int" | "edu", number>;
-  for (const key of Object.keys(ABILITY_LABELS) as Array<keyof typeof ABILITY_LABELS>) {
+  const abilities = {} as Record<AbilityKey, number>;
+  for (const key of Object.keys(ABILITY_LABELS) as AbilityKey[]) {
     abilities[key] = requiredInteger(pairs, ABILITY_LABELS[key], `ability:${key}`);
   }
   const derived = {
@@ -224,6 +225,7 @@ function parseIacharaHtml(html: string) {
     }
   }
   const uniqueInfo = [...new Map(info.map(([label, value]) => [label, value])).entries()];
+  const warnings: string[] = [];
   return {
     name,
     info: uniqueInfo,
@@ -231,7 +233,7 @@ function parseIacharaHtml(html: string) {
     derived,
     skills: parseSkills(tables),
     portraitUrl: null,
-    warnings: [],
+    warnings,
   };
 }
 
