@@ -909,8 +909,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const url = h("input", { type: "url", placeholder: "https://iachara.com/view/…", className: "sk-ia-url" });
     url.id = uid("ia-url");
     url.setAttribute("autocomplete", "off");
-    // 立ち絵取り込みは画像ライブラリ連携が未実装のため、現時点では選択不可。
-    const portraitBox = h("input", { type: "checkbox", checked: false, disabled: true });
+    // 立ち絵も取り込むかは選べて、最初は外しておく（夏目さんの指定）。
+    const portraitBox = h("input", { type: "checkbox", checked: false });
     const preview = h("div", { className: "sk-ia-preview" });
     const apply = button("確定して上書き保存", () => confirmImport(), "ce-primary");
     apply.disabled = true;
@@ -1015,10 +1015,6 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           return h("div", { className: "sk-ia-cat" }, h("label", { for: choose.id, textContent: `${item.label}（初期値 ${item.source.base}）` }), choose);
         }), catLeft);
       }
-      const portraitWarnings = (s.warnings ?? []).filter((warning) => warning === "portrait-not-imported");
-      if (portraitWarnings.length) {
-        parts.push(h("p", { className: "sk-ia-note warn", role: "status", textContent: "立ち絵の取り込みは未対応です。キャラクター情報のみ取り込みます。" }));
-      }
       if (portraitBox.checked) {
         // 立ち絵の取り込み（画像ライブラリへの追加）はサーバー側がまだ。そのときは「なし」ではなく、まだ使えないことを書く。
         const notImported = !s.portraitUrl || (s.warnings ?? []).includes(PORTRAIT_NOT_IMPORTED);
@@ -1065,8 +1061,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("div", { className: "sk-dialog-body" },
         notice,
         h("div", { className: "sk-ia-row" }, h("div", { className: "ce-field sk-ia-url" }, h("label", { for: url.id, textContent: "いあきゃらの閲覧リンク" }), url), read),
-        h("label", { className: "ce-check" }, portraitBox, "立ち絵も取り込む（現在未対応）"),
-        h("p", { className: "sk-ia-note warn", textContent: "立ち絵は画像ライブラリへの取り込みに未対応です。チェックは無効になっており、キャラクター情報のみ取り込みます。" }),
+        h("label", { className: "ce-check" }, portraitBox, "立ち絵も取り込む"),
         preview),
       h("div", { className: "sk-dialog-foot" }, button("やめる", close), apply));
     iaDialog.showModal();
