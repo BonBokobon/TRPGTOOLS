@@ -11,6 +11,9 @@ database_name = "trpgtools"
 database_id = "98112023-db7d-4ee7-bc14-4e1c32a03b07"
 migrations_dir = "migrations"
 
+[browser]
+binding = "BROWSER"
+
 [[durable_objects.bindings]]
 name = "ROOM_HUB"
 class_name = "RoomHub"
