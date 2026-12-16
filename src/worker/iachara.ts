@@ -288,9 +288,6 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
   }
   const sourceUrl = allowedIacharaUrl(input.url);
   if (!sourceUrl) return fail(400, "IACHARA_URL_INVALID", "Use an HTTPS いあきゃら character view link.");
-  if (input.includePortrait === true) {
-    return fail(422, "IACHARA_PORTRAIT_UNAVAILABLE", "Portrait import is not available in this preview API yet. Turn off portrait import and try again.");
-  }
   if (!env.BROWSER) return fail(503, "IACHARA_FETCH_UNAVAILABLE", "The character preview service is not configured.");
 
   let result: BrowserContentResult;
@@ -326,6 +323,7 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
 
   try {
     const preview = parseIacharaHtml(result.content);
+    if (input.includePortrait === true) preview.warnings.push("portrait-not-imported");
     return ok(preview);
   } catch {
     return fail(422, "IACHARA_PARSE_FAILED", "The character sheet structure could not be read. No character data was changed.");
