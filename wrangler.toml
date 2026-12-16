@@ -22,4 +22,6 @@ new_sqlite_classes = ["RoomHub"]
 [[r2_buckets]]
 binding = "ASSETS"
 bucket_name = "trpgtools-assets"
-\n[browser]\nbinding = "BROWSER"\n
+
+[browser]
+binding = "BROWSER"
