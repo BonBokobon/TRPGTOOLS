@@ -190,6 +190,7 @@ interface Skill {
 保存判定は「技能ポイントが0か」ではなく「その行に保持すべき情報があるか」で行う。
 
 - 標準技能で、baseValueAdjustment=0、occupationPoints / interestPoints / growthPoints / otherPoints がすべて0、growthChecked=false、specialty=nullの場合は永続化しない。画面表示時は標準カタログから行を再構成する。
+- `nativeLanguageName` はLibraryCharacterDataの独立フィールドであり、母国語技能行の永続化条件・技能複合キー・ポイント計算には含めない。母国語技能行が未保存でも言語名は保持され、画面ではカタログ行に言語名を付して表示する。
 - baseValueAdjustmentが0以外、上記4内訳のいずれかが1以上、growthChecked=true、またはspecialtyがnull以外の場合は、合計ポイントが0でも永続化する。
 - 自由追加技能は、ポイントがすべて0でも明示的に作成された行として永続化する。
 - `cthulhuMythos` は未保存なら、他の標準技能と同じく意味のある入力がある場合にのみ新規保存する。一度保存された行は、内訳がすべて0かつgrowthChecked=falseとなっても保持し、通常PATCHで削除しない。
@@ -677,6 +678,7 @@ fieldsは必要な場合に付与する。pathはドット区切り。配列要�
 - baseValueAdjustmentの既定0、正負整数の保存、補正後基礎値の0下限、SAN maxを含むcurrentValueへの反映
 - いあきゃら初期値がカタログより低い技能をbaseValueAdjustmentで再現し、preview上で利用者が確認・編集できること
 - 回避DEX×2・母国語EDU×5の再計算（能力値未入力・入力後・変更後）
+- nativeLanguageNameのPOST/PATCH検証（trim後1〜64文字）、既定値、旧specialty移行、盤面snapshotへの複製、変更しても技能値・技能行識別・ポイント計算が不変であること
 - nativeLanguageNameの新規既定値「日本語」、探索者ごとの変更・取得・盤面snapshotへの引き継ぎ、空文字・長さ超過の拒否
 - 旧nativeLanguage.specialtyの言語名をnativeLanguageNameへ移行し、specialty=nullへ正規化すること
 - skill.currentValue導出、fighting key維持と「こぶし（パンチ）」表示
