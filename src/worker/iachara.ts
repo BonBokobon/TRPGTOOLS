@@ -262,6 +262,27 @@ function isAllowedRedirect(value: unknown): boolean {
   } catch { return false; }
 }
 
+async function readBoundedJson(request: Request): Promise<{ ok: true; value: unknown } | { ok: false; tooLarge: boolean }> {
+  if (!request.body) return { ok: false, tooLarge: false };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > 4096) { await reader.cancel(); return { ok: false, tooLarge: true }; }
+      chunks.push(value);
+    }
+  } catch { return { ok: false, tooLarge: false }; }
+  finally { try { reader.releaseLock(); } catch { /* stream may already be cancelled */ } }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return { ok: true, value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown }; }
+  catch { return { ok: false, tooLarge: false }; }
+}
 export async function handleIacharaPreview(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   const match = url.pathname.match(/^\/api\/characters\/([^/]+)\/iachara-preview$/);
@@ -283,14 +304,20 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
     return fail(404, "CHARACTER_NOT_FOUND", "Character not found.");
   }
 
-  const contentLength = Number(request.headers.get("content-length") ?? 0);
-  if (Number.isFinite(contentLength) && contentLength > 4096) {
-    return fail(413, "INVALID_INPUT", "Preview request body is too large.");
+  const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") return fail(415, "UNSUPPORTED_MEDIA_TYPE", "Use application/json for the preview request.");
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader !== null) {
+    const contentLength = Number(contentLengthHeader);
+    if (!Number.isSafeInteger(contentLength) || contentLength < 0) return fail(400, "INVALID_INPUT", "Preview request content length is invalid.");
+    if (contentLength > 4096) return fail(413, "INVALID_INPUT", "Preview request body is too large.");
   }
-  const body = await request.json().catch(() => null) as unknown;
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return fail(400, "INVALID_INPUT", "A JSON object is required.");
-  }
+  const parsedBody = await readBoundedJson(request);
+  if (!parsedBody.ok) return parsedBody.tooLarge
+    ? fail(413, "INVALID_INPUT", "Preview request body is too large.")
+    : fail(400, "INVALID_INPUT", "A valid JSON object is required.");
+  const body = parsedBody.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) return fail(400, "INVALID_INPUT", "A JSON object is required.");
   const input = body as Record<string, unknown>;
   const unknown = Object.keys(input).find((key) => !["url", "includePortrait"].includes(key));
   if (unknown) return fail(400, "UNKNOWN_FIELD", `Unknown field: ${unknown}.`);
@@ -319,8 +346,7 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   }
   const redirects = result.meta.redirectChain;
-  if ((Array.isArray(redirects) && redirects.length === 0) ||
-      (redirects?.some((entry) => !isAllowedRedirect(entry)) ?? false) ||
+  if ((redirects !== undefined && (!Array.isArray(redirects) || redirects.some((entry) => !isAllowedRedirect(entry)))) ||
       !isAllowedRedirect(result.meta.finalUrl)) {
     return fail(400, "IACHARA_REDIRECT_BLOCKED", "The character page redirected to an unapproved address.");
   }
