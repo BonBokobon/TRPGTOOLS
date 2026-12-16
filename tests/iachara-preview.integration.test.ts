@@ -76,7 +76,7 @@ describe("いあきゃら preview API", () => {
     characterId = created.body.data.id;
     quickAction = vi.fn().mockResolvedValue({
       success: true, result: SHEET_HTML,
-      meta: { finalUrl: VIEW_URL, redirectChain: [VIEW_URL], status: 200 },
+      meta: { finalUrl: VIEW_URL, status: 200 },
     });
     env.BROWSER = { quickAction } as unknown as Env["BROWSER"];
   });
@@ -135,7 +135,7 @@ describe("いあきゃら preview API", () => {
   it("fails closed on an unrecognized page and never saves partial values", async () => {
     quickAction.mockResolvedValueOnce({
       success: true, result: "<html><body><h1>Not a character sheet</h1></body></html>",
-      meta: { finalUrl: VIEW_URL, redirectChain: [VIEW_URL], status: 200 },
+      meta: { finalUrl: VIEW_URL, status: 200 },
     });
     const response = await call(`/api/characters/${characterId}/iachara-preview`, {
       method: "POST", body: JSON.stringify({ url: VIEW_URL }),
