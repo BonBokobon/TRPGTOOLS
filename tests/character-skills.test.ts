@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
 import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, importBlocker, importSkills, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
-  STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
+  STANDARD_SKILLS, TOSUZU_GRADES, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
   skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuOutOfRange, rowLabel,
 } from "../src/ui/characters/skills";
 
@@ -166,9 +166,9 @@ describe("戸鈴高等学校探索者", () => {
     expect(isTosuzu({ tags: [], template: { type: "tosuzu", grade: 1, class: "A" } })).toBe(true);
     expect(isTosuzu({ tags: [TOSUZU_TAG], template: { type: "general" } })).toBe(false);
   });
-  it("template が返ってこない今のサーバーのあいだだけ、「戸鈴高校」タグで見分ける（前後の空白は気にしない）", () => {
-    expect(templateOf({ tags: [" 戸鈴高校 ", "1年A組"] })).toEqual({ type: "tosuzu", grade: null, class: null });
-    expect(isTosuzu({ tags: ["NPC"] })).toBe(false);
+  it("template を必須の共有モデルとして扱い、タグだけでは判定しない", () => {
+    expect(templateOf({ template: { type: "general" } })).toEqual({ type: "general" });
+    expect(isTosuzu({ template: { type: "general" } })).toBe(false);
   });
   it("固定の +15 は変えられず、それだけでは取得技能に数えない", () => {
     const data = filled();
