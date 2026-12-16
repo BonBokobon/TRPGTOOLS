@@ -292,18 +292,20 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
   if (!sourceUrl) return fail(400, "IACHARA_URL_INVALID", "Use an HTTPS いあきゃら character view link.");
   if (!env.BROWSER) return fail(503, "IACHARA_FETCH_UNAVAILABLE", "The character preview service is not configured.");
 
-  let result: BrowserContentResult;
+  let browserResponse: Response;
   try {
-    result = await env.BROWSER.quickAction("content", {
+    browserResponse = await env.BROWSER.quickAction("content", {
       url: sourceUrl.toString(),
       waitForTimeout: 25000,
       actionTimeout: 60000,
       allowRequestPattern: ["^https://(www\\.)?iachara\\.com/"],
-    }) as BrowserContentResult;
+    });
   } catch {
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   }
-  if (result.success !== true || typeof result.result !== "string" || result.result.length === 0 ||
+  if (!browserResponse.ok) return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
+  const result = await browserResponse.json().catch(() => null) as BrowserContentResult | null;
+  if (!result || result.success !== true || typeof result.result !== "string" || result.result.length === 0 ||
       result.result.length > MAX_HTML_BYTES || !result.meta?.finalUrl) {
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
   }
