@@ -310,7 +310,7 @@ interface LibraryCharacter {
 
 ### 3.7 ID生成・配列規則
 
-配列要素ID、`portraitAssetId`、`displaySettings.hiddenFreeFieldIds`、アセットID、およびLibraryCharacter等のサーバー管理IDは、ハイフン付きUUID形式（`8-4-4-4-12`、version nibbleは1〜8、variant nibbleは8/9/a/b）とする。配列要素IDはクライアントが生成し、その他のサーバー管理IDはサーバーが生成する。サーバーはID形式を検証し、同一リクエスト内および置換対象の保存済み配列内で重複があれば422 `DUPLICATE_ITEM_ID` とする。サーバー生成IDとクライアント生成IDを混在させない。技能keyの重複も別途検証する。`/api/characters/:id`、`/api/assets/:assetId/content`、`DELETE /api/assets/:assetId`、`DELETE /api/assets/:assetId/references` のパスIDにも同じUUID形式を適用する。
+配列要素ID、`portraitAssetId`、`displaySettings.hiddenFreeFieldIds`、アセットID、およびLibraryCharacter等のサーバー管理IDは、ハイフン付きUUID形式（`8-4-4-4-12`、version nibbleは1〜8、variant nibbleは8/9/a/b）とする。配列要素IDはクライアントが生成し、その他のサーバー管理IDはサーバーが生成する。サーバーはID形式を検証し、同一リクエスト内および置換対象の保存済み配列内で重複があれば422 `DUPLICATE_ITEM_ID` とする。サーバー生成IDとクライアント生成IDを混在させない。技能は3.3.2で定義した複合キー（標準技能はkey+specialty、自由追加技能はname+specialty）で重複検証する。`/api/characters/:id`、`/api/assets/:assetId/content`、`DELETE /api/assets/:assetId`、`DELETE /api/assets/:assetId/references` のパスIDにも同じUUID形式を適用する。
 
 ## 4. 盤面snapshotと同期
 
@@ -574,7 +574,7 @@ visibility変更時はLibraryCharacterを正本として、同じキャラクタ
 - CharacterDisplaySettings: hiddenFields / hiddenFreeFieldIdsとも空配列
 - imageColor: null
 - occupationPointsFormula: `{ type: "edu20" }`（EDU×20）
-- visibility=everyone、isDraft=true、status=alive、tags=[]
+- visibility=everyone、isDraft=true、status=alive、tags=[]、template={ type: "general" }
 - revision=1
 
 ### 8.2 旧データ変換表
@@ -647,7 +647,12 @@ HTTP statusとcode：
 | 422 | VALIDATION_ERROR | 型・値・組み合わせ不正 |
 | 422 | DUPLICATE_ITEM_ID | 配列内ID重複 |
 | 422 | INVALID_ITEM_ID | クライアント生成の配列要素ID形式不正 |
-| 422 | DUPLICATE_SKILL_KEY | 技能key重複 |
+| 422 | DUPLICATE_SKILL_KEY | 標準技能のkey+specialty重複 |
+| 422 | DUPLICATE_CUSTOM_SKILL | 自由追加技能のname+specialty重複 |
+| 422 | INVALID_SKILL_IDENTITY | key/isCustomの組み合わせ不正 |
+| 422 | INVALID_SKILL_SPECIALTY | 専門分野非対応または形式不正 |
+| 422 | CTHULHU_MYTHOS_SKILL_REQUIRED | 既存クトゥルフ神話技能の削除要求 |
+| 422 | TOSUZU_TEMPLATE_CONSTRAINT | 戸鈴テンプレートの固定条件違反 |
 | 422 | IMAGE_DIMENSIONS_INVALID | 画像寸法不正 |
 | 503 | ASSET_STORAGE_CLEANUP_PENDING | ストレージ後処理が未完了 |
 
