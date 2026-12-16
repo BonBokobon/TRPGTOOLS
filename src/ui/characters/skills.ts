@@ -1,4 +1,4 @@
-import type { AbilityKey, CharacterTemplate, LibraryCharacterData, Skill } from "../../shared/models";
+import type { AbilityKey, CharacterTemplate, LibraryCharacter, LibraryCharacterData, Skill } from "../../shared/models";
 import {
   SKILL_CATEGORIES, STANDARD_SKILLS, STANDARD_SKILL_BY_KEY, STANDARD_SKILL_BY_NAME, effectiveSkillBaseValue, normalizeSkillName,
   skillPointsRemaining, standardSkillBaseValue, type StandardSkill,
