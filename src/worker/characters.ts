@@ -372,7 +372,7 @@ function unknownDataField(data:unknown):string|null{
  bad=check(data.occupationPointsFormula,["type","ability","value"],"data.occupationPointsFormula");if(bad)return bad;
  return null;
 }
-function normalizeSkillData(data:LibraryCharacterData):string|null {
+function normalizeSkillData(data:LibraryCharacterData,previousSkills:Skill[]=[]):string|null {
  const seen=new Set<string>();
  const normalized:Skill[]=[];
  for(const source of data.skills){
@@ -380,7 +380,8 @@ function normalizeSkillData(data:LibraryCharacterData):string|null {
   const skill=source as Skill;
   const specialty=normalizeSkillName(skill.name,skill.specialty).specialty;
   skill.specialty=specialty;
-  skill.baseValueAdjustment=Number.isSafeInteger(skill.baseValueAdjustment)?skill.baseValueAdjustment:0;
+  if(skill.baseValueAdjustment===undefined)skill.baseValueAdjustment=0;
+  else if(!Number.isSafeInteger(skill.baseValueAdjustment))return "skills.adjustment";
   if(skill.key!==null&&!skill.isCustom){
    const definition=STANDARD_SKILL_BY_KEY.get(skill.key);
    if(!definition)return "skills.identity";
@@ -395,7 +396,7 @@ function normalizeSkillData(data:LibraryCharacterData):string|null {
    seen.add(identity);
    const hasMeaning=skill.baseValueAdjustment!==0||skill.occupationPoints!==0||skill.interestPoints!==0||
     skill.growthPoints!==0||skill.otherPoints!==0||skill.growthChecked||specialty!==null;
-   if(hasMeaning||skill.key==="cthulhuMythos")normalized.push(skill);
+   if(hasMeaning||(skill.key==="cthulhuMythos"&&previousSkills.some(previous=>previous.key==="cthulhuMythos")))normalized.push(skill);
   }else if(skill.key===null&&skill.isCustom){
    const canonical=normalizeSkillName(skill.name,specialty);
    if(!canonical.name)return "skills.name";
@@ -595,7 +596,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    const forbiddenPath=scan(body.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
    const candidate=deepMerge(data,body.data);
    candidate.imageColor=canonicalImageColor(candidate.imageColor);
-   const skillError=normalizeSkillData(candidate);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
+   const skillError=normalizeSkillData(candidate);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.adjustment"?"INVALID_SKILL_ADJUSTMENT":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
    const unknown=unknownDataField(candidate);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
    const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);
    Object.assign(data,candidate);
@@ -664,7 +665,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const next={...before,...body.patch,...(patchedName!==undefined?{name:patchedName}:{}),data:body.patch.data?deepMerge(before.data,body.patch.data):before.data} as LibraryCharacter;
  if(before.data.skills.some(skill=>skill.key==="cthulhuMythos")&&(!Array.isArray(next.data.skills)||!next.data.skills.some(skill=>skill.key==="cthulhuMythos")))return fail(422,"CTHULHU_MYTHOS_SKILL_REQUIRED","The Cthulhu Mythos skill cannot be removed.");
  next.data.imageColor=canonicalImageColor(next.data.imageColor);
- const skillError=normalizeSkillData(next.data);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
+ const skillError=normalizeSkillData(next.data,before.data.skills);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.adjustment"?"INVALID_SKILL_ADJUSTMENT":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
  if(body.patch.data)clearPendingLegacyValueForExplicitModifier(next.data,body.patch.data);
  if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
  if(body.patch.tags!==undefined&&(!Array.isArray(body.patch.tags)||!body.patch.tags.every((x:unknown)=>typeof x==="string")))return fail(422,"VALIDATION_ERROR","tags must be strings.");
