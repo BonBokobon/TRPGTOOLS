@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
 import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, importBlocker, importSkills, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
-  STANDARD_SKILLS, TOSUZU_GRADES, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
+  STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
   skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuOutOfRange, rowLabel,
 } from "../src/ui/characters/skills";
 
@@ -37,7 +37,7 @@ function filled(): LibraryCharacterData {
 }
 function character(data = emptyData(), tags: string[] = []): LibraryCharacter {
   return {
-    id: newId(), ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags, visibility: "everyone",
+    id: newId(), ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags, template: { type: "general" }, visibility: "everyone",
     isDraft: true, data, revision: 1, createdAt: "2026-12-16T00:00:00.000Z", updatedAt: "2026-12-16T00:00:00.000Z", lastUsedAt: null,
   };
 }
@@ -163,8 +163,8 @@ describe("戸鈴高等学校探索者", () => {
     expect(tosuzuClassLabel({ type: "general" })).toBe("");
   });
   it("戸鈴かどうかは template で見分け、タグは見ない", () => {
-    expect(isTosuzu({ tags: [], template: { type: "tosuzu", grade: 1, class: "A" } })).toBe(true);
-    expect(isTosuzu({ tags: [TOSUZU_TAG], template: { type: "general" } })).toBe(false);
+    expect(isTosuzu({ template: { type: "tosuzu", grade: 1, class: "A" } })).toBe(true);
+    expect(isTosuzu({ template: { type: "general" } })).toBe(false);
   });
   it("template を必須の共有モデルとして扱い、タグだけでは判定しない", () => {
     expect(templateOf({ template: { type: "general" } })).toEqual({ type: "general" });
@@ -281,7 +281,7 @@ describe("いあきゃらからの取り込み", () => {
     expect(work.data.skills.find((s) => s.key === "libraryUse")).toMatchObject({ baseValue: 25, baseValueAdjustment: -3, interestPoints: 10, otherPoints: 0 });
   });
   it("戸鈴は職業を学生に書き換え、タグはそのまま、固定の +15 は残す", () => {
-    const work = character(emptyData(), [TOSUZU_TAG, "1年A組"]);
+    const work = character(emptyData(), [TOSUZU_TAG, "1年A組"], { type: "tosuzu", grade: 1, class: "A" });
     applyIacharaImport(work, sheet(), new Map<number, SkillCategory>([[5, "action"]]), true, newId);
     expect(work.data.occupation).toBe("学生");
     expect(work.tags).toEqual([TOSUZU_TAG, "1年A組"]);
