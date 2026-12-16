@@ -1,5 +1,5 @@
 import type {
-  AbilityKey, AbilityScores, CharacterFieldKey, CharacterStatus, CoC6Derived, LibraryCharacter,
+  AbilityKey, AbilityScores, CharacterFieldKey, CharacterStatus, CharacterTemplate, CoC6Derived, LibraryCharacter,
   LibraryCharacterData, OccupationPointsFormula, Skill, SkillCategory
 } from "../shared/models";
 import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../shared/derived-values";
@@ -9,10 +9,10 @@ import { authenticate, type Env } from "./auth";
 
 type Row = {
   id:string; owner_player_id:string; creator_player_id:string; name:string; status:CharacterStatus;
-  tags_json:string; visibility:"everyone"|"creator"; data_json:string; is_draft:number;
+  tags_json:string; template_json:string; visibility:"everyone"|"creator"; data_json:string; is_draft:number;
   revision:number; created_at:string; updated_at:string; last_used_at:string|null;
 };
-const columns = "id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at,last_used_at";
+const columns = "id,owner_player_id,creator_player_id,name,status,tags_json,template_json,visibility,data_json,is_draft,revision,created_at,updated_at,last_used_at";
 const ok = <T>(data:T,status=200,meta?:unknown) => Response.json({ok:true,data,...(meta?{meta}:{})},{status});
 const fail = (status:number,code:string,message:string,fields?:unknown) =>
   Response.json({ok:false,error:{code,message,...(fields?{fields}:{})}},{status});
@@ -301,7 +301,27 @@ export function normalizeLegacyCharacterData(raw:unknown,stableKey:string):Libra
  return normalizeLegacy(raw,stableKey);
 }
 function fromRow(r:Row):LibraryCharacter{
- return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),visibility:r.visibility,data:normalizeLegacy(JSON.parse(r.data_json),r.id),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
+ return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),template:JSON.parse(r.template_json) as CharacterTemplate,visibility:r.visibility,data:normalizeLegacy(JSON.parse(r.data_json),r.id),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
+}
+function parseCharacterTemplate(value:unknown):CharacterTemplate|null{
+ if(!isObject(value))return null;
+ if(value.type==="general")return Object.keys(value).length===1?{type:"general"}:null;
+ if(value.type!=="tosuzu"||Object.keys(value).length!==3)return null;
+ if(![1,2,3].includes(value.grade as number)||!["A","B","C","D","E"].includes(value.class as string))return null;
+ return {type:"tosuzu",grade:value.grade as 1|2|3,class:value.class as "A"|"B"|"C"|"D"|"E"};
+}
+function ensureTosuzuSkills(data:LibraryCharacterData):boolean{
+ if(!Array.isArray(data.skills)||!isObject(data.abilities)||!isObject(data.abilities.dex)||!isObject(data.abilities.edu))return false;
+ for(const key of ["dodge","hide","stealth"]){
+  const existing=data.skills.find(skill=>isObject(skill)&&skill.key===key);
+  if(existing){if(!isObject(existing)||existing.otherPoints!==15)return false;continue;}
+  const definition=STANDARD_SKILL_BY_KEY.get(key);
+  if(!definition)return false;
+  data.skills.push({id:crypto.randomUUID(),key:definition.key,name:definition.name,category:definition.category,specialty:null,
+   baseValue:standardSkillBaseValue(definition,data.abilities)??0,baseValueAdjustment:0,occupationPoints:0,interestPoints:0,growthPoints:0,
+   otherPoints:15,growthChecked:false,isCustom:false});
+ }
+ return true;
 }
 const allowedTop=new Set(["name","status","tags","visibility","isDraft","data"]);
 const forbidden=new Set(["ownerPlayerId","creatorPlayerId","revision","createdAt","updatedAt","lastUsedAt","automatic"]);
@@ -599,11 +619,13 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   }
   const body=await request.json().catch(()=>null);
   if(!isObject(body))return fail(400,"INVALID_INPUT","A JSON object is required.");
-  const allowedPostKeys=["name","data","status","tags","visibility","isDraft"];
+  const allowedPostKeys=["name","data","status","tags","visibility","isDraft","template"];
   const unknownPostKey=Object.keys(body).find(key=>!allowedPostKeys.includes(key));
   if(unknownPostKey)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknownPostKey}.`);
   const name=normalizedCharacterName(body.name);
   if(name===null)return fail(422,"VALIDATION_ERROR","name must contain 1 to 120 grapheme clusters after trimming.");
+  const template=body.template===undefined?{type:"general"} as CharacterTemplate:parseCharacterTemplate(body.template);
+  if(!template)return fail(422,"VALIDATION_ERROR","template must be general or a valid tosuzu grade and class.");
   const timestamp=now(),id=crypto.randomUUID(),data=defaults();
   if(body.data!==undefined){
    if(!isObject(body.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
@@ -625,12 +647,18 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE")return fail(422,"VALIDATION_ERROR","A calculated value exceeds the supported numeric range.");
    throw error;
   }
+  if(template.type==="tosuzu"){
+   data.occupation="学生";
+   if(!ensureTosuzuSkills(data))return fail(422,"TOSUZU_TEMPLATE_CONSTRAINT","戸鈴高校の探索者は、職業「学生」と固定技能のその他 +15 が必要です。");
+   const skillError=normalizeSkillData(data);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.adjustment"?"INVALID_SKILL_ADJUSTMENT":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
+  }
   const status=body.status??"alive",tags=body.tags??[],visibility=body.visibility??"everyone",isDraft=body.isDraft??true;
   if(!["alive","dead","retired","missing"].includes(status as string)||!Array.isArray(tags)||!tags.every(t=>typeof t==="string")||!["everyone","creator"].includes(visibility as string)||typeof isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","Character metadata is invalid.");
+  const initialTags=template.type==="tosuzu"?[...new Set([...tags,"戸鈴高校",`${template.grade}年${template.class}組`])]:tags;
   const dup=validateIds(data);if(dup)return fail(422,dup.code,"Character contains duplicate or invalid item IDs.",[{path:dup.path,code:dup.code,message:"Invalid or duplicate item ID.",...(dup.itemId?{itemId:dup.itemId}:{})}]);
   if(data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(data.portraitAssetId,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
-  await env.DB.prepare(`INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)`)
-   .bind(id,auth.player.id,auth.player.id,name,status,JSON.stringify(tags),visibility,JSON.stringify(data),isDraft?1:0,timestamp,timestamp).run();
+  await env.DB.prepare(`INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,template_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+   .bind(id,auth.player.id,auth.player.id,name,status,JSON.stringify(initialTags),JSON.stringify(template),visibility,JSON.stringify(data),isDraft?1:0,timestamp,timestamp).run();
   const row=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(id).first<Row>();
   return row?ok(fromRow(row),201):fail(500,"INTERNAL_ERROR","Character could not be loaded after creation.");
  }
@@ -687,6 +715,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const nativeLanguageName=normalizedNativeLanguageName(next.data.nativeLanguageName);
  if(nativeLanguageName===null)return fail(422,"VALIDATION_ERROR","data.nativeLanguageName must contain 1 to 64 characters after trimming.");
  next.data.nativeLanguageName=nativeLanguageName;
+ if(before.template.type==="tosuzu"){
+  if(next.data.occupation!=="学生"||!ensureTosuzuSkills(next.data))return fail(422,"TOSUZU_TEMPLATE_CONSTRAINT","戸鈴高校の探索者は、職業「学生」と回避・隠れる・忍び歩きのその他 +15 を変更できません。");
+ }
  const skillError=normalizeSkillData(next.data,before.data.skills);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.adjustment"?"INVALID_SKILL_ADJUSTMENT":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
  if(body.patch.data)clearPendingLegacyValueForExplicitModifier(next.data,body.patch.data);
  if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
