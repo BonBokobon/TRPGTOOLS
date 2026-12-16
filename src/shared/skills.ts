@@ -30,7 +30,7 @@ export const STANDARD_SKILLS: StandardSkill[] = [
   s("craft", "製作", "action", 5, { specialty: "" }), s("pilot", "操縦", "action", 1, { specialty: "" }), s("jump", "跳躍", "action", 25),
   s("electricalRepair", "電気修理", "action", 10), s("navigate", "ナビゲート", "action", 10), s("disguise", "変装", "action", 1),
   s("fastTalk", "言いくるめ", "social", 5), s("creditRating", "信用", "social", 15), s("persuade", "説得", "social", 15),
-  s("bargain", "値切り", "social", 5), s("nativeLanguage", "母国語", "social", 0, { formula: "edu5", specialty: "日本語" }),
+  s("bargain", "値切り", "social", 5), s("nativeLanguage", "母国語", "social", 0, { formula: "edu5" }),
   s("otherLanguage", "他の言語", "social", 1, { specialty: "" }),
   s("medicine", "医学", "knowledge", 5), s("occult", "オカルト", "knowledge", 5), s("chemistry", "化学", "knowledge", 1),
   s("cthulhuMythos", "クトゥルフ神話", "knowledge", 0), s("art", "芸術", "knowledge", 5, { specialty: "" }), s("accounting", "経理", "knowledge", 10),
