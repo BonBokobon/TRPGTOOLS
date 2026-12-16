@@ -3,7 +3,8 @@ import { ApiFailure, type Api } from "../images/api";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
 import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, hasNpcTag, matchesQuery, nameProblem } from "./logic";
-import { TOSUZU_CLASSES, TOSUZU_GRADES, isTosuzu, type CharacterTemplate } from "./skills";
+import type { CharacterTemplate } from "../../shared/models";
+import { TOSUZU_CLASSES, TOSUZU_GRADES, isTosuzu } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
 
