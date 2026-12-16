@@ -286,7 +286,8 @@ async function readBoundedJson(request: Request): Promise<{ ok: true; value: unk
 export async function handleIacharaPreview(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   const match = url.pathname.match(/^\/api\/characters\/([^/]+)\/iachara-preview$/);
-  if (!match || request.method !== "POST") return null;
+  if (!match) return null;
+  if (request.method !== "POST") return fail(405, "METHOD_NOT_ALLOWED", "Use POST for an iAchara preview.");
 
   const auth = await authenticate(request, env);
   if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
