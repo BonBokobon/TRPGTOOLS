@@ -251,7 +251,7 @@ describe("Library character contract API",()=>{
   expect(response.body.error.code).toBe("INVALID_SKILL_ADJUSTMENT");
  });
  it("does not allow the Cthulhu Mythos skill to be removed",async()=>{
-  const skill={id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,baseValueAdjustment:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false};
+  const skill={id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,baseValueAdjustment:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:1,growthChecked:false,isCustom:false};
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:{skills:[skill]}})});
   expect(created.status).toBe(201);
   const id=created.body.data.id;
