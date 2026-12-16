@@ -1,0 +1,166 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Miniflare } from "miniflare";
+import type { Env } from "../src/worker/auth";
+import worker from "../src/worker/index";
+import { applyMigrations } from "./helpers/migrations";
+
+const BASE = "https://api.example.test";
+const ORIGIN = "https://app.example.test";
+const VIEW_URL = "https://iachara.com/view/123456";
+const SHEET_HTML = `
+<html><head><title>Preview Test</title></head><body>
+<h1>テスト探索者</h1>
+<table>
+<tr><th>筋力</th><td>10</td><th>耐久力</th><td>11</td><th>精神力</th><td>12</td><th>敏捷</th><td>13</td></tr>
+<tr><th>外見</th><td>14</td><th>体格</th><td>15</td><th>知性</th><td>16</td><th>教育</th><td>17</td></tr>
+</table>
+<table>
+<tr><th>SAN</th><td>55/99</td><th>HP</th><td>13/13</td><th>MP</th><td>12/12</td></tr>
+<tr><th>DB</th><td>+1D4</td><th>アイデア</th><td>80</td><th>幸運</th><td>60</td><th>知識</th><td>85</td></tr>
+</table>
+<table>
+<tr><th>技能</th><th>初期</th><th>職業</th><th>興味</th><th>成長</th><th>他</th><th>合計</th></tr>
+<tr><td>目星</td><td>25</td><td>20</td><td>10</td><td></td><td></td><td>55</td></tr>
+<tr><td>他の言語〈英語〉</td><td>1</td><td>40</td><td></td><td>2</td><td>3</td><td>46</td></tr>
+</table>
+<table><tr><th>職業</th><td>探偵</td><th>年齢</th><td>25</td><th>性別</th><td>男性</td></tr></table>
+</body></html>`;
+
+describe("いあきゃら preview API", () => {
+  let miniflare: Miniflare;
+  let env: Env;
+  let token = "";
+  let characterId = "";
+  let quickAction: ReturnType<typeof vi.fn>;
+
+  const call = async (path: string, init: RequestInit = {}, withAuth = true) => {
+    const response = await worker.fetch(new Request(BASE + path, {
+      ...init,
+      headers: {
+        Origin: ORIGIN,
+        "content-type": "application/json",
+        ...(withAuth && token ? { authorization: `Bearer ${token}` } : {}),
+        ...(init.headers ?? {}),
+      },
+    }), env, {} as ExecutionContext);
+    return { status: response.status, body: await response.json() as any };
+  };
+
+  beforeEach(async () => {
+    miniflare = new Miniflare({
+      modules: true,
+      script: "export default { fetch() { return new Response('ok'); } };",
+      d1Databases: { DB: "iachara-preview-test" },
+      r2Buckets: { ASSETS: "iachara-preview-assets" },
+    });
+    const DB = await miniflare.getD1Database("DB");
+    env = {
+      DB: DB as unknown as D1Database,
+      ASSETS: await miniflare.getR2Bucket("ASSETS") as unknown as R2Bucket,
+      APP_ORIGIN: ORIGIN,
+      SESSION_SECRET: "iachara-preview-session",
+      BOOTSTRAP_SECRET: "iachara-preview-bootstrap",
+      ROOM_HUB: {} as DurableObjectNamespace,
+    };
+    await applyMigrations(DB as unknown as D1Database);
+    const boot = await call("/api/bootstrap", {
+      method: "POST",
+      headers: { "x-bootstrap-secret": env.BOOTSTRAP_SECRET },
+      body: JSON.stringify({ roomName: "preview", displayName: "KP" }),
+    });
+    token = boot.body.data.sessionToken;
+    const created = await call("/api/characters", {
+      method: "POST",
+      body: JSON.stringify({ name: "変更前の探索者" }),
+    });
+    characterId = created.body.data.id;
+    quickAction = vi.fn().mockResolvedValue({
+      content: SHEET_HTML,
+      meta: { finalUrl: VIEW_URL, redirectChain: [VIEW_URL], statusCode: 200 },
+    });
+    env.BROWSER = { quickAction } as unknown as Env["BROWSER"];
+  });
+
+  afterEach(async () => { await miniflare.dispose(); });
+
+  it("returns a parsed preview and does not mutate the character", async () => {
+    const before = await call(`/api/characters/${characterId}`);
+    const preview = await call(`/api/characters/${characterId}/iachara-preview`, {
+      method: "POST",
+      body: JSON.stringify({ url: VIEW_URL }),
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.body.data).toMatchObject({
+      name: "テスト探索者",
+      abilities: { str: 10, con: 11, pow: 12, dex: 13, app: 14, siz: 15, int: 16, edu: 17 },
+      derived: { san: 55, hp: 13, mp: 12, damageBonus: "+1D4", idea: 80, luck: 60, knowledge: 85 },
+      skills: [
+        { name: "目星", base: 25, occupation: 20, interest: 10, growth: 0, other: 0, total: 55 },
+        { name: "他の言語", specialty: "英語", base: 1, occupation: 40, interest: 0, growth: 2, other: 3, total: 46 },
+      ],
+    });
+    expect(quickAction).toHaveBeenCalledTimes(1);
+    expect(quickAction).toHaveBeenCalledWith("content", expect.objectContaining({
+      url: VIEW_URL, waitForTimeout: 25000, actionTimeout: 60000,
+    }));
+    const after = await call(`/api/characters/${characterId}`);
+    expect(after.body.data.revision).toBe(before.body.data.revision);
+    expect(after.body.data.name).toBe(before.body.data.name);
+    expect(after.body.data.data).toEqual(before.body.data.data);
+  });
+
+  it("rejects non-HTTPS, non-view, and foreign-host URLs before Browser Run", async () => {
+    for (const url of ["http://iachara.com/view/123", "https://iachara.com/user/123", "https://evil.example/view/123"]) {
+      const response = await call(`/api/characters/${characterId}/iachara-preview`, {
+        method: "POST", body: JSON.stringify({ url }),
+      });
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe("IACHARA_URL_INVALID");
+    }
+    expect(quickAction).not.toHaveBeenCalled();
+  });
+
+  it("blocks a redirect outside the allowlisted host", async () => {
+    quickAction.mockResolvedValueOnce({
+      content: SHEET_HTML,
+      meta: { finalUrl: "https://evil.example/steal", redirectChain: [VIEW_URL, "https://evil.example/steal"], statusCode: 200 },
+    });
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, {
+      method: "POST", body: JSON.stringify({ url: VIEW_URL }),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe("IACHARA_REDIRECT_BLOCKED");
+  });
+
+  it("fails closed on an unrecognized page and never saves partial values", async () => {
+    quickAction.mockResolvedValueOnce({
+      content: "<html><body><h1>Not a character sheet</h1></body></html>",
+      meta: { finalUrl: VIEW_URL, redirectChain: [VIEW_URL], statusCode: 200 },
+    });
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, {
+      method: "POST", body: JSON.stringify({ url: VIEW_URL }),
+    });
+    expect(response.status).toBe(422);
+    expect(response.body.error.code).toBe("IACHARA_PARSE_FAILED");
+    const current = await call(`/api/characters/${characterId}`);
+    expect(current.body.data.revision).toBe(1);
+    expect(current.body.data.name).toBe("変更前の探索者");
+  });
+
+  it("keeps portrait import explicitly unavailable instead of silently ignoring opt-in", async () => {
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, {
+      method: "POST", body: JSON.stringify({ url: VIEW_URL, includePortrait: true }),
+    });
+    expect(response.status).toBe(422);
+    expect(response.body.error.code).toBe("IACHARA_PORTRAIT_UNAVAILABLE");
+    expect(quickAction).not.toHaveBeenCalled();
+  });
+
+  it("requires authentication", async () => {
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, {
+      method: "POST", body: JSON.stringify({ url: VIEW_URL }),
+    }, false);
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe("UNAUTHENTICATED");
+  });
+});
