@@ -1,5 +1,5 @@
 import type {
-  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Skill, SkillCategory, Spell,
+  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, LibraryCharacterData, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Skill, SkillCategory, Spell,
 } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { Lock } from "../images/lock";
