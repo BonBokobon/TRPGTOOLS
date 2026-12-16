@@ -104,7 +104,7 @@ export function parseIacharaRenderedHtml(html: string): IacharaSheet {
       if(row.length<7)continue;
       const rawName=row[0].trim();
       if(!rawName||/^(合計|合 計|ポイント|職業P|興味P)$/.test(rawName))continue;
-      const nums=row.slice(1,7).map(numeric);
+      const nums=row.slice(1,7).map(value=>numeric(value,true));
       if(nums.some(n=>n===null))throw new IacharaParseError("A skill row contains an unreadable value.");
       const split=splitSkillName(rawName);
       parsed.push({name:split.name,specialty:split.specialty,base:nums[0]!,occupation:nums[1]!,interest:nums[2]!,growth:nums[3]!,other:nums[4]!,total:nums[5]!});
