@@ -59,8 +59,8 @@ export async function handleIacharaPreview(request:Request,env:PreviewEnv):Promi
       allowRequestPattern:["^https://iachara\\.com/"],
       rejectRequestPattern:["^(?!https://iachara\\.com/)"],
       gotoOptions:{waitUntil:"networkidle2",timeout:30000},
-      waitForTimeout:2500,
-      actionTimeout:45000,
+      waitForTimeout:20000,
+      actionTimeout:55000,
       cacheTtl:0
     });
     if(!response.ok)return fail(502,"ICHARA_FETCH_FAILED","The character sheet could not be loaded.");
