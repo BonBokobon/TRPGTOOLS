@@ -1,4 +1,4 @@
-import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill } from "../../shared/models";
+import type { AbilityKey, CharacterTemplate, LibraryCharacterData, Skill } from "../../shared/models";
 import {
   SKILL_CATEGORIES, STANDARD_SKILLS, STANDARD_SKILL_BY_KEY, STANDARD_SKILL_BY_NAME, effectiveSkillBaseValue, normalizeSkillName,
   skillPointsRemaining, standardSkillBaseValue, type StandardSkill,
@@ -28,22 +28,13 @@ export const TOSUZU_BONUS = 15;
 export const TOSUZU_LOCKED_KEYS = new Set(["dodge", "hide", "stealth"]);
 
 /**
- * 探索者の種類（契約 3.6 の LibraryCharacter.template）。サーバーが管理し、PATCH では変えない。
- * 共有の型（src/shared/models.ts）に入るまでは、ここで同じ形を持つ。入ったらそちらへ置き換える。
+ * 探索者の種類はサーバー管理の LibraryCharacter.template を正本とする。
+ * タグは表示用であり、テンプレート判定には使わない（契約 3.6）。
  */
-export type CharacterTemplate =
-  | { type: "general" }
-  | { type: "tosuzu"; grade: 1 | 2 | 3 | null; class: "A" | "B" | "C" | "D" | "E" | null };
-type WithTemplate = Pick<LibraryCharacter, "tags"> & { template?: CharacterTemplate };
-/**
- * 探索者の種類。戸鈴かどうかはタグではなく template で見分ける（契約 3.6）。
- * template を返さない今のサーバーのあいだだけ、「戸鈴高校」タグで代わりに見分ける（サーバー側の移行と同じ読み方）。
- */
-export function templateOf(character: WithTemplate): CharacterTemplate {
-  if (character.template) return character.template;
-  return character.tags.some((tag) => tag.normalize("NFKC").trim() === TOSUZU_TAG) ? { type: "tosuzu", grade: null, class: null } : { type: "general" };
+export function templateOf(character: Pick<LibraryCharacter, "template">): CharacterTemplate {
+  return character.template;
 }
-export const isTosuzu = (character: WithTemplate) => templateOf(character).type === "tosuzu";
+export const isTosuzu = (character: Pick<LibraryCharacter, "template">) => character.template.type === "tosuzu";
 /** 一覧やカードに出す学年・クラス（例: 「1年A組」）。分からなければ空。 */
 export function tosuzuClassLabel(template: CharacterTemplate): string {
   if (template.type !== "tosuzu" || template.grade === null || template.class === null) return "";
