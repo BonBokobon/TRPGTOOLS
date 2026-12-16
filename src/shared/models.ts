@@ -63,6 +63,7 @@ export interface LibraryCharacterData {
   height: string; weight: string; origin: string; hairColor: string; eyeColor: string;
   skinColor: string; birthday: string | null; personality: string;
   abilities: AbilityScores; derived: CoC6Derived; skills: Skill[];
+  nativeLanguageName: string;
   occupationPointsFormula: OccupationPointsFormula;
   inventory: InventoryItem[]; weapons: Weapon[];
   assets: string; income: string; cash: string; realEstate: RealEstate[];
@@ -78,7 +79,7 @@ export interface LibraryCharacter {
   revision: number; createdAt: ISODateTime; updatedAt: ISODateTime; lastUsedAt: ISODateTime | null;
 }
 export interface BoardCharacterSnapshot {
-  abilities: AbilityScores; derived: CoC6Derived; skills: Skill[]; inventory: InventoryItem[];
+  abilities: AbilityScores; derived: CoC6Derived; skills: Skill[]; nativeLanguageName: string; inventory: InventoryItem[];
   weapons: Weapon[]; scars: ScarRecord[]; insanityRecords: InsanityRecord[]; status: CharacterStatus;
 }
 export interface BoardCharacter {
