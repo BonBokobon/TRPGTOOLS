@@ -561,4 +561,39 @@ describe("Library character contract API",()=>{
    expect(response.body.error.code).toBe("VALIDATION_ERROR");
   });
 
+ it("stores a per-character native language label independently of the native-language skill",async()=>{
+  const created=await call("/api/characters",{
+   method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"母国語既定"})
+  });
+  expect(created.status).toBe(201);
+  expect(created.body.data.data.nativeLanguageName).toBe("日本語");
+
+  const changed=await call(`/api/characters/${created.body.data.id}`,{
+   method:"PATCH",headers:{"content-type":"application/json"},
+   body:JSON.stringify({revision:1,patch:{data:{nativeLanguageName:"アイヌ語"}}})
+  });
+  expect(changed.status).toBe(200);
+  expect(changed.body.data.data.nativeLanguageName).toBe("アイヌ語");
+  expect(changed.body.data.data.skills).toEqual([]);
+
+  for(const invalidName of ["", "   ", "あ".repeat(65)]){
+   const invalid=await call(`/api/characters/${created.body.data.id}`,{
+    method:"PATCH",headers:{"content-type":"application/json"},
+    body:JSON.stringify({revision:2,patch:{data:{nativeLanguageName:invalidName}}})
+   });
+   expect(invalid.status).toBe(422);
+   expect(invalid.body.error.fields?.[0]?.path??invalid.body.error.message).toBeTruthy();
+  }
+
+  const legacy=normalizeLegacyCharacterData({skills:[{
+   id:crypto.randomUUID(),key:"nativeLanguage",name:"母国語",category:"social",specialty:"英語",
+   baseValue:85,baseValueAdjustment:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,
+   growthChecked:false,isCustom:false
+  }]},"legacy-native-language");
+  expect(legacy.nativeLanguageName).toBe("英語");
+  expect(legacy.skills).toHaveLength(1);
+  expect(legacy.skills[0]).toMatchObject({key:"nativeLanguage",specialty:null,name:"母国語"});
+  expect(normalizeLegacyCharacterData({},"legacy-native-language-default").nativeLanguageName).toBe("日本語");
+ });
+
 });
