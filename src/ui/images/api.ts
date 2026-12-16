@@ -1,4 +1,6 @@
 import type { ApiFieldError, ApiResponse, LibraryCharacter, SessionIdentity } from "../../shared/models";
+import type { IacharaSheet } from "../characters/iachara";
+import type { CharacterTemplate } from "../characters/skills";
 
 export interface AssetMeta {
   id: string; filename: string; contentType: string; sizeBytes: number;
@@ -69,7 +71,12 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     remove: (id: string) => json<unknown>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" }),
     character: (id: string) => json<LibraryCharacter>(characterPath(id)),
     characters: () => json<LibraryCharacter[]>("/api/characters"),
-    createCharacter: (name: string) => json<LibraryCharacter>("/api/characters", sendJson("POST", { name })),
+    /** template を付けると、その種類で作る（契約 5.1。戸鈴は学年・クラスを付ける。サーバーが職業・タグ・固定の +15 を同時に入れる）。 */
+    createCharacter: (name: string, template?: CharacterTemplate) =>
+      json<LibraryCharacter>("/api/characters", sendJson("POST", template ? { name, template } : { name })),
+    /** いあきゃらの閲覧リンクを読んだ結果だけ返す。キャラは変えない（契約 5.7）。返ってくる形は画面側の案（IacharaSheet）。 */
+    iacharaPreview: (id: string, url: string, includePortrait: boolean) =>
+      json<IacharaSheet>(`${characterPath(id)}/iachara-preview`, sendJson("POST", { url, includePortrait })),
     /** creator 以外が「作成者のみ」へ切り替えたときは data が { id, visibility } だけになる（契約 5.6）。 */
     patchCharacter: (id: string, revision: number, patch: unknown) =>
       full<LibraryCharacter | { id: string; visibility: "creator" }>(characterPath(id), sendJson("PATCH", { revision, patch })),
