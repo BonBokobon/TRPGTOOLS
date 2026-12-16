@@ -18,7 +18,7 @@ const fixture = `
 <tr><th>知識</th><td>85</td></tr>
 </table>
 <table>
-<tr><tr><th>技能名</th><th>初期</th><th>職業</th><th>興味</th><th>成長</th><th>他</th><th>合計</th></tr>
+<tr><th>技能名</th><th>初期</th><th>職業</th><th>興味</th><th>成長</th><th>他</th><th>合計</th></tr>
 <tr><td>目星</td><td>25</td><td>20</td><td>10</td><td>0</td><td>0</td><td>55</td></tr>
 <tr><td>他の言語（英語）</td><td>1</td><td>0</td><td>40</td><td>0</td><td>0</td><td>41</td></tr>
 </table>
