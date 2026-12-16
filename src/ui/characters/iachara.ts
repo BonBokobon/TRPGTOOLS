@@ -6,8 +6,9 @@ import {
 
 /**
  * いあきゃらの閲覧ページから取り込む（2026-12-16 夏目さんの決定「リンクを基本に。」）。DOM に依存しない部分。
- * 閲覧ページを読むのはサーバー（Cloudflare Browser Rendering の案、未検証）。画面はその結果（IacharaSheet）を受け取って確認画面を出す。
- * 読み取りの形・エンドポイントは Issue #36 で相談中。
+ * 閲覧ページを読むのはサーバー（契約 5.7 の POST /api/characters/:id/iachara-preview）。このAPIはキャラを変えず、読み取った結果だけ返す。
+ * 画面はその結果を確認画面に出し、利用者が確かめてから通常の PATCH で保存する。
+ * 返ってくる形は契約でまだ決まっていないので、下の IacharaSheet を画面側の案として使う。
  */
 export interface IacharaSkill {
   /** いあきゃらの技能名（例: 「他の言語〈英語〉」「運転(原付二種)」）。 */
@@ -51,6 +52,11 @@ export interface ImportSkill {
   ourBase: number;
   /** 戸鈴の固定の +15 の技能か。 */
   locked: boolean;
+  /**
+   * 初期値の補正（baseValueAdjustment、契約 3.3・5.7）。いあきゃらの初期値がこちらより小さい標準技能だけ、差（マイナス）が入る。
+   * 確認画面で利用者が直せる。補正後の初期値は0より下にしない。
+   */
+  adjustment: number;
 }
 export function importSkills(sheet: IacharaSheet, tosuzu: boolean): ImportSkill[] {
   return sheet.skills.map((source) => {
@@ -61,6 +67,7 @@ export function importSkills(sheet: IacharaSheet, tosuzu: boolean): ImportSkill[
       source, key: r.key, name: r.name, specialty: r.specialty, alias: r.alias, ourBase,
       label: r.specialty ? `${r.name}（${r.specialty}）` : r.name,
       locked: tosuzu && !!r.key && TOSUZU_LOCKED_KEYS.has(r.key),
+      adjustment: std && source.base < ourBase ? source.base - ourBase : 0,
     };
   });
 }
@@ -82,22 +89,38 @@ export function derivedChecks(sheet: IacharaSheet): DerivedCheck[] {
 export const derivedMismatches = (sheet: IacharaSheet) => derivedChecks(sheet).filter((c) =>
   c.key === "damageBonus" ? !sameDamageBonus(String(c.ours), String(c.theirs)) : c.ours !== c.theirs);
 
-/** 確定する前に止める理由。範囲外は「このまま取り込みを行う」を選ぶまで、一覧にない技能は分けを選ぶまで取り込まない。 */
-export function importBlocker(skills: ImportSkill[], categories: Map<number, SkillCategory>, outOfRange: boolean, rangeAccepted: boolean):
-  { kind: "range" } | { kind: "category"; index: number } | null {
+/** 初期値の補正があるか（いあきゃらの初期値がこちらより小さい技能）。 */
+export const hasLowerBase = (skills: ImportSkill[]) => skills.some((skill) => !!skill.key && skill.source.base < skill.ourBase);
+/** 補正後の初期値が0より下になる補正（直すまで取り込まない）。 */
+export const badAdjustment = (skill: ImportSkill) => !Number.isSafeInteger(skill.adjustment) || skill.ourBase + skill.adjustment < 0;
+
+/**
+ * 確定する前に止める理由。
+ * - 範囲外の能力値は「このまま取り込みを行う」を選ぶまで（夏目さんの指定）。
+ * - 一覧にない技能は分けを選ぶまで（未分類が1つでもあれば確定しない。契約 5.7）。
+ * - 初期値がこちらより小さい技能は、補正値を確かめて「補正値を確認しました」を選ぶまで（閑さんの決定7、契約 5.7）。
+ */
+export function importBlocker(skills: ImportSkill[], categories: Map<number, SkillCategory>, outOfRange: boolean, rangeAccepted: boolean, adjustmentChecked = false):
+  { kind: "range" } | { kind: "category"; index: number } | { kind: "adjustment"; index: number } | null {
   if (outOfRange && !rangeAccepted) return { kind: "range" };
   const index = skills.findIndex((skill, i) => !skill.key && !categories.has(i));
-  return index >= 0 ? { kind: "category", index } : null;
+  if (index >= 0) return { kind: "category", index };
+  const bad = skills.findIndex(badAdjustment);
+  if (bad >= 0) return { kind: "adjustment", index: bad };
+  if (hasLowerBase(skills) && !adjustmentChecked) return { kind: "adjustment", index: skills.findIndex((skill) => !!skill.key && skill.source.base < skill.ourBase) };
+  return null;
 }
 
 /**
  * 取り込みを作業中のキャラに書き込む（保存は呼び出し側）。
  * - 名前・基本情報・能力値（補正値は0）。戸鈴は職業を必ず「学生」にし、タグは変えない。
  * - HP・MP・アイデア・幸運・知識は、いあきゃらの値との差を補正値に入れる（DB は入れない）。HP・MP・SAN の現在値はいあきゃらの値。
- * - 技能は表を作り直して内訳を入れる。こちらより初期値が大きい技能は差をその他に足す。一覧にない技能は選んだ分けの追加技能にする。
+ * - 技能は表を作り直して内訳を入れる。こちらより初期値が大きい技能は差をその他に足し、小さい技能は差を初期値の補正に入れる（契約 5.7）。
+ *   一覧にない技能は選んだ分けの追加技能にする。同じ標準技能の分野違いは、同じ key の行を足す。
  * - 戸鈴の回避・隠れる・忍び歩きのその他は固定の 15 のまま。
  */
-export function applyIacharaImport(work: LibraryCharacter, sheet: IacharaSheet, categories: Map<number, SkillCategory>, tosuzu: boolean, newId: NewId): void {
+export function applyIacharaImport(work: LibraryCharacter, sheet: IacharaSheet, categories: Map<number, SkillCategory>, tosuzu: boolean, newId: NewId,
+  items: ImportSkill[] = importSkills(sheet, tosuzu)): void {
   const data = work.data;
   work.name = sheet.name.trim() || work.name;
   for (const [label, value] of sheet.info) {
@@ -122,24 +145,26 @@ export function applyIacharaImport(work: LibraryCharacter, sheet: IacharaSheet, 
   const rows = skillRows({ ...data, skills: [] }, tosuzu, newId);
   for (const row of rows) if (row.std && had.has(row.std.key)) row.stored = true;
   const used = new Set<(typeof rows)[number]>();
-  importSkills(sheet, tosuzu).forEach((item, index) => {
+  items.forEach((item, index) => {
     const src = item.source;
-    if (item.key === "nativeLanguage" && item.specialty) (data as LibraryCharacter["data"] & { nativeLanguageName: string }).nativeLanguageName = item.specialty;
+    // 母国語の分野（例: 英語）は、技能の分野ではなく探索者ごとの言語名に入れる（契約 3.4）。
+    if (item.key === "nativeLanguage" && item.specialty?.trim()) data.nativeLanguageName = item.specialty.trim();
     if (!item.key) {
       rows.push({ skill: { id: newId(), key: null, name: item.name, category: categories.get(index) ?? "knowledge", specialty: null,
-        baseValue: src.base, occupationPoints: src.occupation, interestPoints: src.interest, growthPoints: src.growth, otherPoints: src.other,
+        baseValue: src.base, baseValueAdjustment: 0, occupationPoints: src.occupation, interestPoints: src.interest, growthPoints: src.growth, otherPoints: src.other,
         growthChecked: false, isCustom: true }, std: null, extra: false, locked: false, stored: true });
       return;
     }
     let row = rows.find((r) => r.std?.key === item.key && !r.extra)!;
     if (used.has(row)) {
-      const extra = { skill: { ...row.skill, id: newId(), specialty: item.specialty ?? "", occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 0 },
+      const extra = { skill: { ...row.skill, id: newId(), specialty: item.specialty ?? "", baseValueAdjustment: 0, occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 0, growthChecked: false },
         std: row.std, extra: true, locked: false, stored: false };
       rows.splice(rows.indexOf(row) + 1 + rows.filter((r) => r.extra && r.std === row.std).length, 0, extra);
       row = extra;
     }
     used.add(row);
     if (item.specialty !== null && row.skill.specialty !== null) row.skill.specialty = item.specialty;
+    row.skill.baseValueAdjustment = item.adjustment;
     row.skill.occupationPoints = src.occupation; row.skill.interestPoints = src.interest; row.skill.growthPoints = src.growth;
     row.skill.otherPoints = row.locked ? TOSUZU_BONUS : src.other + Math.max(0, src.base - item.ourBase);
   });

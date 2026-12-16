@@ -1,5 +1,5 @@
 import type {
-  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, LibraryCharacterData, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Skill, SkillCategory, Spell,
+  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Skill, SkillCategory, Spell,
 } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { Lock } from "../images/lock";
@@ -14,10 +14,10 @@ import {
 import { ccfoliaText } from "./ccfolia";
 import {
   FORMULA_LABELS, SKILL_CATEGORIES, TOSUZU_ABILITY_ROLLS, TOSUZU_BONUS, TOSUZU_OCCUPATION, TOSUZU_ROLL_FORMULAS, isAcquired, isTosuzu, normalizeSkills,
-  pointsLeft, rowBase, rowLabel, rowTotal, rowsToSkills, skillRows, tosuzuOutOfRange, type SkillRow,
+  pointsLeft, rowBase, rowEffectiveBase, rowLabel, rowTotal, rowsToSkills, skillProblem, skillRows, tosuzuOutOfRange, type SkillRow,
 } from "./skills";
 import {
-  applyIacharaImport, derivedMismatches, iacharaViewId, importBlocker, importSkills, type IacharaSheet, type ImportSkill,
+  applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, importBlocker, importSkills, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
 
@@ -29,10 +29,10 @@ export interface EditorDeps {
   /** 一覧へ戻る。message があれば一覧に表示する。 */
   back(message?: string): void;
   /**
-   * いあきゃらの閲覧ページを読む（サーバー側。Issue #36 の7で相談中）。まだ無いあいだは渡さない。
-   * 渡されていなければ、取り込みの画面で「サーバー側の準備ができるまで使えません」と出す。
+   * いあきゃらの閲覧ページを読む。渡さなければサーバーの POST /api/characters/:id/iachara-preview（契約 5.7）を使う。
+   * 動作確認ページやテストで差し替えるためのもの。
    */
-  readIachara?: (url: string) => Promise<IacharaSheet>;
+  readIachara?: (characterId: string, url: string, includePortrait: boolean) => Promise<IacharaSheet>;
 }
 export interface Editor { readonly dirty: boolean; destroy(): void }
 
@@ -71,8 +71,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   }
   const W = () => work!;
   const D = () => work!.data;
-  const nativeLanguageName = () => (D() as LibraryCharacterData & { nativeLanguageName?: string }).nativeLanguageName ?? "日本語";
-  const setNativeLanguageName = (value: string) => { (D() as LibraryCharacterData & { nativeLanguageName: string }).nativeLanguageName = value; };
+  /** 母国語の言語名（契約 3.4）。空欄のあいだの表示は既定の「日本語」。 */
+  const nativeLanguageName = () => D().nativeLanguageName?.trim() || "日本語";
 
   // ---------- 入力部品 ----------
   function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
@@ -633,11 +633,13 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     only.onchange = () => filterRows();
     const tools = h("div", { className: "sk-tools" }, search, h("label", { className: "sk-only" }, only, " 取得技能だけ表示"));
 
-    const rowEls = new Map<SkillRow, { el: HTMLElement; baseCell: HTMLElement; total: HTMLElement }>();
+    const rowEls = new Map<SkillRow, { el: HTMLElement; baseNum: HTMLElement | null; total: HTMLElement }>();
     const nativeLanguageInput = h("input", { type: "text", value: nativeLanguageName(), maxLength: 64, placeholder: "例: 日本語" });
     nativeLanguageInput.setAttribute("aria-label", "母国語の言語名");
     nativeLanguageInput.oninput = () => {
-      setNativeLanguageName(nativeLanguageInput.value);
+      D().nativeLanguageName = nativeLanguageInput.value;
+      // 空欄のままでは保存できない（契約: 前後の空白を除いて1〜64文字）。ぼんさんのレビューの指摘。
+      markInvalid(nativeLanguageInput, nativeLanguageInput.value.trim() ? null : "言語名を入れてください（例: 日本語）。");
       const nativeRow = rows.find((row) => row.std?.key === "nativeLanguage");
       const label = nativeRow ? rowEls.get(nativeRow)?.el.querySelector("b") : null;
       if (label) label.textContent = rowLabel(nativeRow!, nativeLanguageName());
@@ -689,8 +691,28 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       }
       const nameCell = h("div", { className: "sk-name" }, ...nameParts);
       const baseCell = h("div", { className: "sk-base" });
+      let baseNum: HTMLElement | null = null;
       if (!row.std) baseCell.replaceChildren(h("span", { className: "sk-base-num" }, h("span", { className: "sk-l", textContent: "初期値" }),
         integer(() => k.baseValue, (v) => { k.baseValue = v ?? 0; commit(); }, { label: `${label()}の初期値`, emptyZero: true })));
+      else {
+        // 標準技能の初期値は共有の一覧の値。初期値の補正（いあきゃら取り込みで初期値が小さかった技能など）がある行だけ、補正の欄を出す（契約 3.3）。
+        baseNum = h("span", { className: "sk-base-v" });
+        const parts: HTMLElement[] = [h("span", { className: "sk-base-num" }, h("span", { className: "sk-l", textContent: "初期値" }), baseNum)];
+        if (row.std.formula) parts.push(h("small", { className: "sk-base-f", textContent: FORMULA_LABELS[row.std.formula] }));
+        if (k.baseValueAdjustment !== 0) {
+          const std = row.std;
+          const adj = integer(() => k.baseValueAdjustment, (v) => {
+            k.baseValueAdjustment = v ?? 0;
+            const base = rowBase(row, D());
+            markInvalid(adj, base !== null && base + k.baseValueAdjustment < 0 ? `補正後の初期値が0より下になります（初期値 ${base}）。` : null);
+            commit();
+          }, { label: `${label()}の初期値の補正`, min: -Number.MAX_SAFE_INTEGER, emptyZero: true });
+          adj.classList.add("sk-adj-input");
+          adj.title = `${std.name}の一覧の初期値に足す数（マイナスで減らす）`;
+          parts.push(h("label", { className: "sk-adj" }, h("span", { textContent: "補正" }), adj));
+        }
+        baseCell.replaceChildren(...parts);
+      }
       const cells = FIELDS.map(([key, name, area]) => {
         const input = integer(() => k[key], (v) => { k[key] = v ?? 0; commit(); }, { label: `${label()}の${name}`, emptyZero: true, wheel: true });
         // 戸鈴の回避・隠れる・忍び歩きの「その他」は +15 で固定。欄をグレーアウトして変えられないことを示す（夏目さんの指定）。
@@ -700,7 +722,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       const total = h("div", { className: "sk-total" });
       total.setAttribute("aria-label", "合計");
       const el = h("div", { className: "sk-row" }, nameCell, baseCell, ...cells, total);
-      rowEls.set(row, { el, baseCell, total });
+      rowEls.set(row, { el, baseNum, total });
       return el;
     };
     const renderGroups = () => {
@@ -731,13 +753,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         el.classList.toggle("over", rest !== null && rest < 0);
         el.classList.toggle("zero", rest === 0);
       }
-      for (const [row, { el, baseCell, total }] of rowEls) {
+      for (const [row, { el, baseNum, total }] of rowEls) {
         total.textContent = String(rowTotal(row, D()));
         el.classList.toggle("sk-on", isAcquired(row));
-        if (row.std) {
-          const base = rowBase(row, D());
-          baseCell.replaceChildren(h("span", { className: "sk-base-num" }, h("span", { className: "sk-l", textContent: "初期値" }), base === null ? "—" : String(base)),
-            ...(row.std.formula ? [h("small", { className: "sk-base-f", textContent: FORMULA_LABELS[row.std.formula] })] : []));
+        if (baseNum) {
+          const base = rowEffectiveBase(row, D());
+          baseNum.textContent = base === null ? "—" : String(base);
         }
       }
       filterRows();
@@ -753,7 +774,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     };
     refreshers.push(refreshRows);
     const addSpecialty = (src: SkillRow) => {
-      const row: SkillRow = { skill: { ...src.skill, id: newId(), key: null, specialty: "", occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 0, growthChecked: false },
+      // 分野違いの行も同じ標準技能の key のまま（契約 3.3.2）。
+      const row: SkillRow = { skill: { ...src.skill, id: newId(), specialty: "", baseValueAdjustment: 0, occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 0, growthChecked: false },
         std: src.std, extra: true, locked: false, stored: false };
       rows.splice(rows.indexOf(src) + 1 + rows.filter((r) => r.extra && r.std === src.std).length, 0, row);
       renderGroups(); commit();
@@ -761,7 +783,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     };
     const removeRow = (row: SkillRow) => { rows.splice(rows.indexOf(row), 1); renderGroups(); commit(); };
     const addCustom = (category: SkillCategory) => {
-      const row: SkillRow = { skill: { id: newId(), key: null, name: "", category, specialty: null, baseValue: 0, occupationPoints: 0, interestPoints: 0,
+      const row: SkillRow = { skill: { id: newId(), key: null, name: "", category, specialty: null, baseValue: 0, baseValueAdjustment: 0, occupationPoints: 0, interestPoints: 0,
         growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: true }, std: null, extra: false, locked: false, stored: false };
       rows.push(row);
       renderGroups(); commit();
@@ -860,34 +882,52 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     ];
   }
 
-  // ---------- いあきゃらから取り込む（2026-12-16 夏目さんの決定。読み取りはサーバー側の準備待ち） ----------
+  // ---------- いあきゃらから取り込む（2026-12-16 夏目さんの決定、契約 5.7） ----------
   const iaDialog = h("dialog", { className: "ce-dialog sk-ia" });
   iaDialog.setAttribute("aria-labelledby", "ia-title");
+  /** 取り込みの直前に出す注意書き（契約 5.7 の文言そのまま）。 */
+  const IACHARA_NOTICE = [
+    "取り込み元サービスの利用規約を遵守してください。",
+    "第三者のキャラクター情報や画像を、権利者の許可なく取り込まないでください。",
+    "取り込んだ情報・画像の無断転載、再配布、公開を行わないでください。",
+    "画像等の著作権・利用条件については、利用者ご自身で確認してください。",
+  ];
   function openIachara() {
     if (readOnly || !work) return;
     const tosuzu = isTosuzu(W());
+    const readSheet = deps.readIachara ?? ((id: string, link: string, includePortrait: boolean) => api.iacharaPreview(id, link, includePortrait));
     let sheet: IacharaSheet | null = null;
     let items: ImportSkill[] = [];
     const categories = new Map<number, SkillCategory>();
-    let outOfRange = false, rangeAccepted = false, portrait = false;
+    let outOfRange = false, rangeAccepted = false, adjustmentChecked = false;
     let confirmImport = () => { /* 読み込むまで押せない */ };
+    // 注意書き。確認のチェックを入れるまで「読み込む」は押せない（契約 5.7「利用者の確認を得る」）。
+    const agree = h("input", { type: "checkbox" });
+    const notice = h("section", { className: "sk-ia-notice" },
+      h("h3", { textContent: "外部サービスのデータ取り込みについて" }),
+      h("p", { textContent: "本機能は、ご自身が利用・管理するキャラクター情報をTRPGTOOLSへ移行するためのものです。" }),
+      h("ul", {}, ...IACHARA_NOTICE.map((line) => h("li", { textContent: line }))),
+      h("label", { className: "ce-check" }, agree, "注意書きを確認しました"));
     const url = h("input", { type: "url", placeholder: "https://iachara.com/view/…", className: "sk-ia-url" });
     url.id = uid("ia-url");
     url.setAttribute("autocomplete", "off");
+    // 立ち絵も取り込むかは本人が選ぶ。最初は外す（夏目さんの指定、契約 5.7 の includePortrait）。読み込む前に選ぶ。
+    const portraitBox = h("input", { type: "checkbox", checked: false });
     const preview = h("div", { className: "sk-ia-preview" });
     const apply = button("確定して上書き保存", () => confirmImport(), "ce-primary");
     apply.disabled = true;
     const read = button("読み込む", () => void load());
-    url.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); void load(); } };
+    read.disabled = true;
+    agree.onchange = () => { read.disabled = !agree.checked; };
+    url.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); if (agree.checked) void load(); } };
     const close = () => { if (iaDialog.open) iaDialog.close(); };
     async function load() {
-      sheet = null; apply.disabled = true; categories.clear(); rangeAccepted = false;
+      sheet = null; apply.disabled = true; categories.clear(); rangeAccepted = false; adjustmentChecked = false;
       const id = iacharaViewId(url.value);
       if (!id) return showError("いあきゃらの閲覧リンク（https://iachara.com/view/ と番号）を入れてください。");
-      if (!deps.readIachara) return showError("いあきゃらからの読み取りは、サーバー側の準備ができるまで使えません。");
       preview.replaceChildren(h("p", { className: "sk-ia-note", textContent: "読み込んでいます…" }));
       read.disabled = true;
-      try { sheet = await deps.readIachara(url.value.trim()); } catch { sheet = null; } finally { read.disabled = false; }
+      try { sheet = await readSheet(W().id, url.value.trim(), portraitBox.checked); } catch { sheet = null; } finally { read.disabled = !agree.checked; }
       if (!sheet) return showError("読み込めませんでした。リンクが公開された閲覧ページか確かめてください。");
       items = importSkills(sheet, tosuzu);
       render();
@@ -917,15 +957,31 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         (diff.length ? `${diff.map((c) => `${c.label}: いあきゃら ${c.theirs}／こちらの計算 ${c.ours}`).join("、")}。DB 以外の差は補正値に入れます。`
           : "HP・MP・DB・アイデア・幸運・知識は、能力値から計算した値といあきゃらの値が一致しました。") + `正気度の現在値は ${s.derived.san} で取り込みます。` }));
       const cell = (v: number) => h("td", { className: "num", textContent: v ? String(v) : "" });
-      const tableRows = items.map((item) => {
+      const adjustLeft = h("p", { className: "sk-ia-note warn", role: "alert", hidden: true });
+      const tableRows = items.map((item, index) => {
         const src = item.source;
         const notes: HTMLElement[] = [];
         if (item.alias) notes.push(h("span", { textContent: `読み替え: ${item.alias}` }));
         if (!item.key) {
           if (src.base >= 2) notes.push(h("span", { textContent: `初期値はいあきゃらの ${src.base} にします（取り込んだあとも編集できます）` }));
-        } else if (item.ourBase !== src.base) {
-          notes.push(h("span", { className: "warn", textContent: `初期値がこちらと違います（こちら ${item.ourBase}）。` +
-            (item.locked ? "" : src.base > item.ourBase ? `差 ${src.base - item.ourBase} をその他に入れます` : `合計が ${item.ourBase - src.base} 大きくなります`) }));
+        } else if (src.base > item.ourBase) {
+          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより大きいです（こちら ${item.ourBase}）。` + (item.locked ? "" : `差 ${src.base - item.ourBase} をその他に入れます`) }));
+        } else if (src.base < item.ourBase) {
+          // こちらより小さい初期値は、差を「初期値の補正」に入れる。確かめて直せるように欄を出す（閑さんの決定7、契約 5.7）。
+          const adj = h("input", { type: "text", inputMode: "numeric", className: "ce-num sk-ia-adj", id: `ia-adj-${index}`, value: String(item.adjustment) });
+          adj.setAttribute("aria-label", `${item.label}の初期値の補正`);
+          const result = h("span", {});
+          const show = () => { result.textContent = `→ 初期値 ${Math.max(0, item.ourBase + item.adjustment)}`; };
+          adj.oninput = () => {
+            const parsed = parseInteger(adj.value, { min: -Number.MAX_SAFE_INTEGER });
+            if (parsed.ok) item.adjustment = parsed.value ?? 0; else item.adjustment = Number.NaN;
+            const wrong = badAdjustment(item);
+            if (wrong) adj.setAttribute("aria-invalid", "true"); else adj.removeAttribute("aria-invalid");
+            show();
+          };
+          show();
+          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより ${item.ourBase - src.base} 小さいです（こちら ${item.ourBase}）。差を初期値の補正に入れます。` }),
+            h("label", { className: "sk-ia-adj-row" }, "補正 ", adj, " ", result));
         }
         // 戸鈴の回避・隠れる・忍び歩きのその他は +15 の固定のまま。いあきゃらの値が違うときだけ知らせる。
         if (item.locked && src.other !== TOSUZU_BONUS) notes.push(h("span", { className: "warn", textContent: `その他は戸鈴の固定の ${TOSUZU_BONUS} にします` }));
@@ -936,6 +992,13 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("div", { className: "sk-ia-scroll" }, h("table", { className: "sk-ia-table" },
           h("thead", {}, h("tr", {}, ...["技能", "初期", "職業", "興味", "成長", "他", "合計", ""].map((t) => h("th", { scope: "col", textContent: t })))),
           h("tbody", {}, ...tableRows))));
+      if (hasLowerBase(items)) {
+        // 初期値の補正を確かめるまで確定しない（閑さんの決定7「利用者の手動調整が終わるまで確定できない」）。
+        const box = h("input", { type: "checkbox", id: "ia-adjust-ok", checked: adjustmentChecked });
+        box.onchange = () => { adjustmentChecked = box.checked; if (box.checked) adjustLeft.hidden = true; };
+        parts.push(h("p", { className: "sk-ia-note warn", textContent: "初期値がこちらより小さい技能があります。表の「補正」を確かめ、必要なら直してください。" }),
+          h("label", { className: "ce-check" }, box, "初期値の補正を確認しました"), adjustLeft);
+      }
       const unknown = items.map((item, index) => [item, index] as const).filter(([item]) => !item.key);
       const catLeft = h("p", { className: "sk-ia-note warn", role: "alert", hidden: true });
       if (unknown.length) {
@@ -949,37 +1012,42 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           return h("div", { className: "sk-ia-cat" }, h("label", { for: choose.id, textContent: `${item.label}（初期値 ${item.source.base}）` }), choose);
         }), catLeft);
       }
-      // 立ち絵も取り込むかは本人が選ぶ。最初は外す（夏目さんの指定）。
-      const portraitBox = h("input", { type: "checkbox", checked: portrait, disabled: !s.portraitUrl });
-      portraitBox.onchange = () => { portrait = portraitBox.checked; };
-      parts.push(h("h3", { textContent: "立ち絵" }), h("div", { className: "sk-ia-portrait" },
-        s.portraitUrl ? h("img", { className: "sk-ia-thumb", src: s.portraitUrl, alt: "" }) : h("div", { className: "sk-ia-thumb", textContent: "なし" }),
-        h("label", { className: "ce-check" }, portraitBox, "立ち絵も取り込む")));
+      if (portraitBox.checked) {
+        parts.push(h("h3", { textContent: "立ち絵" }), h("div", { className: "sk-ia-portrait" },
+          s.portraitUrl ? h("img", { className: "sk-ia-thumb", src: s.portraitUrl, alt: "" }) : h("div", { className: "sk-ia-thumb", textContent: "なし" })));
+      }
       preview.replaceChildren(...parts);
+      const focusOn = (el: HTMLElement | null) => { el?.scrollIntoView?.({ block: "center" }); el?.focus(); };
       confirmImport = () => {
-        const blocker = importBlocker(items, categories, outOfRange, rangeAccepted);
+        const blocker = importBlocker(items, categories, outOfRange, rangeAccepted, adjustmentChecked);
         if (blocker?.kind === "range") {
           rangeLeft.textContent = "範囲外の能力値があります";
           rangeLeft.hidden = false;
-          const box = preview.querySelector<HTMLInputElement>("#ia-range-ok");
-          box?.scrollIntoView?.({ block: "center" }); box?.focus();
+          focusOn(preview.querySelector("#ia-range-ok") as HTMLInputElement | null);
           return;
         }
         if (blocker?.kind === "category") {
           catLeft.textContent = "未分類の技能があります";
           catLeft.hidden = false;
-          const choose = preview.querySelector(`#ia-cat-${blocker.index}`) as HTMLSelectElement | null;
-          choose?.scrollIntoView?.({ block: "center" }); choose?.focus();
+          focusOn(preview.querySelector(`#ia-cat-${blocker.index}`) as HTMLSelectElement | null);
           return;
         }
-        applyIacharaImport(W(), s, categories, tosuzu, newId);
+        if (blocker?.kind === "adjustment") {
+          const wrong = items[blocker.index] && badAdjustment(items[blocker.index]!);
+          adjustLeft.textContent = wrong ? "補正後の初期値が0より下になる技能があります" : "初期値の補正を確認してください";
+          adjustLeft.hidden = false;
+          focusOn(preview.querySelector(wrong ? `#ia-adj-${blocker.index}` : "#ia-adjust-ok") as HTMLInputElement | null);
+          return;
+        }
+        const portrait = portraitBox.checked;
+        applyIacharaImport(W(), s, categories, tosuzu, newId, items);
         close();
         renderAll();
         // 「確定して上書き保存」: 取り込みに続けて保存も走らせる（夏目さんの指定）。
         void save().then((saved) => {
           if (!saved) return;
           showToast(h("span", { className: "ce-toast-text", textContent: `いあきゃらから${items.length}技能を取り込みました` }));
-          // 立ち絵の取り込み（画像の取得と 1:2 の切り抜き）はサーバー側の準備ができてからつなぐ（Issue #36 の7）。
+          // 立ち絵の保存（画像ライブラリへの追加と 1:2 の切り抜き）は、サーバーの読み取りの返し方が決まってからつなぐ。
           if (portrait) showToast(h("span", { className: "ce-toast-text", textContent: "立ち絵の取り込みは、サーバー側の準備ができてから使えます" }));
         });
       };
@@ -987,11 +1055,13 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     iaDialog.replaceChildren(
       h("div", { className: "ce-dialog-head" }, h("h2", { id: "ia-title", textContent: "いあきゃらから取り込む" }), button("閉じる", close)),
       h("div", { className: "sk-dialog-body" },
+        notice,
         h("div", { className: "sk-ia-row" }, h("div", { className: "ce-field sk-ia-url" }, h("label", { for: url.id, textContent: "いあきゃらの閲覧リンク" }), url), read),
+        h("label", { className: "ce-check" }, portraitBox, "立ち絵も取り込む"),
         preview),
       h("div", { className: "sk-dialog-foot" }, button("やめる", close), apply));
     iaDialog.showModal();
-    url.focus();
+    agree.focus();
   }
 
   // ---------- 立ち絵の選択 ----------
@@ -1092,10 +1162,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     if (tosuzu) D().occupation = TOSUZU_OCCUPATION;
     normalizeSkills(D(), tosuzu, newId);
     const bad = [...invalid].filter((element) => element.isConnected);
-    const problem = nameProblem(W().name);
+    const skillIssue = skillProblem(D().skills, nativeLanguageName());
+    const problem = nameProblem(W().name) ?? skillIssue;
     if (problem || bad.length) {
       setStatus(problem ?? "正しくない値があります。赤く表示した欄を直してください。", "error");
       const target = bad[0];
+      if (!target && skillIssue) selectTab("skills", false);
       if (target) {
         const panel = target.closest<HTMLElement>(".ce-panel");
         if (panel) selectTab(panel.id.replace("panel-", "") as TabId, false);

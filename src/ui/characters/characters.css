@@ -358,6 +358,9 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
 .sk-base{text-align:right;color:var(--ce-sub);line-height:1.15}
 .sk-base-num{display:block}
 .sk-base-f{display:block;font-size:10px}
+/* 初期値の補正（契約 3.3 の baseValueAdjustment）。補正がある行だけ出す */
+.sk-adj{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin-top:2px;font-size:10px;color:#D0A215}
+.sk-base input.sk-adj-input{width:52px;min-height:24px;height:24px;font-size:12px;text-align:right}
 .sk-cell{display:block}
 .sk-cell input,.sk-base input{min-height:30px;height:30px;padding:2px 8px;font-size:14px;--ce-box-cut:5px}
 .sk-base input{padding:2px 4px}
@@ -391,6 +394,13 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
 .sk-ia-cat>label{font-weight:700;flex:1 1 auto;min-width:0}
 .sk-ia-cat>select{flex:0 0 auto;width:auto}
 .sk-ia-portrait{display:flex;gap:12px;align-items:center}
+/* 取り込みの直前の注意書き（契約 5.7） */
+.sk-ia-notice{margin:0 0 12px;padding:12px 16px;border:1px solid var(--ce-line);background:var(--ce-soft);font-size:13px;line-height:1.6}
+.sk-ia-notice h3{margin:0 0 4px;font-size:14px}
+.sk-ia-notice p{margin:0}
+.sk-ia-notice ul{margin:4px 0 8px;padding-left:1.4em}
+.sk-ia-adj-row{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.sk-ia-adj-row input{width:64px;min-height:28px;height:28px;padding:2px 6px;text-align:right}
 .sk-ia-thumb{width:40px;height:80px;flex:none;display:grid;place-items:center;font-size:11px;color:var(--ce-sub);border:1px dashed var(--ce-line);object-fit:cover}
 
 /* スマホ: 技能の1行を2段（名前・計算式／初期値・職業・興味・成長・その他・合計）。欄の名前は分けの見出しに1回だけ出す。
@@ -412,6 +422,8 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
   .sk-row>.sk-base{display:contents}
   .sk-base-num{grid-area:b;text-align:right;font-size:14px;color:var(--ce-sub)}
   .sk-base-f{grid-area:f;text-align:right;color:var(--ce-sub);white-space:nowrap}
+  .sk-adj{grid-area:f;margin:0}
+  .sk-base:has(.sk-adj) .sk-base-f{display:none}
   .sk-row>.sk-total{grid-area:t;min-height:34px}
   .sk-row>.sk-c-o{grid-area:o}.sk-row>.sk-c-i{grid-area:i}.sk-row>.sk-c-g{grid-area:g}.sk-row>.sk-c-x{grid-area:x}
   .sk-cell input,.sk-base input{min-height:34px;height:34px;font-size:16px;padding:2px 4px}

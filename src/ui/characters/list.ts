@@ -2,8 +2,8 @@ import type { LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
-import { STATUS_LABELS, buildPatch, characterMessage, clone, statusBadgeClass, formatUpdated, hasNpcTag, matchesQuery, nameProblem } from "./logic";
-import { TOSUZU_CLASSES, TOSUZU_GRADES, isTosuzu, startTosuzu } from "./skills";
+import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, hasNpcTag, matchesQuery, nameProblem } from "./logic";
+import { TOSUZU_CLASSES, TOSUZU_GRADES, isTosuzu, type CharacterTemplate } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
 
@@ -51,14 +51,14 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   let kind: Kind = "general";
   const menu = h("div", { className: "cl-create cl-menu", hidden: true });
   const nameInput = h("input", { type: "text", id: uid("new-name"), placeholder: "名前（あとで変えられます）", autocomplete: "off" });
-  const choice = (options: string[], label: string) => {
+  const choice = (options: [string | number, string][], label: string) => {
     const select = h("select", { id: uid("new"), className: "cl-choice" },
-      h("option", { value: "", textContent: "選択してください" }), ...options.map((value) => h("option", { value, textContent: value })));
+      h("option", { value: "", textContent: "選択してください" }), ...options.map(([value, text]) => h("option", { value: String(value), textContent: text })));
     return { select, field: h("div", { className: "cl-field" }, h("label", { for: select.id, textContent: label }), select) };
   };
   const grade = choice(TOSUZU_GRADES, "学年");
   const klass = choice(TOSUZU_CLASSES, "クラス");
-  // 学年とクラスは戸鈴高等学校探索者のときだけ選ぶ。選んだ値は「1年A組」の形のタグになる。
+  // 学年とクラスは戸鈴高等学校探索者のときだけ選ぶ。作成時に探索者の種類（template）として送る（契約 3.6）。
   const gradeClass = h("div", { className: "cl-pair" }, grade.field, klass.field);
   const createError = h("small", { className: "ce-field-error", role: "alert" });
   const createButton = h("button", { type: "submit", textContent: "作って編集する", className: "ce-primary" });
@@ -113,17 +113,11 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     if (createButton.disabled) return;
     createButton.disabled = true;
     try {
-      const created = await api.createCharacter(nameInput.value.trim());
-      if (kind === "tosuzu") {
-        // 戸鈴: 職業は学生、タグは「戸鈴高校」と「1年A組」の形の2つ、回避・隠れる・忍び歩きのその他に +15（夏目さんの決定）。
-        // 作成の API は名前だけなので、作ったあとに続けて保存する（まとめて渡せる形は Issue #36 の10で相談中）。
-        const work = clone(created);
-        work.tags = startTosuzu(work.data, grade.select.value, klass.select.value, () => crypto.randomUUID());
-        const patch = buildPatch(created, work);
-        if (patch) {
-          try { await api.patchCharacter(created.id, created.revision, patch); } catch { /* 作れてはいるので編集画面へ進む。保存すると固定の値がそろう */ }
-        }
-      }
+      // 戸鈴: 職業は学生、タグは「戸鈴高校」と「1年A組」の形の2つ、回避・隠れる・忍び歩きのその他に +15（夏目さんの決定）。
+      // これらはサーバーが作成と同時にまとめて入れる（契約 5.1）。画面は学年とクラスを送るだけ。
+      const template: CharacterTemplate | undefined = kind === "tosuzu"
+        ? { type: "tosuzu", grade: Number(grade.select.value) as 1 | 2 | 3, class: klass.select.value as "A" | "B" | "C" | "D" | "E" } : undefined;
+      const created = await api.createCharacter(nameInput.value.trim(), template);
       deps.open(created.id);
     } catch (error) {
       const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "作れませんでした。");

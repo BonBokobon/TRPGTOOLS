@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { AbilityKey, LibraryCharacter, LibraryCharacterData, SkillCategory } from "../src/shared/models";
-import { applyIacharaImport, derivedMismatches, iacharaViewId, importBlocker, importSkills, type IacharaSheet } from "../src/ui/characters/iachara";
+import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
+import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, importBlocker, importSkills, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
-  STANDARD_SKILLS, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowTotal, rowsToSkills, skillRows, startTosuzu,
-  tosuzuOutOfRange, rowLabel,
+  STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
+  skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuOutOfRange, rowLabel,
 } from "../src/ui/characters/skills";
 
 // 技能の内訳（TASKS 1-2）と戸鈴高等学校探索者（2026-12-16 夏目さんの決定）。見本のキャラは使わず、作った値で確かめる。
 let seq = 0;
 const newId = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
+/** 保存された技能の1行。指定しない内訳は0。 */
+const sk = (fields: Pick<Skill, "key" | "name" | "category"> & Partial<Skill>): Skill => ({
+  id: newId(), specialty: null, baseValue: 0, baseValueAdjustment: 0, occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 0,
+  growthChecked: false, isCustom: false, ...fields,
+});
 function emptyData(): LibraryCharacterData {
   const ability = () => ({ base: null, increase: 0, temporaryChanges: [] });
   const number = () => ({ automatic: null, modifier: 0, legacyPendingValue: null });
@@ -18,7 +23,7 @@ function emptyData(): LibraryCharacterData {
     skinColor: "", birthday: null, personality: "",
     abilities: { str: ability(), con: ability(), pow: ability(), dex: ability(), app: ability(), siz: ability(), int: ability(), edu: ability() },
     derived: { hp: resource(), mp: resource(), san: resource(), idea: number(), luck: number(), knowledge: number(), damageBonus: { automatic: "", modifier: "", legacyOverride: null } },
-    skills: [], occupationPointsFormula: { type: "edu20" }, inventory: [], weapons: [], assets: "", income: "", cash: "",
+    skills: [], nativeLanguageName: "日本語", occupationPointsFormula: { type: "edu20" }, inventory: [], weapons: [], assets: "", income: "", cash: "",
     realEstate: [], appearance: "", familyAndFriends: "", backstory: "", spells: [], mythosEncounters: [], mythosItems: [],
     scars: [], insanityRecords: [], freeFields: [], displaySettings: { hiddenFields: [], hiddenFreeFieldIds: [] }, memo: "",
     portraitAssetId: null, imageColor: null,
@@ -64,49 +69,115 @@ describe("技能の表", () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({ key: "spotHidden", name: "目星", category: "exploration", baseValue: 25, occupationPoints: 50, isCustom: false });
   });
-  it("分野違いの2つ目以降は key を空けて保存し、読み直すと同じ行に戻る（key の重複を避ける）", () => {
+  it("分野違いの2つ目以降も同じ key のまま保存する（契約 3.3.2）。前の版の key なしの行も読み直して key を付ける", () => {
     const data = filled();
     data.skills = [
-      { id: newId(), key: "otherLanguage", name: "他の言語", category: "social", specialty: "英語", baseValue: 1, occupationPoints: 20, interestPoints: 0, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: false },
-      { id: newId(), key: null, name: "他の言語", category: "social", specialty: "ラテン語", baseValue: 1, occupationPoints: 0, interestPoints: 10, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: false },
+      sk({ key: "otherLanguage", name: "他の言語", category: "social", specialty: "英語", baseValue: 1, occupationPoints: 20 }),
+      sk({ key: null, name: "他の言語", category: "social", specialty: "ラテン語", baseValue: 1, interestPoints: 10 }),
     ];
     const rows = skillRows(data, false, newId);
     const languages = rows.filter((r) => r.std?.key === "otherLanguage");
     expect(languages.map((r) => [r.skill.specialty, r.extra])).toEqual([["英語", false], ["ラテン語", true]]);
-    expect(rowsToSkills(rows, data).map((s) => s.key)).toEqual(["otherLanguage", null]);
+    expect(rowsToSkills(rows, data).map((s) => [s.key, s.specialty, s.isCustom])).toEqual([["otherLanguage", "英語", false], ["otherLanguage", "ラテン語", false]]);
+  });
+  it("分野は全角・半角と前後の空白をそろえ、空なら null。分野を持てない技能は null にする", () => {
+    const data = filled();
+    data.skills = [
+      sk({ key: "art", name: "芸術", category: "knowledge", specialty: "　ＡＢＣ ", interestPoints: 5 }),
+      sk({ key: "craft", name: "製作", category: "action", specialty: "  ", interestPoints: 5 }),
+      sk({ key: "listen", name: "聞き耳", category: "exploration", specialty: "何か", interestPoints: 5 }),
+    ];
+    const saved = rowsToSkills(skillRows(data, false, newId), data);
+    expect(saved.map((s) => [s.key, s.specialty])).toEqual([["listen", null], ["craft", null], ["art", "ABC"]]);
+  });
+  it("ポイントが0でも、補正値・成長チェック・分野があれば保存する（契約 3.3.3）", () => {
+    const data = filled();
+    const rows = skillRows(data, false, newId);
+    const row = (key: string) => rows.find((r) => r.std?.key === key && !r.extra)!;
+    row("libraryUse").skill.baseValueAdjustment = -5;
+    row("psychology").skill.growthChecked = true;
+    row("otherLanguage").skill.specialty = "英語";
+    expect(rowsToSkills(rows, data).map((s) => s.key)).toEqual(["libraryUse", "otherLanguage", "psychology"]);
+  });
+  it("運転は分野が初期の「自動車」のままなら保存しない。分野を変えたら保存する", () => {
+    const data = filled();
+    const rows = skillRows(data, false, newId);
+    const drive = rows.find((r) => r.std?.key === "driveAuto")!;
+    expect(drive.skill.specialty).toBe("自動車");
+    expect(rowsToSkills(rows, data)).toEqual([]);
+    drive.skill.specialty = "二輪車";
+    expect(rowsToSkills(rows, data)).toMatchObject([{ key: "driveAuto", specialty: "二輪車" }]);
+  });
+  it("前から保存されていたクトゥルフ神話は0点でも残す。新しく0点では保存しない", () => {
+    const data = filled();
+    expect(rowsToSkills(skillRows(data, false, newId), data)).toEqual([]);
+    data.skills = [sk({ key: "cthulhuMythos", name: "クトゥルフ神話", category: "knowledge" })];
+    expect(rowsToSkills(skillRows(data, false, newId), data).map((s) => s.key)).toEqual(["cthulhuMythos"]);
+  });
+  it("初期値の補正は足して0より下にしない", () => {
+    const data = filled();
+    data.skills = [sk({ key: "libraryUse", name: "図書館", category: "exploration", baseValue: 25, baseValueAdjustment: -30, interestPoints: 10 })];
+    const row = skillRows(data, false, newId).find((r) => r.std?.key === "libraryUse")!;
+    expect(rowEffectiveBase(row, data)).toBe(0);
+    expect(rowTotal(row, data)).toBe(10);
+  });
+  it("自由に足した技能は0点でも保存し、名前と分野をそろえる", () => {
+    const data = filled();
+    data.skills = [sk({ key: null, name: " ハッキング ", category: "knowledge", baseValue: 5, isCustom: true })];
+    expect(rowsToSkills(skillRows(data, false, newId), data)).toMatchObject([{ key: null, name: "ハッキング", isCustom: true }]);
+  });
+  it("保存の前に、名前のない追加技能と同じ技能の重なりを知らせる", () => {
+    expect(skillProblem([sk({ key: null, name: " ", category: "knowledge", isCustom: true })])).toContain("名前のない追加技能");
+    expect(skillProblem([
+      sk({ key: "otherLanguage", name: "他の言語", category: "social", specialty: "英語" }),
+      sk({ key: "otherLanguage", name: "他の言語", category: "social", specialty: "英語 " }),
+    ])).toContain("「他の言語（英語）」が2つあります");
+    expect(skillProblem([
+      sk({ key: null, name: "ハッキング", category: "knowledge", isCustom: true }),
+      sk({ key: null, name: "ハッキング", category: "action", isCustom: true }),
+    ])).toContain("「ハッキング」が2つあります");
+    expect(skillProblem([
+      sk({ key: "otherLanguage", name: "他の言語", category: "social", specialty: "英語" }),
+      sk({ key: "otherLanguage", name: "他の言語", category: "social", specialty: "中国語" }),
+    ])).toBeNull();
   });
   it("回避の初期値は保存のたびに今の DEX で計算し直す", () => {
     const data = filled();
-    data.skills = [{ id: newId(), key: "dodge", name: "回避", category: "combat", specialty: null, baseValue: 0, occupationPoints: 10, interestPoints: 0, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: false }];
+    data.skills = [sk({ key: "dodge", name: "回避", category: "combat", occupationPoints: 10 })];
     normalizeSkills(data, false, newId);
     expect(data.skills[0]!.baseValue).toBe(28);
   });
   it("残りポイントは職業・興味それぞれの合計から振った分を引く", () => {
     const data = filled();
-    data.skills = [{ id: newId(), key: "listen", name: "聞き耳", category: "exploration", specialty: null, baseValue: 25, occupationPoints: 40, interestPoints: 30, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: false }];
+    data.skills = [sk({ key: "listen", name: "聞き耳", category: "exploration", baseValue: 25, occupationPoints: 40, interestPoints: 30 })];
     expect(pointsLeft(data)).toMatchObject({ occupationTotal: 340, interestTotal: 160, occupationLeft: 300, interestLeft: 130 });
     expect(pointsLeft(emptyData()).occupationLeft).toBeNull();
   });
 });
 
 describe("戸鈴高等学校探索者", () => {
-  it("作るとき: 職業は学生、タグは「戸鈴高校」と学年・クラスの2つ、回避・隠れる・忍び歩きのその他は +15", () => {
-    const data = filled();
-    expect(startTosuzu(data, "2年", "C組", newId)).toEqual([TOSUZU_TAG, "2年C組"]);
-    expect(data.occupation).toBe("学生");
-    expect(data.skills.map((s) => [s.key, s.otherPoints])).toEqual([["dodge", 15], ["hide", 15], ["stealth", 15]]);
+  it("学年は数字、クラスは英字で選ぶ（契約 3.6 の template の形）", () => {
+    expect(TOSUZU_GRADES.map(([value]) => value)).toEqual([1, 2, 3]);
+    expect(tosuzuClassLabel({ type: "tosuzu", grade: 2, class: "C" })).toBe("2年C組");
+    expect(tosuzuClassLabel({ type: "tosuzu", grade: null, class: null })).toBe("");
+    expect(tosuzuClassLabel({ type: "general" })).toBe("");
   });
-  it("タグで見分ける（前後の空白は気にしない）", () => {
-    expect(isTosuzu({ tags: [" 戸鈴高校 ", "1年A組"] })).toBe(true);
+  it("戸鈴かどうかは template で見分け、タグは見ない", () => {
+    expect(isTosuzu({ tags: [], template: { type: "tosuzu", grade: 1, class: "A" } })).toBe(true);
+    expect(isTosuzu({ tags: [TOSUZU_TAG], template: { type: "general" } })).toBe(false);
+  });
+  it("template が返ってこない今のサーバーのあいだだけ、「戸鈴高校」タグで見分ける（前後の空白は気にしない）", () => {
+    expect(templateOf({ tags: [" 戸鈴高校 ", "1年A組"] })).toEqual({ type: "tosuzu", grade: null, class: null });
     expect(isTosuzu({ tags: ["NPC"] })).toBe(false);
   });
   it("固定の +15 は変えられず、それだけでは取得技能に数えない", () => {
     const data = filled();
-    data.skills = [{ id: newId(), key: "hide", name: "隠れる", category: "exploration", specialty: null, baseValue: 10, occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 3, growthChecked: false, isCustom: false }];
+    data.skills = [sk({ key: "hide", name: "隠れる", category: "exploration", baseValue: 10, otherPoints: 3 })];
     const row = skillRows(data, true, newId).find((r) => r.std?.key === "hide")!;
     expect(row.locked).toBe(true);
     expect(row.skill.otherPoints).toBe(15);
     expect(isAcquired(row)).toBe(false);
+    expect(rowsToSkills(skillRows(filled(), true, newId), filled()).map((s) => [s.key, s.otherPoints])).toEqual([["dodge", 15], ["hide", 15], ["stealth", 15]]);
   });
   it("能力値の範囲は SIZ・EDU が 2d6+3、INT が 2d6+6、ほかは 3d6", () => {
     const abilities = { str: 18, con: 3, pow: 10, dex: 10, app: 10, siz: 16, int: 7, edu: 5 };
@@ -172,13 +243,13 @@ describe("いあきゃらからの取り込み", () => {
     expect(by("spotHidden")).toMatchObject({ occupationPoints: 50, otherPoints: 0 });
     expect(by("dodge")).toMatchObject({ baseValue: 28, interestPoints: 10 });
     expect(by("otherLanguage")).toMatchObject({ specialty: "英語", occupationPoints: 20 });
-    expect(d.skills.find((s) => s.key === null && s.specialty === "中国語")).toMatchObject({ name: "他の言語", interestPoints: 15, isCustom: false });
+    expect(by("otherLanguage", "中国語")).toMatchObject({ name: "他の言語", interestPoints: 15, isCustom: false });
     expect(by("listen")).toMatchObject({ baseValue: 25, otherPoints: 5 });
     expect(d.skills.find((s) => s.isCustom)).toMatchObject({ name: "ハッキング", category: "action", baseValue: 5, interestPoints: 20 });
   });
   it("前からあったクトゥルフ神話はポイントが0でも残す（サーバーが削除を断るため）", () => {
     const data = filled();
-    data.skills = [{ id: newId(), key: "cthulhuMythos", name: "クトゥルフ神話", category: "knowledge", specialty: null, baseValue: 0, occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: false }];
+    data.skills = [sk({ key: "cthulhuMythos", name: "クトゥルフ神話", category: "knowledge" })];
     const work = character(data);
     applyIacharaImport(work, sheet(), new Map<number, SkillCategory>([[5, "action"]]), false, newId);
     expect(work.data.skills.some((s) => s.key === "cthulhuMythos")).toBe(true);
@@ -188,8 +259,26 @@ describe("いあきゃらからの取り込み", () => {
     const source = sheet();
     source.skills.push({ name: "母国語", specialty: "英語", base: 85, occupation: 0, interest: 0, growth: 0, other: 0, total: 85 });
     applyIacharaImport(work, source, new Map<number, SkillCategory>(), false, newId);
-    expect((work.data as LibraryCharacterData & { nativeLanguageName: string }).nativeLanguageName).toBe("英語");
+    expect(work.data.nativeLanguageName).toBe("英語");
     expect(work.data.skills.some((item) => item.key === "nativeLanguage")).toBe(false);
+  });
+  it("初期値がこちらより小さい技能は、差を初期値の補正に入れ、補正を確かめるまで確定しない", () => {
+    const source = sheet();
+    source.skills.push({ name: "図書館", specialty: null, base: 20, occupation: 0, interest: 10, growth: 0, other: 0, total: 30 });
+    const items = importSkills(source, false);
+    const index = items.findIndex((item) => item.key === "libraryUse");
+    expect(items[index]).toMatchObject({ ourBase: 25, adjustment: -5 });
+    expect(hasLowerBase(items)).toBe(true);
+    const categories = new Map<number, SkillCategory>([[5, "knowledge"]]);
+    expect(importBlocker(items, categories, false, false)).toEqual({ kind: "adjustment", index });
+    expect(importBlocker(items, categories, false, false, true)).toBeNull();
+    items[index]!.adjustment = -30;
+    expect(badAdjustment(items[index]!)).toBe(true);
+    expect(importBlocker(items, categories, false, false, true)).toEqual({ kind: "adjustment", index });
+    items[index]!.adjustment = -3;
+    const work = character();
+    applyIacharaImport(work, source, categories, false, newId, items);
+    expect(work.data.skills.find((s) => s.key === "libraryUse")).toMatchObject({ baseValue: 25, baseValueAdjustment: -3, interestPoints: 10, otherPoints: 0 });
   });
   it("戸鈴は職業を学生に書き換え、タグはそのまま、固定の +15 は残す", () => {
     const work = character(emptyData(), [TOSUZU_TAG, "1年A組"]);
