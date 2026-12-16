@@ -2,7 +2,7 @@ import type { Player, RoomRole, SessionIdentity } from "../shared/models";
 
 export interface Env {
   DB: D1Database; APP_ORIGIN: string; SESSION_SECRET: string; BOOTSTRAP_SECRET: string;
-  ROOM_HUB: DurableObjectNamespace; ASSETS: R2Bucket;
+  ROOM_HUB: DurableObjectNamespace; ASSETS: R2Bucket; BROWSER: { quickAction(action: "content", options: Record<string, unknown>): Promise<Response> };
 }
 interface SessionClaims {
   sub: string; roomId: string; role: RoomRole; iat: number; exp: number;
