@@ -40,6 +40,11 @@ function normalizedCharacterName(value:unknown):string|null{
  const name=value.trim();
  return name&&Array.from(nameSegmenter.segment(name)).length<=120?name:null;
 }
+function normalizedNativeLanguageName(value:unknown):string|null{
+ if(typeof value!=="string")return null;
+ const name=value.trim();
+ return name&&Array.from(name).length<=64?name:null;
+}
 const abilityKeys:AbilityKey[]=["str","con","pow","dex","app","siz","int","edu"];
 const fieldKeys:CharacterFieldKey[]=["furigana","occupation","age","gender","height","weight","origin","hairColor","eyeColor","skinColor","birthday","personality","abilities","derived","skills","inventory","weapons","assets","income","cash","realEstate","appearance","familyAndFriends","backstory","spells","mythosEncounters","mythosItems","scars","insanityRecords","memo"];
 const alwaysVisible:CharacterFieldKey[]=["occupation","abilities","derived","skills"];
@@ -51,7 +56,7 @@ const defaults=():LibraryCharacterData=>{
  const derived:CoC6Derived={hp:resource(),mp:resource(),san:resource(),idea:number(),luck:number(),knowledge:number(),damageBonus:{automatic:"",modifier:"",legacyOverride:null}};
  return {
   furigana:"",occupation:"",age:null,gender:"",height:"",weight:"",origin:"",hairColor:"",eyeColor:"",skinColor:"",birthday:null,personality:"",
-  abilities,derived,skills:[],occupationPointsFormula:{type:"edu20"},inventory:[],weapons:[],
+  abilities,derived,skills:[],nativeLanguageName:"日本語",occupationPointsFormula:{type:"edu20"},inventory:[],weapons:[],
   assets:"",income:"",cash:"",realEstate:[],appearance:"",familyAndFriends:"",backstory:"",spells:[],mythosEncounters:[],
   mythosItems:[],scars:[],insanityRecords:[],freeFields:[],displaySettings:{hiddenFields:[],hiddenFreeFieldIds:[]},memo:"",portraitAssetId:null,imageColor:null
  };
@@ -160,6 +165,9 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  const nullableNum=(v:unknown)=>numeric(v)?v:null;
  const list=(v:unknown)=>Array.isArray(v)?v:[];
  const itemId=(item:any,kind:string,index:number)=>typeof item?.id==="string"&&idPattern.test(item.id)?item.id:stableLegacyId(`${stableKey}:${kind}:${index}`);
+ const oldNativeSkill=list(legacy.skills).find((source:any)=>isObject(source)&&(source.key==="nativeLanguage"||source.name==="母国語"||typeof source.name==="string"&&/^母国語[（(].+[）)]$/u.test(source.name)));
+ const oldNativeNameFromLabel=typeof oldNativeSkill?.name==="string"?oldNativeSkill.name.match(/^母国語[（(](.+)[）)]$/u)?.[1]:null;
+ d.nativeLanguageName=normalizedNativeLanguageName(legacy.nativeLanguageName)??normalizedNativeLanguageName(oldNativeSkill?.specialty)??normalizedNativeLanguageName(oldNativeNameFromLabel)??"日本語";
  const normalizeDerivedNumber=(v:any)=>{
   const automatic=nullableNum(v?.automatic);
   if(isObject(v)&&own(v,"modifier"))return {
@@ -216,7 +224,8 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   const specialtyMatch=sourceName.match(/^(.+?)[（(](.+?)[）)]$/u);
   const name=specialtyMatch?.[1]?.trim()||sourceName;
   const standard=standardSkillByName[name]??STANDARD_SKILL_BY_NAME.get(name);
-  const specialty=nullableText(item.specialty)??(specialtyMatch?.[2]?.trim()||null);
+  const key=typeof item.key==="string"&&item.key.trim()?item.key:(!item.isCustom&&standard?standard.key:null);
+  const specialty=key==="nativeLanguage"?null:(nullableText(item.specialty)??(specialtyMatch?.[2]?.trim()||null));
   const current=numeric(item.currentValue)?item.currentValue:0;
   const baseValue=numeric(item.baseValue)?item.baseValue:0;
   const occupationPoints=numeric(item.occupationPoints)?item.occupationPoints:0;
@@ -224,7 +233,7 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   const growthPoints=numeric(item.growthPoints)?item.growthPoints:0;
   const otherPoints=numeric(item.otherPoints)?item.otherPoints:Math.max(0,current-baseValue-occupationPoints-interestPoints-growthPoints);
   return {
-   id:itemId(item,"skill",index),key:typeof item.key==="string"&&item.key.trim()?item.key:(!item.isCustom&&standard?standard.key:null),name,
+   id:itemId(item,"skill",index),key,name,
    category:(categoriesValid(item.category)?item.category:standard?.category??"knowledge") as SkillCategory,
    specialty,baseValue,baseValueAdjustment:typeof item.baseValueAdjustment==="number"&&Number.isSafeInteger(item.baseValueAdjustment)?item.baseValueAdjustment:0,occupationPoints,interestPoints,growthPoints,otherPoints,
    growthChecked:typeof item.growthChecked==="boolean"?item.growthChecked:false,
@@ -440,6 +449,7 @@ function validateData(data:LibraryCharacterData):string|null{
  if(data.birthday!==null&&typeof data.birthday!=="string")return "birthday";
  if(data.portraitAssetId!==null&&(typeof data.portraitAssetId!=="string"||!idPattern.test(data.portraitAssetId)))return "portraitAssetId";
  if(data.imageColor!==null&&!isValidImageColor(data.imageColor))return "imageColor";
+ if(normalizedNativeLanguageName(data.nativeLanguageName)!==data.nativeLanguageName)return "nativeLanguageName";
  for(const key of ["hp","mp","san"] as const){
   const resource=data.derived[key];
   if(!isObject(resource)||!nullableNumber(resource.current)||!validDerivedNumber(resource.max))return `derived.${key}`;
@@ -602,6 +612,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    const forbiddenPath=scan(body.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
    const candidate=deepMerge(data,body.data);
    candidate.imageColor=canonicalImageColor(candidate.imageColor);
+   const nativeLanguageName=normalizedNativeLanguageName(candidate.nativeLanguageName);
+   if(nativeLanguageName===null)return fail(422,"VALIDATION_ERROR","data.nativeLanguageName must contain 1 to 64 characters after trimming.");
+   candidate.nativeLanguageName=nativeLanguageName;
    const skillError=normalizeSkillData(candidate);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.adjustment"?"INVALID_SKILL_ADJUSTMENT":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
    const unknown=unknownDataField(candidate);if(unknown)return fail(400,"UNKNOWN_FIELD",`Unknown field: ${unknown}.`);
    const invalid=validateData(candidate);if(invalid)return fail(422,"VALIDATION_ERROR","Character data is invalid.",[{path:invalid,code:"INVALID_VALUE",message:"Invalid field."}]);
@@ -671,6 +684,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const next={...before,...body.patch,...(patchedName!==undefined?{name:patchedName}:{}),data:body.patch.data?deepMerge(before.data,body.patch.data):before.data} as LibraryCharacter;
  if(before.data.skills.some(skill=>skill.key==="cthulhuMythos")&&(!Array.isArray(next.data.skills)||!next.data.skills.some(skill=>skill.key==="cthulhuMythos")))return fail(422,"CTHULHU_MYTHOS_SKILL_REQUIRED","The Cthulhu Mythos skill cannot be removed.");
  next.data.imageColor=canonicalImageColor(next.data.imageColor);
+ const nativeLanguageName=normalizedNativeLanguageName(next.data.nativeLanguageName);
+ if(nativeLanguageName===null)return fail(422,"VALIDATION_ERROR","data.nativeLanguageName must contain 1 to 64 characters after trimming.");
+ next.data.nativeLanguageName=nativeLanguageName;
  const skillError=normalizeSkillData(next.data,before.data.skills);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.adjustment"?"INVALID_SKILL_ADJUSTMENT":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
  if(body.patch.data)clearPendingLegacyValueForExplicitModifier(next.data,body.patch.data);
  if(body.patch.status!==undefined&&!["alive","dead","retired","missing"].includes(body.patch.status))return fail(422,"VALIDATION_ERROR","status is invalid.");
