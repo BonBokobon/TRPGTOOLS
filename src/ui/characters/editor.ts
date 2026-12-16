@@ -652,30 +652,32 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       ["occupationPoints", "職業", "o"], ["interestPoints", "興味", "i"], ["growthPoints", "成長", "g"], ["otherPoints", "その他", "x"]];
     const rowEl = (row: SkillRow): HTMLElement => {
       const k = row.skill;
-      const nameCell = h("div", { className: "sk-name" });
+      // append は Workers の型と名前がぶつかるので、子は配列に集めて replaceChildren で入れる。
+      const nameParts: (HTMLElement | string)[] = [];
       const label = () => (row.std ? rowLabel(row) : k.name || "追加した技能");
       if (!row.std) {
         const name = h("input", { type: "text", className: "sk-custom-name", value: k.name, placeholder: "技能名" });
         name.setAttribute("aria-label", "技能名");
         name.oninput = () => { k.name = name.value; commit(); };
-        nameCell.append(name, button("削除", () => removeRow(row), "ce-small sk-del"));
+        nameParts.push(name, button("削除", () => removeRow(row), "ce-small sk-del"));
       } else {
-        nameCell.append(h("b", { textContent: row.std.name }));
+        nameParts.push(h("b", { textContent: row.std.name }));
         if (row.std.specialty !== undefined) {
           const spec = h("input", { type: "text", value: k.specialty ?? "", placeholder: "分野" });
           spec.setAttribute("aria-label", `${row.std.name}の分野`);
           spec.oninput = () => { k.specialty = spec.value; commit(); };
-          nameCell.append(h("span", { className: "sk-spec" }, spec));
-          if (row.extra) nameCell.append(button("削除", () => removeRow(row), "ce-small sk-del"));
+          nameParts.push(h("span", { className: "sk-spec" }, spec));
+          if (row.extra) nameParts.push(button("削除", () => removeRow(row), "ce-small sk-del"));
           else {
             const more = button("＋分野", () => addSpecialty(row), "ce-small");
             more.title = `${row.std.name}をもう1行増やす`;
-            nameCell.append(more);
+            nameParts.push(more);
           }
         }
       }
+      const nameCell = h("div", { className: "sk-name" }, ...nameParts);
       const baseCell = h("div", { className: "sk-base" });
-      if (!row.std) baseCell.append(h("span", { className: "sk-base-num" }, h("span", { className: "sk-l", textContent: "初期値" }),
+      if (!row.std) baseCell.replaceChildren(h("span", { className: "sk-base-num" }, h("span", { className: "sk-l", textContent: "初期値" }),
         integer(() => k.baseValue, (v) => { k.baseValue = v ?? 0; commit(); }, { label: `${label()}の初期値`, emptyZero: true })));
       const cells = FIELDS.map(([key, name, area]) => {
         const input = integer(() => k[key], (v) => { k[key] = v ?? 0; commit(); }, { label: `${label()}の${name}`, emptyZero: true, wheel: true });
@@ -697,7 +699,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         const list = h("div", { className: "sk-group" });
         const inCat = rows.filter((row) => (row.std ? row.std.category : row.skill.category) === cat);
         const ordered = [...inCat.filter((row) => row.std), ...inCat.filter((row) => !row.std)];
-        list.append(head(), ...ordered.map(rowEl));
+        list.replaceChildren(head(), ...ordered.map(rowEl));
         const count = h("span", { className: "sk-count" });
         const add = button("+追加", () => addCustom(cat), "ce-add");
         add.setAttribute("aria-label", `${name}に技能を追加`);
@@ -954,7 +956,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         if (blocker?.kind === "category") {
           catLeft.textContent = "未分類の技能があります";
           catLeft.hidden = false;
-          const choose = preview.querySelector<HTMLSelectElement>(`#ia-cat-${blocker.index}`);
+          const choose = preview.querySelector(`#ia-cat-${blocker.index}`) as HTMLSelectElement | null;
           choose?.scrollIntoView?.({ block: "center" }); choose?.focus();
           return;
         }
