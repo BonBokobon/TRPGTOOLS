@@ -587,7 +587,7 @@ describe("Library character contract API",()=>{
 
   const legacy=normalizeLegacyCharacterData({skills:[{
    id:crypto.randomUUID(),key:"nativeLanguage",name:"母国語",category:"social",specialty:"英語",
-   baseValue:85,baseValueAdjustment:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,
+   baseValue:85,baseValueAdjustment:0,occupationPoints:0,interestPoints:10,growthPoints:0,otherPoints:0,
    growthChecked:false,isCustom:false
   }]},"legacy-native-language");
   expect(legacy.nativeLanguageName).toBe("英語");
