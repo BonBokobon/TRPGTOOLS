@@ -237,6 +237,19 @@ describe("Library character contract API",()=>{
   });
   expect(response.status).toBe(422);
  });
+ it("uses canonical skill bases and signed base adjustments in derived SAN",async()=>{
+  const mythos={id:crypto.randomUUID(),key:"cthulhuMythos",name:"偽の技能名",category:"combat",specialty:null,baseValue:999,baseValueAdjustment:10,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:5,growthChecked:false,isCustom:false};
+  const response=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"技能補正",data:{skills:[mythos]}})});
+  expect(response.status).toBe(201);
+  expect(response.body.data.data.skills[0]).toMatchObject({key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",baseValue:0,baseValueAdjustment:10});
+  expect(response.body.data.data.derived.san.max.automatic).toBe(84);
+ });
+ it("rejects a non-integer base value adjustment",async()=>{
+  const skill={id:crypto.randomUUID(),key:"spotHidden",name:"目星",category:"exploration",specialty:null,baseValue:25,baseValueAdjustment:1.5,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false};
+  const response=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"不正補正",data:{skills:[skill]}})});
+  expect(response.status).toBe(422);
+  expect(response.body.error.code).toBe("INVALID_SKILL_ADJUSTMENT");
+ });
  it("does not allow the Cthulhu Mythos skill to be removed",async()=>{
   const skill={id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",specialty:null,baseValue:0,baseValueAdjustment:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false};
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者",data:{skills:[skill]}})});
