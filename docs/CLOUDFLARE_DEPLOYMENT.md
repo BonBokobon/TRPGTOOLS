@@ -45,7 +45,11 @@ npx wrangler d1 migrations list trpgtools --remote
 npx wrangler d1 migrations apply trpgtools --remote
 ```
 
-The repository currently has migrations `0001` through `0007`. In particular, `0007_character_log_speaker.sql` adds `logs.speaker_display_name` and `logs.is_anonymous`, which the current RoomHub implementation requires. Before approving the apply prompt, compare `npx wrangler d1 migrations list trpgtools --remote` with the repository's `migrations/` directory and confirm that every migration through `0007` is applied exactly once. If any are pending, review the SQL and take/verify a current D1 backup before applying them. Do not treat `0006` as the latest migration.
+The repository currently has migrations `0001` through `0008`. Migration `0007_character_log_speaker.sql` adds `logs.speaker_display_name` and `logs.is_anonymous`, which the RoomHub implementation requires. Migration `0008_character_template.sql` adds `library_characters.template_json` and migrates legacy ToSuzu character metadata.
+
+Before approving the apply prompt, compare `npx wrangler d1 migrations list trpgtools --remote` with the repository's `migrations/` directory and confirm that every migration through `0008` is applied exactly once. If any are pending, review each SQL file and take/verify a current D1 backup before applying them. Do not treat `0007` as the latest migration.
+
+Apply pending migrations before deploying a Worker version that depends on their schema. This guide documents the procedure only; it does not authorize or perform a remote D1 migration.
 
 ## 4. Create the R2 image bucket
 
