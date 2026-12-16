@@ -640,12 +640,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       D().nativeLanguageName = nativeLanguageInput.value;
       // 空欄のままでは保存できない（契約: 前後の空白を除いて1〜64文字）。ぼんさんのレビューの指摘。
       markInvalid(nativeLanguageInput, nativeLanguageInput.value.trim() ? null : "言語名を入れてください（例: 日本語）。");
-      const nativeRow = rows.find((row) => row.std?.key === "nativeLanguage");
-      const label = nativeRow ? rowEls.get(nativeRow)?.el.querySelector("b") : null;
-      if (label) label.textContent = rowLabel(nativeRow!, nativeLanguageName());
       changed();
     };
-    const nativeLanguageField = field("母国語の言語名", nativeLanguageInput, "探索者ごとに設定できます。技能名は「母国語（言語名）」と表示されます。");
     const groups = h("div");
     const headLefts: [HTMLElement, "occupation" | "interest"][] = [];
     const groupEls: { wrap: HTMLDetailsElement; count: HTMLElement; list: HTMLElement; rows: SkillRow[] }[] = [];
@@ -675,7 +671,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         name.oninput = () => { k.name = name.value; commit(); };
         nameParts.push(name, button("削除", () => removeRow(row), "ce-small sk-del"));
       } else {
-        nameParts.push(h("b", { textContent: row.std.key === "nativeLanguage" ? rowLabel(row, nativeLanguageName()) : row.std.name }));
+        nameParts.push(h("b", { textContent: row.std.name }));
+        // 母国語の言語名は、行の中の入力欄で直接入れる（夏目さんの指定 2026-12-17）。探索者ごとの値で、技能の分野ではない（契約 3.4）。
+        if (row.std.key === "nativeLanguage") nameParts.push(h("span", { className: "sk-spec sk-lang" }, nativeLanguageInput));
         if (row.std.specialty !== undefined) {
           const spec = h("input", { type: "text", value: k.specialty ?? "", placeholder: "分野" });
           spec.setAttribute("aria-label", `${row.std.name}の分野`);
@@ -790,7 +788,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       rowEls.get(row)?.el.querySelector<HTMLInputElement>("input")?.focus();
     };
     renderGroups();
-    return [draft, nativeLanguageField, formulaBox, meters, tools, groups];
+    return [draft, formulaBox, meters, tools, groups];
   }
 
   // ---------- タブ: 所持品・資産 ----------
