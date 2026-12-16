@@ -451,7 +451,7 @@ function validateData(data:LibraryCharacterData):string|null{
  const categories=["combat","exploration","action","social","knowledge"];
  for(let i=0;i<data.skills.length;i++){
   const skill=data.skills[i] as unknown;
-  if(!isObject(skill)||!(skill.key===null||typeof skill.key==="string")||typeof skill.name!=="string"||!categories.includes(String(skill.category))||!stringOrNull(skill.specialty)||!numeric(skill.baseValue)||!Number.isSafeInteger(skill.baseValueAdjustment)||!numeric(skill.occupationPoints)||!numeric(skill.interestPoints)||!numeric(skill.growthPoints)||!numeric(skill.otherPoints)||typeof skill.growthChecked!=="boolean"||typeof skill.isCustom!=="boolean")return `skills[${i}]`;
+  if(!isObject(skill)||!(skill.key===null||typeof skill.key==="string")||typeof skill.name!=="string"||!categories.includes(String(skill.category))||!stringOrNull(skill.specialty)||!Number.isSafeInteger(skill.baseValue)||!numeric(skill.baseValue)||!Number.isSafeInteger(skill.baseValueAdjustment)||!Number.isSafeInteger(skill.occupationPoints)||!numeric(skill.occupationPoints)||!Number.isSafeInteger(skill.interestPoints)||!numeric(skill.interestPoints)||!Number.isSafeInteger(skill.growthPoints)||!numeric(skill.growthPoints)||!Number.isSafeInteger(skill.otherPoints)||!numeric(skill.otherPoints)||typeof skill.growthChecked!=="boolean"||typeof skill.isCustom!=="boolean")return `skills[${i}]`;
  }
  if(!Array.isArray(data.inventory))return "inventory";
  for(let i=0;i<data.inventory.length;i++){
