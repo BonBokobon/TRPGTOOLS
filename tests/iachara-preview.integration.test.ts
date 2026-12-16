@@ -147,13 +147,14 @@ describe("いあきゃら preview API", () => {
     expect(current.body.data.name).toBe("変更前の探索者");
   });
 
-  it("keeps portrait import explicitly unavailable instead of silently ignoring opt-in", async () => {
+  it("returns the character preview with an explicit warning when portrait import is selected but not yet wired", async () => {
     const response = await call(`/api/characters/${characterId}/iachara-preview`, {
       method: "POST", body: JSON.stringify({ url: VIEW_URL, includePortrait: true }),
     });
-    expect(response.status).toBe(422);
-    expect(response.body.error.code).toBe("IACHARA_PORTRAIT_UNAVAILABLE");
-    expect(quickAction).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(response.body.data.portraitUrl).toBeNull();
+    expect(response.body.data.warnings).toContain("portrait-not-imported");
+    expect(quickAction).toHaveBeenCalledTimes(1);
   });
 
   it("requires authentication", async () => {
