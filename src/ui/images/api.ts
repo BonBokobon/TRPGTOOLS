@@ -1,6 +1,6 @@
 import type { ApiFieldError, ApiResponse, LibraryCharacter, SessionIdentity } from "../../shared/models";
 import type { IacharaSheet } from "../characters/iachara";
-import type { CharacterTemplate } from "../characters/skills";
+import type { CharacterTemplate } from "../../shared/models";
 
 export interface AssetMeta {
   id: string; filename: string; contentType: string; sizeBytes: number;
