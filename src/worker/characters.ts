@@ -226,7 +226,7 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   return {
    id:itemId(item,"skill",index),key:typeof item.key==="string"&&item.key.trim()?item.key:(!item.isCustom&&standard?standard.key:null),name,
    category:(categoriesValid(item.category)?item.category:standard?.category??"knowledge") as SkillCategory,
-   specialty,baseValue,baseValueAdjustment:Number.isSafeInteger(item.baseValueAdjustment)?item.baseValueAdjustment:0,occupationPoints,interestPoints,growthPoints,otherPoints,
+   specialty,baseValue,baseValueAdjustment:typeof item.baseValueAdjustment==="number"&&Number.isSafeInteger(item.baseValueAdjustment)?item.baseValueAdjustment:0,occupationPoints,interestPoints,growthPoints,otherPoints,
    growthChecked:typeof item.growthChecked==="boolean"?item.growthChecked:false,
    isCustom:typeof item.isCustom==="boolean"?item.isCustom:!standard&&!(typeof item.key==="string"&&item.key.trim())
   };
