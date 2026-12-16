@@ -35,9 +35,9 @@ function filled(): LibraryCharacterData {
     data.abilities[key as AbilityKey].base = value;
   return data;
 }
-function character(data = emptyData(), tags: string[] = []): LibraryCharacter {
+function character(data = emptyData(), tags: string[] = [], template: LibraryCharacter["template"] = { type: "general" }): LibraryCharacter {
   return {
-    id: newId(), ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags, template: { type: "general" }, visibility: "everyone",
+    id: newId(), ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags, template, visibility: "everyone",
     isDraft: true, data, revision: 1, createdAt: "2026-12-16T00:00:00.000Z", updatedAt: "2026-12-16T00:00:00.000Z", lastUsedAt: null,
   };
 }
