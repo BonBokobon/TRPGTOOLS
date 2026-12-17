@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CharacterStatus, LibraryCharacter } from "../src/shared/models";
 import {
-  DEFAULT_FILTER, KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, isKindPressed, listFilterValue, parseListFilter, toggleKind, withFilter,
-  type KindKey,
+  DEFAULT_FILTER, KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter,
+  type KindKey, type ListFilter,
 } from "../src/ui/characters/filter";
 import { foldForSearch, matchesQuery } from "../src/ui/characters/logic";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "../src/ui/characters/sort";
@@ -38,7 +38,7 @@ describe("状態の絞り込み", () => {
     expect(STATUS_FILTERS.map(([, label]) => label)).toEqual(["すべて", "生存", "死亡", "引退", "行方不明"]);
   });
   it("選んだ状態のキャラだけが出る", () => {
-    const pick = (status: (typeof STATUS_FILTERS)[number][0]) => names(filterCharacters(roster, { kinds: [], status }, "", ME));
+    const pick = (status: (typeof STATUS_FILTERS)[number][0]) => names(filterCharacters(roster, { kinds: [], statuses: status === "all" ? [] : [status] }, "", ME));
     expect(pick("all")).toHaveLength(roster.length);
     expect(pick("alive")).toEqual(["生存の自分", "戸鈴の生存"]);
     expect(pick("dead")).toEqual(["死亡の自分", "作成中の死亡", "死亡のNPC", "戸鈴の死亡"]);
@@ -52,28 +52,28 @@ describe("分類と状態の併用", () => {
     expect(KIND_FILTERS.map(([, label]) => label)).toEqual(["すべて", "作成中", "自探索者", "戸鈴高校", "NPC"]);
   });
   it("両方を選ぶと両方に合うキャラだけ（AND）", () => {
-    expect(names(filterCharacters(roster, { kinds: ["mine"], status: "dead" }, "", ME))).toEqual(["死亡の自分", "戸鈴の死亡"]);
-    expect(names(filterCharacters(roster, { kinds: ["draft"], status: "dead" }, "", ME))).toEqual(["作成中の死亡"]);
-    expect(names(filterCharacters(roster, { kinds: ["npc"], status: "dead" }, "", ME))).toEqual(["死亡のNPC"]);
-    expect(names(filterCharacters(roster, { kinds: ["tosuzu"], status: "alive" }, "", ME))).toEqual(["戸鈴の生存"]);
-    expect(names(filterCharacters(roster, { kinds: ["npc"], status: "alive" }, "", ME))).toEqual([]);
+    expect(names(filterCharacters(roster, { kinds: ["mine"], statuses: ["dead"] }, "", ME))).toEqual(["死亡の自分", "戸鈴の死亡"]);
+    expect(names(filterCharacters(roster, { kinds: ["draft"], statuses: ["dead"] }, "", ME))).toEqual(["作成中の死亡"]);
+    expect(names(filterCharacters(roster, { kinds: ["npc"], statuses: ["dead"] }, "", ME))).toEqual(["死亡のNPC"]);
+    expect(names(filterCharacters(roster, { kinds: ["tosuzu"], statuses: ["alive"] }, "", ME))).toEqual(["戸鈴の生存"]);
+    expect(names(filterCharacters(roster, { kinds: ["npc"], statuses: ["alive"] }, "", ME))).toEqual([]);
   });
   it("分類だけを選んだときは今までと同じ結果", () => {
-    expect(names(filterCharacters(roster, { kinds: ["mine"], status: "all" }, "", ME))).toEqual(["生存の自分", "死亡の自分", "戸鈴の死亡"]);
-    expect(names(filterCharacters(roster, { kinds: ["tosuzu"], status: "all" }, "", ME))).toEqual(["戸鈴の生存", "戸鈴の死亡"]);
+    expect(names(filterCharacters(roster, { kinds: ["mine"], statuses: [] }, "", ME))).toEqual(["生存の自分", "死亡の自分", "戸鈴の死亡"]);
+    expect(names(filterCharacters(roster, { kinds: ["tosuzu"], statuses: [] }, "", ME))).toEqual(["戸鈴の生存", "戸鈴の死亡"]);
   });
   it("片方を変えても、もう片方の選択は消えない", () => {
     let filter = withFilter(DEFAULT_FILTER, { kinds: ["mine"] });
-    filter = withFilter(filter, { status: "dead" });
-    expect(filter).toEqual({ kinds: ["mine"], status: "dead" });
+    filter = withFilter(filter, { statuses: ["dead"] });
+    expect(filter).toEqual({ kinds: ["mine"], statuses: ["dead"] });
     filter = withFilter(filter, { kinds: ["npc"] });
-    expect(filter).toEqual({ kinds: ["npc"], status: "dead" });
+    expect(filter).toEqual({ kinds: ["npc"], statuses: ["dead"] });
   });
   it("検索の文字とも併せて絞り込む", () => {
-    expect(names(filterCharacters(roster, { kinds: ["mine"], status: "dead" }, "戸鈴", ME))).toEqual(["戸鈴の死亡"]);
+    expect(names(filterCharacters(roster, { kinds: ["mine"], statuses: ["dead"] }, "戸鈴", ME))).toEqual(["戸鈴の死亡"]);
   });
   it("何も合わなければ空の一覧を返す", () => {
-    expect(filterCharacters(roster, { kinds: ["draft"], status: "missing" }, "", ME)).toEqual([]);
+    expect(filterCharacters(roster, { kinds: ["draft"], statuses: ["missing"] }, "", ME)).toEqual([]);
     expect(filterCharacters(roster, DEFAULT_FILTER, "存在しない名前", ME)).toEqual([]);
     expect(filterCharacters([], DEFAULT_FILTER, "", ME)).toEqual([]);
   });
@@ -92,18 +92,29 @@ describe("分類の複数選択", () => {
     expect(toggleKind(["draft", "tosuzu"], "all")).toEqual([]);
   });
   it("「すべて」が押された状態なのは、分類を1つも選んでいないときだけ", () => {
-    expect(isKindPressed([], "all")).toBe(true);
-    expect(isKindPressed(["mine"], "all")).toBe(false);
-    expect(isKindPressed(["mine", "tosuzu"], "tosuzu")).toBe(true);
-    expect(isKindPressed(["mine"], "npc")).toBe(false);
+    expect(isPicked([], "all")).toBe(true);
+    expect(isPicked(["mine"], "all")).toBe(false);
+    expect(isPicked(["mine", "tosuzu"], "tosuzu")).toBe(true);
+    expect(isPicked(["mine"], "npc")).toBe(false);
   });
   it("選んだ分類すべてに当てはまるキャラだけ（AND）", () => {
-    expect(names(filterCharacters(roster, { kinds: ["mine", "tosuzu"], status: "all" }, "", ME))).toEqual(["戸鈴の死亡"]);
-    expect(names(filterCharacters(roster, { kinds: ["mine", "tosuzu"], status: "alive" }, "", ME))).toEqual([]);
-    expect(names(filterCharacters(roster, { kinds: ["draft", "npc"], status: "all" }, "", ME))).toEqual([]);
+    expect(names(filterCharacters(roster, { kinds: ["mine", "tosuzu"], statuses: [] }, "", ME))).toEqual(["戸鈴の死亡"]);
+    expect(names(filterCharacters(roster, { kinds: ["mine", "tosuzu"], statuses: ["alive"] }, "", ME))).toEqual([]);
+    expect(names(filterCharacters(roster, { kinds: ["draft", "npc"], statuses: [] }, "", ME))).toEqual([]);
+  });
+  it("状態も複数選べ、選んだ状態のどれかのキャラが出る（OR）。「すべて」で全部外す", () => {
+    let statuses: ListFilter["statuses"] = toggleStatus([], "missing");
+    statuses = toggleStatus(statuses, "alive");
+    expect(statuses).toEqual(["alive", "missing"]);
+    expect(names(filterCharacters(roster, { kinds: [], statuses }, "", ME))).toEqual(["生存の自分", "行方不明の他人", "戸鈴の生存"]);
+    expect(names(filterCharacters(roster, { kinds: ["mine"], statuses: ["alive", "dead"] }, "", ME))).toEqual(["生存の自分", "死亡の自分", "戸鈴の死亡"]);
+    expect(toggleStatus(statuses, "alive")).toEqual(["missing"]);
+    expect(toggleStatus(statuses, "all")).toEqual([]);
+    expect(isPicked([], "all")).toBe(true);
+    expect(isPicked(["dead"], "all")).toBe(false);
   });
   it("条件の行には選んだ分類を全部並べる", () => {
-    expect(activeConditions({ kinds: ["mine", "tosuzu"], status: "dead" }, "")).toEqual(["自探索者", "戸鈴高校", "死亡"]);
+    expect(activeConditions({ kinds: ["mine", "tosuzu"], statuses: ["dead"] }, "")).toEqual(["自探索者", "戸鈴高校", "死亡"]);
   });
 });
 
@@ -112,8 +123,8 @@ describe("いま効いている条件の表示", () => {
     expect(activeConditions(DEFAULT_FILTER, "  ")).toEqual([]);
   });
   it("分類・状態・検索の文字を順に並べる", () => {
-    expect(activeConditions({ kinds: ["tosuzu"], status: "missing" }, " 探偵 ")).toEqual(["戸鈴高校", "行方不明", "「探偵」"]);
-    expect(activeConditions({ kinds: [], status: "dead" }, "")).toEqual(["死亡"]);
+    expect(activeConditions({ kinds: ["tosuzu"], statuses: ["missing"] }, " 探偵 ")).toEqual(["戸鈴高校", "行方不明", "「探偵」"]);
+    expect(activeConditions({ kinds: [], statuses: ["dead"] }, "")).toEqual(["死亡"]);
   });
 });
 
@@ -126,7 +137,7 @@ describe("0件のときの表示", () => {
   });
   it("キャラがいて0件になるのは、何かの条件が効いているときだけ（だから条件の行と解除ボタンが必ず出ている）", () => {
     const cases: [typeof DEFAULT_FILTER, string][] = [
-      [{ kinds: ["draft"], status: "missing" }, ""], [DEFAULT_FILTER, "存在しない名前"], [{ kinds: ["npc"], status: "alive" }, ""],
+      [{ kinds: ["draft"], statuses: ["missing"] }, ""], [DEFAULT_FILTER, "存在しない名前"], [{ kinds: ["npc"], statuses: ["alive"] }, ""],
     ];
     for (const [filter, query] of cases) {
       expect(filterCharacters(roster, filter, query, ME)).toEqual([]);
@@ -160,17 +171,18 @@ describe("一覧画面の作り（list.ts）", () => {
 describe("絞り込みの保存と復元", () => {
   it("保存した値を読み戻すと同じ絞り込みになる", () => {
     const choices: KindKey[][] = [[], ["draft"], ["mine", "tosuzu"], ["draft", "mine", "tosuzu", "npc"]];
-    for (const kinds of choices) for (const [status] of STATUS_FILTERS) {
-      expect(parseListFilter(listFilterValue({ kinds, status }))).toEqual({ kinds, status });
+    const statusChoices: ListFilter["statuses"][] = [[], ["dead"], ["alive", "missing"], ["alive", "dead", "retired", "missing"]];
+    for (const kinds of choices) for (const statuses of statusChoices) {
+      expect(parseListFilter(listFilterValue({ kinds, statuses }))).toEqual({ kinds, statuses });
     }
   });
-  it("分類を1つだけ選べたころの保存も読める", () => {
-    for (const [kind] of KIND_FILTERS) {
-      expect(parseListFilter(JSON.stringify({ kind, status: "dead" }))).toEqual({ kinds: kind === "all" ? [] : [kind], status: "dead" });
+  it("1つずつしか選べなかったころの保存も読める", () => {
+    for (const [kind] of KIND_FILTERS) for (const [status] of STATUS_FILTERS) {
+      expect(parseListFilter(JSON.stringify({ kind, status }))).toEqual({ kinds: kind === "all" ? [] : [kind], statuses: status === "all" ? [] : [status] });
     }
   });
   it("分類の重複・読めない値は除き、並び順をそろえる", () => {
-    expect(parseListFilter(JSON.stringify({ kinds: ["npc", "??", "mine", "npc", "all"], status: "all" }))).toEqual({ kinds: ["mine", "npc"], status: "all" });
+    expect(parseListFilter(JSON.stringify({ kinds: ["npc", "??", "mine", "npc", "all"], statuses: ["missing", "zombie", "alive", "all"] }))).toEqual({ kinds: ["mine", "npc"], statuses: ["alive", "missing"] });
   });
   it("保存がない・壊れているときは「すべて」に戻す", () => {
     expect(parseListFilter(null)).toEqual(DEFAULT_FILTER);
@@ -179,8 +191,8 @@ describe("絞り込みの保存と復元", () => {
     expect(parseListFilter("\"mine\"")).toEqual(DEFAULT_FILTER);
   });
   it("片方だけ読めないときは、読める方を残す", () => {
-    expect(parseListFilter(JSON.stringify({ kinds: ["npc"], status: "zombie" }))).toEqual({ kinds: ["npc"], status: "all" });
-    expect(parseListFilter(JSON.stringify({ kinds: "??", status: "retired" }))).toEqual({ kinds: [], status: "retired" });
+    expect(parseListFilter(JSON.stringify({ kinds: ["npc"], statuses: "zombie" }))).toEqual({ kinds: ["npc"], statuses: [] });
+    expect(parseListFilter(JSON.stringify({ kinds: "??", statuses: ["retired"] }))).toEqual({ kinds: [], statuses: ["retired"] });
   });
 });
 
@@ -258,7 +270,7 @@ describe("最終使用順", () => {
     const mixed = [make("死亡・古", { status: "dead", lastUsedAt: "2026-01-01T00:00:00Z" }), make("生存", { lastUsedAt: "2026-12-01T00:00:00Z" }),
       make("死亡・未使用", { status: "dead" }), make("死亡・新", { status: "dead", lastUsedAt: "2026-12-10T00:00:00Z" })];
     const sorted = sortCharacters(mixed, { key: "lastUsed", direction: "desc" });
-    expect(names(filterCharacters(sorted, { kinds: [], status: "dead" }, "", ME))).toEqual(["死亡・新", "死亡・古", "死亡・未使用"]);
+    expect(names(filterCharacters(sorted, { kinds: [], statuses: ["dead"] }, "", ME))).toEqual(["死亡・新", "死亡・古", "死亡・未使用"]);
   });
 });
 
