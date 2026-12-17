@@ -80,6 +80,12 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-sort{display:flex;align-items:center;gap:8px;margin-left:auto}
 .cl-sort label{white-space:nowrap;font-size:.875rem;color:var(--ce-sub)}
 .cl-sort select{width:auto;min-width:12em}
+/* 「分類」「状態」をまとめて開け閉めするボタン（夏目さんの指定 2026-12-17）。開いているあいだは色を付ける。 */
+.cl-filter-toggle{white-space:nowrap}
+.cl-filter-toggle::before{content:"▸";display:inline-block;margin-right:6px;transition:transform .15s}
+.cl-filter-toggle[aria-expanded=true]::before{transform:rotate(90deg)}
+.cl-filter-toggle[aria-expanded=true]{border-color:var(--ce-accent);color:var(--ce-accent);--ce-btn-line:var(--ce-accent)}
+.cl-filter-block[hidden]{display:none}
 .cl-filters button[aria-pressed=true]{background:var(--ce-accent);border-color:var(--ce-accent);color:var(--ce-on);--ce-btn-line:var(--ce-accent)}
 /* 絞り込みは「分類」と「状態」の2列（Issue #48）。見出しを左に置き、ボタンは入りきらなければ折り返す。 */
 .cl-filter-block{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px 24px}

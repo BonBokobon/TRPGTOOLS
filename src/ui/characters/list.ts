@@ -7,7 +7,7 @@ import type { CharacterTemplate } from "../../shared/models";
 import { TOSUZU_CLASSES, TOSUZU_GRADES } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
-import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter, type ListFilter } from "./filter";
+import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, filterToggleLabel, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter, type ListFilter } from "./filter";
 
 export interface ListDeps {
   api: Api; identity: SessionIdentity; urls: UrlCache;
@@ -49,9 +49,18 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
         })));
   };
   // どちらの列も複数選べる（押すたびに付け外し。「すべて」でその列を全部外す。夏目さんの指定 2026-12-17）。
-  const filters = h("div", { className: "cl-filter-block" },
+  const filters = h("div", { className: "cl-filter-block", id: uid("filters"), hidden: true },
     filterRow("kind", "分類", KIND_FILTERS, (kind) => setFilter({ kinds: toggleKind(filter.kinds, kind) })),
     filterRow("status", "状態", STATUS_FILTERS, (status) => setFilter({ statuses: toggleStatus(filter.statuses, status) })));
+  // 「分類」と「状態」はひとつのボタンでまとめて開け閉めする（夏目さんの指定 2026-12-17）。最初は閉じておき、
+  // 選んでいる数をボタンに出すので、閉じていても絞り込み中だとわかる。
+  const filterToggle = button(filterToggleLabel(filter), () => {
+    filters.hidden = !filters.hidden;
+    filterToggle.setAttribute("aria-expanded", String(!filters.hidden));
+  });
+  filterToggle.className = "cl-filter-toggle";
+  filterToggle.setAttribute("aria-expanded", "false");
+  filterToggle.setAttribute("aria-controls", filters.id);
   // いま効いている条件と件数。条件があるときだけ出し、まとめて外せるボタンを添える。
   const conditionText = h("span", { className: "cl-result-text", role: "status" });
   const clearConditions = () => { search.value = ""; setFilter({ kinds: [], statuses: [] }); search.focus(); };
@@ -201,6 +210,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
       const [key, value] = (b.dataset.filter ?? "").split(":");
       b.setAttribute("aria-pressed", String(key === "kind" ? isPicked<string>(filter.kinds, value) : isPicked<string>(filter.statuses, value)));
     }
+    filterToggle.textContent = filterToggleLabel(filter);
     const shown = filterCharacters(sortCharacters(characters, order), filter, search.value, identity.player.id);
     const conditions = activeConditions(filter, search.value);
     conditionLine.hidden = !conditions.length || !loaded;
@@ -229,7 +239,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
       h("div", { className: "ce-head-title" }, h("p", { className: "ce-kicker", textContent: "キャラクター管理画面" }), h("h1", { className: "ce-title ce-title-en", textContent: "CHARACTER LIBRARY" })),
       h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : newButton)),
     menu, status,
-    h("div", { className: "cl-tools" }, h("label", { for: searchId, className: "ce-visually-hidden", textContent: "探す" }), search, sortBox, filters),
+    h("div", { className: "cl-tools" }, h("label", { for: searchId, className: "ce-visually-hidden", textContent: "探す" }), search, sortBox, filterToggle, filters),
     conditionLine, grid);
   grid.replaceChildren(h("li", { className: "ce-empty", textContent: "読み込んでいます…" }));
   render();

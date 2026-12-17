@@ -96,3 +96,9 @@ export const emptyListMessage = (total: number): string | null => total > 0
 /** 条件の行に出す文（読み上げもこの文だけ）。 */
 export const conditionSummary = (conditions: string[], total: number, shown: number) =>
   `条件: ${conditions.join("・")}　全${total}人中 ${shown}人`;
+
+/** 絞り込みを開け閉めするボタンの文字。選んでいる分類と状態の数を添える（0なら添えない）。 */
+export function filterToggleLabel(filter: ListFilter): string {
+  const count = filter.kinds.length + filter.statuses.length;
+  return count ? `絞り込み（${count}）` : "絞り込み";
+}

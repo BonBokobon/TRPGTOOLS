@@ -4,6 +4,7 @@ import type { CharacterStatus, LibraryCharacter } from "../src/shared/models";
 import {
   DEFAULT_FILTER, KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter,
   type KindKey, type ListFilter,
+  filterToggleLabel,
 } from "../src/ui/characters/filter";
 import { foldForSearch, matchesQuery } from "../src/ui/characters/logic";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "../src/ui/characters/sort";
@@ -294,5 +295,19 @@ describe("一覧画面のスマホ表示（CSS）", () => {
   });
   it("0件の知らせは一覧の幅いっぱいに出す", () => {
     expect(css).toContain(".cl-grid>.ce-empty{grid-column:1/-1}");
+  });
+});
+
+describe("絞り込みの開け閉め（夏目さんの指定 2026-12-17）", () => {
+  it("ボタンには選んでいる数を添え、何も選んでいなければ数を出さない", () => {
+    expect(filterToggleLabel({ kinds: [], statuses: [] })).toBe("絞り込み");
+    expect(filterToggleLabel({ kinds: ["mine", "npc"], statuses: ["dead"] })).toBe("絞り込み（3）");
+  });
+  it("分類と状態はひとつのボタンでまとめて開け閉めし、最初は閉じている", () => {
+    const source = readFileSync(new URL("../src/ui/characters/list.ts", import.meta.url), "utf8");
+    expect(source).toMatch(/className: "cl-filter-block", id: uid\("filters"\), hidden: true/);
+    expect(source).toContain('filterToggle.setAttribute("aria-expanded", "false")');
+    expect(source).toContain('filterToggle.setAttribute("aria-controls", filters.id)');
+    expect(source).toContain("search, sortBox, filterToggle, filters)");
   });
 });
