@@ -8,6 +8,8 @@ import { isAcquired, isTosuzu, rowLabel, rowTotal, skillRows } from "./skills";
 
 export interface ViewerRow { label: string; value: string; }
 export interface ViewerSection { title: string; rows: ViewerRow[]; }
+/** 閲覧画面で、PC では立ち絵の右に3列で並べる区画（夏目さんの指定 2026-12-17）。 */
+export const VIEWER_TOP_SECTIONS: readonly string[] = ["基本情報", "能力値", "派生値"];
 export interface ViewerPreview {
   /** 公開範囲が「作成者のみ」なら、ほかのユーザーにはこのキャラ自体が見えない。 */
   hiddenFromOthers: boolean;
