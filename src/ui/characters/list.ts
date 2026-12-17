@@ -2,11 +2,12 @@ import type { LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
-import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, hasNpcTag, matchesQuery, nameProblem } from "./logic";
+import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, nameProblem } from "./logic";
 import type { CharacterTemplate } from "../../shared/models";
-import { TOSUZU_CLASSES, TOSUZU_GRADES, isTosuzu } from "./skills";
+import { TOSUZU_CLASSES, TOSUZU_GRADES } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
+import { KIND_FILTERS, STATUS_FILTERS, activeConditions, filterCharacters, listFilterValue, parseListFilter, withFilter, type ListFilter } from "./filter";
 
 export interface ListDeps {
   api: Api; identity: SessionIdentity; urls: UrlCache;
@@ -15,15 +16,14 @@ export interface ListDeps {
   notice?: string;
 }
 
-type Filter = "all" | "draft" | "mine" | "tosuzu" | "npc";
 type Kind = "general" | "tosuzu";
 
 export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void } {
   const { api, identity, urls } = deps;
   const readOnly = identity.role === "spectator";
   let characters: LibraryCharacter[] = [];
-  let filter: Filter = "all";
   let destroyed = false;
+  let loaded = false;
 
   const status = h("p", { className: "ce-status", role: "status", textContent: deps.notice ?? "" });
   if (deps.notice) status.dataset.kind = "ok";
@@ -31,13 +31,28 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   const searchId = uid("search");
   const search = h("input", { type: "search", id: searchId, placeholder: "名前・職業・タグで探す" });
   search.oninput = render;
-  const filters = h("div", { className: "cl-filters", role: "group", ariaLabel: "絞り込み" },
-    // 「戸鈴高校」は NPC の左（夏目さんの指定 2026-12-16）。
-    ...([["all", "すべて"], ["draft", "作成中"], ["mine", "自探索者"], ["tosuzu", "戸鈴高校"], ["npc", "NPC"]] as [Filter, string][]).map(([value, label]) => {
-      const b = button(label, () => { filter = value; render(); });
-      b.dataset.filter = value;
-      return b;
-    }));
+  // 絞り込みは「分類」と「状態」の2列。両方に合うキャラだけを出し、片方を変えてももう片方は残す（Issue #48）。
+  // 選んだ絞り込みは並び順と同じく、次に開いたときも使う。
+  const FILTER_STORAGE = "trpgtools.characterList.filter";
+  let filter: ListFilter = parseListFilter(readStored(FILTER_STORAGE));
+  const setFilter = (next: Partial<ListFilter>) => { filter = withFilter(filter, next); writeStored(FILTER_STORAGE, listFilterValue(filter)); render(); };
+  const filterRow = <K extends keyof ListFilter>(key: K, title: string, options: [ListFilter[K], string][]) => {
+    const label = h("span", { className: "cl-filter-label", textContent: title });
+    label.setAttribute("aria-hidden", "true"); // 読み上げはまとまり（group）の名前で行う
+    return h("div", { className: "cl-filter-row" }, label,
+      h("div", { className: "cl-filters", role: "group", ariaLabel: `${title}で絞り込み` },
+        ...options.map(([value, label]) => {
+          const b = button(label, () => setFilter({ [key]: value } as Partial<ListFilter>));
+          b.dataset.filter = `${key}:${value}`;
+          return b;
+        })));
+  };
+  const filters = h("div", { className: "cl-filter-block" },
+    filterRow("kind", "分類", KIND_FILTERS), filterRow("status", "状態", STATUS_FILTERS));
+  // いま効いている条件と件数。条件があるときだけ出し、まとめて外せるボタンを添える。
+  const conditionText = h("span", { className: "cl-result-text" });
+  const clearConditions = () => { search.value = ""; setFilter({ kind: "all", status: "all" }); search.focus(); };
+  const conditionLine = h("p", { className: "cl-result", role: "status", hidden: true }, conditionText, button("条件を解除", clearConditions));
   // 並べ替え（夏目さんの指定）。選んだ順は次に開いたときも使う。
   const SORT_STORAGE = "trpgtools.characterList.sort";
   let order = parseSortOrder(readStored(SORT_STORAGE));
@@ -172,16 +187,23 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     return h("li", {}, open);
   }
   function render() {
-    for (const b of Array.from(filters.querySelectorAll<HTMLButtonElement>("button"))) b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
-    const shown = sortCharacters(characters, order).filter((c) => matchesQuery(c, search.value) &&
-      (filter === "all" || (filter === "draft" ? c.isDraft : filter === "npc" ? hasNpcTag(c) : filter === "tosuzu" ? isTosuzu(c) : c.creatorPlayerId === identity.player.id)));
-    grid.replaceChildren(...(shown.length ? shown.map(card) : [h("li", { className: "ce-empty",
-      textContent: characters.length ? "条件に合うキャラはいません。" : "まだキャラがいません。「新しく作る」から名前だけで作れます。" })]));
+    for (const b of Array.from(filters.querySelectorAll<HTMLButtonElement>("button"))) {
+      b.setAttribute("aria-pressed", String(b.dataset.filter === `kind:${filter.kind}` || b.dataset.filter === `status:${filter.status}`));
+    }
+    const shown = filterCharacters(sortCharacters(characters, order), filter, search.value, identity.player.id);
+    const conditions = activeConditions(filter, search.value);
+    conditionLine.hidden = !conditions.length || !loaded;
+    conditionText.textContent = `条件: ${conditions.join("・")}　全${characters.length}人中 ${shown.length}人`;
+    if (!loaded) return;
+    grid.replaceChildren(...(shown.length ? shown.map(card) : [characters.length
+      ? h("li", { className: "ce-empty cl-empty" }, h("span", { textContent: "条件に合うキャラはいません。" }), button("条件を解除", clearConditions))
+      : h("li", { className: "ce-empty", textContent: "まだキャラがいません。「新しく作る」から名前だけで作れます。" })]));
   }
   async function load() {
     try {
       characters = await api.characters();
       if (destroyed) return;
+      loaded = true;
       render();
     } catch (error) {
       if (destroyed) return;
@@ -197,9 +219,10 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
       h("div", { className: "ce-head-title" }, h("p", { className: "ce-kicker", textContent: "キャラクター管理画面" }), h("h1", { className: "ce-title ce-title-en", textContent: "CHARACTER LIBRARY" })),
       h("div", { className: "ce-head-actions" }, readOnly ? h("span", { className: "ce-badge", textContent: "観戦中のため閲覧のみ" }) : newButton)),
     menu, status,
-    h("div", { className: "cl-tools" }, h("label", { for: searchId, className: "ce-visually-hidden", textContent: "探す" }), search, filters, sortBox),
-    grid);
+    h("div", { className: "cl-tools" }, h("label", { for: searchId, className: "ce-visually-hidden", textContent: "探す" }), search, sortBox, filters),
+    conditionLine, grid);
   grid.replaceChildren(h("li", { className: "ce-empty", textContent: "読み込んでいます…" }));
+  render();
   void load();
   return { destroy() { destroyed = true; } };
 }

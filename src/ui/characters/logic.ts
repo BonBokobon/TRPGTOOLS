@@ -330,11 +330,27 @@ export function formatUpdated(iso: string, now = new Date()): string {
   return same ? `今日 ${time}` : `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${time}`;
 }
 
+/** 検索用に文字をそろえる: 全角英数・半角カナを NFKC でそろえ、小文字に、カタカナをひらがなに、空白を取り除く。 */
+export function foldForSearch(text: string): string {
+  return text.normalize("NFKC").toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .replace(/\s+/g, "");
+}
+
+/**
+ * 名前・ふりがな・職業・タグのどれかに検索の文字が入っているか。
+ * 前からの一致（小文字にしただけの部分一致）に加えて、カタカナとひらがな・全角と半角・空白の違いを無視しても探す
+ * （例: 「ナツメ」で ふりがな「なつめ」、「ｎｐｃ」で「NPC」）。前から見つかっていたものは今も必ず見つかる。
+ */
 export function matchesQuery(character: LibraryCharacter, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
+  const folded = foldForSearch(q);
   return [character.name, character.data.furigana, character.data.occupation, ...character.tags]
-    .some((text) => text.toLowerCase().includes(q));
+    .some((text) => {
+      const value = text ?? "";
+      return value.toLowerCase().includes(q) || (folded !== "" && foldForSearch(value).includes(folded));
+    });
 }
 
 /**
