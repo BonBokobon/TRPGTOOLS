@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import {
-  buildPatch, canDelete, checkDraft, clone, damageBonus, damageBonusModifierProblem, graphemeLength, hasChanges, hasNpcTag, interestTotal, matchesQuery,
+  buildPatch, canDelete, characterMessage, checkDraft, clone, damageBonus, damageBonusModifierProblem, graphemeLength, hasChanges, hasNpcTag, interestTotal, matchesQuery,
   nameProblem, occupationTotal, parseInteger, parseTags, previewDamageBonus, previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
-  toOneLine,
+  toOneLine, ABILITY_ADJUST_HINT, DERIVED_ADJUST_HINT, DAMAGE_BONUS_ADJUST_HINT, SKILL_BASE_ADJUST_HINT, ABILITY_INFO, DERIVED_INFO,
 } from "../src/ui/characters/logic";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -24,7 +24,7 @@ function emptyData(): LibraryCharacterData {
 }
 function character(data = emptyData()): LibraryCharacter {
   return {
-    id: ID, ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags: [], visibility: "everyone",
+    id: ID, ownerPlayerId: "owner", creatorPlayerId: "creator", name: "探索者", status: "alive", tags: [], template: { type: "general" }, visibility: "everyone",
     isDraft: true, data, revision: 1, createdAt: "2026-12-14T00:00:00.000Z", updatedAt: "2026-12-14T00:00:00.000Z", lastUsedAt: null,
   };
 }
@@ -318,5 +318,29 @@ describe("ダメージボーナスの補正値", () => {
     for (const bad of ["2D6>=7", "1D6+", "choice[A,B]", "(1D6"]) expect(damageBonusModifierProblem(bad), bad).toMatch("ダイスの式");
     expect(damageBonusModifierProblem("1".repeat(129))).toBe("128文字までです。");
     expect(damageBonusModifierProblem("1D4\n+2")).toBe("改行は入れられません。");
+  });
+});
+
+describe("いあきゃら読み取りの失敗の文言", () => {
+  it("サーバーの理由ごとに日本語の文言を出し、知らない理由は渡された文言を使う", () => {
+    for (const code of ["IACHARA_URL_INVALID", "IACHARA_FETCH_UNAVAILABLE", "IACHARA_FETCH_FAILED", "IACHARA_REDIRECT_BLOCKED", "IACHARA_PARSE_FAILED"]) {
+      expect(characterMessage(code, "fallback")).not.toBe("fallback");
+    }
+    expect(characterMessage("IACHARA_PARSE_FAILED", "")).toContain("キャラは変えていません");
+    expect(characterMessage("SOMETHING_NEW", "読み込めませんでした。")).toBe("読み込めませんでした。");
+  });
+});
+
+describe("補正値の説明", () => {
+  it("どの補正値も、何に足す値かを書いている", () => {
+    expect(ABILITY_ADJUST_HINT).toContain("一時変更");
+    expect(DERIVED_ADJUST_HINT).toContain("自動の値は書きかえず");
+    expect(DAMAGE_BONUS_ADJUST_HINT).toContain("自動の値に足す");
+    expect(SKILL_BASE_ADJUST_HINT).toContain("一覧の初期値はそのまま");
+    expect(ABILITY_INFO).toEqual(["合計＝基本値＋補正値＋一時変更。派生値には一時変更も含めます。", ABILITY_ADJUST_HINT]);
+    expect(DERIVED_INFO).toHaveLength(4);
+    expect(DERIVED_INFO[3]).toBe(DAMAGE_BONUS_ADJUST_HINT);
+    expect(DERIVED_INFO[1]).toBe(DERIVED_ADJUST_HINT);
+    expect(DERIVED_INFO[2]).toContain("現在値が空欄なら");
   });
 });
