@@ -4,10 +4,12 @@
 // 盤面の「？？？」の見せ方（secretPresentation）は卓ごとの設定なので、ここには含めない。
 import type { CharacterFieldKey, LibraryCharacter } from "../../shared/models";
 import { ABILITY_KEYS, ABILITY_LABELS, HIDEABLE_FIELDS, STATUS_LABELS, effectiveAbility, previewDamageBonus, previewEffective } from "./logic";
-import { isAcquired, isTosuzu, rowLabel, rowTotal, skillRows } from "./skills";
+import { isAcquired, isTosuzu, rowEffectiveBase, rowLabel, rowTotal, skillRows } from "./skills";
 
 export interface ViewerRow { label: string; value: string; }
-export interface ViewerSection { title: string; rows: ViewerRow[]; }
+/** 表で出す区画の中身（技能の内訳など）。数字のない欄は空文字。 */
+export interface ViewerTable { headers: string[]; rows: string[][]; }
+export interface ViewerSection { title: string; rows: ViewerRow[]; table?: ViewerTable; }
 export interface ViewerPreview {
   /** 公開範囲が「作成者のみ」なら、ほかのユーザーにはこのキャラ自体が見えない。 */
   hiddenFromOthers: boolean;
@@ -17,6 +19,8 @@ export interface ViewerPreview {
 }
 
 const EMPTY = "—";
+/** 技能の表の見出し（夏目さんの指定 2026-12-17）。 */
+export const SKILL_TABLE_HEADERS = ["技能", "初期値", "職業", "興味", "成長", "その他", "合計"];
 const textOf = (value: string | number | null | undefined): string =>
   value === null || value === undefined || String(value).trim() === "" ? EMPTY : String(value);
 const joinParts = (...parts: (string | null | undefined | false)[]) => parts.filter((p): p is string => !!p && p.trim() !== "").join("、");
@@ -76,6 +80,22 @@ export function viewerPreview(character: LibraryCharacter): ViewerPreview {
   push("技能", rows.length
     ? rows.map((row) => ({ label: rowLabel(row, data.nativeLanguageName), value: String(rowTotal(row, data)) }))
     : [{ label: "取得技能", value: "なし" }]);
+  // 技能は内訳の表で出す。振っていない欄（0）は空欄にする（夏目さんの指定 2026-12-17）。
+  if (rows.length) {
+    const points = (n: number) => (n === 0 ? "" : String(n));
+    sections[sections.length - 1].table = {
+      headers: SKILL_TABLE_HEADERS,
+      rows: rows.map((row) => [
+        rowLabel(row, data.nativeLanguageName),
+        textOf(rowEffectiveBase(row, data)),
+        points(row.skill.occupationPoints),
+        points(row.skill.interestPoints),
+        points(row.skill.growthPoints),
+        points(row.skill.otherPoints),
+        String(rowTotal(row, data)),
+      ]),
+    };
+  }
 
   push("所持品・資産", [
     ...list("inventory", data.inventory, (i) => withNote(`${i.name}${i.quantity !== 1 ? ` ×${i.quantity}` : ""}`, i.memo)),

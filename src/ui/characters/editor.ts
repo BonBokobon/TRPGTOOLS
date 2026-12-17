@@ -22,7 +22,7 @@ import {
   applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewUrl, importBlocker, iacharaImportSession, importSkills, portraitPreview, TOSUZU_TEMPLATE_DIFF_NOTE, tosuzuTemplateDiffers, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
-import { viewerPreview } from "./viewer";
+import { viewerPreview, type ViewerSection, type ViewerTable } from "./viewer";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
 const WHEEL_NOTCH = 40;
@@ -345,9 +345,17 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       if (id) {
         urls.get(id).then((url) => { portrait.replaceChildren(h("img", { src: url, alt: "立ち絵" })); }, () => { portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵を表示できません。" })); });
       } else portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵はありません。" }));
-      const sectionEl = (section: { title: string; rows: { label: string; value: string }[] }) =>
+      const tableEl = (table: ViewerTable, caption: string) =>
+        h("div", { className: "ce-viewer-table-wrap" },
+          h("table", { className: "ce-viewer-table" },
+            h("caption", { className: "ce-visually-hidden", textContent: caption }),
+            h("thead", {}, h("tr", {}, ...table.headers.map((head, i) => h("th", { scope: "col", className: i ? "num" : "", textContent: head })))),
+            h("tbody", {}, ...table.rows.map((cells) => h("tr", {}, ...cells.map((cell, i) =>
+              i ? h("td", { className: "num", textContent: cell }) : h("th", { scope: "row", textContent: cell })))))));
+      const sectionEl = (section: ViewerSection) =>
         h("section", { className: "ce-viewer-section" }, h("h3", { textContent: section.title }),
-          h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])));
+          section.table ? tableEl(section.table, section.title)
+            : h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])));
       // 派生値は能力値の右に並べる（夏目さんの指定 2026-12-17）。どちらかが非表示で出ないときは、残った方だけを1列で出す。
       const items: HTMLElement[] = [];
       for (let i = 0; i < preview.sections.length; i++) {

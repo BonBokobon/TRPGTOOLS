@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData } from "../src/shared/models";
 import { ABILITY_LABELS } from "../src/ui/characters/logic";
-import { viewerPreview } from "../src/ui/characters/viewer";
+import { SKILL_TABLE_HEADERS, viewerPreview } from "../src/ui/characters/viewer";
 
 function data(): LibraryCharacterData {
   const ability = (base: number | null) => ({ base, increase: 0, temporaryChanges: [] });
@@ -62,5 +62,21 @@ describe("ほかの人からの見え方のプレビュー", () => {
   it("公開範囲が作成者のみなら、ほかの人には見えないと伝える", () => {
     expect(viewerPreview(character(data(), "creator")).hiddenFromOthers).toBe(true);
     expect(viewerPreview(character()).hiddenFromOthers).toBe(false);
+  });
+  it("技能は初期値・職業・興味・成長・その他・合計の表で出し、振っていない欄は空欄にする", () => {
+    const d = data();
+    d.skills.push({ id: "s2", key: null, name: "料理", category: "knowledge", specialty: null, baseValue: 5, baseValueAdjustment: 0, occupationPoints: 0, interestPoints: 20, growthPoints: 3, otherPoints: 0, growthChecked: false, isCustom: true });
+    const skills = viewerPreview(character(d)).sections.find((s) => s.title === "技能");
+    expect(skills?.table?.headers).toEqual(SKILL_TABLE_HEADERS);
+    expect(SKILL_TABLE_HEADERS).toEqual(["技能", "初期値", "職業", "興味", "成長", "その他", "合計"]);
+    expect(skills?.table?.rows).toContainEqual(["目星", "25", "50", "", "", "", "75"]);
+    expect(skills?.table?.rows).toContainEqual(["料理", "5", "", "20", "3", "", "28"]);
+  });
+  it("取得した技能がなければ表は作らず「なし」と出す", () => {
+    const d = data();
+    d.skills = [];
+    const skills = viewerPreview(character(d)).sections.find((s) => s.title === "技能");
+    expect(skills?.table).toBeUndefined();
+    expect(skills?.rows).toEqual([{ label: "取得技能", value: "なし" }]);
   });
 });

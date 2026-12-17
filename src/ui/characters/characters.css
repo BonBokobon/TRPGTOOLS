@@ -264,6 +264,13 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-viewer-sections{display:grid;gap:12px}
 /* 能力値と派生値は横に並べる（夏目さんの指定 2026-12-17）。 */
 .ce-viewer-duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;align-items:start}
+/* 技能の内訳の表（夏目さんの指定 2026-12-17）。狭い画面では横に送って見る。 */
+.ce-viewer-table-wrap{overflow-x:auto}
+.ce-viewer-table{width:100%;border-collapse:collapse;font-size:13px}
+.ce-viewer-table :is(th,td){padding:5px 8px;border-bottom:1px solid var(--ce-line);text-align:left;white-space:nowrap;font-weight:400}
+.ce-viewer-table thead th{color:var(--ce-sub);font-size:12px;border-bottom-color:var(--ce-accent)}
+.ce-viewer-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.ce-viewer-table td:last-child{font-weight:700}
 .ce-viewer-section h3{margin:0 0 6px;font-size:14px;color:var(--ce-accent)}
 .ce-viewer-section dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0}
 .ce-viewer-section dt{color:var(--ce-sub);font-size:13px}
