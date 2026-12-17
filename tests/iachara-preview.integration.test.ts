@@ -11,11 +11,11 @@ const SHEET_HTML = `
 <html><head><title>Preview Test</title></head><body>
 <h1>テスト探索者</h1>
 <table>
-<tr><th>筋力</th><td>10</td><th>耐久力</th><td>11</td><th>精神力</th><td>12</td><th>敏捷</th><td>13</td></tr>
+<tr><th>筋力</th><td>10</td><th>体力</th><td>11</td><th>精神力</th><td>12</td><th>敏捷</th><td>13</td></tr>
 <tr><th>外見</th><td>14</td><th>体格</th><td>15</td><th>知性</th><td>16</td><th>教育</th><td>17</td></tr>
 </table>
 <table>
-<tr><th>SAN</th><td>55/99</td><th>HP</th><td>13/13</td><th>MP</th><td>12/12</td></tr>
+<tr><th>SAN</th><td>55/99</td><th>耐久力</th><td>13/13</td><th>MP</th><td>12/12</td></tr>
 <tr><th>DB</th><td>+1D4</td><th>アイデア</th><td>80</td><th>幸運</th><td>60</td><th>知識</th><td>85</td></tr>
 </table>
 <table>
@@ -163,6 +163,23 @@ describe("いあきゃら preview API", () => {
     expect(quickAction).toHaveBeenCalledTimes(1);
   });
 
+  it("distinguishes CON (体力) from HP (耐久力), and excludes skill-table headers from basic information", async () => {
+    const html = "<html><body><h1>順序テスト</h1>" +
+      "<table><tr><th>技能</th><th>初期</th><th>職業</th><th>興味</th><th>成長</th><th>他</th><th>合計</th></tr>" +
+      "<tr><td>目星</td><td>25</td><td>20</td><td>10</td><td></td><td></td><td>55</td></tr></table>" +
+      "<table><tr><th>体力</th><td>11</td><th>耐久力</th><td>13/13</td><th>MP</th><td>12/12</td></tr>" +
+      "<tr><th>筋力</th><td>10</td><th>精神力</th><td>12</td><th>敏捷</th><td>13</td></tr>" +
+      "<tr><th>外見</th><td>14</td><th>体格</th><td>15</td><th>知性</th><td>16</td><th>教育</th><td>17</td></tr>" +
+      "<tr><th>SAN</th><td>55/99</td><th>DB</th><td>+1D4</td><th>アイデア</th><td>80</td><th>幸運</th><td>60</td><th>知識</th><td>85</td></tr></table>" +
+      "<table><tr><th>職業</th><td>探偵</td><th>年齢</th><td>25</td></tr></table></body></html>";
+    quickAction.mockResolvedValueOnce(Response.json({ success: true, result: html, meta: { finalUrl: VIEW_URL, status: 200 } }));
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, { method: "POST", body: JSON.stringify({ url: VIEW_URL }) });
+    expect(response.status).toBe(200);
+    expect(response.body.data.abilities.con).toBe(11);
+    expect(response.body.data.derived.hp).toBe(13);
+    expect(response.body.data.info).toContainEqual(["職業", "探偵"]);
+    expect(response.body.data.info).not.toContainEqual(["職業", "興味"]);
+  });
   it("accepts an empty redirect chain when the final URL remains on the allowlisted host", async () => {
     quickAction.mockResolvedValueOnce(Response.json({
       success: true, result: SHEET_HTML,
