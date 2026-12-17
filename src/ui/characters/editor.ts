@@ -345,10 +345,15 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       if (id) {
         urls.get(id).then((url) => { portrait.replaceChildren(h("img", { src: url, alt: "立ち絵" })); }, () => { portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵を表示できません。" })); });
       } else portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵はありません。" }));
+      const sectionEl = (section: { title: string; rows: { label: string; value: string }[] }) =>
+        h("section", { className: "ce-viewer-section" }, h("h3", { textContent: section.title }),
+          h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])));
+      // 基本情報は立ち絵の右に置く。スマホでは残りの区画を立ち絵の下から幅いっぱいに出す（夏目さんの指定 2026-12-17）。
+      const basic = preview.sections.filter((section) => section.title === "基本情報");
+      const rest = preview.sections.filter((section) => section.title !== "基本情報");
       body.push(h("div", { className: "ce-viewer-sheet" }, portrait,
-        h("div", { className: "ce-viewer-sections" }, ...preview.sections.map((section) =>
-          h("section", { className: "ce-viewer-section" }, h("h3", { textContent: section.title }),
-            h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])))))));
+        h("div", { className: "ce-viewer-sections ce-viewer-basic" }, ...basic.map(sectionEl)),
+        h("div", { className: "ce-viewer-sections ce-viewer-rest" }, ...rest.map(sectionEl))));
     }
     viewerDialog.replaceChildren(banner, h("div", { className: "ce-viewer-body" }, ...body));
     viewerDialog.onclose = () => { if (opener.isConnected) opener.focus(); };
