@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
-import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, type IacharaSheet } from "../src/ui/characters/iachara";
+import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, PORTRAIT_NOT_IMPORTED, portraitPreview, previewGate, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
   STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
   skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuOutOfRange, rowLabel,
@@ -293,5 +293,30 @@ describe("いあきゃらからの取り込み", () => {
     expect(work.tags).toEqual([TOSUZU_TAG, "1年A組"]);
     expect(work.data.skills.find((s) => s.key === "dodge")).toMatchObject({ interestPoints: 10, otherPoints: 15 });
     expect(work.data.skills.find((s) => s.key === "stealth")).toMatchObject({ otherPoints: 15 });
+  });
+});
+
+describe("いあきゃらのプレビューの立ち絵", () => {
+  const sheet = (portraitUrl: string | null, warnings: string[] = []): IacharaSheet => ({
+    name: "探索者", info: [], abilities: { str: 10, con: 10, pow: 10, dex: 10, app: 10, siz: 10, int: 10, edu: 10 },
+    derived: { san: 50, hp: 10, mp: 10, damageBonus: "0", idea: 50, luck: 50, knowledge: 50 }, skills: [], portraitUrl, warnings,
+  });
+  it("読み込みで送った includePortrait の値どおりに立ち絵の欄を出す", () => {
+    expect(portraitPreview(sheet(null), false)).toEqual({ kind: "none" });
+    expect(portraitPreview(sheet(null, [PORTRAIT_NOT_IMPORTED]), true)).toEqual({ kind: "unavailable" });
+    expect(portraitPreview(sheet("https://example.test/a.png"), true)).toEqual({ kind: "show", url: "https://example.test/a.png" });
+    expect(portraitPreview(sheet("https://example.test/a.png"), false)).toEqual({ kind: "none" });
+    expect(portraitPreview(sheet("https://example.test/a.png", [PORTRAIT_NOT_IMPORTED]), true)).toEqual({ kind: "unavailable" });
+  });
+  it("チェックを変えたり読み込み直したりすると、前の読み込みの結果は使わない", () => {
+    const gate = previewGate();
+    const first = gate.start();
+    expect(gate.accepts(first)).toBe(true);
+    gate.invalidate();
+    expect(gate.accepts(first)).toBe(false);
+    const second = gate.start();
+    const third = gate.start();
+    expect(gate.accepts(second)).toBe(false);
+    expect(gate.accepts(third)).toBe(true);
   });
 });

@@ -17,7 +17,7 @@ import {
   pointsLeft, rowBase, rowEffectiveBase, rowLabel, rowTotal, rowsToSkills, skillProblem, skillRows, tosuzuOutOfRange, type SkillRow,
 } from "./skills";
 import {
-  applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewUrl, importBlocker, PORTRAIT_NOT_IMPORTED, importSkills, type IacharaSheet, type ImportSkill,
+  applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewUrl, importBlocker, importSkills, portraitPreview, previewGate, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
 
@@ -915,11 +915,22 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const apply = button("確定して上書き保存", () => confirmImport(), "ce-primary");
     apply.disabled = true;
     const read = button("読み込む", () => void load());
+    // 読み込んだときの立ち絵の指定。プレビューはこの値で描き、チェックを変えたらプレビューを消して読み込み直してもらう（PR #37 のレビュー）。
+    let loadedWithPortrait = false;
+    const gate = previewGate();
+    portraitBox.onchange = () => {
+      gate.invalidate();
+      read.disabled = !agree.checked;
+      if (!sheet && !preview.childElementCount) return;
+      sheet = null; apply.disabled = true;
+      preview.replaceChildren(h("p", { className: "sk-ia-note", role: "status", textContent: "立ち絵の指定を変えました。もう一度「読み込む」を押してください。" }));
+    };
     read.disabled = true;
     agree.onchange = () => { read.disabled = !agree.checked; };
     url.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); if (agree.checked) void load(); } };
     const close = () => { if (iaDialog.open) iaDialog.close(); };
     async function load() {
+      const ticket = gate.start();
       sheet = null; apply.disabled = true; categories.clear(); rangeAccepted = false; adjustmentChecked = false;
       // サーバーは https で ? や # の付かない閲覧リンクだけ受け付けるので、送る前にその形にそろえる（PR #45）。
       const link = iacharaViewUrl(url.value);
@@ -927,9 +938,14 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       preview.replaceChildren(h("p", { className: "sk-ia-note", textContent: "読み込んでいます…" }));
       read.disabled = true;
       let failure: ApiFailure | null = null;
-      try { sheet = await readSheet(W().id, link, portraitBox.checked); }
-      catch (error) { sheet = null; failure = error instanceof ApiFailure ? error : null; }
-      finally { read.disabled = !agree.checked; }
+      const includePortrait = portraitBox.checked;
+      let result: IacharaSheet | null = null;
+      try { result = await readSheet(W().id, link, includePortrait); }
+      catch (error) { failure = error instanceof ApiFailure ? error : null; }
+      finally { if (gate.accepts(ticket)) read.disabled = !agree.checked; }
+      // 読み込み中にチェックを変えたり読み込み直したりしたら、この結果は使わない。
+      if (!gate.accepts(ticket)) return;
+      sheet = result; loadedWithPortrait = includePortrait;
       // 失敗の理由ごとに文言を分ける（リンク違い・ページを読めない・表を読めない・権限がない など）。
       if (!sheet) return showError(failure ? characterMessage(failure.code, `読み込めませんでした。${failure.message}`) : "読み込めませんでした。リンクが公開された閲覧ページか確かめてください。");
       items = importSkills(sheet, tosuzu);
@@ -1015,12 +1031,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           return h("div", { className: "sk-ia-cat" }, h("label", { for: choose.id, textContent: `${item.label}（初期値 ${item.source.base}）` }), choose);
         }), catLeft);
       }
-      if (portraitBox.checked) {
-        // 立ち絵の取り込み（画像ライブラリへの追加）はサーバー側がまだ。そのときは「なし」ではなく、まだ使えないことを書く。
-        const notImported = !s.portraitUrl || (s.warnings ?? []).includes(PORTRAIT_NOT_IMPORTED);
-        parts.push(h("h3", { textContent: "立ち絵" }), notImported
+      // 立ち絵の取り込み（画像ライブラリへの追加）はサーバー側がまだ。そのときは「なし」ではなく、まだ使えないことを書く。
+      const portrait = portraitPreview(s, loadedWithPortrait);
+      if (portrait.kind !== "none") {
+        parts.push(h("h3", { textContent: "立ち絵" }), portrait.kind === "unavailable"
           ? h("p", { className: "sk-ia-note warn", textContent: "立ち絵の取り込みはまだ使えません。立ち絵は、基本タブで画像ライブラリから選べます。" })
-          : h("div", { className: "sk-ia-portrait" }, h("img", { className: "sk-ia-thumb", src: s.portraitUrl!, alt: "" })));
+          : h("div", { className: "sk-ia-portrait" }, h("img", { className: "sk-ia-thumb", src: portrait.url, alt: "" })));
       }
       preview.replaceChildren(...parts);
       const focusOn = (el: HTMLElement | null) => { el?.scrollIntoView?.({ block: "center" }); el?.focus(); };

@@ -36,6 +36,30 @@ export const PORTRAIT_NOT_IMPORTED = "portrait-not-imported";
 const VIEW_LINK = /^(?:https?:\/\/)?(www\.)?iachara\.com\/view\/(\d+)\/?(?:[?#].*)?$/i;
 
 /** いあきゃらの閲覧リンクから番号を取り出す。閲覧リンクでなければ null。 */
+/**
+ * プレビューの立ち絵の欄。読み込んだときに送った includePortrait の値で決める（いまのチェックの状態では決めない）。
+ * none: 立ち絵を頼まなかった / unavailable: 頼んだがサーバーが取り込めなかった / show: 立ち絵を出す
+ */
+export type PortraitPreview = { kind: "none" } | { kind: "unavailable" } | { kind: "show"; url: string };
+export function portraitPreview(sheet: IacharaSheet, includePortrait: boolean): PortraitPreview {
+  if (!includePortrait) return { kind: "none" };
+  if (!sheet.portraitUrl || (sheet.warnings ?? []).includes(PORTRAIT_NOT_IMPORTED)) return { kind: "unavailable" };
+  return { kind: "show", url: sheet.portraitUrl };
+}
+
+/**
+ * 読み込みの番号札。チェックを変えたり読み込み直したりすると、それより前の読み込みの結果は使わない。
+ * チェックを変えても読み込みは自動では始めない（取得は「読み込む」を押したときだけ）。
+ */
+export function previewGate() {
+  let current = 0;
+  return {
+    start: () => ++current,
+    invalidate: () => { current++; },
+    accepts: (ticket: number) => ticket === current,
+  };
+}
+
 export function iacharaViewId(url: string): string | null {
   return url.trim().match(VIEW_LINK)?.[2] ?? null;
 }
