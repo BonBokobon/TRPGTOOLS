@@ -3,8 +3,9 @@ import type { LibraryCharacter } from "../../shared/models";
 // キャラクター管理画面の並べ替え（夏目さんの指定 2026-12-15）。
 // 身長・誕生日は自由入力なので、数字を読み取れたものだけを並べる。
 // 未入力や読み取れない値のキャラは、昇順でも降順でも一番後ろ（夏目さんの指定「未入力は一番後ろに並べて」）。
+// 最終使用順（Issue #48 / TASKS 1-3）も同じ決まりで、まだ使っていない（lastUsedAt が null の）キャラは常に一番後ろ。
 
-export type SortKey = "updated" | "name" | "age" | "height" | "birthday";
+export type SortKey = "updated" | "lastUsed" | "name" | "age" | "height" | "birthday";
 export type SortDirection = "asc" | "desc";
 export interface SortOrder { key: SortKey; direction: SortDirection; }
 
@@ -14,6 +15,8 @@ export const DEFAULT_SORT: SortOrder = { key: "updated", direction: "desc" };
 export const SORT_OPTIONS: { value: string; label: string }[] = [
   { value: "updated:desc", label: "更新が新しい順" },
   { value: "updated:asc", label: "更新が古い順" },
+  { value: "lastUsed:desc", label: "最終使用が新しい順" },
+  { value: "lastUsed:asc", label: "最終使用が古い順" },
   { value: "name:asc", label: "名前順（あ→ん）" },
   { value: "name:desc", label: "名前順（ん→あ）" },
   { value: "age:asc", label: "年齢が若い順" },
@@ -67,6 +70,10 @@ const collator = new Intl.Collator("ja", { numeric: true, sensitivity: "base" })
 function sortValue(character: LibraryCharacter, key: SortKey): number | string | null {
   switch (key) {
     case "updated": return Date.parse(character.updatedAt) || 0;
+    case "lastUsed": {
+      const time = character.lastUsedAt ? Date.parse(character.lastUsedAt) : NaN;
+      return Number.isFinite(time) ? time : null;
+    }
     case "name": return (character.data.furigana || character.name).trim() || null;
     case "age": return typeof character.data.age === "number" ? character.data.age : null;
     case "height": return parseHeight(character.data.height ?? "");

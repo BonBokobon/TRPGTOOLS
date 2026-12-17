@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
 import { applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, iacharaImportSession, PORTRAIT_NOT_IMPORTED, portraitPreview, TOSUZU_TEMPLATE_DIFF_NOTE, tosuzuTemplateDiffers, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
   STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
-  skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuFormulaText, tosuzuOutOfRange, rowLabel,
+  skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuFormulaText, TOSUZU_FORMULA_LINK, tosuzuOutOfRange, rowLabel,
 } from "../src/ui/characters/skills";
 
 // 技能の内訳（TASKS 1-2）と戸鈴高等学校探索者（2026-12-16 夏目さんの決定）。見本のキャラは使わず、作った値で確かめる。
@@ -388,5 +389,11 @@ describe("いあきゃらのプレビューの立ち絵", () => {
 describe("戸鈴の能力値の式の表示", () => {
   it("能力値ごとの式を、戸鈴の決めごと（EDU・SIZ 2d6+3、INT 2d6+6、ほか 3d6）どおりに並べる", () => {
     expect(tosuzuFormulaText()).toBe("STR 3d6・CON 3d6・POW 3d6・DEX 3d6・APP 3d6・SIZ 2d6+3・INT 2d6+6・EDU 2d6+3（EDU は年齢による下限なし）");
+  });
+  it("式は画面に直接は出さず、リンクの文字を押すとポップアップで出す", () => {
+    expect(TOSUZU_FORMULA_LINK).toBe("戸鈴高等学校探索者の基本能力値について");
+    const editor = readFileSync(new URL("../src/ui/characters/editor.ts", import.meta.url), "utf8");
+    expect(editor).not.toMatch(/className: "ce-roll-formulas", textContent: tosuzuFormulaText\(\)/);
+    expect(editor).toMatch(/openInfo\(TOSUZU_FORMULA_LINK, \[tosuzuFormulaText\(\)\], formulasLink\)/);
   });
 });

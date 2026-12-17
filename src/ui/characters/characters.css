@@ -80,7 +80,22 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-sort{display:flex;align-items:center;gap:8px;margin-left:auto}
 .cl-sort label{white-space:nowrap;font-size:.875rem;color:var(--ce-sub)}
 .cl-sort select{width:auto;min-width:12em}
+/* 「分類」「状態」をまとめて開け閉めするボタン（夏目さんの指定 2026-12-17）。開いているあいだは色を付ける。 */
+.cl-filter-toggle{white-space:nowrap}
+.cl-filter-toggle::before{content:"▸";display:inline-block;margin-right:6px;transition:transform .15s}
+.cl-filter-toggle[aria-expanded=true]::before{transform:rotate(90deg)}
+.cl-filter-toggle[aria-expanded=true]{border-color:var(--ce-accent);color:var(--ce-accent);--ce-btn-line:var(--ce-accent)}
+.cl-filter-block[hidden]{display:none}
 .cl-filters button[aria-pressed=true]{background:var(--ce-accent);border-color:var(--ce-accent);color:var(--ce-on);--ce-btn-line:var(--ce-accent)}
+/* 絞り込みは「分類」と「状態」の2列（Issue #48）。見出しを左に置き、ボタンは入りきらなければ折り返す。 */
+.cl-filter-block{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px 24px}
+.cl-filter-row{display:flex;align-items:flex-start;gap:8px}
+.cl-filter-label{flex:none;min-width:2.5em;line-height:34px;font-size:.875rem;color:var(--ce-sub);white-space:nowrap}
+/* いま効いている条件と件数。条件があるときだけ出る。 */
+.cl-result{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:-4px 0 14px;font-size:.875rem;color:var(--ce-sub)}
+.cl-result-text{overflow-wrap:anywhere}
+/* 条件に合うキャラがいないときの知らせは、カードの列ではなく一覧の幅いっぱいに出す。 */
+.cl-grid>.ce-empty{grid-column:1/-1}
 /* 並び: PC は6列、スマホは3列（夏目さんの指定）。カードが小さいので、文字や余白はカードの幅（cqi）に合わせて縮める。 */
 .cl-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
 /* カード: Figma のキャラカードを参考に。黒い板の四隅を斜めに落とし、立ち絵を全面に敷いて下を黒へ溶かす。
@@ -92,6 +107,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 /* カードの縁に白い1pxの線（夏目さんの指定）。斜めの辺にも引く。 */
 /* 死亡は縁を赤に（夏目さんの指定） */
 .cl-card-dead .cl-plate{--cl-edge:#FF0000}
+/* 死亡は立ち絵と背景（マーブル・イメージカラー）の彩度をゼロにする。名前だけ赤（夏目さんの指定） */
+.cl-card-dead .cl-art{filter:grayscale(1)}
 .cl-plate::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;box-shadow:inset 0 0 0 1px var(--cl-edge);
   background-repeat:no-repeat;background-size:var(--ce-cut) var(--ce-cut);background-position:0 0,100% 0,100% 100%,0 100%;
   background-image:linear-gradient(to bottom right,var(--cl-edge) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--cl-edge) calc(50% + 1px),transparent 0),
@@ -120,7 +137,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-sub{font-size:clamp(9px,7.5cqi,12px);font-weight:700;letter-spacing:.08em;color:#CECDC3}
 .cl-name{font-size:clamp(12px,12.5cqi,22px);line-height:1.2;letter-spacing:.04em;overflow-wrap:anywhere}
 .cl-name.ce-dead-name{color:#FF0000}
-.cl-tags{justify-content:center;gap:3px}
+/* タグがないカードでもタグ1行ぶんの高さを空け、名前の位置をそろえる（夏目さんの指定）。高さ = 札の字の大きさ×行の高さ1.5＋上下の線 */
+.cl-tags{justify-content:center;gap:3px;min-height:calc(clamp(9px,7cqi,12px) * 1.5 + 2px)}
 .cl-tags .ce-badge{background-color:transparent;color:#CECDC3;border-color:#575653}
 .cl-updated{font-size:clamp(8px,6.5cqi,11px);color:#B7B5AC}
 @media (prefers-reduced-motion:reduce){.cl-art img{transition:none}}
@@ -138,6 +156,9 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-section>h3,.ce-section>legend{font-size:16px;margin:0;padding:0 4px}
 .ce-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 14px}
 .ce-field{display:grid;gap:3px;align-content:start}
+/* 基本タブの職業〜肌の色は、PC でもスマホでも2列に並べる（夏目さんの指定 2026-12-17）。 */
+.ce-basic-pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+@media (max-width:640px){.ce-basic-pair{gap:10px 12px}}
 .ce-field>label,.ce-label{font-size:13px;font-weight:700;color:var(--ce-sub)}
 .ce-hint{color:var(--ce-sub);font-size:13px;margin:0}
 .ce-field-error{color:var(--ce-bad);font-size:13px;font-weight:700}
@@ -241,11 +262,27 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-viewer-portrait{aspect-ratio:1/2;border:1px solid var(--ce-line);display:flex;align-items:center;justify-content:center;overflow:hidden}
 .ce-viewer-portrait img{width:100%;height:100%;object-fit:cover}
 .ce-viewer-sections{display:grid;gap:12px}
+/* 能力値と派生値は横に並べる（夏目さんの指定 2026-12-17）。 */
+.ce-viewer-duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;align-items:start}
+/* 技能の内訳の表（夏目さんの指定 2026-12-17）。狭い画面では横に送って見る。 */
+.ce-viewer-table-wrap{overflow-x:auto}
+.ce-viewer-table{width:100%;border-collapse:collapse;font-size:13px}
+.ce-viewer-table :is(th,td){padding:5px 8px;border-bottom:1px solid var(--ce-line);text-align:left;white-space:nowrap;font-weight:400}
+.ce-viewer-table thead th{color:var(--ce-sub);font-size:12px;border-bottom-color:var(--ce-accent)}
+.ce-viewer-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.ce-viewer-table td:last-child{font-weight:700}
 .ce-viewer-section h3{margin:0 0 6px;font-size:14px;color:var(--ce-accent)}
 .ce-viewer-section dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0}
 .ce-viewer-section dt{color:var(--ce-sub);font-size:13px}
 .ce-viewer-section dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:640px){.ce-viewer-sheet{grid-template-columns:1fr}.ce-viewer-portrait{width:min(160px,50%)}.ce-viewer-banner{flex-wrap:wrap}}
+/* スマホの閲覧画面では「基本情報」（最初の区画）を、項目名と値の2列の表にする（夏目さんの指定）。 */
+@media (max-width:640px){
+  .ce-viewer-sections>.ce-viewer-section:first-child dl{grid-template-columns:minmax(5.5em,max-content) minmax(0,1fr);gap:0;border:1px solid var(--ce-line)}
+  .ce-viewer-sections>.ce-viewer-section:first-child :is(dt,dd){padding:6px 10px;border-top:1px solid var(--ce-line)}
+  .ce-viewer-sections>.ce-viewer-section:first-child :is(dt,dd):is(:first-of-type){border-top:0}
+  .ce-viewer-sections>.ce-viewer-section:first-child dt{border-right:1px solid var(--ce-line);background:var(--ce-soft)}
+}
 .ce-info-dialog{width:min(520px,calc(100vw - 24px))}
 .ce-info-dialog p{margin:0 0 10px;line-height:1.7}
 .ce-info-dialog p:last-child{margin-bottom:0}
@@ -281,6 +318,10 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-roll-all{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .ce-roll-formulas{margin:0;font-size:12px;color:var(--ce-sub);font-variant-numeric:tabular-nums}
 .ce-roll-formulas[hidden]{display:none}
+/* 戸鈴の式を開くリンクの文字。押せるのはボタンだが、見た目はリンク（面取りも枠もなし） */
+.ce-link-btn{min-height:0;padding:0;border:0;background:none;clip-path:none;color:var(--ce-accent);text-decoration:underline;text-underline-offset:2px;font-size:inherit;text-align:left}
+.ce-link-btn::after{content:none}
+.ce-link-btn:hover{color:var(--ce-ink)}
 .ce-roll-single{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ce-roll{flex:0 0 auto;min-width:72px;font-variant-numeric:tabular-nums}
 /* 振った結果のフキダシ。上端の右に出す（スマホは下に保存ボタンが固定されるので上にする）。 */
@@ -442,6 +483,10 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
   .cl-new{position:fixed;right:max(16px,3vw);bottom:calc(16px + env(safe-area-inset-bottom));z-index:6;min-height:48px;padding-inline:20px;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .5))}
   .cl-grid{padding-bottom:80px}
   .cl-tools input[type=search]{flex-basis:100%;margin-bottom:8px}
+  /* スマホ: 絞り込みは1列ずつ縦に並べ、指で押しやすい高さにする。 */
+  .cl-filter-row{flex:1 1 100%}
+  .cl-filters button{min-height:40px}
+  .cl-filter-label{line-height:40px}
   .sk-meters{gap:8px 14px;padding:8px 0}
   .sk-meter-left{font-size:19px}
   .sk-head,.sk-row{grid-template-columns:40px repeat(4,minmax(0,1fr)) 40px;gap:2px 5px}

@@ -15,14 +15,14 @@ import {
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
 import {
-  FORMULA_LABELS, SKILL_CATEGORIES, TOSUZU_ABILITY_ROLLS, tosuzuFormulaText, TOSUZU_BONUS, TOSUZU_OCCUPATION, TOSUZU_ROLL_FORMULAS, isAcquired, isTosuzu, normalizeSkills,
+  FORMULA_LABELS, SKILL_CATEGORIES, TOSUZU_ABILITY_ROLLS, TOSUZU_FORMULA_LINK, tosuzuFormulaText, TOSUZU_BONUS, TOSUZU_OCCUPATION, TOSUZU_ROLL_FORMULAS, isAcquired, isTosuzu, normalizeSkills,
   pointsLeft, rowBase, rowEffectiveBase, rowLabel, rowTotal, rowsToSkills, skillProblem, skillRows, tosuzuOutOfRange, type SkillRow,
 } from "./skills";
 import {
   applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewUrl, importBlocker, iacharaImportSession, importSkills, portraitPreview, TOSUZU_TEMPLATE_DIFF_NOTE, tosuzuTemplateDiffers, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
-import { viewerPreview } from "./viewer";
+import { viewerPreview, type ViewerSection, type ViewerTable } from "./viewer";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
 const WHEEL_NOTCH = 40;
@@ -220,16 +220,18 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const icon = h("button", { type: "button", className: "ce-info-btn", textContent: "i" });
     icon.setAttribute("aria-label", `${title}の説明を見る`);
     icon.setAttribute("aria-haspopup", "dialog");
-    icon.onclick = () => {
-      const close = button("閉じる", () => infoDialog.close());
-      infoDialog.replaceChildren(
-        h("div", { className: "ce-dialog-head" }, h("h2", { id: "ce-info-title", textContent: `${title}について` }), close),
-        ...paragraphs.map((text) => h("p", { textContent: text })));
-      infoDialog.onclose = () => { if (icon.isConnected) icon.focus(); };
-      infoDialog.showModal();
-      close.focus();
-    };
+    icon.onclick = () => openInfo(`${title}について`, paragraphs, icon);
     return icon;
+  }
+  /** 説明のポップアップを開く。閉じたら開いたボタンへフォーカスを戻す。 */
+  function openInfo(heading: string, paragraphs: readonly string[], opener: HTMLElement): void {
+    const close = button("閉じる", () => infoDialog.close());
+    infoDialog.replaceChildren(
+      h("div", { className: "ce-dialog-head" }, h("h2", { id: "ce-info-title", textContent: heading }), close),
+      ...paragraphs.map((text) => h("p", { textContent: text })));
+    infoDialog.onclose = () => { if (opener.isConnected) opener.focus(); };
+    infoDialog.showModal();
+    close.focus();
   }
   const sectionWithInfo = (title: string, info: readonly string[], ...children: (HTMLElement | null)[]) =>
     h("section", { className: "ce-section" }, h("div", { className: "ce-section-head" }, h("h3", { textContent: title }), infoButton(title, info)), ...children);
@@ -343,10 +345,28 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       if (id) {
         urls.get(id).then((url) => { portrait.replaceChildren(h("img", { src: url, alt: "立ち絵" })); }, () => { portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵を表示できません。" })); });
       } else portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵はありません。" }));
-      body.push(h("div", { className: "ce-viewer-sheet" }, portrait,
-        h("div", { className: "ce-viewer-sections" }, ...preview.sections.map((section) =>
-          h("section", { className: "ce-viewer-section" }, h("h3", { textContent: section.title }),
-            h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])))))));
+      const tableEl = (table: ViewerTable, caption: string) =>
+        h("div", { className: "ce-viewer-table-wrap" },
+          h("table", { className: "ce-viewer-table" },
+            h("caption", { className: "ce-visually-hidden", textContent: caption }),
+            h("thead", {}, h("tr", {}, ...table.headers.map((head, i) => h("th", { scope: "col", className: i ? "num" : "", textContent: head })))),
+            h("tbody", {}, ...table.rows.map((cells) => h("tr", {}, ...cells.map((cell, i) =>
+              i ? h("td", { className: "num", textContent: cell }) : h("th", { scope: "row", textContent: cell })))))));
+      const sectionEl = (section: ViewerSection) =>
+        h("section", { className: "ce-viewer-section" }, h("h3", { textContent: section.title }),
+          section.table ? tableEl(section.table, section.title)
+            : h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])));
+      // 派生値は能力値の右に並べる（夏目さんの指定 2026-12-17）。どちらかが非表示で出ないときは、残った方だけを1列で出す。
+      const items: HTMLElement[] = [];
+      for (let i = 0; i < preview.sections.length; i++) {
+        const section = preview.sections[i];
+        const next = preview.sections[i + 1];
+        if (section.title === "能力値" && next?.title === "派生値") {
+          items.push(h("div", { className: "ce-viewer-duo" }, sectionEl(section), sectionEl(next)));
+          i++;
+        } else items.push(sectionEl(section));
+      }
+      body.push(h("div", { className: "ce-viewer-sheet" }, portrait, h("div", { className: "ce-viewer-sections" }, ...items)));
     }
     viewerDialog.replaceChildren(banner, h("div", { className: "ce-viewer-body" }, ...body));
     viewerDialog.onclose = () => { if (opener.isConnected) opener.focus(); };
@@ -384,17 +404,19 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("div", { className: "ce-grid" },
           field("名前（必須）", nameInput),
           field("ふりがな", text(() => D().furigana, (v) => { D().furigana = v; })),
+          // 職業〜肌の色は、PC でもスマホでも2列に並べる（夏目さんの指定 2026-12-17）。
+          h("div", { className: "ce-basic-pair" },
           field("職業", occupationInput()),
           field("状態", select(Object.entries(STATUS_LABELS) as [CharacterStatus, string][], () => W().status, (v) => { W().status = v; })),
-          field("年齢", integer(() => D().age, (v) => { D().age = v; }, { nullable: true, max: AGE_MAX, alignLeft: true })),
           field("性別", text(() => D().gender, (v) => { D().gender = v; })),
+          field("年齢", integer(() => D().age, (v) => { D().age = v; }, { nullable: true, max: AGE_MAX, alignLeft: true })),
           field("身長", text(() => D().height, (v) => { D().height = v; })),
           field("体重", text(() => D().weight, (v) => { D().weight = v; })),
           field("出身", text(() => D().origin, (v) => { D().origin = v; })),
           field("誕生日", nullableText(() => D().birthday, (v) => { D().birthday = v; })),
           field("髪の色", text(() => D().hairColor, (v) => { D().hairColor = v; })),
           field("瞳の色", text(() => D().eyeColor, (v) => { D().eyeColor = v; })),
-          field("肌の色", text(() => D().skinColor, (v) => { D().skinColor = v; })),
+          field("肌の色", text(() => D().skinColor, (v) => { D().skinColor = v; }))),
           imageColorField(),
           // タグの区切り方は欄の中の例で示す（説明文は出さない。夏目さんの指定 2026-12-15）。
           field("タグ", tags))),
@@ -490,8 +512,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         return b;
       }));
     });
-    // 戸鈴高等学校探索者は式が特殊なので、まとめて振るの下に能力値ごとの式を小さく出す（夏目さんの依頼 2026-12-17）。
-    const formulas = h("p", { className: "ce-roll-formulas", textContent: tosuzuFormulaText(), hidden: true });
+    // 戸鈴高等学校探索者は式が特殊なので、まとめて振るの下にリンクの文字を置き、押すと能力値ごとの式をポップアップで出す（夏目さんの依頼 2026-12-17）。
+    const formulasLink = h("button", { type: "button", className: "ce-link-btn", textContent: TOSUZU_FORMULA_LINK });
+    formulasLink.setAttribute("aria-haspopup", "dialog");
+    formulasLink.onclick = () => openInfo(TOSUZU_FORMULA_LINK, [tosuzuFormulaText()], formulasLink);
+    const formulas = h("p", { className: "ce-roll-formulas", hidden: true }, formulasLink);
     refreshers.push(() => { formulas.hidden = !isTosuzu(W()); });
     const table = h("div", { className: "ce-abilities" },
       h("div", { className: "ce-ab-head" }, h("span", { textContent: "能力値" }), h("span", { textContent: "基本値" }),
