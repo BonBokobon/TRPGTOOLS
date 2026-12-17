@@ -279,6 +279,9 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 }
 /* 能力値のロール */
 .ce-roll-box{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 12px}
+.ce-roll-all{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.ce-roll-formulas{margin:0;font-size:12px;color:var(--ce-sub);font-variant-numeric:tabular-nums}
+.ce-roll-formulas[hidden]{display:none}
 .ce-roll-single{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ce-roll{flex:0 0 auto;min-width:72px;font-variant-numeric:tabular-nums}
 /* 振った結果のフキダシ。上端の右に出す（スマホは下に保存ボタンが固定されるので上にする）。 */

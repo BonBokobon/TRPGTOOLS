@@ -3,7 +3,7 @@ import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCa
 import { applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, iacharaImportSession, PORTRAIT_NOT_IMPORTED, portraitPreview, TOSUZU_TEMPLATE_DIFF_NOTE, tosuzuTemplateDiffers, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
   STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
-  skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuOutOfRange, rowLabel,
+  skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuFormulaText, tosuzuOutOfRange, rowLabel,
 } from "../src/ui/characters/skills";
 
 // 技能の内訳（TASKS 1-2）と戸鈴高等学校探索者（2026-12-16 夏目さんの決定）。見本のキャラは使わず、作った値で確かめる。
@@ -382,5 +382,11 @@ describe("いあきゃらのプレビューの立ち絵", () => {
     session.setUrl("https://iachara.com/user/1");
     expect(await session.load()).toEqual({ status: "invalid-link" });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("戸鈴の能力値の式の表示", () => {
+  it("能力値ごとの式を、戸鈴の決めごと（EDU・SIZ 2d6+3、INT 2d6+6、ほか 3d6）どおりに並べる", () => {
+    expect(tosuzuFormulaText()).toBe("STR 3d6・CON 3d6・POW 3d6・DEX 3d6・APP 3d6・SIZ 2d6+3・INT 2d6+6・EDU 2d6+3（EDU は年齢による下限なし）");
   });
 });

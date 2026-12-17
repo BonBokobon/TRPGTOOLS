@@ -15,7 +15,7 @@ import {
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
 import {
-  FORMULA_LABELS, SKILL_CATEGORIES, TOSUZU_ABILITY_ROLLS, TOSUZU_BONUS, TOSUZU_OCCUPATION, TOSUZU_ROLL_FORMULAS, isAcquired, isTosuzu, normalizeSkills,
+  FORMULA_LABELS, SKILL_CATEGORIES, TOSUZU_ABILITY_ROLLS, tosuzuFormulaText, TOSUZU_BONUS, TOSUZU_OCCUPATION, TOSUZU_ROLL_FORMULAS, isAcquired, isTosuzu, normalizeSkills,
   pointsLeft, rowBase, rowEffectiveBase, rowLabel, rowTotal, rowsToSkills, skillProblem, skillRows, tosuzuOutOfRange, type SkillRow,
 } from "./skills";
 import {
@@ -490,13 +490,16 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         return b;
       }));
     });
+    // 戸鈴高等学校探索者は式が特殊なので、まとめて振るの下に能力値ごとの式を小さく出す（夏目さんの依頼 2026-12-17）。
+    const formulas = h("p", { className: "ce-roll-formulas", textContent: tosuzuFormulaText(), hidden: true });
+    refreshers.push(() => { formulas.hidden = !isTosuzu(W()); });
     const table = h("div", { className: "ce-abilities" },
       h("div", { className: "ce-ab-head" }, h("span", { textContent: "能力値" }), h("span", { textContent: "基本値" }),
         h("span", { textContent: "補正値" }), h("span", { textContent: "一時変更" }), h("span", { textContent: "合計" })),
       ...ABILITY_KEYS.map((key) => abilityRow(key, baseInputs)));
     return [
       sectionWithInfo("能力値", ABILITY_INFO,
-        h("div", { className: "ce-roll-box" }, rollAll, single),
+        h("div", { className: "ce-roll-box" }, h("div", { className: "ce-roll-all" }, rollAll, formulas), single),
         table),
       derivedSection(currentInputs),
     ];

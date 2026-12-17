@@ -3,7 +3,7 @@ import {
   SKILL_CATEGORIES, STANDARD_SKILLS, STANDARD_SKILL_BY_KEY, STANDARD_SKILL_BY_NAME, effectiveSkillBaseValue, normalizeSkillName,
   skillPointsRemaining, standardSkillBaseValue, type StandardSkill,
 } from "../../shared/skills";
-import { ABILITY_LABELS, type DiceFormula } from "./logic";
+import { ABILITY_KEYS, ABILITY_LABELS, type DiceFormula } from "./logic";
 
 /**
  * 技能の内訳入力（TASKS 1-2）と戸鈴高等学校探索者で使う、DOM に依存しない部品。
@@ -44,6 +44,9 @@ const dice = (count: number, sides: number, bonus = 0): DiceFormula =>
 export const TOSUZU_ABILITY_ROLLS: Record<AbilityKey, DiceFormula> = {
   str: dice(3, 6), con: dice(3, 6), pow: dice(3, 6), dex: dice(3, 6), app: dice(3, 6), siz: dice(2, 6, 3), int: dice(2, 6, 6), edu: dice(2, 6, 3),
 };
+/** 「能力値をまとめて振る」の下に小さく出す、戸鈴の能力値ごとの式（夏目さんの依頼 2026-12-17）。 */
+export const tosuzuFormulaText = (): string =>
+  `${ABILITY_KEYS.map((key) => `${ABILITY_LABELS[key]} ${TOSUZU_ABILITY_ROLLS[key].label}`).join("・")}（EDU は年齢による下限なし）`;
 /** 戸鈴の式のボタン（3d6・2d6+6・2d6+3）。 */
 export const TOSUZU_ROLL_FORMULAS: DiceFormula[] = [dice(3, 6), dice(2, 6, 6), dice(2, 6, 3)];
 /** 戸鈴の式で出せる範囲から外れた能力値。いあきゃら取り込みの注意に使う。 */
