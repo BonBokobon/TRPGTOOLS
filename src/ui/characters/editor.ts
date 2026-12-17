@@ -22,6 +22,7 @@ import {
   applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewUrl, importBlocker, iacharaImportSession, importSkills, portraitPreview, TOSUZU_TEMPLATE_DIFF_NOTE, tosuzuTemplateDiffers, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
+import { viewerPreview } from "./viewer";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
 const WHEEL_NOTCH = 40;
@@ -313,6 +314,45 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("p", { className: "ce-hint", textContent: "閲覧画面に表示しない項目を選択。" }),
       h("div", { className: "ce-checks" }, ...boxes));
   }
+  /**
+   * 非表示項目設定の下の「ほかの人からの見え方をプレビュー」（夏目さんの依頼 2026-12-17）。
+   * 保存前の変更も含めて、非表示にした項目を除いた閲覧画面を出す。プレビューを終えるボタン・Esc で編集に戻る。
+   */
+  function viewerPreviewBlock(): HTMLElement {
+    const open = button("ほかの人からの見え方をプレビュー", () => showViewerPreview(open), "ce-primary-soft");
+    open.setAttribute("aria-haspopup", "dialog");
+    return h("div", { className: "ce-viewer-entry" }, open);
+  }
+  const viewerDialog = h("dialog", { className: "ce-dialog ce-viewer-dialog" });
+  viewerDialog.setAttribute("aria-labelledby", "ce-viewer-title");
+  function showViewerPreview(opener: HTMLElement): void {
+    const preview = viewerPreview(W());
+    const end = button("プレビューを終える", () => viewerDialog.close(), "ce-primary");
+    const banner = h("div", { className: "ce-viewer-banner" },
+      h("div", {},
+        h("h2", { id: "ce-viewer-title", textContent: "プレビュー中" }),
+        h("p", { textContent: "ほかのユーザーが閲覧したときの画面です。保存していない変更も反映しています。" })),
+      end);
+    const body: HTMLElement[] = [];
+    if (preview.hiddenFromOthers) {
+      body.push(h("p", { className: "ce-viewer-closed", textContent: "公開範囲が「作成者のみ公開・編集可」なので、ほかのユーザーにはこのキャラ自体が表示されません。" }));
+    } else {
+      if (preview.hiddenCount) body.push(h("p", { className: "ce-viewer-note", textContent: `非表示にした ${preview.hiddenCount} 項目は表示されていません。` }));
+      const portrait = h("div", { className: "ce-viewer-portrait" });
+      const id = D().portraitAssetId;
+      if (id) {
+        urls.get(id).then((url) => { portrait.replaceChildren(h("img", { src: url, alt: "立ち絵" })); }, () => { portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵を表示できません。" })); });
+      } else portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵はありません。" }));
+      body.push(h("div", { className: "ce-viewer-sheet" }, portrait,
+        h("div", { className: "ce-viewer-sections" }, ...preview.sections.map((section) =>
+          h("section", { className: "ce-viewer-section" }, h("h3", { textContent: section.title }),
+            h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])))))));
+    }
+    viewerDialog.replaceChildren(banner, h("div", { className: "ce-viewer-body" }, ...body));
+    viewerDialog.onclose = () => { if (opener.isConnected) opener.focus(); };
+    viewerDialog.showModal();
+    end.focus();
+  }
   function freeFieldsBlock(): HTMLElement {
     const hiddenIds = () => D().displaySettings.hiddenFreeFieldIds;
     return rows("追記事項", () => D().freeFields, (v) => {
@@ -362,6 +402,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       readOnly ? null : h("div", { className: "sk-import" }, button("いあきゃらから取り込む", openIachara)),
       visibilityBlock(),
       displayBlock(),
+      viewerPreviewBlock(),
     ].filter((x): x is HTMLElement => !!x);
   }
   /** 職業。戸鈴高等学校探索者は「学生」で固定し、欄をグレーアウトする（夏目さんの指定）。 */
@@ -505,7 +546,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         current(key, label),
         shown("最大値（自動）", () => preview()[`${key}Max`]),
         field("最大値増減", modifier(() => max().modifier, (v) => { max().modifier = v; }, `${label}の最大値増減`)),
-        shown("使う最大値", () => effective()[`${key}Max`]));
+        shown("最終ステータス", () => effective()[`${key}Max`]));
     };
     const number = (key: "idea" | "luck" | "knowledge", label: string) => {
       const n = () => D().derived[key];
@@ -513,7 +554,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("strong", { textContent: label }),
         shown("自動", () => preview()[key]),
         field("補正値", modifier(() => n().modifier, (v) => { n().modifier = v; }, `${label}の補正値（派生値）`)),
-        shown("使う値（99まで）", () => effective()[key]));
+        shown("最終ステータス（99まで）", () => effective()[key]));
     };
     // 説明は常には出さず、見出しの横のインフォアイコンから開く（夏目さんの依頼 2026-12-17）。
     return sectionWithInfo("派生値", DERIVED_INFO,
@@ -566,7 +607,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("strong", { textContent: "ダメージボーナス" }),
       shown("自動", () => previewDamageBonus(D()).automatic),
       field("補正値", input),
-      shown("使う値", () => previewDamageBonus(D()).used),
+      shown("最終ステータス", () => previewDamageBonus(D()).used),
       h("p", { className: "ce-hint ce-db-hint", textContent: DAMAGE_BONUS_ADJUST_HINT }),
       legacy);
   }
@@ -1371,7 +1412,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       headActions),
     status, conflictBox, tabList, fieldset,
     foot,
-    toasts, dialog, iaDialog, infoDialog);
+    toasts, dialog, iaDialog, infoDialog, viewerDialog);
   setStatus("読み込んでいます…");
   void reload(false);
 

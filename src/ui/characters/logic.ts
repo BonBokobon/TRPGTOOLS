@@ -88,7 +88,7 @@ export const ABILITY_INFO: readonly string[] = [
 ];
 /** 派生値の欄のインフォアイコンから開く説明（夏目さんの依頼 2026-12-17。常に出すのをやめ、押したときだけ出す）。 */
 export const DERIVED_INFO: readonly string[] = [
-  "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「使う値」＝自動の値＋最大値増減（HP・MP）または補正値（アイデア・幸運・知識）で、0より下にはなりません。ここの補正値は派生値に足す値で、能力値の補正値とは別です。",
+  "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「最終ステータス」＝自動の値＋最大値増減（HP・MP）または補正値（アイデア・幸運・知識）で、0より下にはなりません。ここの補正値は派生値に足す値で、能力値の補正値とは別です。",
   DERIVED_ADJUST_HINT,
   "現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。",
 ];
@@ -99,7 +99,7 @@ export function damageBonusModifierProblem(value: string): string | null {
   return isValidDamageBonusModifier(value) ? null : "ダイスの式として読めません。例: 1D4、+2、({STR}-10)/2";
 }
 /**
- * ダメージボーナスの「自動」と「使う値」の見込み。組み立ては共有の calculateDamageBonusExpression に任せる。
+ * ダメージボーナスの「自動」と「最終ステータス」の見込み。組み立ては共有の calculateDamageBonusExpression に任せる。
  * 補正値が空で旧い手入力の値（legacyOverride）があるあいだは、その値をそのまま使う（契約 3.2）。
  */
 export function previewDamageBonus(data: LibraryCharacterData): { automatic: string | null; used: string | null } {
@@ -117,7 +117,7 @@ export function derivedEffective(automatic: number | null, modifier: number, cap
     return null; // 安全な整数の範囲を超える組み合わせ。保存するとサーバーが入力エラーを返す。
   }
 }
-/** 画面に出す「使う値」の見込み。HP・MP 最大は上限なし、アイデア・幸運・知識は 0〜99、SAN 最大は固定値。 */
+/** 画面に出す「最終ステータス」の見込み。HP・MP 最大は上限なし、アイデア・幸運・知識は 0〜99、SAN 最大は固定値。 */
 export function previewEffective(data: LibraryCharacterData): Omit<DerivedPreview, "damageBonus"> {
   const p = previewDerived(data);
   const d = data.derived;
