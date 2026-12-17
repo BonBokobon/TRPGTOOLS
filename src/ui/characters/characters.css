@@ -189,6 +189,8 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-fold[open]>summary::before{transform:rotate(45deg)}
 .ce-fold>summary>h3{font-size:16px;margin:0}
 .ce-basic-top{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
+/* PC の基本タブは、立ち絵の右の欄を2列に並べる（夏目さんの指定 2026-12-17）。スマホは下の .ce-pair の指定に任せる。 */
+@media (min-width:641px){.ce-basic-top>.ce-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ce-portrait{display:grid;gap:8px}
 /* 立ち絵の枠は 横1:縦2。選ぶボタンは枠の右下に丸く重ねる */
 .ce-portrait-frame{position:relative;aspect-ratio:1/2;border-radius:0;clip-path:polygon(var(--ce-cut) 0,calc(100% - var(--ce-cut)) 0,100% var(--ce-cut),100% calc(100% - var(--ce-cut)),calc(100% - var(--ce-cut)) 100%,var(--ce-cut) 100%,0 calc(100% - var(--ce-cut)),0 var(--ce-cut));background:var(--ce-soft);display:grid;place-items:center;overflow:hidden;text-align:center}
@@ -261,21 +263,18 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-viewer-sheet{display:grid;grid-template-columns:minmax(120px,200px) 1fr;gap:16px;align-items:start}
 .ce-viewer-portrait{aspect-ratio:1/2;border:1px solid var(--ce-line);display:flex;align-items:center;justify-content:center;overflow:hidden}
 .ce-viewer-portrait img{width:100%;height:100%;object-fit:cover}
-.ce-viewer-sections{display:grid;gap:12px;align-content:start;min-width:0}
-/* 基本情報・能力値・派生値は立ち絵の右、技能から下は立ち絵の下から幅いっぱい。PC の幅では右の3区画を3列に並べる（夏目さんの指定 2026-12-17）。 */
-.ce-viewer-rest{grid-column:1/-1}
-@media (min-width:900px){.ce-viewer-top{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px}}
+.ce-viewer-sections{display:grid;gap:12px}
 .ce-viewer-section h3{margin:0 0 6px;font-size:14px;color:var(--ce-accent)}
 .ce-viewer-section dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0}
 .ce-viewer-section dt{color:var(--ce-sub);font-size:13px}
 .ce-viewer-section dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:640px){.ce-viewer-sheet{grid-template-columns:1fr}.ce-viewer-portrait{width:min(160px,50%)}.ce-viewer-banner{flex-wrap:wrap}}
-/* スマホの閲覧画面では「基本情報」を、項目名と値の2列の表にする（夏目さんの指定）。 */
+/* スマホの閲覧画面では「基本情報」（最初の区画）を、項目名と値の2列の表にする（夏目さんの指定）。 */
 @media (max-width:640px){
-  .ce-viewer-basic dl{grid-template-columns:minmax(5.5em,max-content) minmax(0,1fr);gap:0;border:1px solid var(--ce-line)}
-  .ce-viewer-basic :is(dt,dd){padding:6px 10px;border-top:1px solid var(--ce-line)}
-  .ce-viewer-basic :is(dt,dd):is(:first-of-type){border-top:0}
-  .ce-viewer-basic dt{border-right:1px solid var(--ce-line);background:var(--ce-soft)}
+  .ce-viewer-section:first-child dl{grid-template-columns:minmax(5.5em,max-content) minmax(0,1fr);gap:0;border:1px solid var(--ce-line)}
+  .ce-viewer-section:first-child :is(dt,dd){padding:6px 10px;border-top:1px solid var(--ce-line)}
+  .ce-viewer-section:first-child :is(dt,dd):is(:first-of-type){border-top:0}
+  .ce-viewer-section:first-child dt{border-right:1px solid var(--ce-line);background:var(--ce-soft)}
 }
 .ce-info-dialog{width:min(520px,calc(100vw - 24px))}
 .ce-info-dialog p{margin:0 0 10px;line-height:1.7}

@@ -22,7 +22,7 @@ import {
   applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewUrl, importBlocker, iacharaImportSession, importSkills, portraitPreview, TOSUZU_TEMPLATE_DIFF_NOTE, tosuzuTemplateDiffers, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
-import { VIEWER_TOP_SECTIONS, viewerPreview, type ViewerSection } from "./viewer";
+import { viewerPreview } from "./viewer";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
 const WHEEL_NOTCH = 40;
@@ -345,15 +345,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       if (id) {
         urls.get(id).then((url) => { portrait.replaceChildren(h("img", { src: url, alt: "立ち絵" })); }, () => { portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵を表示できません。" })); });
       } else portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵はありません。" }));
-      const sectionEl = (section: ViewerSection) =>
-        h("section", { className: section.title === "基本情報" ? "ce-viewer-section ce-viewer-basic" : "ce-viewer-section" }, h("h3", { textContent: section.title }),
-          h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])));
-      // PC では基本情報・能力値・派生値を立ち絵の右に3列で並べ、技能から下は幅いっぱいに出す（夏目さんの指定 2026-12-17）。
-      const top = preview.sections.filter((section) => VIEWER_TOP_SECTIONS.includes(section.title));
-      const rest = preview.sections.filter((section) => !VIEWER_TOP_SECTIONS.includes(section.title));
       body.push(h("div", { className: "ce-viewer-sheet" }, portrait,
-        h("div", { className: "ce-viewer-sections ce-viewer-top" }, ...top.map(sectionEl)),
-        ...(rest.length ? [h("div", { className: "ce-viewer-sections ce-viewer-rest" }, ...rest.map(sectionEl))] : [])));
+        h("div", { className: "ce-viewer-sections" }, ...preview.sections.map((section) =>
+          h("section", { className: "ce-viewer-section" }, h("h3", { textContent: section.title }),
+            h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])))))));
     }
     viewerDialog.replaceChildren(banner, h("div", { className: "ce-viewer-body" }, ...body));
     viewerDialog.onclose = () => { if (opener.isConnected) opener.focus(); };
