@@ -32,7 +32,7 @@ const INFO_LABELS = new Set([
 type AbilityKey = "str" | "con" | "pow" | "dex" | "app" | "siz" | "int" | "edu";
 const ABILITY_LABELS: Record<AbilityKey, string[]> = {
   str: ["str", "筋力"],
-  con: ["con", "耐久力", "体力"],
+  con: ["con", "体力"],
   pow: ["pow", "精神力"],
   dex: ["dex", "敏捷"],
   app: ["app", "外見"],
@@ -42,7 +42,7 @@ const ABILITY_LABELS: Record<AbilityKey, string[]> = {
 };
 const DERIVED_LABELS: Record<string, string[]> = {
   san: ["san", "正気度", "正気"],
-  hp: ["hp", "耐久力現在", "耐久値"],
+  hp: ["hp", "耐久力", "耐久力現在", "耐久力現在値", "耐久値"],
   mp: ["mp", "マジックポイント", "魔力"],
   damageBonus: ["db", "ダメージボーナス"],
   idea: ["アイデア", "idea"],
@@ -95,6 +95,7 @@ function readPairs(html: string, tables: TableRow[][]): Map<string, string> {
     if (key && value && !pairs.has(key)) pairs.set(key, value);
   };
   for (const rows of tables) {
+    if (isSkillTable(rows)) continue;
     for (const row of rows) {
       for (let i = 0; i + 1 < row.length; i += 2) add(row[i], row[i + 1]);
     }
@@ -106,11 +107,10 @@ function readPairs(html: string, tables: TableRow[][]): Map<string, string> {
 }
 
 function lookup(pairs: Map<string, string>, aliases: string[]): string | null {
+  // ラベルの部分一致は「体力」と「耐久力」のような別項目を誤認するため使わない。
   for (const alias of aliases) {
-    const target = NORMALIZE_LABEL(alias);
-    for (const [label, value] of pairs) {
-      if (label === target || label.startsWith(target) || label.endsWith(target)) return value;
-    }
+    const value = pairs.get(NORMALIZE_LABEL(alias));
+    if (value !== undefined) return value;
   }
   return null;
 }
@@ -134,6 +134,15 @@ function splitSkillName(raw: string): { name: string; specialty: string | null }
   const match = value.match(/^(.+?)[（(〈《](.+?)[）)〉》]$/);
   if (!match) return { name: value, specialty: null };
   return { name: match[1].trim(), specialty: match[2].trim() || null };
+}
+
+function isSkillTable(rows: TableRow[][]): boolean {
+  return rows.some((row) => {
+    const labels = row.map(NORMALIZE_LABEL);
+    return ["初期", "初期値"].some((x) => labels.includes(NORMALIZE_LABEL(x))) &&
+      labels.includes("職業") && labels.includes("興味") && labels.includes("成長") &&
+      (labels.includes("他") || labels.includes("その他")) && labels.includes("合計");
+  });
 }
 
 function parseSkills(tables: TableRow[][]): Array<{
@@ -219,6 +228,7 @@ function parseIacharaHtml(html: string) {
   if (!derived.damageBonus) throw new Error("derived:damageBonus");
   const info: [string, string][] = [];
   for (const rows of tables) {
+    if (isSkillTable(rows)) continue;
     for (const row of rows) {
       for (let i = 0; i + 1 < row.length; i += 2) {
         const label = row[i].trim();
