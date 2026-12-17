@@ -652,7 +652,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const only = h("input", { type: "checkbox" });
     search.oninput = () => filterRows();
     only.onchange = () => filterRows();
-    const tools = h("div", { className: "sk-tools" }, search, h("label", { className: "sk-only" }, only, " 取得技能だけ表示"));
+    // 初期値の補正の説明は、「取得技能だけ表示」の下に1つだけ置く（夏目さんの依頼 2026-12-17）。
+    const tools = h("div", { className: "sk-tools" }, search, h("label", { className: "sk-only" }, only, " 取得技能だけ表示"),
+      h("p", { className: "sk-help" }, h("span", { textContent: "補正値とは" }), infoButton("補正値", [SKILL_BASE_ADJUST_HINT])));
 
     const rowEls = new Map<SkillRow, { el: HTMLElement; baseNum: HTMLElement | null; total: HTMLElement }>();
     const nativeLanguageInput = h("input", { type: "text", value: nativeLanguageName(), maxLength: 64, placeholder: "例: 日本語" });
@@ -728,8 +730,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           }, { label: `${label()}の初期値の補正`, min: -Number.MAX_SAFE_INTEGER, emptyZero: true });
           adj.classList.add("sk-adj-input");
           adj.title = `${std.name}の一覧の初期値に足す数（マイナスで減らす）`;
-          // 補正の説明は、補正の欄の横のインフォアイコンから開く（夏目さんの依頼 2026-12-17）。
-          parts.push(h("span", { className: "sk-adj" }, h("label", { className: "sk-adj-l" }, h("span", { textContent: "補正" }), adj), infoButton("初期値の補正", [SKILL_BASE_ADJUST_HINT])));
+          parts.push(h("label", { className: "sk-adj" }, h("span", { textContent: "補正" }), adj));
         }
         baseCell.replaceChildren(...parts);
       }
@@ -1051,6 +1052,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         const box = h("input", { type: "checkbox", id: "ia-adjust-ok", checked: adjustmentChecked });
         box.onchange = () => { adjustmentChecked = box.checked; if (box.checked) adjustLeft.hidden = true; };
         parts.push(h("p", { className: "sk-ia-note warn", textContent: "初期値がこちらより小さい技能があります。表の「補正」を確かめ、必要なら直してください。" }),
+          h("p", { className: "sk-help" }, h("span", { textContent: "補正値とは？" }), infoButton("補正値", [SKILL_BASE_ADJUST_HINT])),
           h("label", { className: "ce-check" }, box, "初期値の補正を確認しました"), adjustLeft);
       }
       const unknown = items.map((item, index) => [item, index] as const).filter(([item]) => !item.key);
