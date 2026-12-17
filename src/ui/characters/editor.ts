@@ -17,7 +17,7 @@ import {
   pointsLeft, rowBase, rowEffectiveBase, rowLabel, rowTotal, rowsToSkills, skillProblem, skillRows, tosuzuOutOfRange, type SkillRow,
 } from "./skills";
 import {
-  applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewUrl, importBlocker, iacharaImportSession, importSkills, portraitPreview, type IacharaSheet, type ImportSkill,
+  applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewUrl, importBlocker, iacharaImportSession, importSkills, portraitPreview, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
 
@@ -978,6 +978,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           : "HP・MP・DB・アイデア・幸運・知識は、能力値から計算した値といあきゃらの値が一致しました。") + `正気度の現在値は ${s.derived.san} で取り込みます。` }));
       const cell = (v: number) => h("td", { className: "num", textContent: v ? String(v) : "" });
       const adjustLeft = h("p", { className: "sk-ia-note warn", role: "alert", hidden: true });
+      // 同じ技能が2行あると取り込めない。いあきゃら側で1行にまとめて読み込み直してもらう（PR #37 のレビュー）。
+      const duplicates = new Set(duplicateImportSkills(items));
+      const dupLeft = h("p", { className: "sk-ia-note warn", role: "alert", hidden: true });
       const tableRows = items.map((item, index) => {
         const src = item.source;
         const notes: HTMLElement[] = [];
@@ -1005,13 +1008,18 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         }
         // 戸鈴の回避・隠れる・忍び歩きのその他は +15 の固定のまま。いあきゃらの値が違うときだけ知らせる。
         if (item.locked && src.other !== TOSUZU_BONUS) notes.push(h("span", { className: "warn", textContent: `その他は戸鈴の固定の ${TOSUZU_BONUS} にします` }));
-        return h("tr", {}, h("th", { scope: "row", textContent: item.label }), cell(src.base), cell(src.occupation), cell(src.interest), cell(src.growth), cell(src.other),
+        if (duplicates.has(index)) notes.push(h("span", { className: "warn", textContent: "同じ技能がほかの行にもあります" }));
+        return h("tr", { id: `ia-row-${index}`, tabIndex: -1 }, h("th", { scope: "row", textContent: item.label }), cell(src.base), cell(src.occupation), cell(src.interest), cell(src.growth), cell(src.other),
           h("td", { className: "num", textContent: String(src.total) }), h("td", { className: "sk-ia-notes" }, ...notes));
       });
       parts.push(h("h3", { textContent: `技能（${items.length}）` }),
         h("div", { className: "sk-ia-scroll" }, h("table", { className: "sk-ia-table" },
           h("thead", {}, h("tr", {}, ...["技能", "初期", "職業", "興味", "成長", "他", "合計", ""].map((t) => h("th", { scope: "col", textContent: t })))),
           h("tbody", {}, ...tableRows))));
+      if (duplicates.size) {
+        const names = [...new Set([...duplicates].map((i) => `「${items[i]!.label}」`))].join("");
+        parts.push(h("p", { className: "sk-ia-note warn", textContent: `${names}が2行以上あります。同じ技能は1行しか持てないので、いあきゃらで1行にまとめてから読み込み直してください。` }), dupLeft);
+      }
       if (hasLowerBase(items)) {
         // 初期値の補正を確かめるまで確定しない（閑さんの決定7「利用者の手動調整が終わるまで確定できない」）。
         const box = h("input", { type: "checkbox", id: "ia-adjust-ok", checked: adjustmentChecked });
@@ -1049,6 +1057,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           rangeLeft.textContent = "範囲外の能力値があります";
           rangeLeft.hidden = false;
           focusOn(preview.querySelector("#ia-range-ok") as HTMLElement | null);
+          return;
+        }
+        if (blocker?.kind === "duplicate") {
+          dupLeft.textContent = "同じ技能が2行ある間は取り込めません";
+          dupLeft.hidden = false;
+          focusOn(preview.querySelector(`#ia-row-${blocker.index}`) as HTMLElement | null);
           return;
         }
         if (blocker?.kind === "category") {

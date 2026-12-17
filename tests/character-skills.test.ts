@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
-import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, iacharaImportSession, PORTRAIT_NOT_IMPORTED, portraitPreview, type IacharaSheet } from "../src/ui/characters/iachara";
+import { applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, iacharaImportSession, PORTRAIT_NOT_IMPORTED, portraitPreview, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
   STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
   skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuOutOfRange, rowLabel,
@@ -215,6 +215,15 @@ describe("いあきゃらからの取り込み", () => {
       { name: "ハッキング", specialty: null, base: 5, occupation: 0, interest: 20, growth: 0, other: 0, total: 25 },
     ],
     portraitUrl: null,
+  });
+  it("同じ技能が2行になるときは、取り込みの確定で止める", () => {
+    const data = sheet();
+    const row = (name: string) => ({ name, specialty: null, base: 1, occupation: 10, interest: 0, growth: 0, other: 0, total: 11 });
+    data.skills.push(row("他の言語〈英語〉"), row("他の言語〈 英語 〉"), row("ハッキング"));
+    const items = importSkills(data, false);
+    expect(duplicateImportSkills(items)).toEqual([6, 7, 8]);
+    expect(importBlocker(items, new Map<number, SkillCategory>([[5, "knowledge"], [8, "knowledge"]]), false, false)).toEqual({ kind: "duplicate", index: 6 });
+    expect(duplicateImportSkills(importSkills(sheet(), false))).toEqual([]);
   });
   it("閲覧リンクから番号を取り出す", () => {
     expect(iacharaViewId("https://iachara.com/view/123")).toBe("123");

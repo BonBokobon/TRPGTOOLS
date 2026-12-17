@@ -1,5 +1,6 @@
 import type { AbilityKey, LibraryCharacter, SkillCategory } from "../../shared/models";
 import { ABILITY_KEYS, damageBonus } from "./logic";
+import { normalizeSkillName } from "../../shared/skills";
 import {
   STANDARD_BY_KEY, TOSUZU_BONUS, TOSUZU_LOCKED_KEYS, TOSUZU_OCCUPATION, resolveSkillName, rowsToSkills, skillRows, type NewId,
 } from "./skills";
@@ -172,9 +173,27 @@ export const badAdjustment = (skill: ImportSkill) => !Number.isSafeInteger(skill
  * - 一覧にない技能は分けを選ぶまで（未分類が1つでもあれば確定しない。契約 5.7）。
  * - 初期値がこちらより小さい技能は、補正値を確かめて「補正値を確認しました」を選ぶまで（閑さんの決定7、契約 5.7）。
  */
+/**
+ * 取り込むと同じ技能が2行になる行（2行目以降）。保存時の重複禁止（契約 3.3.3、skillProblem）と同じ見分け方:
+ * 標準技能は key と分野、追加技能は名前と分野（どちらも NFKC・前後の空白を除いた形）。
+ */
+export function duplicateImportSkills(skills: ImportSkill[]): number[] {
+  const seen = new Set<string>();
+  const duplicates: number[] = [];
+  skills.forEach((skill, index) => {
+    const { name, specialty } = normalizeSkillName(skill.name, skill.specialty);
+    const identity = skill.key !== null ? `standard:${skill.key}:${specialty ?? ""}` : `custom:${name}:${specialty ?? ""}`;
+    if (seen.has(identity)) duplicates.push(index); else seen.add(identity);
+  });
+  return duplicates;
+}
+
 export function importBlocker(skills: ImportSkill[], categories: Map<number, SkillCategory>, outOfRange: boolean, rangeAccepted: boolean, adjustmentChecked = false):
-  { kind: "range" } | { kind: "category"; index: number } | { kind: "adjustment"; index: number } | null {
+  { kind: "range" } | { kind: "category"; index: number } | { kind: "adjustment"; index: number } | { kind: "duplicate"; index: number } | null {
   if (outOfRange && !rangeAccepted) return { kind: "range" };
+  // 同じ技能が2行あると保存で止まるので、取り込みの確定の時点で止める（PR #37 のレビュー）。
+  const duplicate = duplicateImportSkills(skills)[0];
+  if (duplicate !== undefined) return { kind: "duplicate", index: duplicate };
   const index = skills.findIndex((skill, i) => !skill.key && !categories.has(i));
   if (index >= 0) return { kind: "category", index };
   const bad = skills.findIndex(badAdjustment);
