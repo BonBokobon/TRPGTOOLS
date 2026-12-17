@@ -657,8 +657,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const initialTags=template.type==="tosuzu"?[...new Set([...tags,"戸鈴高校",`${template.grade}年${template.class}組`])]:tags;
   const dup=validateIds(data);if(dup)return fail(422,dup.code,"Character contains duplicate or invalid item IDs.",[{path:dup.path,code:dup.code,message:"Invalid or duplicate item ID.",...(dup.itemId?{itemId:dup.itemId}:{})}]);
   if(data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(data.portraitAssetId,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
-  await env.DB.prepare(`INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,template_json,visibility,data_json,is_draft,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)`)
-   .bind(id,auth.player.id,auth.player.id,name,status,JSON.stringify(initialTags),JSON.stringify(template),visibility,JSON.stringify(data),isDraft?1:0,timestamp,timestamp).run();
+  await env.DB.prepare(`INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,template_json,visibility,data_json,is_draft,revision,created_at,updated_at,last_used_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?)`)
+   .bind(id,auth.player.id,auth.player.id,name,status,JSON.stringify(initialTags),JSON.stringify(template),visibility,JSON.stringify(data),isDraft?1:0,timestamp,timestamp,timestamp).run();
   const row=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(id).first<Row>();
   return row?ok(fromRow(row),201):fail(500,"INTERNAL_ERROR","Character could not be loaded after creation.");
  }
