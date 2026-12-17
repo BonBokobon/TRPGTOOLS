@@ -72,6 +72,28 @@ export function previewDerived(data: LibraryCharacterData): DerivedPreview {
 
 /** ダメージボーナスの補正値の上限（契約 3.2）。 */
 export const DAMAGE_BONUS_MODIFIER_MAX = 128;
+
+/*
+ * 「補正値」の欄が何のための値かの説明（夏目さんの依頼 2026-12-17。閑さんが読んでわかる言葉で）。
+ * 能力値・派生値・ダメージボーナス・技能の初期値で、それぞれ足す先が違う。
+ */
+export const ABILITY_ADJUST_HINT = "能力値の補正値は、シナリオの報酬などで能力値がずっと上がった分を、振った基本値と分けて入れておく欄です。呪文やけがのように、そのうち元に戻る増減は「一時変更」に理由と一緒に入れます。";
+export const DERIVED_ADJUST_HINT = "最大値増減と補正値は、シナリオの効果などで、能力値からの計算どおりでない値を使いたいときに入れる欄です。自動の値は書きかえず、そこからの増減だけを持つので、あとで能力値が変わっても増減はそのまま残ります。マイナスも入れられます。";
+export const DAMAGE_BONUS_ADJUST_HINT = "ダメージボーナスの補正値は、自動の値に足す分を入れる欄です。BCDice の式で書けます（例: 1D4、+2）。自動の値は能力値から計算したまま残ります。";
+export const SKILL_BASE_ADJUST_HINT = "初期値の横の「修正値」は、いあきゃらなどから取り込んだキャラで、元のシートの初期値がこちらの一覧と違った分を入れておく欄です。一覧の初期値はそのままで、このキャラの初期値だけを合わせます（マイナスで減らします）。";
+/** 能力値の欄のインフォアイコンから開く説明（夏目さんの依頼 2026-12-17）。 */
+export const ABILITY_INFO: readonly string[] = [
+  "合計＝基本値＋補正値＋一時変更。派生値には一時変更も含めます。",
+  ABILITY_ADJUST_HINT,
+];
+/** 派生値の欄のインフォアイコンから開く説明（夏目さんの依頼 2026-12-17。常に出すのをやめ、押したときだけ出す）。 */
+export const DERIVED_INFO: readonly string[] = [
+  "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「最終ステータス」＝自動の値＋最大値増減（HP・MP）または補正値（アイデア・幸運・知識）で、0より下にはなりません。ここの補正値は派生値に足す値で、能力値の補正値とは別です。",
+  DERIVED_ADJUST_HINT,
+  "現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。",
+  // ダメージボーナスの説明も、欄の下に常に出すのをやめてこのポップアップに入れる（夏目さんの返事「そろえる」2026-12-17）。
+  DAMAGE_BONUS_ADJUST_HINT,
+];
 /** ダメージボーナスの補正値の誤り。構文だけを共有の isValidDamageBonusModifier で確かめる（変数の有無は盤面で確かめる）。 */
 export function damageBonusModifierProblem(value: string): string | null {
   if (/[\r\n\u2028\u2029]/u.test(value)) return "改行は入れられません。";
@@ -79,7 +101,7 @@ export function damageBonusModifierProblem(value: string): string | null {
   return isValidDamageBonusModifier(value) ? null : "ダイスの式として読めません。例: 1D4、+2、({STR}-10)/2";
 }
 /**
- * ダメージボーナスの「自動」と「使う値」の見込み。組み立ては共有の calculateDamageBonusExpression に任せる。
+ * ダメージボーナスの「自動」と「最終ステータス」の見込み。組み立ては共有の calculateDamageBonusExpression に任せる。
  * 補正値が空で旧い手入力の値（legacyOverride）があるあいだは、その値をそのまま使う（契約 3.2）。
  */
 export function previewDamageBonus(data: LibraryCharacterData): { automatic: string | null; used: string | null } {
@@ -97,7 +119,7 @@ export function derivedEffective(automatic: number | null, modifier: number, cap
     return null; // 安全な整数の範囲を超える組み合わせ。保存するとサーバーが入力エラーを返す。
   }
 }
-/** 画面に出す「使う値」の見込み。HP・MP 最大は上限なし、アイデア・幸運・知識は 0〜99、SAN 最大は固定値。 */
+/** 画面に出す「最終ステータス」の見込み。HP・MP 最大は上限なし、アイデア・幸運・知識は 0〜99、SAN 最大は固定値。 */
 export function previewEffective(data: LibraryCharacterData): Omit<DerivedPreview, "damageBonus"> {
   const p = previewDerived(data);
   const d = data.derived;
@@ -281,8 +303,19 @@ const SERVER_MESSAGES: Record<string, string> = {
   VALIDATION_ERROR: "入力に正しくない値があります。",
   DUPLICATE_ITEM_ID: "同じ行が重複しています。再読み込みしてやり直してください。",
   INVALID_ITEM_ID: "行の識別子が正しくありません。再読み込みしてやり直してください。",
-  DUPLICATE_SKILL_KEY: "同じ技能が重複しています。",
+  DUPLICATE_SKILL_KEY: "同じ技能（同じ分野）が2つあります。分野を変えるか、1つを削除してください。",
+  DUPLICATE_CUSTOM_SKILL: "同じ名前の追加技能が2つあります。名前を変えるか、1つを削除してください。",
+  INVALID_SKILL_IDENTITY: "技能の種類が正しくありません。再読み込みしてやり直してください。",
+  INVALID_SKILL_SPECIALTY: "この技能には分野を付けられません。",
+  INVALID_SKILL_ADJUSTMENT: "初期値の修正値が正しくありません。修正後の初期値が0より下にならないようにしてください。",
+  CTHULHU_MYTHOS_SKILL_REQUIRED: "クトゥルフ神話の技能は消せません。",
+  TOSUZU_TEMPLATE_CONSTRAINT: "戸鈴高校の探索者は、職業「学生」と回避・隠れる・忍び歩きのその他 +15 を変えられません。",
   ASSET_NOT_FOUND: "立ち絵の画像が見つかりません。選び直してください。",
+  IACHARA_URL_INVALID: "いあきゃらの閲覧リンク（https://iachara.com/view/ と番号）を入れてください。",
+  IACHARA_FETCH_UNAVAILABLE: "いあきゃらの読み取りは、いまサーバー側で使えません。時間をおいて試してください。",
+  IACHARA_FETCH_FAILED: "いあきゃらのページを読めませんでした。公開された閲覧ページか確かめてから、もう一度押してください。",
+  IACHARA_REDIRECT_BLOCKED: "リンク先がいあきゃら以外のページへ移ったので、読むのをやめました。閲覧リンクを確かめてください。",
+  IACHARA_PARSE_FAILED: "いあきゃらのページの表を読み取れませんでした。キャラは変えていません。",
   NETWORK: "通信に失敗しました。接続を確認してください。",
 };
 export const characterMessage = (code: string, fallback: string) => SERVER_MESSAGES[code] ?? fallback;
