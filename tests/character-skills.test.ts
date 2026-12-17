@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
-import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, PORTRAIT_NOT_IMPORTED, portraitPreview, previewGate, type IacharaSheet } from "../src/ui/characters/iachara";
+import { applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, iacharaImportSession, PORTRAIT_NOT_IMPORTED, portraitPreview, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
   STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
   skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuOutOfRange, rowLabel,
@@ -308,15 +308,62 @@ describe("いあきゃらのプレビューの立ち絵", () => {
     expect(portraitPreview(sheet("https://example.test/a.png"), false)).toEqual({ kind: "none" });
     expect(portraitPreview(sheet("https://example.test/a.png", [PORTRAIT_NOT_IMPORTED]), true)).toEqual({ kind: "unavailable" });
   });
-  it("チェックを変えたり読み込み直したりすると、前の読み込みの結果は使わない", () => {
-    const gate = previewGate();
-    const first = gate.start();
-    expect(gate.accepts(first)).toBe(true);
-    gate.invalidate();
-    expect(gate.accepts(first)).toBe(false);
-    const second = gate.start();
-    const third = gate.start();
-    expect(gate.accepts(second)).toBe(false);
-    expect(gate.accepts(third)).toBe(true);
+  const link = "https://iachara.com/view/123";
+  const recorder = (result = sheet(null, [PORTRAIT_NOT_IMPORTED])) => {
+    const calls: [string, boolean][] = [];
+    return { calls, read: async (url: string, includePortrait: boolean) => { calls.push([url, includePortrait]); return result; } };
+  };
+  it("立ち絵の指定は最初は外れていて、変えただけでは読み込まない", () => {
+    const { calls, read } = recorder();
+    const session = iacharaImportSession(read);
+    expect(session.includePortrait).toBe(false);
+    session.setIncludePortrait(true);
+    session.setUrl(link);
+    expect(calls).toEqual([]);
+    expect(session.canConfirm).toBe(false);
+  });
+  it("読み込んだときに送った includePortrait が、プレビューの立ち絵の欄と合う", async () => {
+    for (const include of [false, true]) {
+      const { calls, read } = recorder();
+      const session = iacharaImportSession(read);
+      session.setUrl(link);
+      session.setIncludePortrait(include);
+      const result = await session.load();
+      expect(calls).toEqual([[link, include]]);
+      expect(result).toMatchObject({ status: "loaded", includePortrait: include });
+      expect(portraitPreview(session.loaded!.sheet, session.loaded!.includePortrait).kind).toBe(include ? "unavailable" : "none");
+    }
+  });
+  it("読み込んだあとにチェックやリンクを変えると確定できず、読み込み直しが要る", async () => {
+    const { calls, read } = recorder();
+    const session = iacharaImportSession(read);
+    session.setUrl(link);
+    await session.load();
+    expect(session.canConfirm).toBe(true);
+    expect(session.setIncludePortrait(true)).toBe(true);
+    expect(session.canConfirm).toBe(false);
+    await session.load();
+    expect(session.canConfirm).toBe(true);
+    expect(session.setUrl("https://iachara.com/view/456")).toBe(true);
+    expect(session.canConfirm).toBe(false);
+    expect(calls).toEqual([[link, false], [link, true]]);
+  });
+  it("読み込み中にチェックやリンクが変わったら、その結果は使わない", async () => {
+    let finish: (value: IacharaSheet) => void = () => {};
+    const session = iacharaImportSession(() => new Promise<IacharaSheet>((resolve) => { finish = resolve; }));
+    session.setUrl(link);
+    const pending = session.load();
+    session.setIncludePortrait(true);
+    finish(sheet(null));
+    expect(await pending).toEqual({ status: "stale" });
+    expect(session.loaded).toBeNull();
+    expect(session.canConfirm).toBe(false);
+  });
+  it("閲覧リンクでないときは読みに行かない", async () => {
+    const { calls, read } = recorder();
+    const session = iacharaImportSession(read);
+    session.setUrl("https://iachara.com/user/1");
+    expect(await session.load()).toEqual({ status: "invalid-link" });
+    expect(calls).toEqual([]);
   });
 });

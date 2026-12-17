@@ -17,7 +17,7 @@ import {
   pointsLeft, rowBase, rowEffectiveBase, rowLabel, rowTotal, rowsToSkills, skillProblem, skillRows, tosuzuOutOfRange, type SkillRow,
 } from "./skills";
 import {
-  applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewUrl, importBlocker, importSkills, portraitPreview, previewGate, type IacharaSheet, type ImportSkill,
+  applyIacharaImport, badAdjustment, derivedMismatches, hasLowerBase, iacharaViewUrl, importBlocker, iacharaImportSession, importSkills, portraitPreview, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
 
@@ -915,39 +915,40 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const apply = button("確定して上書き保存", () => confirmImport(), "ce-primary");
     apply.disabled = true;
     const read = button("読み込む", () => void load());
-    // 読み込んだときの立ち絵の指定。プレビューはこの値で描き、チェックを変えたらプレビューを消して読み込み直してもらう（PR #37 のレビュー）。
-    let loadedWithPortrait = false;
-    const gate = previewGate();
-    portraitBox.onchange = () => {
-      gate.invalidate();
+    // リンク・立ち絵の指定・読み込んだ結果は session が持つ。プレビューは読み込んだときに送った指定で描く（PR #37 のレビュー）。
+    const session = iacharaImportSession((link, includePortrait) => readSheet(W().id, link, includePortrait));
+    // リンクや立ち絵の指定を変えたら、いまのプレビューと確定を無効にして、読み込み直してもらう。
+    // 変えただけでは読み込まない（取得は「読み込む」か Enter のときだけ）。読み込み中の結果も使わない。
+    const invalidatePreview = (what: string) => {
       read.disabled = !agree.checked;
       if (!sheet && !preview.childElementCount) return;
       sheet = null; apply.disabled = true;
-      preview.replaceChildren(h("p", { className: "sk-ia-note", role: "status", textContent: "立ち絵の指定を変えました。もう一度「読み込む」を押してください。" }));
+      preview.replaceChildren(h("p", { className: "sk-ia-note", role: "status", textContent: `${what}を変えました。もう一度「読み込む」を押してください。` }));
     };
+    portraitBox.onchange = () => { if (session.setIncludePortrait(portraitBox.checked)) invalidatePreview("立ち絵の指定"); };
+    url.oninput = () => { if (session.setUrl(url.value)) invalidatePreview("リンク"); };
     read.disabled = true;
     agree.onchange = () => { read.disabled = !agree.checked; };
     url.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); if (agree.checked) void load(); } };
     const close = () => { if (iaDialog.open) iaDialog.close(); };
     async function load() {
-      const ticket = gate.start();
       sheet = null; apply.disabled = true; categories.clear(); rangeAccepted = false; adjustmentChecked = false;
+      session.setUrl(url.value); session.setIncludePortrait(portraitBox.checked);
       // サーバーは https で ? や # の付かない閲覧リンクだけ受け付けるので、送る前にその形にそろえる（PR #45）。
-      const link = iacharaViewUrl(url.value);
-      if (!link) return showError(characterMessage("IACHARA_URL_INVALID", ""));
+      if (!iacharaViewUrl(url.value)) return showError(characterMessage("IACHARA_URL_INVALID", ""));
       preview.replaceChildren(h("p", { className: "sk-ia-note", textContent: "読み込んでいます…" }));
       read.disabled = true;
-      let failure: ApiFailure | null = null;
-      const includePortrait = portraitBox.checked;
-      let result: IacharaSheet | null = null;
-      try { result = await readSheet(W().id, link, includePortrait); }
-      catch (error) { failure = error instanceof ApiFailure ? error : null; }
-      finally { if (gate.accepts(ticket)) read.disabled = !agree.checked; }
-      // 読み込み中にチェックを変えたり読み込み直したりしたら、この結果は使わない。
-      if (!gate.accepts(ticket)) return;
-      sheet = result; loadedWithPortrait = includePortrait;
+      const result = await session.load();
+      // 読み込み中にリンクやチェックを変えたら、この結果は使わない（変えたときに「読み込む」はもう押せるようにしてある）。
+      if (result.status === "stale") return;
+      read.disabled = !agree.checked;
+      if (result.status === "invalid-link") return showError(characterMessage("IACHARA_URL_INVALID", ""));
       // 失敗の理由ごとに文言を分ける（リンク違い・ページを読めない・表を読めない・権限がない など）。
-      if (!sheet) return showError(failure ? characterMessage(failure.code, `読み込めませんでした。${failure.message}`) : "読み込めませんでした。リンクが公開された閲覧ページか確かめてください。");
+      if (result.status === "failed") {
+        const failure = result.error instanceof ApiFailure ? result.error : null;
+        return showError(failure ? characterMessage(failure.code, `読み込めませんでした。${failure.message}`) : "読み込めませんでした。リンクが公開された閲覧ページか確かめてください。");
+      }
+      sheet = result.sheet;
       items = importSkills(sheet, tosuzu);
       render();
     }
@@ -1032,7 +1033,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         }), catLeft);
       }
       // 立ち絵の取り込み（画像ライブラリへの追加）はサーバー側がまだ。そのときは「なし」ではなく、まだ使えないことを書く。
-      const portrait = portraitPreview(s, loadedWithPortrait);
+      const portrait = portraitPreview(s, session.loaded?.includePortrait ?? false);
       if (portrait.kind !== "none") {
         parts.push(h("h3", { textContent: "立ち絵" }), portrait.kind === "unavailable"
           ? h("p", { className: "sk-ia-note warn", textContent: "立ち絵の取り込みはまだ使えません。立ち絵は、基本タブで画像ライブラリから選べます。" })
@@ -1041,6 +1042,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       preview.replaceChildren(...parts);
       const focusOn = (el: HTMLElement | null) => { el?.scrollIntoView?.({ block: "center" }); el?.focus(); };
       confirmImport = () => {
+        // リンクや立ち絵の指定を変えたあとは、読み込み直すまで確定しない。
+        if (!session.canConfirm || session.loaded?.sheet !== s) return;
         const blocker = importBlocker(items, categories, outOfRange, rangeAccepted, adjustmentChecked);
         if (blocker?.kind === "range") {
           rangeLeft.textContent = "範囲外の能力値があります";

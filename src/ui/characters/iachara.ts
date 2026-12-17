@@ -47,16 +47,48 @@ export function portraitPreview(sheet: IacharaSheet, includePortrait: boolean): 
   return { kind: "show", url: sheet.portraitUrl };
 }
 
+/** 読み込みの結果。stale は、読み込み中にリンクや立ち絵の指定が変わったので捨てた結果。 */
+export type IacharaLoadResult =
+  | { status: "loaded"; sheet: IacharaSheet; includePortrait: boolean }
+  | { status: "invalid-link" }
+  | { status: "failed"; error: unknown }
+  | { status: "stale" };
+
 /**
- * 読み込みの番号札。チェックを変えたり読み込み直したりすると、それより前の読み込みの結果は使わない。
- * チェックを変えても読み込みは自動では始めない（取得は「読み込む」を押したときだけ）。
+ * いあきゃら取り込みの画面の状態（リンク・立ち絵の指定・読み込んだ結果）。
+ * - 立ち絵の指定は最初は外しておく（夏目さんの指定）。
+ * - リンクや立ち絵の指定を変えたら、読み込んだ結果を無効にする（確定できなくなる）。変えただけでは読み込まない。
+ * - 読み込みは load() のときだけ。そのときのリンクと指定を固定して送り、途中で変わったら結果を捨てる。
  */
-export function previewGate() {
-  let current = 0;
+export function iacharaImportSession(read: (link: string, includePortrait: boolean) => Promise<IacharaSheet>) {
+  let url = "";
+  let includePortrait = false;
+  let ticket = 0;
+  let loaded: { sheet: IacharaSheet; includePortrait: boolean } | null = null;
+  const invalidate = () => { ticket++; const had = loaded !== null; loaded = null; return had; };
   return {
-    start: () => ++current,
-    invalidate: () => { current++; },
-    accepts: (ticket: number) => ticket === current,
+    get includePortrait() { return includePortrait; },
+    get loaded() { return loaded; },
+    get canConfirm() { return loaded !== null; },
+    /** 変わったときは true（いまのプレビューを消す）。 */
+    setUrl(value: string): boolean { if (value === url) return false; url = value; invalidate(); return true; },
+    setIncludePortrait(value: boolean): boolean { if (value === includePortrait) return false; includePortrait = value; invalidate(); return true; },
+    async load(): Promise<IacharaLoadResult> {
+      invalidate();
+      const mine = ticket;
+      const link = iacharaViewUrl(url);
+      if (!link) return { status: "invalid-link" };
+      const sentPortrait = includePortrait;
+      try {
+        const sheet = await read(link, sentPortrait);
+        if (mine !== ticket) return { status: "stale" };
+        loaded = { sheet, includePortrait: sentPortrait };
+        return { status: "loaded", sheet, includePortrait: sentPortrait };
+      } catch (error) {
+        if (mine !== ticket) return { status: "stale" };
+        return { status: "failed", error };
+      }
+    },
   };
 }
 
