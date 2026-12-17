@@ -101,6 +101,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 /* カードの縁に白い1pxの線（夏目さんの指定）。斜めの辺にも引く。 */
 /* 死亡は縁を赤に（夏目さんの指定） */
 .cl-card-dead .cl-plate{--cl-edge:#FF0000}
+/* 死亡は立ち絵と背景（マーブル・イメージカラー）の彩度をゼロにする。名前だけ赤（夏目さんの指定） */
+.cl-card-dead .cl-art{filter:grayscale(1)}
 .cl-plate::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;box-shadow:inset 0 0 0 1px var(--cl-edge);
   background-repeat:no-repeat;background-size:var(--ce-cut) var(--ce-cut);background-position:0 0,100% 0,100% 100%,0 100%;
   background-image:linear-gradient(to bottom right,var(--cl-edge) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--cl-edge) calc(50% + 1px),transparent 0),
@@ -129,7 +131,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-sub{font-size:clamp(9px,7.5cqi,12px);font-weight:700;letter-spacing:.08em;color:#CECDC3}
 .cl-name{font-size:clamp(12px,12.5cqi,22px);line-height:1.2;letter-spacing:.04em;overflow-wrap:anywhere}
 .cl-name.ce-dead-name{color:#FF0000}
-.cl-tags{justify-content:center;gap:3px}
+/* タグがないカードでもタグ1行ぶんの高さを空け、名前の位置をそろえる（夏目さんの指定）。高さ = 札の字の大きさ×行の高さ1.5＋上下の線 */
+.cl-tags{justify-content:center;gap:3px;min-height:calc(clamp(9px,7cqi,12px) * 1.5 + 2px)}
 .cl-tags .ce-badge{background-color:transparent;color:#CECDC3;border-color:#575653}
 .cl-updated{font-size:clamp(8px,6.5cqi,11px);color:#B7B5AC}
 @media (prefers-reduced-motion:reduce){.cl-art img{transition:none}}

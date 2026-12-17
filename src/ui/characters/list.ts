@@ -162,6 +162,12 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   }
   /** 見た目だけの飾り（読み上げは別に置いた「34歳」で行う）。 */
   function hidden<T extends HTMLElement>(element: T): T { element.setAttribute("aria-hidden", "true"); return element; }
+  function tagRow(tags: readonly string[]): HTMLElement {
+    const row = h("span", { className: "ce-badges cl-tags" },
+      ...tags.slice(0, 3).map((tag) => h("span", { className: "ce-badge ce-badge-tag", textContent: tag })));
+    if (!tags.length) row.setAttribute("aria-hidden", "true");
+    return row;
+  }
   function card(character: LibraryCharacter): HTMLElement {
     const age = character.data.age;
     const ageText = age === null ? "---" : String(age).padStart(3, "0");
@@ -182,8 +188,8 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
         h("span", { className: "cl-body" },
           h("span", { className: "cl-sub", textContent: character.data.occupation || "職業未入力" }),
           h("strong", { className: character.status === "dead" ? "cl-name ce-dead-name" : "cl-name", textContent: character.name }),
-          character.tags.length ? h("span", { className: "ce-badges cl-tags" },
-            ...character.tags.slice(0, 3).map((tag) => h("span", { className: "ce-badge ce-badge-tag", textContent: tag }))) : null,
+          // タグがなくてもタグの行の高さを取り、名前の位置をそろえる（夏目さんの指定）。
+          tagRow(character.tags),
           h("small", { className: "cl-updated", textContent: `更新 ${formatUpdated(character.updatedAt)}` }))));
     return h("li", {}, open);
   }

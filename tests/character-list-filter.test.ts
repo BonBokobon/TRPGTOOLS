@@ -121,6 +121,11 @@ describe("一覧画面の作り（list.ts）", () => {
     expect(source).toMatch(/className: "cl-result-text", role: "status"/);
     expect(source).not.toMatch(/className: "cl-result", role: "status"/);
   });
+  it("タグがないカードでもタグの行を置く（空の行は読み上げない）", () => {
+    expect(source).not.toMatch(/character\.tags\.length \? h\("span", \{ className: "ce-badges cl-tags" \}/);
+    expect(source).toMatch(/tagRow\(character\.tags\)/);
+    expect(source).toMatch(/if \(!tags\.length\) row\.setAttribute\("aria-hidden", "true"\)/);
+  });
 });
 
 describe("絞り込みの保存と復元", () => {
@@ -229,6 +234,13 @@ describe("一覧画面のスマホ表示（CSS）", () => {
   it("ボタンは入りきらなければ折り返す（横にはみ出さない）", () => {
     expect(css).toMatch(/\n\.cl-filters\{[^}]*flex-wrap:wrap/);
     expect(css).toMatch(/\n\.cl-result\{[^}]*flex-wrap:wrap/);
+  });
+  it("タグの行はタグがなくても1行ぶんの高さを取る", () => {
+    expect(css).toMatch(/\n\.cl-tags\{[^}]*min-height:calc\(clamp\(9px,7cqi,12px\) \* 1\.5 \+ 2px\)/);
+  });
+  it("死亡したキャラのカードは立ち絵と背景を白黒にし、名前は赤のまま", () => {
+    expect(css).toContain(".cl-card-dead .cl-art{filter:grayscale(1)}");
+    expect(css).toContain(".cl-name.ce-dead-name{color:#FF0000}");
   });
   it("0件の知らせは一覧の幅いっぱいに出す", () => {
     expect(css).toContain(".cl-grid>.ce-empty{grid-column:1/-1}");
