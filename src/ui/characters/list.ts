@@ -7,7 +7,7 @@ import type { CharacterTemplate } from "../../shared/models";
 import { TOSUZU_CLASSES, TOSUZU_GRADES } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
-import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, listFilterValue, parseListFilter, withFilter, type ListFilter } from "./filter";
+import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, isKindPressed, listFilterValue, parseListFilter, toggleKind, withFilter, type ListFilter } from "./filter";
 
 export interface ListDeps {
   api: Api; identity: SessionIdentity; urls: UrlCache;
@@ -36,22 +36,25 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   const FILTER_STORAGE = "trpgtools.characterList.filter";
   let filter: ListFilter = parseListFilter(readStored(FILTER_STORAGE));
   const setFilter = (next: Partial<ListFilter>) => { filter = withFilter(filter, next); writeStored(FILTER_STORAGE, listFilterValue(filter)); render(); };
-  const filterRow = <K extends keyof ListFilter>(key: K, title: string, options: [ListFilter[K], string][]) => {
+  /** 絞り込みの1列。press は押したボタンの値を受け取り、新しい絞り込みを決める。 */
+  const filterRow = <V extends string>(key: string, title: string, options: [V, string][], press: (value: V) => void) => {
     const label = h("span", { className: "cl-filter-label", textContent: title });
     label.setAttribute("aria-hidden", "true"); // 読み上げはまとまり（group）の名前で行う
     return h("div", { className: "cl-filter-row" }, label,
       h("div", { className: "cl-filters", role: "group", ariaLabel: `${title}で絞り込み` },
         ...options.map(([value, label]) => {
-          const b = button(label, () => setFilter({ [key]: value } as Partial<ListFilter>));
+          const b = button(label, () => press(value));
           b.dataset.filter = `${key}:${value}`;
           return b;
         })));
   };
+  // 分類は複数選べる（押すたびに付け外し。「すべて」で全部外す）。状態は1つだけ（夏目さんの指定 2026-12-17）。
   const filters = h("div", { className: "cl-filter-block" },
-    filterRow("kind", "分類", KIND_FILTERS), filterRow("status", "状態", STATUS_FILTERS));
+    filterRow("kind", "分類", KIND_FILTERS, (kind) => setFilter({ kinds: toggleKind(filter.kinds, kind) })),
+    filterRow("status", "状態", STATUS_FILTERS, (status) => setFilter({ status })));
   // いま効いている条件と件数。条件があるときだけ出し、まとめて外せるボタンを添える。
   const conditionText = h("span", { className: "cl-result-text", role: "status" });
-  const clearConditions = () => { search.value = ""; setFilter({ kind: "all", status: "all" }); search.focus(); };
+  const clearConditions = () => { search.value = ""; setFilter({ kinds: [], status: "all" }); search.focus(); };
   // 読み上げるのは条件の文だけ（ボタンは status の外に置く）。0件のときもこの行の「条件を解除」で外せる。
   const conditionLine = h("p", { className: "cl-result", hidden: true }, conditionText, button("条件を解除", clearConditions));
   // 並べ替え（夏目さんの指定）。選んだ順は次に開いたときも使う。
@@ -195,14 +198,16 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   }
   function render() {
     for (const b of Array.from(filters.querySelectorAll<HTMLButtonElement>("button"))) {
-      b.setAttribute("aria-pressed", String(b.dataset.filter === `kind:${filter.kind}` || b.dataset.filter === `status:${filter.status}`));
+      const [key, value] = (b.dataset.filter ?? "").split(":");
+      b.setAttribute("aria-pressed", String(key === "kind" ? isKindPressed(filter.kinds, value as never) : value === filter.status));
     }
     const shown = filterCharacters(sortCharacters(characters, order), filter, search.value, identity.player.id);
     const conditions = activeConditions(filter, search.value);
     conditionLine.hidden = !conditions.length || !loaded;
     conditionText.textContent = conditionSummary(conditions, characters.length, shown.length);
     if (!loaded) return;
-    grid.replaceChildren(...(shown.length ? shown.map(card) : [h("li", { className: "ce-empty", textContent: emptyListMessage(characters.length) })]));
+    const empty = shown.length ? null : emptyListMessage(characters.length);
+    grid.replaceChildren(...(shown.length ? shown.map(card) : empty ? [h("li", { className: "ce-empty", textContent: empty })] : []));
   }
   async function load() {
     try {
