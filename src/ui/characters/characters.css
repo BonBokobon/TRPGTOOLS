@@ -156,9 +156,9 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-section>h3,.ce-section>legend{font-size:16px;margin:0;padding:0 4px}
 .ce-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 14px}
 .ce-field{display:grid;gap:3px;align-content:start}
-/* 基本タブの職業〜肌の色。PC では囲みが無いのと同じ（まわりの欄と同じ並び）、スマホでは2列（夏目さんの指定 2026-12-17）。 */
-.ce-pair{display:contents}
-@media (max-width:640px){.ce-pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}}
+/* 基本タブの職業〜肌の色は、PC でもスマホでも2列に並べる（夏目さんの指定 2026-12-17）。 */
+.ce-pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+@media (max-width:640px){.ce-pair{gap:10px 12px}}
 .ce-field>label,.ce-label{font-size:13px;font-weight:700;color:var(--ce-sub)}
 .ce-hint{color:var(--ce-sub);font-size:13px;margin:0}
 .ce-field-error{color:var(--ce-bad);font-size:13px;font-weight:700}
@@ -189,8 +189,6 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-fold[open]>summary::before{transform:rotate(45deg)}
 .ce-fold>summary>h3{font-size:16px;margin:0}
 .ce-basic-top{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
-/* PC の基本タブは、立ち絵の右の欄を2列に並べる（夏目さんの指定 2026-12-17）。スマホは下の .ce-pair の指定に任せる。 */
-@media (min-width:641px){.ce-basic-top>.ce-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ce-portrait{display:grid;gap:8px}
 /* 立ち絵の枠は 横1:縦2。選ぶボタンは枠の右下に丸く重ねる */
 .ce-portrait-frame{position:relative;aspect-ratio:1/2;border-radius:0;clip-path:polygon(var(--ce-cut) 0,calc(100% - var(--ce-cut)) 0,100% var(--ce-cut),100% calc(100% - var(--ce-cut)),calc(100% - var(--ce-cut)) 100%,var(--ce-cut) 100%,0 calc(100% - var(--ce-cut)),0 var(--ce-cut));background:var(--ce-soft);display:grid;place-items:center;overflow:hidden;text-align:center}

@@ -386,7 +386,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("div", { className: "ce-grid" },
           field("名前（必須）", nameInput),
           field("ふりがな", text(() => D().furigana, (v) => { D().furigana = v; })),
-          // 職業〜肌の色は、スマホでは2列に並べる（PC ではほかの欄と同じ並び。夏目さんの指定 2026-12-17）。
+          // 職業〜肌の色は、PC でもスマホでも2列に並べる（夏目さんの指定 2026-12-17）。
           h("div", { className: "ce-pair" },
           field("職業", occupationInput()),
           field("状態", select(Object.entries(STATUS_LABELS) as [CharacterStatus, string][], () => W().status, (v) => { W().status = v; })),
