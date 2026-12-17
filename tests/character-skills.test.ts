@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData, Skill, SkillCategory } from "../src/shared/models";
-import { applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, iacharaImportSession, PORTRAIT_NOT_IMPORTED, portraitPreview, type IacharaSheet } from "../src/ui/characters/iachara";
+import { applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewId, iacharaViewUrl, importBlocker, importSkills, iacharaImportSession, PORTRAIT_NOT_IMPORTED, portraitPreview, TOSUZU_TEMPLATE_DIFF_NOTE, tosuzuTemplateDiffers, type IacharaSheet } from "../src/ui/characters/iachara";
 import {
   STANDARD_SKILLS, TOSUZU_GRADES, TOSUZU_TAG, isAcquired, isTosuzu, normalizeSkills, pointsLeft, resolveSkillName, rowEffectiveBase, rowTotal, rowsToSkills,
   skillProblem, skillRows, templateOf, tosuzuClassLabel, tosuzuOutOfRange, rowLabel,
@@ -241,6 +241,14 @@ describe("いあきゃらからの取り込み", () => {
     expect(importBlocker(items, new Map(), false, false)).toEqual({ kind: "category", index: 5 });
     expect(importBlocker(items, new Map<number, SkillCategory>([[5, "knowledge"]]), true, false)).toEqual({ kind: "range" });
     expect(importBlocker(items, new Map<number, SkillCategory>([[5, "knowledge"]]), true, true)).toBeNull();
+  });
+  it("戸鈴は、範囲外の能力値か派生値の差があるときだけ、テンプレートとの差異を一文で知らせる", () => {
+    expect(TOSUZU_TEMPLATE_DIFF_NOTE).toBe("戸鈴高校探索者制作テンプレートと差異があります。数値に問題がないか以下の結果を確認してください。");
+    const s = sheet();
+    const mpOk: IacharaSheet = { ...s, abilities: { ...s.abilities, siz: 12, edu: 12 }, derived: { ...s.derived, hp: 12, damageBonus: "+0", knowledge: 60 } };
+    expect(tosuzuTemplateDiffers(mpOk)).toBe(false);
+    expect(tosuzuTemplateDiffers({ ...mpOk, abilities: { ...mpOk.abilities, siz: 16 } })).toBe(true);
+    expect(tosuzuTemplateDiffers({ ...mpOk, derived: { ...mpOk.derived, hp: 99 } })).toBe(true);
   });
   it("能力値から出す値と合っていれば、検証結果に差は出ない（正気度は比べない）", () => {
     expect(derivedMismatches(sheet())).toEqual([]);

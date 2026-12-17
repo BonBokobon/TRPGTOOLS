@@ -2,7 +2,7 @@ import type { AbilityKey, LibraryCharacter, SkillCategory } from "../../shared/m
 import { ABILITY_KEYS, damageBonus } from "./logic";
 import { normalizeSkillName } from "../../shared/skills";
 import {
-  STANDARD_BY_KEY, TOSUZU_BONUS, TOSUZU_LOCKED_KEYS, TOSUZU_OCCUPATION, resolveSkillName, rowsToSkills, skillRows, type NewId,
+  STANDARD_BY_KEY, TOSUZU_BONUS, TOSUZU_LOCKED_KEYS, TOSUZU_OCCUPATION, resolveSkillName, rowsToSkills, skillRows, tosuzuOutOfRange, type NewId,
 } from "./skills";
 
 /**
@@ -161,6 +161,13 @@ export function derivedChecks(sheet: IacharaSheet): DerivedCheck[] {
 }
 export const derivedMismatches = (sheet: IacharaSheet) => derivedChecks(sheet).filter((c) =>
   c.key === "damageBonus" ? !sameDamageBonus(String(c.ours), String(c.theirs)) : c.ours !== c.theirs);
+
+/**
+ * 戸鈴のキャラを取り込むとき、能力値が戸鈴の式の範囲外か、派生値がこちらの計算と違えば、プレビューの一番上にこの一文だけ出す。
+ * 差の中身は説明しない（夏目さんの指定 2026-12-17）。「このまま取り込みを行う」のチェックはこれまでどおり。
+ */
+export const TOSUZU_TEMPLATE_DIFF_NOTE = "戸鈴高校探索者制作テンプレートと差異があります。数値に問題がないか以下の結果を確認してください。";
+export const tosuzuTemplateDiffers = (sheet: IacharaSheet) => tosuzuOutOfRange(sheet.abilities).length > 0 || derivedMismatches(sheet).length > 0;
 
 /** 初期値の補正があるか（いあきゃらの初期値がこちらより小さい技能）。 */
 export const hasLowerBase = (skills: ImportSkill[]) => skills.some((skill) => !!skill.key && skill.source.base < skill.ourBase);

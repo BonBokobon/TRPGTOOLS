@@ -18,7 +18,7 @@ import {
   pointsLeft, rowBase, rowEffectiveBase, rowLabel, rowTotal, rowsToSkills, skillProblem, skillRows, tosuzuOutOfRange, type SkillRow,
 } from "./skills";
 import {
-  applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewUrl, importBlocker, iacharaImportSession, importSkills, portraitPreview, type IacharaSheet, type ImportSkill,
+  applyIacharaImport, badAdjustment, derivedMismatches, duplicateImportSkills, hasLowerBase, iacharaViewUrl, importBlocker, iacharaImportSession, importSkills, portraitPreview, TOSUZU_TEMPLATE_DIFF_NOTE, tosuzuTemplateDiffers, type IacharaSheet, type ImportSkill,
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
 
@@ -978,13 +978,17 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         // 範囲外は注意を出し、「このまま取り込みを行う」を選んだときだけ取り込む（夏目さんの指定）。
         const box = h("input", { type: "checkbox", id: "ia-range-ok", checked: rangeAccepted });
         box.onchange = () => { rangeAccepted = box.checked; if (box.checked) rangeLeft.hidden = true; };
-        parts.push(h("p", { className: "sk-ia-note warn", textContent: `戸鈴の式の範囲外: ${range.map((r) => r.text).join("、")}` }),
-          h("label", { className: "ce-check" }, box, "このまま取り込みを行う"), rangeLeft);
+        parts.push(h("label", { className: "ce-check" }, box, "このまま取り込みを行う"), rangeLeft);
       }
-      const diff = derivedMismatches(s);
-      parts.push(h("h3", { textContent: "検証結果" }), h("p", { className: diff.length ? "sk-ia-note warn" : "sk-ia-note", textContent:
-        (diff.length ? `${diff.map((c) => `${c.label}: いあきゃら ${c.theirs}／こちらの計算 ${c.ours}`).join("、")}。DB 以外の差は補正値に入れます。`
-          : "HP・MP・DB・アイデア・幸運・知識は、能力値から計算した値といあきゃらの値が一致しました。") + `正気度の現在値は ${s.derived.san} で取り込みます。` }));
+      if (tosuzu) {
+        // 戸鈴は差の中身を説明せず、差があるときだけ一番上に一文を出す（夏目さんの指定 2026-12-17）。
+        if (tosuzuTemplateDiffers(s)) parts.unshift(h("p", { className: "sk-ia-note warn", textContent: TOSUZU_TEMPLATE_DIFF_NOTE }));
+      } else {
+        const diff = derivedMismatches(s);
+        parts.push(h("h3", { textContent: "検証結果" }), h("p", { className: diff.length ? "sk-ia-note warn" : "sk-ia-note", textContent:
+          (diff.length ? `${diff.map((c) => `${c.label}: いあきゃら ${c.theirs}／こちらの計算 ${c.ours}`).join("、")}。DB 以外の差は補正値に入れます。`
+            : "HP・MP・DB・アイデア・幸運・知識は、能力値から計算した値といあきゃらの値が一致しました。") + `正気度の現在値は ${s.derived.san} で取り込みます。` }));
+      }
       const cell = (v: number) => h("td", { className: "num", textContent: v ? String(v) : "" });
       const adjustLeft = h("p", { className: "sk-ia-note warn", role: "alert", hidden: true });
       // 同じ技能が2行あると取り込めない。いあきゃら側で1行にまとめて読み込み直してもらう（PR #37 のレビュー）。
