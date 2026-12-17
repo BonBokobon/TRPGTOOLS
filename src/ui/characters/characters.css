@@ -1,0 +1,465 @@
+/* Blanka は英字の見出し（.ce-title-en）だけに使う（夏目さんの指定 2026-12-15）。ページに埋め込む。 */
+@font-face{font-family:"Blanka";src:url(fonts/blanka-regular.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap;unicode-range:U+0000-00FF}
+:root{color-scheme:dark;
+  /* 色は Flexoki（夏目さんの指定）。ダークモードのみ（夏目さんの指定 2026-12-15）: black・base・300〜400 番台（文字が読みやすい濃さを優先）。
+     トンマナ（Figma のキャラカードから）: 角は丸めずほぼ直角、カードと立ち絵は角を斜めに落とす。英字の見出しだけ Blanka、ほかは Noto Sans JP。 */
+  --ce-radius:2px;--ce-cut:12px;--ce-font:"Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+  --ce-bg:#100F0F;--ce-ink:#CECDC3;--ce-sub:#878580;--ce-line:#403E3C;--ce-soft:#1C1B1A;--ce-accent:#3AA99F;--ce-on:#100F0F;
+  --ce-bad:#E8705F;--ce-warn-bg:#282726;--ce-warn:#EC8B49;--ce-draft:#D0A215;--ce-draft-bg:#282726}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ce-bg);color:var(--ce-ink);font:15px/1.6 var(--ce-font);font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{position:relative;min-height:34px;padding:3px 14px;border:1px solid var(--ce-line);border-radius:0;background:var(--ce-bg);cursor:pointer;
+  /* 四角いボタンもカードと同じく四隅を斜めに落とす（夏目さんの指定）。斜めの辺の線は ::after で描く（--ce-btn-line がその色）。 */
+  --ce-btn-cut:8px;--ce-btn-line:var(--ce-line);
+  clip-path:polygon(var(--ce-btn-cut) 0,calc(100% - var(--ce-btn-cut)) 0,100% var(--ce-btn-cut),100% calc(100% - var(--ce-btn-cut)),calc(100% - var(--ce-btn-cut)) 100%,var(--ce-btn-cut) 100%,0 calc(100% - var(--ce-btn-cut)),0 var(--ce-btn-cut))}
+button::after{content:"";position:absolute;inset:-1px;pointer-events:none;background-repeat:no-repeat;background-size:var(--ce-btn-cut) var(--ce-btn-cut);background-position:0 0,100% 0,100% 100%,0 100%;
+  background-image:linear-gradient(to bottom right,var(--ce-btn-line) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--ce-btn-line) calc(50% + 1px),transparent 0),
+    linear-gradient(to top left,var(--ce-btn-line) calc(50% + 1px),transparent 0),linear-gradient(to top right,var(--ce-btn-line) calc(50% + 1px),transparent 0)}
+/* 丸いボタン・枠のないボタン・タブ・カードは面取りしない */
+.cl-card,.ce-back,.ce-portrait-add,.ce-tabs button{clip-path:none}
+.cl-card::after,.ce-back::after,.ce-portrait-add::after,.ce-tabs button::after{content:none}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--ce-accent);outline-offset:1px}
+/* 面取りしたボタンは外側の枠が切れるので、フォーカス枠は内側に描く */
+button:focus-visible{outline-offset:-5px}
+.ce-primary:focus-visible,.cl-filters button[aria-pressed=true]:focus-visible{outline-color:var(--ce-on)}
+.ce-back:focus-visible,.ce-tabs button:focus-visible,.ce-portrait-add:focus-visible{outline-offset:1px}
+input,select,textarea{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--ce-line);border-radius:var(--ce-radius);background:var(--ce-bg)}
+textarea{resize:vertical}
+input[type=checkbox],input[type=radio]{width:20px;min-height:20px;margin:0;accent-color:var(--ce-accent)}
+[aria-invalid]{border-color:var(--ce-bad);box-shadow:0 0 0 1px var(--ce-bad)}
+.ce-primary{background:var(--ce-accent);border-color:var(--ce-accent);color:var(--ce-on);font-weight:700;--ce-btn-line:var(--ce-accent)}
+.ce-primary-soft{border-color:var(--ce-accent);color:var(--ce-accent);font-weight:700;--ce-btn-line:var(--ce-accent)}
+.ce-danger{color:var(--ce-bad);border-color:var(--ce-bad);--ce-btn-line:var(--ce-bad)}
+.ce-small{min-height:28px;padding:1px 10px;font-size:13px;--ce-btn-cut:6px}
+.ce-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.ce-login{max-width:520px;margin:0 auto;padding:24px 16px;display:grid;gap:10px}
+.ce-login label{display:grid;gap:4px}
+.ce-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px max(16px,3vw);border-bottom:1px solid var(--ce-line)}
+.ce-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;padding:10px 0}
+.ce-nav a[aria-current]{text-decoration:underline;text-underline-offset:6px}
+.ce-who{margin-left:auto;color:var(--ce-sub);overflow-wrap:anywhere}
+main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
+
+/* 戻る・保存のボタンは、名前（和文）のベースラインに揃える（夏目さんの指定）。last baseline が使えないブラウザでは下揃え。 */
+.ce-head{display:flex;flex-wrap:wrap;align-items:flex-end;align-items:last baseline;gap:10px 16px;margin-bottom:8px}
+.ce-head-title{flex:1 1 220px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ce-title{font-size:26px;line-height:1.25;margin:0;overflow-wrap:anywhere;letter-spacing:.02em}
+.ce-title-en{font-family:"Blanka",var(--ce-font);font-size:32px;letter-spacing:.144em}
+/* 見出しの上の小さな英字（Figma の CHARACTER / AGE に合わせる） */
+.ce-kicker{flex:1 0 100%;margin:0;font-size:12px;line-height:1.2;font-weight:700;letter-spacing:.14em;color:var(--ce-sub)}
+.ce-head-actions{display:flex;gap:8px}
+.ce-back{border:0;padding-left:0;color:var(--ce-accent);font-weight:700}
+/* 戻るボタンの文字の下を、キャラクター名の和文のベースライン（字面の下）に揃える（夏目さんの指定 2026-12-15）。
+   名前と同じ大きさの見えない支柱を入れて行の高さと欧文ベースラインを名前と同じにし、和文の字面の下（約0.12em）の差の分だけ文字を下げる。 */
+.ce-head>.ce-back{align-self:flex-end;min-height:0;padding-block:0}
+.ce-head>.ce-back::before{content:"\200B";font-size:26px;line-height:1.25;vertical-align:calc((26px - 15px) * .12)}
+.ce-badges{display:flex;flex-wrap:wrap;gap:4px}
+.ce-badge{display:inline-block;font-size:12px;font-weight:700;border:1px solid var(--ce-line);border-radius:var(--ce-radius);padding:1px 8px;background:var(--ce-soft)}
+.ce-badge-draft{color:#100F0F;background:#4385BE;border-color:#4385BE} /* 作成中の札：Flexokiの青ベタに黒文字（夏目さんの指定 2026-12-15）。黒との差は4.86:1 */
+.ce-badge-tag{font-weight:400}
+/* 死亡は赤地に白（ダークでは明るい赤地に暗い字）。どちらも文字のコントラスト 4.5:1 以上。 */
+.cl-name.ce-dead-name,.ce-title.ce-dead-name{color:#FF0000}
+.ce-badge-dead{color:#100F0F;background:#FF0000;border-color:#FF0000}
+.ce-status{min-height:1.6em;margin:4px 0 8px;color:var(--ce-sub)}
+.ce-status[data-kind=error]{color:var(--ce-bad);font-weight:700}
+.ce-status[data-kind=dirty]{color:var(--ce-accent);font-weight:700}
+.ce-status[data-kind=ok]{color:var(--ce-accent);font-weight:700}
+.ce-conflict{border:2px solid var(--ce-bad);border-radius:var(--ce-radius);padding:12px 14px;margin:0 0 12px;display:grid;gap:6px;justify-items:start}
+.ce-conflict p{margin:0}
+
+/* 一覧 */
+.cl-create{display:grid;gap:6px;max-width:520px;margin:8px 0 12px;padding:14px;border:1px solid var(--ce-line);border-radius:var(--ce-radius)}
+.cl-tools{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.cl-tools input{flex:1 1 220px;width:auto}
+.cl-filters{display:flex;gap:6px;flex-wrap:wrap}
+/* 並べ替え（夏目さんの指定）。見出しの「並び順」と選択肢を横に並べる。 */
+.cl-sort{display:flex;align-items:center;gap:8px;margin-left:auto}
+.cl-sort label{white-space:nowrap;font-size:.875rem;color:var(--ce-sub)}
+.cl-sort select{width:auto;min-width:12em}
+.cl-filters button[aria-pressed=true]{background:var(--ce-accent);border-color:var(--ce-accent);color:var(--ce-on);--ce-btn-line:var(--ce-accent)}
+/* 並び: PC は6列、スマホは3列（夏目さんの指定）。カードが小さいので、文字や余白はカードの幅（cqi）に合わせて縮める。 */
+.cl-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+/* カード: Figma のキャラカードを参考に。黒い板の四隅を斜めに落とし、立ち絵を全面に敷いて下を黒へ溶かす。
+   板は明るい画面でも黒のまま（立ち絵を引き立てるため）。押せる範囲は button、斜めの切り落としは内側の板にだけかけてフォーカス枠は欠けさせない。 */
+.cl-card{display:block;width:100%;min-height:0;padding:0;border:0;border-radius:0;background:none;text-align:left;container-type:inline-size}
+.cl-card:focus-visible{outline:3px solid var(--ce-accent);outline-offset:3px}
+.cl-plate{--cl-edge:#FFFCF0;position:relative;display:flex;flex-direction:column;justify-content:space-between;aspect-ratio:1/3;overflow:hidden;background:#100F0F;color:#FFFCF0;
+  clip-path:polygon(var(--ce-cut) 0,calc(100% - var(--ce-cut)) 0,100% var(--ce-cut),100% calc(100% - var(--ce-cut)),calc(100% - var(--ce-cut)) 100%,var(--ce-cut) 100%,0 calc(100% - var(--ce-cut)),0 var(--ce-cut))}
+/* カードの縁に白い1pxの線（夏目さんの指定）。斜めの辺にも引く。 */
+/* 死亡は縁を赤に（夏目さんの指定） */
+.cl-card-dead .cl-plate{--cl-edge:#FF0000}
+.cl-plate::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;box-shadow:inset 0 0 0 1px var(--cl-edge);
+  background-repeat:no-repeat;background-size:var(--ce-cut) var(--ce-cut);background-position:0 0,100% 0,100% 100%,0 100%;
+  background-image:linear-gradient(to bottom right,var(--cl-edge) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--cl-edge) calc(50% + 1px),transparent 0),
+    linear-gradient(to top left,var(--cl-edge) calc(50% + 1px),transparent 0),linear-gradient(to top right,var(--cl-edge) calc(50% + 1px),transparent 0)}
+.cl-art{position:absolute;inset:0;background:#1C1B1A}
+/* マーブル模様の丸いシェイプ（Figma のカード背景 320×960 で、直径555・左-118・上83）。イメージカラーがあれば、明るさ+20の色を乗算・不透明度80%で重ねる（夏目さんの指定）。 */
+.cl-orb{position:absolute;left:-36.875%;top:8.646%;width:173.4375%;aspect-ratio:1;border-radius:50%;overflow:hidden;background:#403E3C url("./images/card-marble.webp") center/cover no-repeat}
+.cl-orb-tinted::after{content:"";position:absolute;inset:0;background:var(--cl-tint);mix-blend-mode:multiply;opacity:.8}
+/* 立ち絵は「AGE」の字の上の高さから表示する（夏目さんの指定）。上の余白 = .cl-top の上の余白 + 年齢の数字 */
+.cl-art-slot{position:absolute;inset:calc(7cqi + 20cqi) 0 0;display:grid;place-items:center}
+/* 盤面の「？？？」キャラを作成者以外に見せるカード。Figma の Character Card の画像だけ（夏目さんの指定）。 */
+.cl-plate-secret{background:#000 url("./images/secret-card.webp") center/cover no-repeat}
+.cl-art img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform .3s}
+.cl-art-empty{font-size:clamp(10px,8cqi,13px);color:#B7B5AC;margin-bottom:40%}
+/* 上は字が立ち絵に負けないよう薄く、下は文字の範囲を黒まで落とす */
+.cl-art::after{content:"";position:absolute;inset:0;background:linear-gradient(to bottom,rgb(16 15 15 / .7) 0,rgb(16 15 15 / 0) 14%,rgb(16 15 15 / 0) 55%,rgb(16 15 15 / .85) 72%,#100F0F 82%)}
+.cl-card:hover .cl-art img{transform:scale(1.03)}
+.cl-top{position:relative;display:flex;justify-content:space-between;align-items:flex-start;gap:4px;padding:7cqi 7cqi 0}
+.cl-flags{flex-direction:column;align-items:flex-start;gap:3px}
+.cl-plate .ce-badge{font-size:clamp(9px,7cqi,12px);line-height:1.5;padding:0 4cqi}
+.cl-flags .ce-badge{background-color:#100F0F;color:#FFFCF0;border-color:#575653}
+.cl-age{display:grid;justify-items:end;line-height:1;text-shadow:0 1px 4px rgb(16 15 15 / .6)}
+.cl-age-num{font-size:20cqi;font-weight:700;letter-spacing:.02em}
+.cl-kicker{font-size:clamp(8px,6.5cqi,11px);font-weight:700;letter-spacing:.14em}
+.cl-body{position:relative;display:grid;justify-items:center;gap:2cqi;padding:0 6cqi 9cqi;text-align:center}
+.cl-sub{font-size:clamp(9px,7.5cqi,12px);font-weight:700;letter-spacing:.08em;color:#CECDC3}
+.cl-name{font-size:clamp(12px,12.5cqi,22px);line-height:1.2;letter-spacing:.04em;overflow-wrap:anywhere}
+.cl-name.ce-dead-name{color:#FF0000}
+.cl-tags{justify-content:center;gap:3px}
+.cl-tags .ce-badge{background-color:transparent;color:#CECDC3;border-color:#575653}
+.cl-updated{font-size:clamp(8px,6.5cqi,11px);color:#B7B5AC}
+@media (prefers-reduced-motion:reduce){.cl-art img{transition:none}}
+.ce-empty{color:var(--ce-sub);list-style:none}
+
+/* 編集 */
+.ce-tabs{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;border-bottom:2px solid var(--ce-line);margin:4px 0 16px;scrollbar-width:thin}
+/* タブは縮めない。文字の幅＋左右12pxを必ず取り、入りきらなければタブの列ごと横にスクロールする。 */
+.ce-tabs button{flex:0 0 auto;min-width:max-content;padding:6px 12px;border:0;border-radius:var(--ce-radius) var(--ce-radius) 0 0;white-space:nowrap;background:none;color:var(--ce-sub);font-weight:700;margin-bottom:-2px;border-bottom:3px solid transparent}
+.ce-tabs button[aria-selected=true]{color:var(--ce-accent);border-bottom-color:var(--ce-accent)}
+.ce-form{border:0;margin:0;padding:0}
+.ce-form:disabled .ce-add,.ce-form:disabled .ce-remove{display:none}
+.ce-panel{display:grid;gap:18px}
+.ce-section{border:1px solid var(--ce-line);border-radius:var(--ce-radius);padding:14px;margin:0;display:grid;gap:10px}
+.ce-section>h3,.ce-section>legend{font-size:16px;margin:0;padding:0 4px}
+.ce-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 14px}
+.ce-field{display:grid;gap:3px;align-content:start}
+.ce-field>label,.ce-label{font-size:13px;font-weight:700;color:var(--ce-sub)}
+.ce-hint{color:var(--ce-sub);font-size:13px;margin:0}
+.ce-field-error{color:var(--ce-bad);font-size:13px;font-weight:700}
+.ce-field-error:empty{display:none}
+.ce-wide{grid-column:1/-1}
+.ce-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ce-notice{margin:0;padding:10px 12px;border-radius:var(--ce-radius);background:var(--ce-soft)}
+.ce-warn{margin:0;color:var(--ce-bad);font-weight:700}
+.ce-radio,.ce-check{display:flex;align-items:center;gap:8px;min-height:40px}
+.ce-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px 12px}
+/* 隠す項目の切り替え（夏目さんの指定）。丸いつまみがオフで左、オンで右に動くスイッチで、オンのときは左側に「非表示」と出る。
+   複数を別々にオン・オフできるよう中身はチェックボックスのまま。 */
+input[type=checkbox].ce-hide-toggle{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:76px;min-height:30px;height:30px;margin:0;border:none;border-radius:99px;background:var(--ce-line);cursor:pointer;transition:background-color .2s}
+input[type=checkbox].ce-hide-toggle::before{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#FFFCF0;box-shadow:0 1px 3px rgba(16,15,15,.3);transition:transform .2s}
+input[type=checkbox].ce-hide-toggle::after{content:"";position:absolute;top:0;left:10px;line-height:30px;font-size:12px;font-weight:700}
+input[type=checkbox].ce-hide-toggle:checked{background:var(--ce-bad)}
+input[type=checkbox].ce-hide-toggle:checked::before{transform:translateX(46px)}
+input[type=checkbox].ce-hide-toggle:checked::after{content:"非表示";color:var(--ce-on)}
+input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
+@media (prefers-reduced-motion:reduce){input[type=checkbox].ce-hide-toggle,input[type=checkbox].ce-hide-toggle::before{transition:none}}
+.ce-details>summary{cursor:pointer;font-weight:700;line-height:32px}
+/* 閉じているときはタイトルの下に余白を作らない（夏目さんの指定 2026-12-15） */
+.ce-details:not([open]){gap:0}
+.ce-fold:not([open]){gap:0}
+.ce-fold>summary{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer;list-style:none;border-radius:4px}
+.ce-fold>summary::-webkit-details-marker{display:none}
+.ce-fold>summary::before{content:"";flex:none;width:7px;height:7px;margin-left:4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.ce-fold[open]>summary::before{transform:rotate(45deg)}
+.ce-fold>summary>h3{font-size:16px;margin:0}
+.ce-basic-top{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
+.ce-portrait{display:grid;gap:8px}
+/* 立ち絵の枠は 横1:縦2。選ぶボタンは枠の右下に丸く重ねる */
+.ce-portrait-frame{position:relative;aspect-ratio:1/2;border-radius:0;clip-path:polygon(var(--ce-cut) 0,calc(100% - var(--ce-cut)) 0,100% var(--ce-cut),100% calc(100% - var(--ce-cut)),calc(100% - var(--ce-cut)) 100%,var(--ce-cut) 100%,0 calc(100% - var(--ce-cut)),0 var(--ce-cut));background:var(--ce-soft);display:grid;place-items:center;overflow:hidden;text-align:center}
+.ce-portrait-frame img{width:100%;height:100%;object-fit:contain}
+.ce-portrait-frame p{margin:0;padding:8px 8px 72px}
+.ce-portrait-add{position:absolute;right:12px;bottom:12px;width:52px;height:52px;min-height:52px;padding:0;border-radius:50%;border:2px solid var(--ce-bg);background:var(--ce-accent);color:var(--ce-on);font-size:28px;font-weight:700;line-height:1;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.ce-num{text-align:right;font-variant-numeric:tabular-nums}
+.ce-num.ce-num-left{text-align:left}
+.ce-computed{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;min-height:44px;display:flex;align-items:center}
+.ce-abilities{display:grid;gap:6px}
+.ce-ab-head,.ce-ab-row{display:grid;grid-template-columns:56px 90px 90px minmax(0,1fr) 64px;gap:8px;align-items:start}
+.ce-ab-head{font-size:13px;font-weight:700;color:var(--ce-sub)}
+.ce-ab-row{padding:6px 0;border-top:1px solid var(--ce-line)}
+.ce-ab-row>strong{min-height:44px;display:flex;align-items:center}
+.ce-temp{display:grid;gap:4px;justify-items:start}
+.ce-temp-row{display:grid;grid-template-columns:minmax(0,1fr) 80px auto;gap:4px;width:100%}
+.ce-derived-row{display:grid;grid-template-columns:110px repeat(4,minmax(0,1fr));gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--ce-line)}
+.ce-derived-row>strong{min-height:44px;display:flex;align-items:center}
+.ce-db-legacy{grid-column:1/-1;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ce-db-legacy[hidden]{display:none}
+.ce-draft{border-left:4px solid var(--ce-draft);background:var(--ce-draft-bg);border-radius:var(--ce-radius);padding:10px 14px;display:grid;gap:4px}
+.ce-draft p{margin:0}
+.ce-draft-state{font-weight:700}
+.ce-points{display:flex;flex-wrap:wrap;gap:6px 24px}
+.ce-points output{font-weight:700}
+.ce-skill-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 16px}
+.ce-skill-list li{display:flex;justify-content:space-between;border-bottom:1px dotted var(--ce-line);padding:4px 0}
+/* 追加ボタンのある項目の行は、下に12pxの余白（夏目さんの指定）。行と行の間もこの余白で空ける。 */
+.ce-rows{display:grid;gap:0}
+.ce-row{border:1px solid var(--ce-line);border-radius:var(--ce-radius);padding:10px 12px;margin:0 0 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 12px}
+.ce-row>legend{font-size:13px;font-weight:700;color:var(--ce-sub);padding:0 4px}
+.ce-row-actions{grid-column:1/-1;display:flex;justify-content:flex-end}
+.ce-row-fold{display:block}
+.ce-row-fold>summary{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer;list-style:none;font-size:13px;font-weight:700;color:var(--ce-sub);border-radius:4px}
+.ce-row-fold>summary::-webkit-details-marker{display:none}
+.ce-row-fold>summary::before{content:"";flex:none;width:6px;height:6px;margin-left:2px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.ce-row-fold[open]>summary::before{transform:rotate(45deg)}
+.ce-row-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ce-row-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 12px;margin-top:8px}
+.ce-remove{color:var(--ce-bad);border-color:transparent;background:none}
+.ce-add{justify-self:start;color:var(--ce-accent);border-style:dashed;font-weight:700}
+.ce-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px;align-items:center}
+.ce-foot{margin-top:32px;padding-top:16px;border-top:1px solid var(--ce-line);display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between}
+/* コピー用の一時的な入力欄（画面には出さない） */
+.ce-copy-buffer{position:fixed;top:0;left:-9999px;opacity:0}
+/* 保存していない変更があるあいだ、保存ボタンは右下に浮かせて追従させる。削除ボタンに重ならないよう下に余白を足す。 */
+.ce-head-actions[data-dirty]{position:fixed;right:max(16px,3vw);bottom:calc(24px + env(safe-area-inset-bottom));z-index:5;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .45))}
+.ce-head-actions[data-dirty] .ce-primary{min-height:36px;padding-inline:28px}
+.ce-foot[data-dirty]{padding-bottom:96px}
+.ce-missing{display:grid;gap:10px;justify-items:start;padding:24px 0}
+.ce-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);border:1px solid var(--ce-line);border-radius:var(--ce-radius);padding:16px;background:var(--ce-bg);color:var(--ce-ink)}
+.ce-dialog::backdrop{background:rgba(0,0,0,.45)}
+.ce-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.ce-dialog-head h2{margin:0;font-size:18px}
+/* 見出しの横のインフォアイコン（夏目さんの依頼 2026-12-17）。丸いボタンなので面取りしない。押せる範囲は ::after で 44px 四方に広げる。 */
+.ce-section-head{display:flex;align-items:center;gap:8px}
+.ce-section-head h3{margin:0}
+.ce-info-btn{width:24px;height:24px;min-height:24px;padding:0;border:1px solid var(--ce-accent);border-radius:50%;clip-path:none;color:var(--ce-accent);background:var(--ce-bg);
+  font:italic 700 14px/1 Georgia,serif;display:inline-grid;place-items:center}
+.ce-info-btn::after{content:"";inset:-10px;background:none}
+.ce-info-btn:hover{background:var(--ce-soft)}
+.ce-viewer-entry{margin-top:12px}
+.ce-viewer-dialog{width:min(960px,calc(100vw - 24px));padding:0}
+.ce-viewer-banner{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--ce-accent);background:var(--ce-warn-bg)}
+.ce-viewer-banner h2{margin:0;font-size:16px;color:var(--ce-accent)}
+.ce-viewer-banner p{margin:2px 0 0;font-size:13px;color:var(--ce-sub)}
+.ce-viewer-body{padding:16px}
+.ce-viewer-note,.ce-viewer-closed{margin:0 0 12px;font-size:13px;color:var(--ce-sub)}
+.ce-viewer-closed{color:var(--ce-ink)}
+.ce-viewer-sheet{display:grid;grid-template-columns:minmax(120px,200px) 1fr;gap:16px;align-items:start}
+.ce-viewer-portrait{aspect-ratio:1/2;border:1px solid var(--ce-line);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.ce-viewer-portrait img{width:100%;height:100%;object-fit:cover}
+.ce-viewer-sections{display:grid;gap:12px}
+.ce-viewer-section h3{margin:0 0 6px;font-size:14px;color:var(--ce-accent)}
+.ce-viewer-section dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0}
+.ce-viewer-section dt{color:var(--ce-sub);font-size:13px}
+.ce-viewer-section dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media (max-width:640px){.ce-viewer-sheet{grid-template-columns:1fr}.ce-viewer-portrait{width:min(160px,50%)}.ce-viewer-banner{flex-wrap:wrap}}
+.ce-info-dialog{width:min(520px,calc(100vw - 24px))}
+.ce-info-dialog p{margin:0 0 10px;line-height:1.7}
+.ce-info-dialog p:last-child{margin-bottom:0}
+
+/* 狭い画面: 保存ボタンを下に固定、表は縦積み */
+@media (max-width:720px){
+  .cl-sort{margin-left:0;flex:1 1 100%}.cl-sort select{flex:1}
+  .ce-basic-top{grid-template-columns:minmax(0,1fr)}
+  /* スマホ: 名前とタブのあいだの空き。PCでは状態の行（保存していない変更があります 等）の高さを空のときも取っておくが、
+     スマホでは空のときは畳み、タブの上の余白だけにする（約42px → 24px）。文があるときは今まで通りの間隔。 */
+  .ce-status{min-height:0}
+  .ce-status:empty{display:none}
+  .ce-tabs{margin-top:24px}
+  .ce-status:not(:empty)~.ce-tabs{margin-top:4px}
+  /* スマホ: 立ち絵は画面の横幅いっぱい（main の左右余白をはみ出させる） */
+  .ce-portrait-frame{margin-inline:calc(-1 * max(16px,3vw));border-radius:0;clip-path:none}
+  .cl-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  /* スマホはカードが小さいので更新日時を出さない（夏目さんの指定） */
+  .cl-updated{display:none}
+  :root{--ce-cut:8px}
+  .ce-ab-head{display:none}
+  .ce-ab-row{grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) 52px;grid-template-areas:"n b i t" "x x x x"}
+  .ce-ab-row>strong{grid-area:n}.ce-ab-row>.ce-temp{grid-area:x}.ce-ab-row>output{grid-area:t}
+  .ce-derived-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ce-derived-row>strong{grid-column:1/-1;min-height:0}
+  /* スマホ: 変更があるあいだは画面の下いっぱいの帯にする */
+  .ce-head-actions[data-dirty]{filter:none;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--ce-bg);border-top:1px solid var(--ce-line)}
+  .ce-head-actions[data-dirty] .ce-primary{width:100%}
+  .ce-foot[data-dirty]{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+}
+/* 能力値のロール */
+.ce-roll-box{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 12px}
+.ce-roll-all{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.ce-roll-formulas{margin:0;font-size:12px;color:var(--ce-sub);font-variant-numeric:tabular-nums}
+.ce-roll-formulas[hidden]{display:none}
+.ce-roll-single{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ce-roll{flex:0 0 auto;min-width:72px;font-variant-numeric:tabular-nums}
+/* 振った結果のフキダシ。上端の右に出す（スマホは下に保存ボタンが固定されるので上にする）。 */
+.ce-toasts{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:20;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+.ce-toast{position:relative;display:flex;align-items:baseline;gap:8px;padding:10px 16px;border:1px solid var(--ce-accent);border-radius:16px 16px 4px 16px;background:var(--ce-bg);box-shadow:0 4px 16px rgb(0 0 0 / .18);font-variant-numeric:tabular-nums;animation:ce-toast-in .18s ease-out, ce-toast-out .3s ease-in 3.7s forwards}
+.ce-toast-formula{color:var(--ce-sub);font-weight:700}
+.ce-toast-total{font-size:1.6em;line-height:1;color:var(--ce-accent)}
+.ce-toast-dice{font-size:.85em;color:var(--ce-sub)}
+.ce-toast-text{font-weight:700}
+@keyframes ce-toast-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@keyframes ce-toast-out{to{opacity:0}}
+@media (prefers-reduced-motion:reduce){.ce-toast{animation:none}}
+@media (prefers-reduced-motion:reduce){.ce-fold>summary::before,.ce-row-fold>summary::before{transition:none}}
+/* 入力欄・各セクションなどの枠もボタンと同じく四隅を斜めに落とす（夏目さんの指定）。吹き出しだけは丸いまま。
+   斜めの辺の線は背景の重ねで描く（--ce-box-line がその色、--ce-box-w が太さ）。 */
+input:not([type=checkbox]):not([type=radio]),select,textarea,.ce-section,.cl-create,.ce-conflict,.ce-row,.ce-dialog,.ce-badge,.ce-notice,.ce-draft{
+  --ce-box-cut:8px;--ce-box-line:var(--ce-line);--ce-box-w:1px;border-radius:0;
+  clip-path:polygon(var(--ce-box-cut) 0,calc(100% - var(--ce-box-cut)) 0,100% var(--ce-box-cut),100% calc(100% - var(--ce-box-cut)),calc(100% - var(--ce-box-cut)) 100%,var(--ce-box-cut) 100%,0 calc(100% - var(--ce-box-cut)),0 var(--ce-box-cut));
+  background-repeat:no-repeat;background-origin:border-box;background-size:var(--ce-box-cut) var(--ce-box-cut);background-position:0 0,100% 0,100% 100%,0 100%;
+  background-image:linear-gradient(to bottom right,var(--ce-box-line) calc(50% + var(--ce-box-w)),transparent 0),linear-gradient(to bottom left,var(--ce-box-line) calc(50% + var(--ce-box-w)),transparent 0),linear-gradient(to top left,var(--ce-box-line) calc(50% + var(--ce-box-w)),transparent 0),linear-gradient(to top right,var(--ce-box-line) calc(50% + var(--ce-box-w)),transparent 0)}
+.ce-badge{--ce-box-cut:4px}
+.ce-badge-draft,.ce-notice,.ce-draft{--ce-box-line:transparent}
+.ce-badge-dead{--ce-box-line:#FF0000}
+.cl-flags .ce-badge,.cl-tags .ce-badge{--ce-box-line:#575653}
+.ce-conflict{--ce-box-line:var(--ce-bad);--ce-box-w:2px}
+/* 斜めに落とした枠の外に出るフォーカス枠は切れるので、内側に描く */
+input:not([type=checkbox]):not([type=radio]):focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:-4px}
+
+/* イメージカラー（夏目さんの指定 2026-12-15・試作）: 色の見本・#RRGGBB の欄・「なし」を1行に並べる。 */
+.ce-color-row{display:flex;align-items:center;gap:8px}
+.ce-color-row .ce-color-hex{flex:1 1 auto;min-width:0;font-variant-numeric:tabular-nums}
+input[type=color].ce-color-swatch{flex:none;width:44px;min-height:44px;height:44px;padding:0;cursor:pointer} /* 枠は元の大きさ（44px） */
+/* 中の色の四角は24px（夏目さんの指定 2026-12-15：枠は元の大きさ、色の四角は16pxの1.5倍） */
+input[type=color].ce-color-swatch::-webkit-color-swatch-wrapper{padding:9px}
+input[type=color].ce-color-swatch::-webkit-color-swatch{border:0;border-radius:0}
+input[type=color].ce-color-swatch::-moz-color-swatch{border:0;border-radius:0;width:24px;height:24px;margin:auto}
+input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
+
+/* ---- 作成メニュー（一般探索者／戸鈴高等学校探索者。夏目さんの指定 2026-12-16） ---- */
+.cl-menu{gap:8px}
+.cl-menu-home,.cl-create-form{display:grid;gap:8px}
+.cl-menu-title{margin:0 0 4px;font-size:16px}
+.cl-menu-choices{display:grid;gap:8px}
+.cl-menu-choices button{justify-content:flex-start;text-align:left;padding-inline:14px}
+.cl-field{display:grid;gap:4px}
+.cl-field label{font-size:.875rem;color:var(--ce-sub)}
+.cl-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cl-pair[hidden]{display:none}
+/* 名前の欄の下と、学年・クラスの欄の下に16pxの余白（夏目さんの指定） */
+.cl-create-form>.cl-field,.cl-create-form>.cl-pair{padding-bottom:16px}
+/* 「＋ 新しく作る」: 全角の＋の左の空きを打ち消して、左右の余白をそろえる（中央揃え） */
+.cl-new .cl-plus{display:inline-block;margin-left:-.18em}
+
+/* ---- 変えられない欄（戸鈴の職業・固定の +15）はグレーアウト。文字は背景とのコントラスト 4.5:1 以上 ---- */
+.ce-panel input:disabled{background-color:var(--ce-soft);color:var(--ce-sub);-webkit-text-fill-color:var(--ce-sub);cursor:not-allowed;opacity:1}
+
+/* ---- 技能の内訳（TASKS 1-2。2026-12-16 夏目さんが確認ページで決定） ---- */
+.sk-draft{border-left:4px solid #4385BE;background:var(--ce-soft);padding:10px 14px;display:grid;gap:4px;
+  clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%)}
+.sk-draft[hidden]{display:none}
+.sk-draft p{margin:0}
+.sk-draft-title{font-weight:700;color:#4385BE}
+.sk-draft ul{margin:0;padding:0;list-style:none}
+.sk-draft li::before{content:"・"}
+.sk-draft li.bad,.sk-draft li.over{color:var(--ce-bad);font-weight:700}
+/* 残りポイント（下へスクロールしても上に残す） */
+.sk-meters{position:sticky;top:0;z-index:4;background:var(--ce-bg);border-bottom:1px solid var(--ce-line);padding:10px 0;
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px}
+.sk-meter{display:grid;gap:4px}
+.sk-meter-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sk-meter-name{font-size:13px;font-weight:700;color:var(--ce-sub)}
+.sk-meter-left{font-size:22px;font-weight:700;line-height:1.1;color:var(--ce-accent)}
+.sk-meter-sub{font-size:12px;color:var(--ce-sub)}
+.sk-bar{height:6px;background:var(--ce-line);position:relative;overflow:hidden}
+.sk-bar i{position:absolute;inset:0 auto 0 0;background:var(--ce-accent);transition:width .2s}
+.sk-meter[data-state=over] .sk-meter-left{color:var(--ce-bad)}
+.sk-meter[data-state=over] .sk-bar i{background:var(--ce-bad)}
+.sk-meter[data-state=zero] .sk-meter-left{color:color-mix(in srgb,var(--ce-accent) 50%,transparent)}
+.sk-meter[data-state=unknown] .sk-meter-left{color:var(--ce-sub)}
+@media (prefers-reduced-motion:reduce){.sk-bar i{transition:none}}
+.sk-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.sk-tools input[type=search]{flex:1 1 200px;width:auto}
+.sk-only{display:flex;align-items:center;gap:8px;min-height:44px;white-space:nowrap}
+.sk-help{flex-basis:100%;margin:0;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ce-sub)}
+.sk-ia-preview .sk-help{margin-top:4px}
+.sk-help .ce-info-btn{width:20px;height:20px;min-height:20px;font-size:12px}
+/* 技能の表（縦を詰める: 夏目さんの指定）。PC では初期値を技能名の右に置く。 */
+.ce-fold>summary .sk-count{margin-left:auto;font-size:13px;font-weight:400;color:var(--ce-sub)}
+.sk-head,.sk-row{display:grid;grid-template-columns:minmax(0,1fr) 48px repeat(4,60px) 44px;gap:6px;align-items:center}
+.sk-head{font-size:12px;font-weight:700;color:var(--ce-sub);padding:2px 8px 2px 11px;line-height:1.25}
+/* 列ラベルは分けの枠の中だけで上に貼りつく（夏目さんの指定） */
+.sk-group>.sk-head{position:sticky;top:var(--sk-sticky-top,0px);z-index:3;background:var(--ce-bg);box-shadow:0 1px 0 var(--ce-line)}
+.sk-head span{text-align:center}
+.sk-head .sk-h-n{text-align:left}
+.sk-head .sk-h-left{display:block;font-weight:400;font-size:11px}
+.sk-head .sk-h-left.over{color:var(--ce-bad);font-weight:700}
+.sk-head .sk-h-left.zero{color:color-mix(in srgb,var(--ce-accent) 50%,transparent);font-weight:700}
+.sk-row{padding:2px 8px;border-top:1px solid var(--ce-line);border-left:3px solid transparent}
+.sk-row[hidden]{display:none}
+.sk-row.sk-on{border-left-color:var(--ce-accent)}
+.sk-name{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-height:30px;line-height:1.3}
+.sk-name>b{font-weight:400}
+.sk-row.sk-on .sk-name>b{font-weight:700}
+.sk-spec{display:flex;align-items:center;gap:2px}
+.sk-spec input{width:7em;min-height:26px;height:26px;padding:1px 6px;font-size:14px;--ce-box-cut:5px}
+.sk-name .ce-small{min-height:24px;padding:0 8px;font-size:12px;--ce-btn-cut:5px}
+.sk-name input.sk-custom-name{flex:1 1 8em;width:auto;min-height:30px;height:30px;padding:2px 8px}
+.sk-base{text-align:right;color:var(--ce-sub);line-height:1.15}
+.sk-base-num{display:block}
+.sk-base-f{display:block;font-size:10px}
+/* 初期値の補正（契約 3.3 の baseValueAdjustment）。補正がある行だけ出す */
+.sk-adj{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin-top:2px;font-size:10px;color:#D0A215}
+.sk-base input.sk-adj-input{width:52px;min-height:24px;height:24px;font-size:12px;text-align:right}
+.sk-cell{display:block}
+.sk-cell input,.sk-base input{min-height:30px;height:30px;padding:2px 8px;font-size:14px;--ce-box-cut:5px}
+.sk-base input{padding:2px 4px}
+.sk-cell input::placeholder{color:#575653}
+.sk-l{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* 合計（最終技能値）は入力欄と縦の中央をそろえる（夏目さんの指定） */
+.sk-total{display:flex;align-items:center;justify-content:flex-end;min-height:30px;text-align:right;font-size:17px;font-weight:700;line-height:1;color:var(--ce-sub)}
+.sk-row.sk-on .sk-total{color:var(--ce-ink)}
+.sk-del{color:var(--ce-bad);border-color:transparent;background:none}
+/* いあきゃらから取り込む */
+.sk-import{display:flex;margin:14px 0}
+.sk-dialog-body{display:grid;gap:10px}
+.sk-dialog-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.sk-ia h3{margin:8px 0 2px;font-size:14px;color:var(--ce-sub)}
+.sk-ia-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.sk-ia-url{flex:1 1 260px}
+.sk-ia-err{color:var(--ce-bad);margin:0 0 6px}
+.sk-ia-note{margin:4px 0 0;font-size:13px;color:var(--ce-sub)}
+.sk-ia-note.warn,.sk-ia-notes .warn{color:#D0A215}
+.sk-ia-note[hidden]{display:none}
+.sk-ia-dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:2px 12px;margin:0}
+.sk-ia-dl>dt{font-size:12px;color:var(--ce-sub);margin:0}
+.sk-ia-dl>dd{margin:0 0 4px;font-weight:700}
+.sk-ia-scroll{overflow:auto;max-height:300px}
+.sk-ia-table{border-collapse:collapse;width:100%;font-size:13px}
+.sk-ia-table th,.sk-ia-table td{padding:3px 6px;border-bottom:1px solid var(--ce-line);text-align:left;white-space:nowrap}
+.sk-ia-table thead th{position:sticky;top:0;background:var(--ce-bg);color:var(--ce-sub);font-weight:700}
+.sk-ia-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.sk-ia-notes{white-space:normal!important;display:flex;flex-wrap:wrap;gap:2px 8px;min-width:180px}
+.sk-ia-cat{display:flex;align-items:center;gap:12px;margin:0 0 6px}
+.sk-ia-cat>label{font-weight:700;flex:1 1 auto;min-width:0}
+.sk-ia-cat>select{flex:0 0 auto;width:auto}
+.sk-ia-portrait{display:flex;gap:12px;align-items:center}
+/* 取り込みの直前の注意書き（契約 5.7） */
+.sk-ia-notice{margin:0 0 12px;padding:12px 16px;border:1px solid var(--ce-line);background:var(--ce-soft);font-size:13px;line-height:1.6}
+.sk-ia-notice h3{margin:0 0 4px;font-size:14px}
+.sk-ia-notice p{margin:0}
+.sk-ia-notice ul{margin:4px 0 8px;padding-left:1.4em}
+.sk-ia-adj-row{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.sk-ia-adj-row input{width:64px;min-height:28px;height:28px;padding:2px 6px;text-align:right}
+.sk-ia-thumb{width:40px;height:80px;flex:none;display:grid;place-items:center;font-size:11px;color:var(--ce-sub);border:1px dashed var(--ce-line);object-fit:cover}
+
+/* スマホ: 技能の1行を2段（名前・計算式／初期値・職業・興味・成長・その他・合計）。欄の名前は分けの見出しに1回だけ出す。
+   「新しく作る」は右下に浮かぶボタン、検索欄の下は16pxあける（夏目さんの指定）。 */
+@media (max-width:720px){
+  .cl-new{position:fixed;right:max(16px,3vw);bottom:calc(16px + env(safe-area-inset-bottom));z-index:6;min-height:48px;padding-inline:20px;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .5))}
+  .cl-grid{padding-bottom:80px}
+  .cl-tools input[type=search]{flex-basis:100%;margin-bottom:8px}
+  .sk-meters{gap:8px 14px;padding:8px 0}
+  .sk-meter-left{font-size:19px}
+  .sk-head,.sk-row{grid-template-columns:40px repeat(4,minmax(0,1fr)) 40px;gap:2px 5px}
+  .sk-head{grid-template-areas:"b o i g x t"}
+  .sk-head .sk-h-n{display:none}
+  .sk-head .sk-h-t{grid-area:t;font-size:10px;line-height:1.1}
+  .sk-head .sk-h-b{grid-area:b;font-size:10px;line-height:1.1}
+  .sk-head .sk-h-o{grid-area:o}.sk-head .sk-h-i{grid-area:i}.sk-head .sk-h-g{grid-area:g}.sk-head .sk-h-x{grid-area:x}
+  .sk-row{grid-template-areas:"n n n n n f" "b o i g x t";padding:4px 8px 6px}
+  .sk-row>.sk-name{grid-area:n;min-height:28px}
+  .sk-row>.sk-base{display:contents}
+  .sk-base-num{grid-area:b;text-align:right;font-size:14px;color:var(--ce-sub)}
+  .sk-base-f{grid-area:f;text-align:right;color:var(--ce-sub);white-space:nowrap}
+  .sk-adj{grid-area:f;margin:0}
+  .sk-base:has(.sk-adj) .sk-base-f{display:none}
+  .sk-row>.sk-total{grid-area:t;min-height:34px}
+  .sk-row>.sk-c-o{grid-area:o}.sk-row>.sk-c-i{grid-area:i}.sk-row>.sk-c-g{grid-area:g}.sk-row>.sk-c-x{grid-area:x}
+  .sk-cell input,.sk-base input{min-height:34px;height:34px;font-size:16px;padding:2px 4px}
+  .sk-spec input{font-size:16px;height:28px;min-height:28px}
+  .sk-name input.sk-custom-name{font-size:16px}
+}

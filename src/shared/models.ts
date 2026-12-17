@@ -14,47 +14,85 @@ export interface Invite {
   version: number; revokedAt: ISODateTime | null; expiresAt: ISODateTime | null;
   createdAt: ISODateTime; updatedAt: ISODateTime;
 }
-export interface Skill {
-  id: Id; name: string; baseValue: number; occupationPoints: number;
-  interestPoints: number; growthPoints: number; growthChecked: boolean; currentValue: number;
+export type AbilityKey = "str" | "con" | "pow" | "dex" | "app" | "siz" | "int" | "edu";
+export interface TemporaryAbilityChange { id: Id; label: string; amount: number; }
+export interface AbilityValue { base: number | null; increase: number; temporaryChanges: TemporaryAbilityChange[]; }
+export type AbilityScores = Record<AbilityKey, AbilityValue>;
+export interface DerivedNumber { automatic: number | null; modifier: number; legacyPendingValue: number | null; }
+export interface DamageBonus { automatic: string; modifier: string; legacyOverride: string | null; }
+export interface DerivedResource { current: number | null; max: DerivedNumber; }
+export interface CoC6Derived {
+  hp: DerivedResource; mp: DerivedResource; san: DerivedResource;
+  idea: DerivedNumber; luck: DerivedNumber; knowledge: DerivedNumber; damageBonus: DamageBonus;
 }
+export type SkillCategory = "combat" | "exploration" | "action" | "social" | "knowledge";
+export interface Skill {
+  id: Id; key: string | null; name: string; category: SkillCategory; specialty: string | null;
+  baseValue: number; baseValueAdjustment: number; occupationPoints: number; interestPoints: number; growthPoints: number;
+  otherPoints: number; growthChecked: boolean; isCustom: boolean;
+}
+export type OccupationPointsFormula =
+  | { type: "edu20" }
+  | { type: "ability10Edu10"; ability: Exclude<AbilityKey, "edu"> }
+  | { type: "manual"; value: number };
 export interface InventoryItem { id: Id; name: string; quantity: number; memo: string; }
 export interface Weapon {
-  id: Id; name: string; skill: string; damage: string; range: string;
-  ammunition: string; malfunctionNumber: string; memo: string;
+  id: Id; name: string; skill: string; damage: string; range: string; attacksPerRound: string;
+  durability: { current: number | null; max: number | null };
+  ammunition: { current: number | null; max: number | null };
+  malfunctionNumber: string; memo: string;
 }
-export interface ResourceValue { current: number; max: number; }
-export interface CoC6Abilities {
-  str: number | null; con: number | null; pow: number | null; dex: number | null;
-  app: number | null; siz: number | null; int: number | null; edu: number | null;
+export interface RealEstate { id: Id; name: string; address: string; memo: string; }
+export interface Spell { id: Id; name: string; rulebookPage: string; cost: string; range: string; rounds: string; effect: string; }
+export interface MythosEncounter { id: Id; scenario: string; creature: string; }
+export interface MythosItem { id: Id; name: string; type: "spellbook" | "artifact"; memo: string; }
+export interface ScarRecord { id: Id; description: string; createdAt: string | null; memo: string; }
+export interface InsanityRecord {
+  id: Id; type: string; description: string; startedAt: string | null; endedAt: string | null; memo: string;
 }
-export interface CoC6Derived {
-  hp: ResourceValue; mp: ResourceValue; san: ResourceValue;
-  idea: number | null; luck: number | null; knowledge: number | null; damageBonus: string;
-}
+export interface CharacterFreeField { id: Id; label: string; value: string; }
+export type CharacterFieldKey =
+  | "furigana" | "occupation" | "age" | "gender" | "height" | "weight" | "origin"
+  | "hairColor" | "eyeColor" | "skinColor" | "birthday" | "personality" | "abilities"
+  | "derived" | "skills" | "inventory" | "weapons" | "assets" | "income" | "cash"
+  | "realEstate" | "appearance" | "familyAndFriends" | "backstory" | "spells"
+  | "mythosEncounters" | "mythosItems" | "scars" | "insanityRecords" | "memo";
+export interface CharacterDisplaySettings { hiddenFields: CharacterFieldKey[]; hiddenFreeFieldIds: Id[]; }
 export interface LibraryCharacterData {
-  occupation: string; age: number | null; gender: string; abilities: CoC6Abilities;
-  derived: CoC6Derived; skills: Skill[]; inventory: InventoryItem[]; weapons: Weapon[];
-  assets: string; income: string; appearance: string; familyAndFriends: string;
-  backstory: string; spells: string; mythosKnowledge: string; scars: string;
-  insanityRecords: string; memo: string; portraitAssetId: Id | null;
+  furigana: string; occupation: string; age: number | null; gender: string;
+  height: string; weight: string; origin: string; hairColor: string; eyeColor: string;
+  skinColor: string; birthday: string | null; personality: string;
+  abilities: AbilityScores; derived: CoC6Derived; skills: Skill[];
+  nativeLanguageName: string;
+  occupationPointsFormula: OccupationPointsFormula;
+  inventory: InventoryItem[]; weapons: Weapon[];
+  assets: string; income: string; cash: string; realEstate: RealEstate[];
+  appearance: string; familyAndFriends: string; backstory: string;
+  spells: Spell[]; mythosEncounters: MythosEncounter[]; mythosItems: MythosItem[];
+  scars: ScarRecord[]; insanityRecords: InsanityRecord[];
+  freeFields: CharacterFreeField[]; displaySettings: CharacterDisplaySettings;
+  memo: string; portraitAssetId: Id | null; imageColor: string | null;
 }
+export type CharacterTemplate =
+  | { type: "general" }
+  | { type: "tosuzu"; grade: 1 | 2 | 3 | null; class: "A" | "B" | "C" | "D" | "E" | null };
 export interface LibraryCharacter {
   id: Id; ownerPlayerId: Id; creatorPlayerId: Id; name: string; status: CharacterStatus;
-  tags: string[]; visibility: Visibility; data: LibraryCharacterData; isDraft: boolean;
+  tags: string[]; template: CharacterTemplate; visibility: Visibility; isDraft: boolean; data: LibraryCharacterData;
   revision: number; createdAt: ISODateTime; updatedAt: ISODateTime; lastUsedAt: ISODateTime | null;
 }
-export type SyncCategory = "currentValues" | "skills" | "inventory" | "status";
+export interface BoardCharacterSnapshot {
+  abilities: AbilityScores; derived: CoC6Derived; skills: Skill[]; nativeLanguageName: string; inventory: InventoryItem[];
+  weapons: Weapon[]; scars: ScarRecord[]; insanityRecords: InsanityRecord[]; status: CharacterStatus;
+}
 export interface BoardCharacter {
   id: Id; roomId: Id; libraryCharacterId: Id; name: string;
-  snapshot: Pick<LibraryCharacterData, "derived" | "skills" | "inventory"> & { status: CharacterStatus };
-  portraitAssetId: Id | null; displayNameOverride: string | null;
+  snapshot: BoardCharacterSnapshot; portraitAssetId: Id | null; displayNameOverride: string | null;
   secretPresentation: "name-and-portrait" | "anonymous";
-  /** Visibility and creator metadata allow recipient-specific redaction in realtime payloads. */
-  libraryVisibility: Visibility;
-  creatorPlayerId: Id;
+  libraryVisibility: Visibility; creatorPlayerId: Id;
   libraryRevision: number; boardRevision: number; createdAt: ISODateTime; updatedAt: ISODateTime;
 }
+export type SyncCategory = "currentValues" | "skills" | "inventory" | "status";
 export interface Room {
   id: Id; name: string; createdByPlayerId: Id; isArchived: boolean;
   createdAt: ISODateTime; updatedAt: ISODateTime; revision: number;
@@ -67,7 +105,7 @@ export interface Log {
   id: Id; roomId: Id; sequence: number; type: "chat" | "dice" | "status" | "system";
   playerId: Id | null; boardCharacterId: Id | null; content: string;
   visibility: "everyone" | "kp" | "players"; visibleToPlayerIds: Id[];
-  payload: Record<string, unknown>; createdAt: ISODateTime;
+  payload: Record<string, unknown>; createdAt: ISODateTime; speakerDisplayName: string; isAnonymous: boolean;
 }
 export interface History {
   id: Id; entityType: "libraryCharacter" | "boardCharacter" | "player" | "room";
@@ -78,8 +116,9 @@ export interface ParticipationHistory {
   id: Id; playerId: Id; roomId: Id; scenarioName: string | null;
   joinedAt: ISODateTime; leftAt: ISODateTime | null;
 }
-export interface ApiError { code: string; message: string; }
-export type ApiResponse<T> = { ok: true; data: T } | { ok: false; error: ApiError };
+export interface ApiFieldError { path: string; code: string; message: string; itemId?: string; }
+export interface ApiError { code: string; message: string; fields?: ApiFieldError[]; }
+export type ApiResponse<T> = { ok: true; data: T; meta?: { visibilityUpdate?: { visibility: "creator"; warning?: "FOREIGN_ASSET_WILL_BE_HIDDEN" } } } | { ok: false; error: ApiError };
 export interface SessionIdentity { player: Player; roomId: Id; role: RoomRole; }
 export interface SyncPreview {
   sourceRevision: number; targetRevision: number;

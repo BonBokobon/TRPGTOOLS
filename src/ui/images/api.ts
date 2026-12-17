@@ -1,12 +1,15 @@
-import type { ApiResponse, LibraryCharacter, SessionIdentity } from "../../shared/models";
+import type { ApiFieldError, ApiResponse, LibraryCharacter, SessionIdentity } from "../../shared/models";
+import type { IacharaSheet } from "../characters/iachara";
+import type { CharacterTemplate } from "../../shared/models";
 
 export interface AssetMeta {
   id: string; filename: string; contentType: string; sizeBytes: number;
   originalSizeBytes: number; optimized: boolean; createdAt: string;
 }
 export class ApiFailure extends Error {
-  constructor(readonly code: string, message: string) { super(message); }
+  constructor(readonly code: string, message: string, readonly fields: ApiFieldError[] = []) { super(message); }
 }
+type Meta = Extract<ApiResponse<unknown>, { ok: true }>["meta"];
 
 async function send(url: string, init: RequestInit): Promise<Response> {
   try {
@@ -16,11 +19,12 @@ async function send(url: string, init: RequestInit): Promise<Response> {
     throw new ApiFailure("NETWORK", "通信に失敗しました。接続を確認してください。");
   }
 }
-async function parse<T>(response: Response): Promise<T> {
+async function parseFull<T>(response: Response): Promise<{ data: T; meta: Meta }> {
   const body = await response.json().catch(() => null) as ApiResponse<T> | null;
-  if (body?.ok) return body.data;
-  throw new ApiFailure(body?.error.code ?? "HTTP_" + response.status, body?.error.message ?? `エラー（${response.status}）`);
+  if (body?.ok) return { data: body.data, meta: body.meta };
+  throw new ApiFailure(body?.error.code ?? "HTTP_" + response.status, body?.error.message ?? `エラー（${response.status}）`, body?.error.fields ?? []);
 }
+const parse = async <T>(response: Response): Promise<T> => (await parseFull<T>(response)).data;
 const trimBase = (url: string) => url.replace(/\/$/, "");
 
 /** 招待トークンは本文だけに載せる（URLに入れない）。 */
@@ -35,14 +39,17 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
   const base = trimBase(baseUrl);
   const request = (path: string, init: RequestInit = {}) =>
     send(base + path, { ...init, headers: { ...init.headers as Record<string, string>, Authorization: `Bearer ${sessionToken}` } });
-  const json = async <T>(path: string, init?: RequestInit): Promise<T> => {
+  const full = async <T>(path: string, init?: RequestInit): Promise<{ data: T; meta: Meta }> => {
     try {
-      return await parse<T>(await request(path, init));
+      return await parseFull<T>(await request(path, init));
     } catch (error) {
       if (error instanceof ApiFailure && error.code === "UNAUTHENTICATED") onUnauthenticated();
       throw error;
     }
   };
+  const json = async <T>(path: string, init?: RequestInit): Promise<T> => (await full<T>(path, init)).data;
+  const sendJson = (method: string, body: unknown): RequestInit =>
+    ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const characterPath = (id: string) => `/api/characters/${encodeURIComponent(id)}`;
   return {
     session: () => json<SessionIdentity>("/api/session"),
@@ -63,9 +70,23 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     },
     remove: (id: string) => json<unknown>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" }),
     character: (id: string) => json<LibraryCharacter>(characterPath(id)),
-    setPortrait: (id: string, portraitAssetId: string | null) => json<LibraryCharacter>(characterPath(id), {
-      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ portraitAssetId }),
-    }),
+    characters: () => json<LibraryCharacter[]>("/api/characters"),
+    /** template を付けると、その種類で作る（契約 5.1。戸鈴は学年・クラスを付ける。サーバーが職業・タグ・固定の +15 を同時に入れる）。 */
+    createCharacter: (name: string, template?: CharacterTemplate) =>
+      json<LibraryCharacter>("/api/characters", sendJson("POST", template ? { name, template } : { name })),
+    /** いあきゃらの閲覧リンクを読んだ結果だけ返す。キャラは変えない（契約 5.7）。返ってくる形は画面側の案（IacharaSheet）。 */
+    iacharaPreview: (id: string, url: string, includePortrait: boolean) =>
+      json<IacharaSheet>(`${characterPath(id)}/iachara-preview`, sendJson("POST", { url, includePortrait })),
+    /** creator 以外が「作成者のみ」へ切り替えたときは data が { id, visibility } だけになる（契約 5.6）。 */
+    patchCharacter: (id: string, revision: number, patch: unknown) =>
+      full<LibraryCharacter | { id: string; visibility: "creator" }>(characterPath(id), sendJson("PATCH", { revision, patch })),
+    deleteCharacter: (id: string) => json<{ id: string; deleted: true }>(characterPath(id), { method: "DELETE" }),
+    setPortrait: async (id: string, portraitAssetId: string | null, revision: number) => {
+      return json<LibraryCharacter>(characterPath(id), {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision, patch: { data: { portraitAssetId } } }),
+      });
+    },
   };
 }
 export type Api = ReturnType<typeof createApi>;

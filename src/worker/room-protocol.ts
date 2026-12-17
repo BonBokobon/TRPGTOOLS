@@ -3,7 +3,7 @@ import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
 export type ClientLogInput = Pick<Log,"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
 export type ClientRoomEvent =
  | { kind:"log:append"; log:ClientLogInput }
- | { kind:"board-character:upsert"; character:Pick<BoardCharacter,"id"|"roomId"|"libraryCharacterId"|"secretPresentation"|"displayNameOverride"> }
+ | { kind:"board-character:upsert"; character:{id:string;roomId:string;libraryCharacterId:string;secretPresentation?:"name-and-portrait"|"anonymous";displayNameOverride:string|null;revision:number} }
  | { kind:"board-character:remove"; boardCharacterId:string }
  | { kind:"room:patch"; patch:Record<string,unknown> }
  | { kind:"room-variable:upsert"; variable:Pick<RoomVariable,"id"|"name"|"expression"> }
@@ -12,7 +12,7 @@ export type ClientRoomEvent =
 export type RoomEvent =
  | { kind:"log:append"; log:Log; actorPlayerId:string }
  | { kind:"board-character:upsert"; character:BoardCharacter; actorPlayerId:string }
- | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string }
+ | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string; secretPresentation:"name-and-portrait"|"anonymous"; libraryVisibility:"everyone"|"creator"; creatorPlayerId:string }
  | { kind:"room:patch"; patch:Record<string,unknown>; actorPlayerId:string }
  | { kind:"room-variable:upsert"; variable:RoomVariable; actorPlayerId:string }
  | { kind:"room-variable:remove"; variableId:string; actorPlayerId:string };
@@ -28,12 +28,40 @@ const forbiddenKeys=new Set(["__proto__","prototype","constructor"]);
 export function isRecord(value:unknown):value is Record<string,unknown>{
  return value!==null&&typeof value==="object"&&!Array.isArray(value);
 }
+const privatePayloadKeys=new Set([
+ "playerId","actorPlayerId","libraryCharacterId","characterId","creatorPlayerId","ownerPlayerId",
+ "actorId","ownerId","creatorId","playerName","actorName","characterName","displayName","realName","speakerDisplayName","name"
+]);
+function isPrivatePayloadKey(key:string):boolean{
+ const normalized=key.replace(/[_-]/g,"").toLowerCase();
+ return [...privatePayloadKeys].some(value=>value.replace(/[_-]/g,"").toLowerCase()===normalized);
+}
 function safeValue(value:unknown,depth=0):boolean{
  if(depth>8)return false;
  if(Array.isArray(value))return value.length<=500&&value.every(v=>safeValue(v,depth+1));
  if(isRecord(value))return Object.keys(value).length<=100&&Object.entries(value).every(([k,v])=>!forbiddenKeys.has(k)&&safeValue(v,depth+1));
  return value===null||["string","number","boolean"].includes(typeof value);
 }
+function hasPrivateIdentity(value:unknown,depth=0):boolean{
+ if(depth>8)return true;
+ if(Array.isArray(value))return value.some(v=>hasPrivateIdentity(v,depth+1));
+ if(isRecord(value))return Object.entries(value).some(([key,child])=>isPrivatePayloadKey(key)||hasPrivateIdentity(child,depth+1));
+ return false;
+}
+function sanitizePrivatePayload(value:unknown,depth=0):unknown{
+ if(depth>8)return null;
+ if(Array.isArray(value))return value.map(v=>sanitizePrivatePayload(v,depth+1));
+ if(isRecord(value)){
+  const safe:Record<string,unknown>={};
+  for(const [key,child] of Object.entries(value)){
+   if(!isPrivatePayloadKey(key))safe[key]=sanitizePrivatePayload(child,depth+1);
+  }
+  return safe;
+ }
+ return value;
+}
+
+
 function shortString(v:unknown,max=200):v is string{return typeof v==="string"&&v.length>0&&v.length<=max;}
 function validLog(v:unknown):v is ClientLogInput{
  if(!isRecord(v)||"playerId" in v||"roomId" in v||"sequence" in v||"createdAt" in v)return false;
@@ -43,12 +71,13 @@ function validLog(v:unknown):v is ClientLogInput{
   typeof v.content==="string"&&v.content.length<=8000&&
   ["everyone","kp","players"].includes(String(v.visibility))&&
   Array.isArray(v.visibleToPlayerIds)&&v.visibleToPlayerIds.length<=50&&v.visibleToPlayerIds.every(x=>shortString(x,100))&&
-  isRecord(v.payload)&&safeValue(v.payload);
+  isRecord(v.payload)&&safeValue(v.payload)&&!hasPrivateIdentity(v.payload);
 }
-function validBoardCharacter(v:unknown):v is Pick<BoardCharacter,"id"|"roomId"|"libraryCharacterId"|"secretPresentation"|"displayNameOverride">{
+function validBoardCharacter(v:unknown):v is {id:string;roomId:string;libraryCharacterId:string;secretPresentation?:"name-and-portrait"|"anonymous";displayNameOverride:string|null;revision:number}{
  if(!isRecord(v)||!shortString(v.id,100)||!shortString(v.roomId,100)||!shortString(v.libraryCharacterId,100))return false;
- return ["name-and-portrait","anonymous"].includes(String(v.secretPresentation))&&
-  (v.displayNameOverride===null||shortString(v.displayNameOverride,200));
+ return (v.secretPresentation===undefined||["name-and-portrait","anonymous"].includes(String(v.secretPresentation)))&&
+  (v.displayNameOverride===null||typeof v.displayNameOverride==="string"&&v.displayNameOverride.length<=200)&&
+  Number.isSafeInteger(v.revision)&&Number(v.revision)>=0;
 }
 
 export function parseCommand(raw:string):ClientCommand|null{
@@ -71,7 +100,7 @@ export function parseCommand(raw:string):ClientCommand|null{
   return v as unknown as ClientCommand;
  }catch{return null;}
 }
-export function withServerOwnedLogFields(input:ClientLogInput,roomId:string,playerId:string,sequence:number,createdAt:string):Log{
+export function withServerOwnedLogFields(input:ClientLogInput,roomId:string,playerId:string,sequence:number,createdAt:string):Omit<Log,"speakerDisplayName"|"isAnonymous">{
  return {...input,roomId,playerId,sequence,createdAt};
 }
 export function initialRoomState(roomId:string):StoredRoomState{
@@ -94,6 +123,7 @@ export function applyEvent(state:StoredRoomState,event:RoomEvent):StoredRoomStat
  * "anonymous" hides it even when it is public in the library (SPEC 3.9).
  */
 function presentCharacter(c:BoardCharacter,playerId:string):unknown{
+ // The creator is explicitly exempt from recipient-side character redaction.
  if(c.creatorPlayerId===playerId)return c;
  // Never send sheet data, the library ID or the portrait of an anonymous character to other players.
  if(c.secretPresentation==="anonymous")return {id:c.id,secret:true,displayName:"？？？"};
@@ -110,7 +140,8 @@ export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"play
   if(log.visibility==="kp")return role==="kp";
   return log.visibleToPlayerIds.includes(playerId);
  });
- return {roomId:state.roomId,revision:state.revision,scene:state.scene,boardCharacters,variables:state.variables,logs};
+ const presentedLogs=logs.map(log=>log.isAnonymous?({...log,playerId:null,boardCharacterId:null,payload:{}}):log);
+ return {roomId:state.roomId,revision:state.revision,scene:state.scene,boardCharacters,variables:state.variables,logs:presentedLogs};
 }
 export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player"|"spectator"):boolean{
  if(event.kind==="log:append"){
@@ -120,10 +151,21 @@ export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player
  }
  return true;
 }
-export function presentEvent(event:RoomEvent,playerId:string):unknown{
+export function presentEvent(event:RoomEvent,playerId:string,syncEnvelope?:{eventId:string;roomId:string;roomRevision:number}):unknown{
+ if(event.kind==="log:append"&&event.log.isAnonymous){
+  const {playerId:_playerId,boardCharacterId:_boardCharacterId,...safeLog}=event.log;
+  return {kind:event.kind,log:{...safeLog,payload:{}}};
+ }
  if(event.kind==="board-character:upsert"){
   const character=presentCharacter(event.character,playerId);
-  if(character!==event.character)return {kind:event.kind,actorPlayerId:event.actorPlayerId,character};
+  if(character!==event.character)return event.character.secretPresentation==="anonymous"?{kind:event.kind,character}:{kind:event.kind,actorPlayerId:event.actorPlayerId,character};
+ }
+ if(event.kind==="board-character:remove"){
+  if((event.secretPresentation==="anonymous"||event.libraryVisibility==="creator")&&event.creatorPlayerId!==playerId)return {
+    kind:"room.sync-required",eventId:syncEnvelope?.eventId??event.boardCharacterId,
+    type:"room.sync-required",roomId:syncEnvelope?.roomId??"",roomRevision:syncEnvelope?.roomRevision??0
+   };
+  return {kind:event.kind,boardCharacterId:event.boardCharacterId,actorPlayerId:event.actorPlayerId};
  }
  return event;
 }
