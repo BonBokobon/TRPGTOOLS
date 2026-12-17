@@ -15,10 +15,12 @@ describe("編集画面の基本タブ（職業〜肌の色は2列）", () => {
   const css = readFileSync(new URL("../src/ui/characters/characters.css", import.meta.url), "utf8");
   const editor = readFileSync(new URL("../src/ui/characters/editor.ts", import.meta.url), "utf8");
   it("職業から肌の色までを囲み、PC でもスマホでも職業〜肌の色だけを2列にする", () => {
-    const pair = editor.slice(editor.indexOf('h("div", { className: "ce-pair" }'), editor.indexOf("imageColorField(),"));
+    const pair = editor.slice(editor.indexOf('h("div", { className: "ce-basic-pair" }'), editor.indexOf("imageColorField(),"));
     const labels = [...pair.matchAll(/field\("([^"]+)"/g)].map((m) => m[1]);
     expect(labels).toEqual(["職業", "状態", "性別", "年齢", "身長", "体重", "出身", "誕生日", "髪の色", "瞳の色", "肌の色"]);
-    expect(css).toContain(".ce-pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}");
+    expect(css).toContain(".ce-basic-pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}");
     expect(css).not.toContain(".ce-basic-top>.ce-grid{grid-template-columns:repeat(2");
+    // ほかの欄で使う .ce-pair（現在値／最大値の組）に上書きされないよう、専用の名前にする。
+    expect(editor).not.toContain('h("div", { className: "ce-pair" },\n          field("職業"');
   });
 });

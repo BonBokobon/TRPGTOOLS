@@ -157,8 +157,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 14px}
 .ce-field{display:grid;gap:3px;align-content:start}
 /* 基本タブの職業〜肌の色は、PC でもスマホでも2列に並べる（夏目さんの指定 2026-12-17）。 */
-.ce-pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
-@media (max-width:640px){.ce-pair{gap:10px 12px}}
+.ce-basic-pair{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+@media (max-width:640px){.ce-basic-pair{gap:10px 12px}}
 .ce-field>label,.ce-label{font-size:13px;font-weight:700;color:var(--ce-sub)}
 .ce-hint{color:var(--ce-sub);font-size:13px;margin:0}
 .ce-field-error{color:var(--ce-bad);font-size:13px;font-weight:700}

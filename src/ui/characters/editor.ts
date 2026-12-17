@@ -387,7 +387,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           field("名前（必須）", nameInput),
           field("ふりがな", text(() => D().furigana, (v) => { D().furigana = v; })),
           // 職業〜肌の色は、PC でもスマホでも2列に並べる（夏目さんの指定 2026-12-17）。
-          h("div", { className: "ce-pair" },
+          h("div", { className: "ce-basic-pair" },
           field("職業", occupationInput()),
           field("状態", select(Object.entries(STATUS_LABELS) as [CharacterStatus, string][], () => W().status, (v) => { W().status = v; })),
           field("性別", text(() => D().gender, (v) => { D().gender = v; })),
