@@ -136,7 +136,7 @@ function splitSkillName(raw: string): { name: string; specialty: string | null }
   return { name: match[1].trim(), specialty: match[2].trim() || null };
 }
 
-function isSkillTable(rows: TableRow[][]): boolean {
+function isSkillTable(rows: TableRow[]): boolean {
   return rows.some((row) => {
     const labels = row.map(NORMALIZE_LABEL);
     return ["初期", "初期値"].some((x) => labels.includes(NORMALIZE_LABEL(x))) &&
