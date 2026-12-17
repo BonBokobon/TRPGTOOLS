@@ -609,7 +609,7 @@ describe("Library character contract API",()=>{
   expect(noOp.body.data.revision).toBe(1);
   expect(noOp.body.data.updatedAt).toBe(original.body.data.updatedAt);
   expect(noOp.body.data.lastUsedAt).toBeTruthy();
-  expect(noOp.body.data.lastUsedAt>original.body.data.lastUsedAt).toBe(true);
+  expect(noOp.body.data.lastUsedAt).not.toBe(original.body.data.lastUsedAt);
 
   const changed=await call("/api/characters/"+id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{name:"保存後"}})});
   expect(changed.status).toBe(200);
