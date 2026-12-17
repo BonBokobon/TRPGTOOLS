@@ -10,6 +10,7 @@ import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, damageBonusModifierProblem, previewDamageBonus, toOneLine, effectiveAbility, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
+  ABILITY_ADJUST_HINT, DERIVED_ADJUST_HINT, DAMAGE_BONUS_ADJUST_HINT, SKILL_BASE_ADJUST_HINT,
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
 import {
@@ -434,6 +435,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       ...ABILITY_KEYS.map((key) => abilityRow(key, baseInputs)));
     return [
       section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋補正値＋一時変更。派生値には一時変更も含めます。" }),
+        h("p", { className: "ce-hint", textContent: ABILITY_ADJUST_HINT }),
         h("div", { className: "ce-roll-box" }, rollAll, single),
         table),
       derivedSection(currentInputs),
@@ -496,6 +498,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     };
     return section("派生値",
       h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「使う値」＝自動の値＋最大値増減（HP・MP）または補正値（アイデア・幸運・知識）で、0より下にはなりません。ここの補正値は派生値に足す値で、能力値の補正値とは別です。" }),
+      h("p", { className: "ce-hint", textContent: DERIVED_ADJUST_HINT }),
       h("p", { className: "ce-hint", textContent: "現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。" }),
       resource("hp", "HP"),
       resource("mp", "MP"),
@@ -547,6 +550,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       shown("自動", () => previewDamageBonus(D()).automatic),
       field("補正値", input),
       shown("使う値", () => previewDamageBonus(D()).used),
+      h("p", { className: "ce-hint ce-db-hint", textContent: DAMAGE_BONUS_ADJUST_HINT }),
       legacy);
   }
 
@@ -788,7 +792,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       rowEls.get(row)?.el.querySelector<HTMLInputElement>("input")?.focus();
     };
     renderGroups();
-    return [draft, formulaBox, meters, tools, groups];
+    // 初期値の補正がある行のあいだだけ、補正が何のための値かを出す（夏目さんの依頼 2026-12-17）。
+    const adjustHint = h("p", { className: "ce-hint", textContent: SKILL_BASE_ADJUST_HINT });
+    const refreshAdjustHint = () => { adjustHint.hidden = !rows.some((row) => row.std && row.skill.baseValueAdjustment !== 0); };
+    refreshAdjustHint();
+    refreshers.push(refreshAdjustHint);
+    return [draft, formulaBox, meters, tools, adjustHint, groups];
   }
 
   // ---------- タブ: 所持品・資産 ----------

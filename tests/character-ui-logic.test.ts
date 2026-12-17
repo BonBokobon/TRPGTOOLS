@@ -3,7 +3,7 @@ import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/share
 import {
   buildPatch, canDelete, characterMessage, checkDraft, clone, damageBonus, damageBonusModifierProblem, graphemeLength, hasChanges, hasNpcTag, interestTotal, matchesQuery,
   nameProblem, occupationTotal, parseInteger, parseTags, previewDamageBonus, previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
-  toOneLine,
+  toOneLine, ABILITY_ADJUST_HINT, DERIVED_ADJUST_HINT, DAMAGE_BONUS_ADJUST_HINT, SKILL_BASE_ADJUST_HINT,
 } from "../src/ui/characters/logic";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -328,5 +328,14 @@ describe("いあきゃら読み取りの失敗の文言", () => {
     }
     expect(characterMessage("IACHARA_PARSE_FAILED", "")).toContain("キャラは変えていません");
     expect(characterMessage("SOMETHING_NEW", "読み込めませんでした。")).toBe("読み込めませんでした。");
+  });
+});
+
+describe("補正値の説明", () => {
+  it("どの補正値も、何に足す値かを書いている", () => {
+    expect(ABILITY_ADJUST_HINT).toContain("一時変更");
+    expect(DERIVED_ADJUST_HINT).toContain("自動の値は書きかえず");
+    expect(DAMAGE_BONUS_ADJUST_HINT).toContain("自動の値に足す");
+    expect(SKILL_BASE_ADJUST_HINT).toContain("一覧の初期値はそのまま");
   });
 });

@@ -72,6 +72,15 @@ export function previewDerived(data: LibraryCharacterData): DerivedPreview {
 
 /** ダメージボーナスの補正値の上限（契約 3.2）。 */
 export const DAMAGE_BONUS_MODIFIER_MAX = 128;
+
+/*
+ * 「補正値」の欄が何のための値かの説明（夏目さんの依頼 2026-12-17。閑さんが読んでわかる言葉で）。
+ * 能力値・派生値・ダメージボーナス・技能の初期値で、それぞれ足す先が違う。
+ */
+export const ABILITY_ADJUST_HINT = "能力値の補正値は、シナリオの報酬などで能力値がずっと上がった分を、振った基本値と分けて入れておく欄です。呪文やけがのように、そのうち元に戻る増減は「一時変更」に理由と一緒に入れます。";
+export const DERIVED_ADJUST_HINT = "最大値増減と補正値は、シナリオの効果などで、能力値からの計算どおりでない値を使いたいときに入れる欄です。自動の値は書きかえず、そこからの増減だけを持つので、あとで能力値が変わっても増減はそのまま残ります。マイナスも入れられます。";
+export const DAMAGE_BONUS_ADJUST_HINT = "ダメージボーナスの補正値は、自動の値に足す分を入れる欄です。BCDice の式で書けます（例: 1D4、+2）。自動の値は能力値から計算したまま残ります。";
+export const SKILL_BASE_ADJUST_HINT = "初期値の横の「補正」は、いあきゃらなどから取り込んだキャラで、元のシートの初期値がこちらの一覧と違った分を入れておく欄です。一覧の初期値はそのままで、このキャラの初期値だけを合わせます（マイナスで減らします）。";
 /** ダメージボーナスの補正値の誤り。構文だけを共有の isValidDamageBonusModifier で確かめる（変数の有無は盤面で確かめる）。 */
 export function damageBonusModifierProblem(value: string): string | null {
   if (/[\r\n\u2028\u2029]/u.test(value)) return "改行は入れられません。";
