@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>盤面</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<form id="login" class="ce-login">
+  <h1>盤面</h1>
+  <p>招待リンクの <code>#invite=</code> より後ろを入力します。</p>
+  <label>APIのURL<input id="api" type="url" required></label>
+  <label>招待トークン<input id="token" type="password" required autocomplete="off"></label>
+  <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
+    <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
+  <button id="enter" class="ce-primary">入室</button>
+  <p id="message" role="alert"></p>
+</form>
+<div id="app" class="bd-app" hidden>
+  <header class="bd-header">
+    <h1 class="bd-room">盤面</h1>
+    <span id="status" class="bd-status" role="status">接続しています…</span>
+    <nav class="bd-nav" aria-label="ページ">
+      <a href="characters.html" target="_blank" rel="noopener">キャラクター管理画面</a>
+      <a href="images.html" target="_blank" rel="noopener">画像ライブラリ</a>
+      <span id="who" class="ce-who"></span>
+      <button type="button" id="logout" class="ce-small">退出</button>
+    </nav>
+  </header>
+  <p id="notice" class="bd-notice" role="alert" hidden></p>
+  <main class="bd-main">
+    <section class="bd-col bd-col-characters" aria-labelledby="bd-characters-title">
+      <div class="bd-col-head">
+        <h2 id="bd-characters-title">探索者</h2>
+        <button type="button" id="bring-open" class="ce-small">連れてくる</button>
+      </div>
+      <div id="characters" class="bd-cards"></div>
+    </section>
+    <section class="bd-col bd-col-stage" aria-labelledby="bd-stage-title">
+      <h2 id="bd-stage-title" class="bd-col-head">舞台</h2>
+      <div class="bd-stage" aria-label="盤面">
+        <p class="bd-stage-empty">背景・マップはまだありません</p>
+      </div>
+      <div id="portraits" class="bd-portraits" aria-label="立ち絵"></div>
+      <div class="bd-latest-box">
+        <h3>最新の発言</h3>
+        <ul id="latest" class="bd-log bd-latest"></ul>
+      </div>
+    </section>
+    <section class="bd-col bd-col-log" aria-labelledby="bd-log-title">
+      <h2 id="bd-log-title" class="bd-col-head">ログ</h2>
+      <ol id="log" class="bd-log" aria-live="polite"></ol>
+    </section>
+  </main>
+  <form id="composer" class="bd-composer">
+    <label class="ce-visually-hidden" for="speaker">発言者</label>
+    <select id="speaker"></select>
+    <div class="bd-composer-row">
+      <label class="ce-visually-hidden" for="text">発言・ダイス</label>
+      <input id="text" type="text" autocomplete="off" enterkeyhint="send" placeholder="発言 / CCB<=65 目星 / 1d100">
+      <button id="send" class="ce-primary" disabled>送信</button>
+    </div>
+  </form>
+  <nav class="bd-tabs" role="tablist" aria-label="表示の切り替え">
+    <button type="button" role="tab" data-tab="stage">舞台</button>
+    <button type="button" role="tab" data-tab="characters">探索者</button>
+    <button type="button" role="tab" data-tab="log">ログ <span id="log-count" class="bd-count"></span></button>
+  </nav>
+</div>
+
+<dialog id="bring" class="ce-dialog bd-bring" aria-labelledby="bd-bring-title">
+  <div class="ce-dialog-head">
+    <h2 id="bd-bring-title">キャラを連れてくる</h2>
+    <button type="button" id="bring-close" class="ce-small">閉じる</button>
+  </div>
+  <div class="bd-bring-tools">
+    <input id="bring-search" type="search" placeholder="名前・タグで探す" aria-label="名前・タグで探す">
+    <label class="bd-check"><input id="bring-mine" type="checkbox"> 自探索者だけ</label>
+  </div>
+  <ul id="bring-list" class="bd-bring-list"></ul>
+</dialog>
+
+<dialog id="remove" class="ce-dialog bd-remove" aria-labelledby="bd-remove-title">
+  <h2 id="bd-remove-title"><span id="remove-name"></span> を盤面から外しますか？</h2>
+  <p>もう一度連れてきたときは、キャラ庫の今の値から始まります。外す前の盤面の値は戻りません。</p>
+  <div id="remove-warning" class="bd-warning" hidden></div>
+  <div class="bd-dialog-actions">
+    <button type="button" id="remove-cancel">やめる</button>
+    <button type="button" id="remove-ok" class="ce-danger">外す</button>
+  </div>
+</dialog>
+<script type="module" src="board.js"></script>
+</body>
+</html>

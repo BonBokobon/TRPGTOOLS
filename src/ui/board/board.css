@@ -1,0 +1,136 @@
+/* 盤面（Issue #55）。色・面取り・ボタンはキャラクター管理画面（characters.css）と同じものを使う。ダークモードのみ。
+   PC: 探索者 | 舞台 | ログ の3列（docs/ui/4_Board.png）。スマホ: 下のタブで切り替え、発言欄はどのタブでも下に出す（docs/ui/5_Mobile.png・閑要望）。 */
+body{--bd-header:52px;--bd-composer:112px;--bd-tabs:0px}
+.bd-app{min-height:100dvh;display:flex;flex-direction:column}
+.bd-header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px max(16px,2vw);border-bottom:1px solid var(--ce-line)}
+.bd-room{margin:0;font-size:18px}
+.bd-status{font-size:13px;color:var(--ce-sub)}
+.bd-status::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--ce-sub);vertical-align:1px}
+.bd-status[data-state=open]::before{background:var(--ce-accent)}
+.bd-status[data-state=reconnecting]::before{background:var(--ce-warn)}
+.bd-status[data-state=closed]::before{background:var(--ce-bad)}
+.bd-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-left:auto}
+.bd-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;font-size:13px}
+.bd-nav .ce-who{margin-left:0;font-size:13px}
+.bd-notice{position:fixed;z-index:20;left:50%;top:12px;transform:translateX(-50%);width:min(560px,calc(100vw - 24px));margin:0;padding:10px 14px;
+  background:var(--ce-soft);border:1px solid var(--ce-warn);color:var(--ce-ink);border-radius:12px} /* 吹き出しは丸いまま */
+
+/* 3列。main の幅の上限（キャラ庫の 1080px）は盤面では外す。 */
+main.bd-main{max-width:none;margin:0;padding:12px max(12px,1.5vw);flex:1;display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr) minmax(280px,360px);gap:12px;
+  height:calc(100dvh - var(--bd-header) - var(--bd-composer));min-height:420px}
+.bd-col{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden}
+.bd-col-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;font-size:15px;min-height:28px}
+.bd-col-head h2{margin:0;font-size:15px}
+h2.bd-col-head{font-size:15px}
+.bd-muted{color:var(--ce-sub);font-size:13px;margin:0}
+
+/* 探索者カード: 名前・立ち絵・今の値・イメージカラーだけ（詳しくはキャラ庫で）。 */
+.bd-cards{display:grid;gap:8px;overflow-y:auto;padding-right:2px;align-content:start}
+.bd-card{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;padding:10px;border:1px solid var(--bd-line,#575653);background:var(--ce-soft);
+  --bd-cut:10px;clip-path:polygon(var(--bd-cut) 0,calc(100% - var(--bd-cut)) 0,100% var(--bd-cut),100% calc(100% - var(--bd-cut)),calc(100% - var(--bd-cut)) 100%,var(--bd-cut) 100%,0 calc(100% - var(--bd-cut)),0 var(--bd-cut))}
+/* イメージカラーは左の帯で見せる */
+.bd-card::before{content:"";position:absolute;left:0;top:var(--bd-cut);bottom:var(--bd-cut);width:4px;background:var(--bd-color,transparent)}
+.bd-card-dead{--bd-line:#FF0000}
+.bd-card-dead .bd-thumb img{filter:grayscale(1)}
+.bd-thumb{aspect-ratio:1/2;background:#000;display:grid;place-items:center;overflow:hidden;
+  clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px)}
+.bd-thumb img{width:100%;height:100%;object-fit:cover;object-position:top}
+.bd-noimage{font-size:22px;font-weight:700;color:var(--ce-sub)}
+.bd-secret-art{background:#000 url("../characters/images/secret-card.webp") center/cover no-repeat}
+.bd-card-body{display:flex;flex-direction:column;gap:4px;min-width:0}
+.bd-name{margin:0;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.bd-note{margin:0;font-size:12px;color:var(--ce-sub)}
+.bd-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0}
+.bd-values div{display:grid;padding:2px 6px;background:var(--ce-bg);border:1px solid var(--ce-line)}
+.bd-values dt{font-size:11px;color:var(--ce-sub);font-weight:700;letter-spacing:.06em}
+.bd-values dd{margin:0;font-size:14px;white-space:nowrap}
+.bd-values dd small{color:var(--ce-sub);font-size:11px}
+.bd-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:auto}
+.bd-link{color:var(--ce-accent);font-size:12px;font-weight:700}
+
+/* 舞台: 背景・マップ（2-4）までの仮の枠と、立ち絵の列、最新の発言。 */
+.bd-col-stage{overflow-y:auto}
+.bd-stage{aspect-ratio:16/9;width:100%;display:grid;place-items:center;background:var(--ce-soft);border:1px solid var(--ce-line);flex:none;
+  clip-path:polygon(var(--ce-cut) 0,calc(100% - var(--ce-cut)) 0,100% var(--ce-cut),100% calc(100% - var(--ce-cut)),calc(100% - var(--ce-cut)) 100%,var(--ce-cut) 100%,0 calc(100% - var(--ce-cut)),0 var(--ce-cut))}
+.bd-stage-empty{margin:0;color:var(--ce-sub);font-size:13px}
+.bd-portraits{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;flex:none}
+.bd-portrait{flex:none;width:72px;margin:0;display:grid;gap:4px}
+.bd-portrait .bd-thumb{width:72px}
+.bd-portrait figcaption{font-size:12px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bd-latest-box{flex:none}
+.bd-latest-box h3{margin:0 0 4px;font-size:13px;color:var(--ce-sub)}
+
+/* ログ */
+.bd-log{list-style:none;margin:0;padding:0 2px 0 0;display:grid;gap:6px;align-content:start;overflow-y:auto;flex:1}
+.bd-log-item{padding:6px 10px;background:var(--ce-soft);border-radius:12px} /* 吹き出しは丸いまま */
+.bd-log-item[data-type=system]{background:transparent;border:1px dashed var(--ce-line)}
+.bd-log-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:12px;color:var(--ce-sub)}
+.bd-log-head b{color:var(--ce-ink);font-size:13px}
+.bd-log-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.bd-dice .bd-log-text{color:var(--ce-sub);font-size:13px}
+.bd-dice-result{font-weight:700;overflow-wrap:anywhere}
+.bd-dice-result[data-outcome=success]{color:var(--ce-accent)}
+.bd-dice-result[data-outcome=critical]{color:#879A39}
+.bd-dice-result[data-outcome=failure]{color:var(--ce-sub)}
+.bd-dice-result[data-outcome=fumble]{color:var(--ce-bad)}
+.bd-count:empty{display:none}
+
+/* 発言欄: 画面の下に固定。 */
+.bd-composer{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:minmax(140px,240px) minmax(0,1fr);gap:8px;align-items:center;
+  padding:10px max(12px,1.5vw) calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--ce-line);background:var(--ce-bg)}
+.bd-composer-row{display:flex;gap:8px}
+.bd-composer-row input{flex:1}
+.bd-composer #send{min-height:44px;padding-inline:20px}
+.bd-spectator .bd-composer,.bd-spectator #bring-open{display:none}
+.bd-tabs{display:none}
+
+/* 連れてくる・外す */
+.bd-bring{width:min(680px,calc(100vw - 24px))}
+.bd-bring-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:10px}
+.bd-bring-tools input[type=search]{flex:1 1 240px}
+.bd-check{display:flex;align-items:center;gap:6px;font-size:14px}
+.bd-bring-list{list-style:none;margin:0;padding:0;display:grid;gap:8px;max-height:min(60vh,560px);overflow-y:auto}
+.bd-bring-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:8px 10px;border:1px solid var(--ce-line);background:var(--ce-soft)}
+.bd-bring-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.bd-other-rooms{font-size:12px;color:var(--ce-warn);font-weight:700}
+.bd-presentation{grid-column:1/-1;grid-row:2;margin:0;padding:6px 10px;border:1px solid var(--ce-line);display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px}
+.bd-presentation legend{font-size:12px;color:var(--ce-sub);padding:0 4px}
+.bd-presentation label{display:flex;align-items:center;gap:6px}
+.bd-bring-row>button,.bd-bring-row>.bd-muted{grid-column:2;grid-row:1}
+.bd-remove{width:min(480px,calc(100vw - 24px))}
+.bd-remove h2{margin:0 0 8px;font-size:17px;overflow-wrap:anywhere}
+.bd-remove p{margin:0 0 8px;font-size:14px}
+.bd-warning{padding:8px 12px;margin-bottom:10px;border:1px solid var(--ce-warn);background:var(--ce-warn-bg);font-size:14px}
+.bd-warning p{margin:0 0 4px;font-weight:700;color:var(--ce-warn)}
+.bd-warning ul{margin:0;padding-left:1.2em}
+.bd-dialog-actions{display:flex;justify-content:flex-end;gap:8px}
+
+/* 少し狭い PC: ログを下に回す */
+@media (max-width:1100px) and (min-width:761px){
+  main.bd-main{grid-template-columns:minmax(220px,280px) minmax(0,1fr);grid-template-rows:minmax(0,1.4fr) minmax(0,1fr)}
+  .bd-col-characters{grid-row:1/3}
+}
+
+/* スマホ: 下のタブ（舞台 / 探索者 / ログ）で1列ずつ出す。発言欄はタブの上に常に出す（舞台を見ながら発言できる）。 */
+@media (max-width:760px){
+  body{--bd-tabs:52px}
+  .bd-header{padding:6px 12px}
+  .bd-nav a{display:none}
+  main.bd-main{display:block;height:auto;min-height:0;padding:10px 12px calc(var(--bd-composer) + var(--bd-tabs) + 16px)}
+  .bd-col{display:none;overflow:visible}
+  body[data-tab=stage] .bd-col-stage,body[data-tab=characters] .bd-col-characters,body[data-tab=log] .bd-col-log{display:flex}
+  .bd-cards,.bd-log{overflow:visible}
+  .bd-composer{position:fixed;left:0;right:0;bottom:var(--bd-tabs);grid-template-columns:1fr;gap:6px;padding:8px 12px}
+  .bd-spectator main.bd-main{padding-bottom:calc(var(--bd-tabs) + 16px)}
+  /* iOS で入力時に拡大されないよう 16px（docs/ui/5_Mobile.png） */
+  .bd-composer input,.bd-composer select{font-size:16px;min-height:40px}
+  .bd-composer select{min-height:36px}
+  .bd-tabs{display:grid;grid-template-columns:repeat(3,1fr);position:fixed;left:0;right:0;bottom:0;z-index:6;height:calc(var(--bd-tabs) + env(safe-area-inset-bottom));
+    padding-bottom:env(safe-area-inset-bottom);background:var(--ce-bg);border-top:1px solid var(--ce-line)}
+  .bd-tabs button{clip-path:none;border:0;border-top:2px solid transparent;font-weight:700;color:var(--ce-sub);background:none}
+  .bd-tabs button::after{content:none}
+  .bd-tabs button[aria-selected=true]{color:var(--ce-ink);border-top-color:var(--ce-accent)}
+  .bd-tabs button:focus-visible{outline-offset:-4px}
+  .bd-card{grid-template-columns:56px minmax(0,1fr)}
+  .bd-notice{top:auto;bottom:calc(var(--bd-composer) + var(--bd-tabs) + 8px)}
+}

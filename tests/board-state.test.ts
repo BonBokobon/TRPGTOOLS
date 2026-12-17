@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import type { AbilityKey, AbilityScores, BoardCharacter, CoC6Derived, LibraryCharacter, Log } from "../src/shared/models";
+import {
+  ANONYMOUS_NAME, applyRoomEvent, bringRows, cardView, fromSnapshot, logView, noOtherRooms, otherRoomsLabel, removalWarning,
+  roomErrorMessage, speakerOptions, upsertEvent, type BoardState, type HiddenBoardCharacter, type Viewer,
+} from "../src/ui/board/state";
+
+const abilities = (values: Partial<Record<AbilityKey, number>>): AbilityScores => {
+  const keys: AbilityKey[] = ["str", "con", "pow", "dex", "app", "siz", "int", "edu"];
+  return Object.fromEntries(keys.map((k) => [k, { base: values[k] ?? 10, increase: 0, temporaryChanges: [] }])) as unknown as AbilityScores;
+};
+const number = () => ({ automatic: null, modifier: 0, legacyPendingValue: null });
+const derived = (hp: number, mp: number, san: number): CoC6Derived => ({
+  hp: { current: hp, max: number() }, mp: { current: mp, max: number() }, san: { current: san, max: number() },
+  idea: number(), luck: number(), knowledge: number(), damageBonus: { automatic: "0", modifier: "", legacyOverride: null },
+});
+const board = (o: Partial<BoardCharacter> = {}): BoardCharacter => ({
+  id: "bc-1", roomId: "room-1", libraryCharacterId: "lc-1", name: "東雲 晴",
+  snapshot: { abilities: abilities({ con: 12, siz: 13, pow: 14 }), derived: derived(11, 14, 70), skills: [], nativeLanguageName: "日本語", inventory: [], weapons: [], scars: [], insanityRecords: [], status: "alive" },
+  portraitAssetId: "asset-1", displayNameOverride: null, secretPresentation: "name-and-portrait", libraryVisibility: "everyone",
+  creatorPlayerId: "p-1", libraryRevision: 3, boardRevision: 1, createdAt: "2026-12-18T00:00:00Z", updatedAt: "2026-12-18T00:00:00Z", ...o,
+});
+const library = (o: Partial<LibraryCharacter> & { hp?: number } = {}): LibraryCharacter => {
+  const { hp = 11, ...rest } = o;
+  return {
+    id: "lc-1", ownerPlayerId: "p-1", creatorPlayerId: "p-1", name: "東雲 晴", status: "alive", tags: [], template: "general",
+    visibility: "everyone", isDraft: false, revision: 3, createdAt: "", updatedAt: "", lastUsedAt: null,
+    data: { imageColor: "#3AA99F", derived: derived(hp, 14, 70) },
+    ...rest,
+  } as unknown as LibraryCharacter;
+};
+const log = (o: Partial<Log> = {}): Log => ({
+  id: "log-1", roomId: "room-1", sequence: 1, type: "chat", playerId: "p-1", boardCharacterId: null, content: "こんにちは",
+  visibility: "everyone", visibleToPlayerIds: [], payload: {}, createdAt: "2026-12-18T01:02:00Z", speakerDisplayName: "夏目", isAnonymous: false, ...o,
+});
+const state = (characters: BoardState["characters"], logs: Log[] = []): BoardState =>
+  ({ roomId: "room-1", revision: 1, scene: {}, characters, variables: {}, logs });
+const me: Viewer = { playerId: "p-1", role: "player" };
+const other: Viewer = { playerId: "p-2", role: "player" };
+const spectator: Viewer = { playerId: "p-3", role: "spectator" };
+const lookup = (c: LibraryCharacter) => (id: string) => id === c.id ? c : undefined;
+
+describe("snapshot and events", () => {
+  it("orders logs by sequence and keeps characters", () => {
+    const s = fromSnapshot({ roomId: "room-1", revision: 4, scene: {}, boardCharacters: { "bc-1": board() }, variables: {}, logs: [log({ id: "b", sequence: 2 }), log({ id: "a", sequence: 1 })] }, 4);
+    expect(s.logs.map((l) => l.id)).toEqual(["a", "b"]);
+    expect(s.characters).toHaveLength(1);
+  });
+  it("applies log, upsert and remove events, and asks to resync on anything else", () => {
+    let s = state([]);
+    const r1 = applyRoomEvent(s, { kind: "log:append", log: log() }, 2);
+    expect(r1.kind).toBe("applied");
+    if (r1.kind === "applied") s = r1.state;
+    // 同じログが2回届いても1件
+    const r2 = applyRoomEvent(s, { kind: "log:append", log: log() }, 3);
+    if (r2.kind === "applied") s = r2.state;
+    expect(s.logs).toHaveLength(1);
+    const r3 = applyRoomEvent(s, { kind: "board-character:upsert", character: board() }, 4);
+    if (r3.kind === "applied") s = r3.state;
+    expect(s.characters.map((c) => c.id)).toEqual(["bc-1"]);
+    const r4 = applyRoomEvent(s, { kind: "board-character:remove", boardCharacterId: "bc-1" }, 5);
+    if (r4.kind === "applied") s = r4.state;
+    expect(s.characters).toEqual([]);
+    expect(s.revision).toBe(5);
+    expect(applyRoomEvent(s, { kind: "room.sync-required" }, 6).kind).toBe("resync");
+  });
+});
+
+describe("cardView", () => {
+  it("shows name, portrait, current values with max, and the library image color", () => {
+    const v = cardView(board(), other, lookup(library()));
+    expect(v.name).toBe("東雲 晴");
+    expect(v.portraitAssetId).toBe("asset-1");
+    expect(v.values).toEqual([
+      { label: "HP", current: 11, max: 13 }, { label: "MP", current: 14, max: 14 }, { label: "SAN", current: 70, max: 99 },
+    ]);
+    expect(v.imageColor).toBe("#3AA99F");
+    expect(v.removable).toBe(true); // everyone キャラは編集できる人なら外せる
+  });
+  it("hides creator-only characters of others and does not let them be removed", () => {
+    const hidden: HiddenBoardCharacter = { id: "bc-2", secret: true, displayName: "黒崎", portraitAssetId: "asset-2" };
+    const v = cardView(hidden, other, () => undefined);
+    expect(v).toMatchObject({ name: "黒崎", secretArt: false, portraitAssetId: "asset-2", values: null, removable: false, libraryCharacterId: null });
+  });
+  it("shows anonymous characters as ？？？ with the secret art, even to their creator", () => {
+    const hidden: HiddenBoardCharacter = { id: "bc-3", secret: true, displayName: ANONYMOUS_NAME };
+    expect(cardView(hidden, other, () => undefined)).toMatchObject({ name: ANONYMOUS_NAME, secretArt: true, portraitAssetId: null, values: null });
+    const own = cardView(board({ secretPresentation: "anonymous", libraryVisibility: "creator" }), me, lookup(library()));
+    expect(own).toMatchObject({ name: ANONYMOUS_NAME, secretArt: true, portraitAssetId: null, imageColor: null, removable: true });
+    expect(own.values).not.toBeNull();
+    expect(own.note).toContain("？？？");
+  });
+  it("does not let spectators remove anything", () => {
+    expect(cardView(board(), spectator, lookup(library())).removable).toBe(false);
+  });
+  it("does not let others remove a creator-only character", () => {
+    expect(cardView(board({ libraryVisibility: "creator" }), other, () => undefined).removable).toBe(false);
+  });
+});
+
+describe("speakerOptions", () => {
+  it("lists self and own or shared characters, not hidden or others' secret ones", () => {
+    const s = state([
+      board(),
+      board({ id: "bc-2", creatorPlayerId: "p-2", libraryVisibility: "creator", name: "他人の秘匿" }),
+      { id: "bc-3", secret: true, displayName: ANONYMOUS_NAME },
+      board({ id: "bc-4", secretPresentation: "anonymous", name: "自分の匿名A" }),
+      board({ id: "bc-5", secretPresentation: "anonymous", name: "自分の匿名B" }),
+    ]);
+    const options = speakerOptions(s, me, "夏目");
+    expect(options.map((o) => o.label)).toEqual(["夏目（キャラなし）", "東雲 晴", "？？？（1）", "？？？（2）"]);
+    expect(options.some((o) => o.label.includes("自分の匿名"))).toBe(false);
+  });
+});
+
+describe("removalWarning", () => {
+  it("lists HP/MP/SAN that differ from the library", () => {
+    expect(removalWarning(board(), lookup(library()))).toEqual([]);
+    expect(removalWarning(board(), lookup(library({ hp: 13 })))).toEqual(["HP: キャラ庫 13 → 盤面 11"]);
+  });
+});
+
+describe("bringRows and upsertEvent", () => {
+  it("marks characters already on the board and lets only the creator choose presentation", () => {
+    const mine = library();
+    const shared = library({ id: "lc-2", creatorPlayerId: "p-2", ownerPlayerId: "p-2" });
+    const theirsSecret = library({ id: "lc-3", creatorPlayerId: "p-2", visibility: "creator" });
+    const rows = bringRows([mine, shared, theirsSecret], state([board()]), me, (id) => id === "lc-2" ? 2 : 5);
+    expect(rows.map((r) => [r.character.id, r.onBoard, r.canChoosePresentation, r.otherRooms])).toEqual([
+      ["lc-1", true, true, 5], ["lc-2", false, false, 2],
+    ]);
+  });
+  it("never shows other rooms for creator-only characters", () => {
+    const rows = bringRows([library({ visibility: "creator" })], state([]), me, () => 3);
+    expect(rows[0].otherRooms).toBeNull();
+    expect(bringRows([library()], state([]), me, noOtherRooms)[0].otherRooms).toBeNull();
+    expect(otherRoomsLabel(2)).toBe("他の部屋にもいます（2部屋）");
+    expect(otherRoomsLabel(0)).toBeNull();
+  });
+  it("sends the presentation only when one was chosen", () => {
+    expect(upsertEvent(library(), "room-1", "anonymous", "bc-9").character).toMatchObject({ secretPresentation: "anonymous", revision: 3, libraryCharacterId: "lc-1" });
+    expect(upsertEvent(library(), "room-1", null, "bc-9").character).not.toHaveProperty("secretPresentation");
+  });
+});
+
+describe("logView", () => {
+  it("shows ？？？ for anonymous speakers and marks limited logs", () => {
+    expect(logView(log({ isAnonymous: true, speakerDisplayName: ANONYMOUS_NAME }), "Asia/Tokyo")).toMatchObject({ speaker: ANONYMOUS_NAME, time: "10:02", scope: null });
+    expect(logView(log({ visibility: "kp" }), "Asia/Tokyo").scope).toBe("KPだけ");
+  });
+  it("has Japanese messages for room errors", () => {
+    expect(roomErrorMessage("FORBIDDEN")).toBe("この操作はできません。");
+    expect(roomErrorMessage("SOMETHING_NEW")).toContain("もう一度");
+  });
+});

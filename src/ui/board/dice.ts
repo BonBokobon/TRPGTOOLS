@@ -1,0 +1,106 @@
+// 盤面の通常ダイス（Issue #55 の初回実装）。BCDice の移植（TASKS 2-4）までの仮置き。
+// 対応する書き方は、ふつうの加減算のダイス式（1d100、2d6+3、1d3+2d6）と、クトゥルフ神話TRPG の技能判定（CCB<=75、CC<=50）だけ。
+// 結果の書き方は BCDice に寄せる（「(1D100<=75) ＞ 32 ＞ 成功」）。行の後ろの文字は技能名などのラベルとして残す。
+import { cryptoRandom, type Random } from "../characters/logic";
+
+export type DiceOutcome = "critical" | "success" | "failure" | "fumble";
+export interface DiceRoll {
+  /** 入力どおりのコマンド（前後の空白は除く）。 */
+  command: string;
+  /** 結果の1行（BCDice 風）。ログの本文に入れる。 */
+  result: string;
+  total: number;
+  rolls: number[];
+  outcome: DiceOutcome | null;
+}
+export type DiceParse =
+  | { kind: "roll"; roll: DiceRoll }
+  | { kind: "not-dice" }
+  | { kind: "unsupported"; message: string };
+
+const MAX_DICE = 100;
+const MAX_SIDES = 1000;
+const OUTCOME_LABELS: Record<DiceOutcome, string> = { critical: "決定的成功", success: "成功", failure: "失敗", fumble: "致命的失敗" };
+export const outcomeLabel = (outcome: DiceOutcome) => OUTCOME_LABELS[outcome];
+
+const rollDie = (sides: number, random: Random) => Math.floor(random() * sides) + 1;
+/** 全角の英数字・記号を半角へ（ＣＣＢ＜＝７５ でも振れるように）。 */
+const toHalfWidth = (text: string) =>
+  text.replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/　/g, " ");
+
+/** 1行の入力がダイスなら振る。ダイスでなければ not-dice（ふつうの発言）。 */
+export function parseDice(input: string, random: Random = cryptoRandom): DiceParse {
+  const line = input.trim();
+  if (!line || line.includes("\n")) return { kind: "not-dice" };
+  const [head = "", ...rest] = toHalfWidth(line).split(/\s+/);
+  const label = rest.join(" ");
+  // シークレットダイス（s 接頭辞）は TASKS 3-5。間違って全員に見せないよう、ここでは送らない。
+  if (/^s(ccb?|\d*d\d+)/i.test(head)) return { kind: "unsupported", message: "シークレットダイス（先頭の s）はまだ使えません。" };
+
+  const check = head.match(/^(CCB|CC)<=(\d{1,3})$/i);
+  if (check) {
+    const rule = check[1]!.toUpperCase() as "CC" | "CCB";
+    const target = Number(check[2]);
+    const total = rollDie(100, random);
+    // 5%ルール（CCB）は 1〜5 で決定的成功・96〜100 で致命的失敗。1%ルール（CC）は 1 と 100 だけ。
+    const critical = rule === "CCB" ? total <= 5 : total === 1;
+    const fumble = rule === "CCB" ? total >= 96 : total === 100;
+    const success = total <= target;
+    const outcome: DiceOutcome = success ? (critical ? "critical" : "success") : (fumble ? "fumble" : "failure");
+    return {
+      kind: "roll",
+      roll: { command: line, total, rolls: [total], outcome, result: `(1D100<=${target}) ＞ ${total} ＞ ${OUTCOME_LABELS[outcome]}` },
+    };
+  }
+
+  // 1d100 / 2d6+3 / 1d3+2d6-1 のような式。項は「NdM」か整数。
+  if (!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/i.test(head) || !/d/i.test(head)) return { kind: "not-dice" };
+  const terms = head.match(/[+-]?(\d*d\d+|\d+)/gi) ?? [];
+  let total = 0;
+  const rolls: number[] = [];
+  const shown: string[] = [];
+  for (const term of terms) {
+    const sign = term.startsWith("-") ? -1 : 1;
+    const body = term.replace(/^[+-]/, "");
+    const dice = body.match(/^(\d*)d(\d+)$/i);
+    const prefix = shown.length === 0 ? (sign < 0 ? "-" : "") : sign < 0 ? "-" : "+";
+    if (dice) {
+      const count = dice[1] ? Number(dice[1]) : 1;
+      const sides = Number(dice[2]);
+      if (count < 1 || count > MAX_DICE || sides < 1 || sides > MAX_SIDES) {
+        return { kind: "unsupported", message: `ダイスは ${MAX_DICE} 個・${MAX_SIDES} 面までです。` };
+      }
+      const values = Array.from({ length: count }, () => rollDie(sides, random));
+      rolls.push(...values);
+      const sum = values.reduce((a, b) => a + b, 0);
+      total += sign * sum;
+      shown.push(`${prefix}${sum}[${values.join(",")}]`);
+    } else {
+      total += sign * Number(body);
+      shown.push(`${prefix}${body}`);
+    }
+  }
+  const expression = terms.map((t) => t.replace(/d/i, "D")).join("").replace(/^\+/, "");
+  const detail = shown.join("");
+  // 1個だけ振ったとき（1D100 など）は BCDice と同じく途中を省く。
+  const single = terms.length === 1 && rolls.length === 1;
+  const result = single || detail === String(total) ? `(${expression}) ＞ ${total}` : `(${expression}) ＞ ${detail} ＞ ${total}`;
+  return { kind: "roll", roll: { command: line, total, rolls, outcome: null, result } };
+}
+
+/** ログの本文。1行目が入力、2行目が結果。匿名キャラのログは payload が消えるので、結果は本文にも残す。 */
+export const diceContent = (roll: DiceRoll) => `${roll.command}\n${roll.result}`;
+/** ログの payload（数字だけ。名前や ID は入れない）。 */
+export const dicePayload = (roll: DiceRoll) => ({ dice: { total: roll.total, rolls: roll.rolls, outcome: roll.outcome } });
+
+/** ログの本文と payload から、結果の行と判定を取り出す（payload が消えていても本文から読む）。 */
+export function readDiceLog(content: string, payload: Record<string, unknown>): { command: string; result: string; outcome: DiceOutcome | null } {
+  const [command = "", ...rest] = content.split("\n");
+  const result = rest.join("\n");
+  const fromPayload = (payload.dice as { outcome?: unknown } | undefined)?.outcome;
+  const outcome = typeof fromPayload === "string" && fromPayload in OUTCOME_LABELS ? fromPayload as DiceOutcome
+    : (Object.entries(OUTCOME_LABELS) as [DiceOutcome, string][])
+      .sort((a, b) => b[1].length - a[1].length)
+      .find(([, text]) => result.endsWith(`＞ ${text}`))?.[0] ?? null;
+  return { command, result, outcome };
+}
