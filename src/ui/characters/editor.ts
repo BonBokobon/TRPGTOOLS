@@ -10,7 +10,7 @@ import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, damageBonusModifierProblem, previewDamageBonus, toOneLine, effectiveAbility, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
-  DAMAGE_BONUS_ADJUST_HINT, SKILL_BASE_ADJUST_HINT,
+  SKILL_BASE_ADJUST_HINT,
   ABILITY_INFO, DERIVED_INFO,
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
@@ -611,7 +611,6 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       shown("自動", () => previewDamageBonus(D()).automatic),
       field("補正値", input),
       shown("最終ステータス", () => previewDamageBonus(D()).used),
-      h("p", { className: "ce-hint ce-db-hint", textContent: DAMAGE_BONUS_ADJUST_HINT }),
       legacy);
   }
 

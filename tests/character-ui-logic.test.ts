@@ -338,7 +338,8 @@ describe("補正値の説明", () => {
     expect(DAMAGE_BONUS_ADJUST_HINT).toContain("自動の値に足す");
     expect(SKILL_BASE_ADJUST_HINT).toContain("一覧の初期値はそのまま");
     expect(ABILITY_INFO).toEqual(["合計＝基本値＋補正値＋一時変更。派生値には一時変更も含めます。", ABILITY_ADJUST_HINT]);
-    expect(DERIVED_INFO).toHaveLength(3);
+    expect(DERIVED_INFO).toHaveLength(4);
+    expect(DERIVED_INFO[3]).toBe(DAMAGE_BONUS_ADJUST_HINT);
     expect(DERIVED_INFO[1]).toBe(DERIVED_ADJUST_HINT);
     expect(DERIVED_INFO[2]).toContain("現在値が空欄なら");
   });

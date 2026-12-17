@@ -91,6 +91,8 @@ export const DERIVED_INFO: readonly string[] = [
   "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「最終ステータス」＝自動の値＋最大値増減（HP・MP）または補正値（アイデア・幸運・知識）で、0より下にはなりません。ここの補正値は派生値に足す値で、能力値の補正値とは別です。",
   DERIVED_ADJUST_HINT,
   "現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。",
+  // ダメージボーナスの説明も、欄の下に常に出すのをやめてこのポップアップに入れる（夏目さんの返事「そろえる」2026-12-17）。
+  DAMAGE_BONUS_ADJUST_HINT,
 ];
 /** ダメージボーナスの補正値の誤り。構文だけを共有の isValidDamageBonusModifier で確かめる（変数の有無は盤面で確かめる）。 */
 export function damageBonusModifierProblem(value: string): string | null {
