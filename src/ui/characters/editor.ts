@@ -345,10 +345,20 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       if (id) {
         urls.get(id).then((url) => { portrait.replaceChildren(h("img", { src: url, alt: "立ち絵" })); }, () => { portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵を表示できません。" })); });
       } else portrait.replaceChildren(h("p", { className: "ce-empty", textContent: "立ち絵はありません。" }));
-      body.push(h("div", { className: "ce-viewer-sheet" }, portrait,
-        h("div", { className: "ce-viewer-sections" }, ...preview.sections.map((section) =>
-          h("section", { className: "ce-viewer-section" }, h("h3", { textContent: section.title }),
-            h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])))))));
+      const sectionEl = (section: { title: string; rows: { label: string; value: string }[] }) =>
+        h("section", { className: "ce-viewer-section" }, h("h3", { textContent: section.title }),
+          h("dl", {}, ...section.rows.flatMap((row) => [h("dt", { textContent: row.label }), h("dd", { textContent: row.value })])));
+      // 派生値は能力値の右に並べる（夏目さんの指定 2026-12-17）。どちらかが非表示で出ないときは、残った方だけを1列で出す。
+      const items: HTMLElement[] = [];
+      for (let i = 0; i < preview.sections.length; i++) {
+        const section = preview.sections[i];
+        const next = preview.sections[i + 1];
+        if (section.title === "能力値" && next?.title === "派生値") {
+          items.push(h("div", { className: "ce-viewer-duo" }, sectionEl(section), sectionEl(next)));
+          i++;
+        } else items.push(sectionEl(section));
+      }
+      body.push(h("div", { className: "ce-viewer-sheet" }, portrait, h("div", { className: "ce-viewer-sections" }, ...items)));
     }
     viewerDialog.replaceChildren(banner, h("div", { className: "ce-viewer-body" }, ...body));
     viewerDialog.onclose = () => { if (opener.isConnected) opener.focus(); };

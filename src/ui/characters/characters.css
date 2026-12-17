@@ -262,6 +262,8 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-viewer-portrait{aspect-ratio:1/2;border:1px solid var(--ce-line);display:flex;align-items:center;justify-content:center;overflow:hidden}
 .ce-viewer-portrait img{width:100%;height:100%;object-fit:cover}
 .ce-viewer-sections{display:grid;gap:12px}
+/* 能力値と派生値は横に並べる（夏目さんの指定 2026-12-17）。 */
+.ce-viewer-duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;align-items:start}
 .ce-viewer-section h3{margin:0 0 6px;font-size:14px;color:var(--ce-accent)}
 .ce-viewer-section dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0}
 .ce-viewer-section dt{color:var(--ce-sub);font-size:13px}
@@ -269,10 +271,10 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 @media (max-width:640px){.ce-viewer-sheet{grid-template-columns:1fr}.ce-viewer-portrait{width:min(160px,50%)}.ce-viewer-banner{flex-wrap:wrap}}
 /* スマホの閲覧画面では「基本情報」（最初の区画）を、項目名と値の2列の表にする（夏目さんの指定）。 */
 @media (max-width:640px){
-  .ce-viewer-section:first-child dl{grid-template-columns:minmax(5.5em,max-content) minmax(0,1fr);gap:0;border:1px solid var(--ce-line)}
-  .ce-viewer-section:first-child :is(dt,dd){padding:6px 10px;border-top:1px solid var(--ce-line)}
-  .ce-viewer-section:first-child :is(dt,dd):is(:first-of-type){border-top:0}
-  .ce-viewer-section:first-child dt{border-right:1px solid var(--ce-line);background:var(--ce-soft)}
+  .ce-viewer-sections>.ce-viewer-section:first-child dl{grid-template-columns:minmax(5.5em,max-content) minmax(0,1fr);gap:0;border:1px solid var(--ce-line)}
+  .ce-viewer-sections>.ce-viewer-section:first-child :is(dt,dd){padding:6px 10px;border-top:1px solid var(--ce-line)}
+  .ce-viewer-sections>.ce-viewer-section:first-child :is(dt,dd):is(:first-of-type){border-top:0}
+  .ce-viewer-sections>.ce-viewer-section:first-child dt{border-right:1px solid var(--ce-line);background:var(--ce-soft)}
 }
 .ce-info-dialog{width:min(520px,calc(100vw - 24px))}
 .ce-info-dialog p{margin:0 0 10px;line-height:1.7}
