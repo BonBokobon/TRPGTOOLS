@@ -264,6 +264,13 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-viewer-section dt{color:var(--ce-sub);font-size:13px}
 .ce-viewer-section dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:640px){.ce-viewer-sheet{grid-template-columns:1fr}.ce-viewer-portrait{width:min(160px,50%)}.ce-viewer-banner{flex-wrap:wrap}}
+/* スマホの閲覧画面では「基本情報」（最初の区画）を、項目名と値の2列の表にする（夏目さんの指定）。 */
+@media (max-width:640px){
+  .ce-viewer-section:first-child dl{grid-template-columns:minmax(5.5em,max-content) minmax(0,1fr);gap:0;border:1px solid var(--ce-line)}
+  .ce-viewer-section:first-child :is(dt,dd){padding:6px 10px;border-top:1px solid var(--ce-line)}
+  .ce-viewer-section:first-child :is(dt,dd):is(:first-of-type){border-top:0}
+  .ce-viewer-section:first-child dt{border-right:1px solid var(--ce-line);background:var(--ce-soft)}
+}
 .ce-info-dialog{width:min(520px,calc(100vw - 24px))}
 .ce-info-dialog p{margin:0 0 10px;line-height:1.7}
 .ce-info-dialog p:last-child{margin-bottom:0}
