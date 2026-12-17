@@ -15,7 +15,7 @@ import {
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
 import {
-  FORMULA_LABELS, SKILL_CATEGORIES, TOSUZU_ABILITY_ROLLS, tosuzuFormulaText, TOSUZU_BONUS, TOSUZU_OCCUPATION, TOSUZU_ROLL_FORMULAS, isAcquired, isTosuzu, normalizeSkills,
+  FORMULA_LABELS, SKILL_CATEGORIES, TOSUZU_ABILITY_ROLLS, TOSUZU_FORMULA_LINK, tosuzuFormulaText, TOSUZU_BONUS, TOSUZU_OCCUPATION, TOSUZU_ROLL_FORMULAS, isAcquired, isTosuzu, normalizeSkills,
   pointsLeft, rowBase, rowEffectiveBase, rowLabel, rowTotal, rowsToSkills, skillProblem, skillRows, tosuzuOutOfRange, type SkillRow,
 } from "./skills";
 import {
@@ -220,16 +220,18 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const icon = h("button", { type: "button", className: "ce-info-btn", textContent: "i" });
     icon.setAttribute("aria-label", `${title}の説明を見る`);
     icon.setAttribute("aria-haspopup", "dialog");
-    icon.onclick = () => {
-      const close = button("閉じる", () => infoDialog.close());
-      infoDialog.replaceChildren(
-        h("div", { className: "ce-dialog-head" }, h("h2", { id: "ce-info-title", textContent: `${title}について` }), close),
-        ...paragraphs.map((text) => h("p", { textContent: text })));
-      infoDialog.onclose = () => { if (icon.isConnected) icon.focus(); };
-      infoDialog.showModal();
-      close.focus();
-    };
+    icon.onclick = () => openInfo(`${title}について`, paragraphs, icon);
     return icon;
+  }
+  /** 説明のポップアップを開く。閉じたら開いたボタンへフォーカスを戻す。 */
+  function openInfo(heading: string, paragraphs: readonly string[], opener: HTMLElement): void {
+    const close = button("閉じる", () => infoDialog.close());
+    infoDialog.replaceChildren(
+      h("div", { className: "ce-dialog-head" }, h("h2", { id: "ce-info-title", textContent: heading }), close),
+      ...paragraphs.map((text) => h("p", { textContent: text })));
+    infoDialog.onclose = () => { if (opener.isConnected) opener.focus(); };
+    infoDialog.showModal();
+    close.focus();
   }
   const sectionWithInfo = (title: string, info: readonly string[], ...children: (HTMLElement | null)[]) =>
     h("section", { className: "ce-section" }, h("div", { className: "ce-section-head" }, h("h3", { textContent: title }), infoButton(title, info)), ...children);
@@ -490,8 +492,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         return b;
       }));
     });
-    // 戸鈴高等学校探索者は式が特殊なので、まとめて振るの下に能力値ごとの式を小さく出す（夏目さんの依頼 2026-12-17）。
-    const formulas = h("p", { className: "ce-roll-formulas", textContent: tosuzuFormulaText(), hidden: true });
+    // 戸鈴高等学校探索者は式が特殊なので、まとめて振るの下にリンクの文字を置き、押すと能力値ごとの式をポップアップで出す（夏目さんの依頼 2026-12-17）。
+    const formulasLink = h("button", { type: "button", className: "ce-link-btn", textContent: TOSUZU_FORMULA_LINK });
+    formulasLink.setAttribute("aria-haspopup", "dialog");
+    formulasLink.onclick = () => openInfo(TOSUZU_FORMULA_LINK, [tosuzuFormulaText()], formulasLink);
+    const formulas = h("p", { className: "ce-roll-formulas", hidden: true }, formulasLink);
     refreshers.push(() => { formulas.hidden = !isTosuzu(W()); });
     const table = h("div", { className: "ce-abilities" },
       h("div", { className: "ce-ab-head" }, h("span", { textContent: "能力値" }), h("span", { textContent: "基本値" }),

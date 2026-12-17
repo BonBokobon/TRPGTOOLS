@@ -47,6 +47,8 @@ export const TOSUZU_ABILITY_ROLLS: Record<AbilityKey, DiceFormula> = {
 /** 「能力値をまとめて振る」の下に小さく出す、戸鈴の能力値ごとの式（夏目さんの依頼 2026-12-17）。 */
 export const tosuzuFormulaText = (): string =>
   `${ABILITY_KEYS.map((key) => `${ABILITY_LABELS[key]} ${TOSUZU_ABILITY_ROLLS[key].label}`).join("・")}（EDU は年齢による下限なし）`;
+/** 戸鈴の能力値の式を開くリンクの文字（夏目さんの指定のまま）。 */
+export const TOSUZU_FORMULA_LINK = "戸鈴高等学校探索者の基本能力値について";
 /** 戸鈴の式のボタン（3d6・2d6+6・2d6+3）。 */
 export const TOSUZU_ROLL_FORMULAS: DiceFormula[] = [dice(3, 6), dice(2, 6, 6), dice(2, 6, 3)];
 /** 戸鈴の式で出せる範囲から外れた能力値。いあきゃら取り込みの注意に使う。 */
