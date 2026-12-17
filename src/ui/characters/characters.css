@@ -223,6 +223,16 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-dialog::backdrop{background:rgba(0,0,0,.45)}
 .ce-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
 .ce-dialog-head h2{margin:0;font-size:18px}
+/* 見出しの横のインフォアイコン（夏目さんの依頼 2026-12-17）。丸いボタンなので面取りしない。押せる範囲は ::after で 44px 四方に広げる。 */
+.ce-section-head{display:flex;align-items:center;gap:8px}
+.ce-section-head h3{margin:0}
+.ce-info-btn{width:24px;height:24px;min-height:24px;padding:0;border:1px solid var(--ce-accent);border-radius:50%;clip-path:none;color:var(--ce-accent);background:var(--ce-bg);
+  font:italic 700 14px/1 Georgia,serif;display:inline-grid;place-items:center}
+.ce-info-btn::after{content:"";inset:-10px;background:none}
+.ce-info-btn:hover{background:var(--ce-soft)}
+.ce-info-dialog{width:min(520px,calc(100vw - 24px))}
+.ce-info-dialog p{margin:0 0 10px;line-height:1.7}
+.ce-info-dialog p:last-child{margin-bottom:0}
 
 /* 狭い画面: 保存ボタンを下に固定、表は縦積み */
 @media (max-width:720px){

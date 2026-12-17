@@ -3,7 +3,7 @@ import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/share
 import {
   buildPatch, canDelete, characterMessage, checkDraft, clone, damageBonus, damageBonusModifierProblem, graphemeLength, hasChanges, hasNpcTag, interestTotal, matchesQuery,
   nameProblem, occupationTotal, parseInteger, parseTags, previewDamageBonus, previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
-  toOneLine, ABILITY_ADJUST_HINT, DERIVED_ADJUST_HINT, DAMAGE_BONUS_ADJUST_HINT, SKILL_BASE_ADJUST_HINT,
+  toOneLine, ABILITY_ADJUST_HINT, DERIVED_ADJUST_HINT, DAMAGE_BONUS_ADJUST_HINT, SKILL_BASE_ADJUST_HINT, ABILITY_INFO, DERIVED_INFO,
 } from "../src/ui/characters/logic";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -337,5 +337,9 @@ describe("補正値の説明", () => {
     expect(DERIVED_ADJUST_HINT).toContain("自動の値は書きかえず");
     expect(DAMAGE_BONUS_ADJUST_HINT).toContain("自動の値に足す");
     expect(SKILL_BASE_ADJUST_HINT).toContain("一覧の初期値はそのまま");
+    expect(ABILITY_INFO).toEqual(["合計＝基本値＋補正値＋一時変更。派生値には一時変更も含めます。", ABILITY_ADJUST_HINT]);
+    expect(DERIVED_INFO).toHaveLength(3);
+    expect(DERIVED_INFO[1]).toBe(DERIVED_ADJUST_HINT);
+    expect(DERIVED_INFO[2]).toContain("現在値が空欄なら");
   });
 });

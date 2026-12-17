@@ -10,7 +10,8 @@ import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, damageBonusModifierProblem, previewDamageBonus, toOneLine, effectiveAbility, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
-  ABILITY_ADJUST_HINT, DERIVED_ADJUST_HINT, DAMAGE_BONUS_ADJUST_HINT, SKILL_BASE_ADJUST_HINT,
+  DAMAGE_BONUS_ADJUST_HINT, SKILL_BASE_ADJUST_HINT,
+  ABILITY_INFO, DERIVED_INFO,
 } from "./logic";
 import { ccfoliaText } from "./ccfolia";
 import {
@@ -210,8 +211,27 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   }
   const foldState = new Map<string, boolean>();
   const rowFoldState = new Map<string, boolean>();
-  const section = (title: string, ...children: (HTMLElement | null)[]) =>
-    h("section", { className: "ce-section" }, h("h3", { textContent: title }), ...children);
+  /** 見出しの横にインフォアイコンを置き、押すと説明をポップアップで出す。タップでもクリックでも開き、閉じるボタン・Esc・外側を押すと閉じる。 */
+  const infoDialog = h("dialog", { className: "ce-dialog ce-info-dialog" });
+  infoDialog.setAttribute("aria-labelledby", "ce-info-title");
+  infoDialog.addEventListener("click", (event) => { if (event.target === infoDialog) infoDialog.close(); });
+  function infoButton(title: string, paragraphs: readonly string[]): HTMLButtonElement {
+    const icon = h("button", { type: "button", className: "ce-info-btn", textContent: "i" });
+    icon.setAttribute("aria-label", `${title}の説明を見る`);
+    icon.setAttribute("aria-haspopup", "dialog");
+    icon.onclick = () => {
+      const close = button("閉じる", () => infoDialog.close());
+      infoDialog.replaceChildren(
+        h("div", { className: "ce-dialog-head" }, h("h2", { id: "ce-info-title", textContent: `${title}について` }), close),
+        ...paragraphs.map((text) => h("p", { textContent: text })));
+      infoDialog.onclose = () => { if (icon.isConnected) icon.focus(); };
+      infoDialog.showModal();
+      close.focus();
+    };
+    return icon;
+  }
+  const sectionWithInfo = (title: string, info: readonly string[], ...children: (HTMLElement | null)[]) =>
+    h("section", { className: "ce-section" }, h("div", { className: "ce-section-head" }, h("h3", { textContent: title }), infoButton(title, info)), ...children);
   const grid = (...children: HTMLElement[]) => h("div", { className: "ce-grid" }, ...children);
   const live = (render: () => string, className = "ce-computed") => {
     const element = h("output", { className });
@@ -434,8 +454,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("span", { textContent: "補正値" }), h("span", { textContent: "一時変更" }), h("span", { textContent: "合計" })),
       ...ABILITY_KEYS.map((key) => abilityRow(key, baseInputs)));
     return [
-      section("能力値", h("p", { className: "ce-hint", textContent: "合計＝基本値＋補正値＋一時変更。派生値には一時変更も含めます。" }),
-        h("p", { className: "ce-hint", textContent: ABILITY_ADJUST_HINT }),
+      sectionWithInfo("能力値", ABILITY_INFO,
         h("div", { className: "ce-roll-box" }, rollAll, single),
         table),
       derivedSection(currentInputs),
@@ -496,10 +515,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         field("補正値", modifier(() => n().modifier, (v) => { n().modifier = v; }, `${label}の補正値（派生値）`)),
         shown("使う値（99まで）", () => effective()[key]));
     };
-    return section("派生値",
-      h("p", { className: "ce-hint", textContent: "自動の値は能力値から計算します（保存するとサーバーの計算で確定します）。「使う値」＝自動の値＋最大値増減（HP・MP）または補正値（アイデア・幸運・知識）で、0より下にはなりません。ここの補正値は派生値に足す値で、能力値の補正値とは別です。" }),
-      h("p", { className: "ce-hint", textContent: DERIVED_ADJUST_HINT }),
-      h("p", { className: "ce-hint", textContent: "現在値が空欄なら、能力値を入れて保存したときに自動で入ります（SANはPOW×5）。その後は、手で変えるか「能力値をまとめて振る」を押すまで変わりません。" }),
+    // 説明は常には出さず、見出しの横のインフォアイコンから開く（夏目さんの依頼 2026-12-17）。
+    return sectionWithInfo("派生値", DERIVED_INFO,
       resource("hp", "HP"),
       resource("mp", "MP"),
       h("div", { className: "ce-derived-row" },
@@ -1356,7 +1373,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       headActions),
     status, conflictBox, tabList, fieldset,
     foot,
-    toasts, dialog, iaDialog);
+    toasts, dialog, iaDialog, infoDialog);
   setStatus("読み込んでいます…");
   void reload(false);
 
