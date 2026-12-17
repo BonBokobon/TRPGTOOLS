@@ -371,6 +371,8 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
 .sk-base-f{display:block;font-size:10px}
 /* 初期値の補正（契約 3.3 の baseValueAdjustment）。補正がある行だけ出す */
 .sk-adj{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin-top:2px;font-size:10px;color:#D0A215}
+.sk-adj-l{display:flex;align-items:center;gap:4px}
+.sk-adj .ce-info-btn{width:20px;height:20px;min-height:20px;font-size:12px}
 .sk-base input.sk-adj-input{width:52px;min-height:24px;height:24px;font-size:12px;text-align:right}
 .sk-cell{display:block}
 .sk-cell input,.sk-base input{min-height:30px;height:30px;padding:2px 8px;font-size:14px;--ce-box-cut:5px}

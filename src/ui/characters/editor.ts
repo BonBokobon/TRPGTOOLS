@@ -728,7 +728,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           }, { label: `${label()}の初期値の補正`, min: -Number.MAX_SAFE_INTEGER, emptyZero: true });
           adj.classList.add("sk-adj-input");
           adj.title = `${std.name}の一覧の初期値に足す数（マイナスで減らす）`;
-          parts.push(h("label", { className: "sk-adj" }, h("span", { textContent: "補正" }), adj));
+          // 補正の説明は、補正の欄の横のインフォアイコンから開く（夏目さんの依頼 2026-12-17）。
+          parts.push(h("span", { className: "sk-adj" }, h("label", { className: "sk-adj-l" }, h("span", { textContent: "補正" }), adj), infoButton("初期値の補正", [SKILL_BASE_ADJUST_HINT])));
         }
         baseCell.replaceChildren(...parts);
       }
@@ -809,12 +810,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       rowEls.get(row)?.el.querySelector<HTMLInputElement>("input")?.focus();
     };
     renderGroups();
-    // 初期値の補正がある行のあいだだけ、補正が何のための値かを出す（夏目さんの依頼 2026-12-17）。
-    const adjustHint = h("p", { className: "ce-hint", textContent: SKILL_BASE_ADJUST_HINT });
-    const refreshAdjustHint = () => { adjustHint.hidden = !rows.some((row) => row.std && row.skill.baseValueAdjustment !== 0); };
-    refreshAdjustHint();
-    refreshers.push(refreshAdjustHint);
-    return [draft, formulaBox, meters, tools, adjustHint, groups];
+    return [draft, formulaBox, meters, tools, groups];
   }
 
   // ---------- タブ: 所持品・資産 ----------
