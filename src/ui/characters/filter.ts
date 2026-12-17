@@ -58,3 +58,14 @@ export function activeConditions(filter: ListFilter, query: string): string[] {
   if (q) labels.push(`「${q}」`);
   return labels;
 }
+
+/**
+ * 一覧に1人も出ないときの文。キャラがいて条件で0人になったときは、条件の行にある「条件を解除」へ案内する
+ * （解除のボタンは条件の行の1つだけにする: ぼんさんのレビュー）。
+ */
+export const emptyListMessage = (total: number) => total > 0
+  ? "条件に合うキャラはいません。上の「条件を解除」で全員に戻せます。"
+  : "まだキャラがいません。「新しく作る」から名前だけで作れます。";
+/** 条件の行に出す文（読み上げもこの文だけ）。 */
+export const conditionSummary = (conditions: string[], total: number, shown: number) =>
+  `条件: ${conditions.join("・")}　全${total}人中 ${shown}人`;

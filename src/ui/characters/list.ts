@@ -7,7 +7,7 @@ import type { CharacterTemplate } from "../../shared/models";
 import { TOSUZU_CLASSES, TOSUZU_GRADES } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
-import { KIND_FILTERS, STATUS_FILTERS, activeConditions, filterCharacters, listFilterValue, parseListFilter, withFilter, type ListFilter } from "./filter";
+import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, listFilterValue, parseListFilter, withFilter, type ListFilter } from "./filter";
 
 export interface ListDeps {
   api: Api; identity: SessionIdentity; urls: UrlCache;
@@ -50,9 +50,10 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   const filters = h("div", { className: "cl-filter-block" },
     filterRow("kind", "分類", KIND_FILTERS), filterRow("status", "状態", STATUS_FILTERS));
   // いま効いている条件と件数。条件があるときだけ出し、まとめて外せるボタンを添える。
-  const conditionText = h("span", { className: "cl-result-text" });
+  const conditionText = h("span", { className: "cl-result-text", role: "status" });
   const clearConditions = () => { search.value = ""; setFilter({ kind: "all", status: "all" }); search.focus(); };
-  const conditionLine = h("p", { className: "cl-result", role: "status", hidden: true }, conditionText, button("条件を解除", clearConditions));
+  // 読み上げるのは条件の文だけ（ボタンは status の外に置く）。0件のときもこの行の「条件を解除」で外せる。
+  const conditionLine = h("p", { className: "cl-result", hidden: true }, conditionText, button("条件を解除", clearConditions));
   // 並べ替え（夏目さんの指定）。選んだ順は次に開いたときも使う。
   const SORT_STORAGE = "trpgtools.characterList.sort";
   let order = parseSortOrder(readStored(SORT_STORAGE));
@@ -193,11 +194,9 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     const shown = filterCharacters(sortCharacters(characters, order), filter, search.value, identity.player.id);
     const conditions = activeConditions(filter, search.value);
     conditionLine.hidden = !conditions.length || !loaded;
-    conditionText.textContent = `条件: ${conditions.join("・")}　全${characters.length}人中 ${shown.length}人`;
+    conditionText.textContent = conditionSummary(conditions, characters.length, shown.length);
     if (!loaded) return;
-    grid.replaceChildren(...(shown.length ? shown.map(card) : [characters.length
-      ? h("li", { className: "ce-empty cl-empty" }, h("span", { textContent: "条件に合うキャラはいません。" }), button("条件を解除", clearConditions))
-      : h("li", { className: "ce-empty", textContent: "まだキャラがいません。「新しく作る」から名前だけで作れます。" })]));
+    grid.replaceChildren(...(shown.length ? shown.map(card) : [h("li", { className: "ce-empty", textContent: emptyListMessage(characters.length) })]));
   }
   async function load() {
     try {

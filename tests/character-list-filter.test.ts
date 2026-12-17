@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CharacterStatus, LibraryCharacter } from "../src/shared/models";
 import {
-  DEFAULT_FILTER, KIND_FILTERS, STATUS_FILTERS, activeConditions, filterCharacters, listFilterValue, parseListFilter, withFilter,
+  DEFAULT_FILTER, KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, listFilterValue, parseListFilter, withFilter,
 } from "../src/ui/characters/filter";
 import { foldForSearch, matchesQuery } from "../src/ui/characters/logic";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "../src/ui/characters/sort";
@@ -85,6 +85,41 @@ describe("いま効いている条件の表示", () => {
   it("分類・状態・検索の文字を順に並べる", () => {
     expect(activeConditions({ kind: "tosuzu", status: "missing" }, " 探偵 ")).toEqual(["戸鈴高校", "行方不明", "「探偵」"]);
     expect(activeConditions({ kind: "all", status: "dead" }, "")).toEqual(["死亡"]);
+  });
+});
+
+describe("0件のときの表示", () => {
+  it("条件で0人になったときは、条件の行の「条件を解除」へ案内する（ボタンは1つだけ）", () => {
+    expect(emptyListMessage(3)).toBe("条件に合うキャラはいません。上の「条件を解除」で全員に戻せます。");
+  });
+  it("キャラが1人もいないときは今までどおりの案内", () => {
+    expect(emptyListMessage(0)).toBe("まだキャラがいません。「新しく作る」から名前だけで作れます。");
+  });
+  it("キャラがいて0件になるのは、何かの条件が効いているときだけ（だから条件の行と解除ボタンが必ず出ている）", () => {
+    const cases: [typeof DEFAULT_FILTER, string][] = [
+      [{ kind: "draft", status: "missing" }, ""], [DEFAULT_FILTER, "存在しない名前"], [{ kind: "npc", status: "alive" }, ""],
+    ];
+    for (const [filter, query] of cases) {
+      expect(filterCharacters(roster, filter, query, ME)).toEqual([]);
+      expect(activeConditions(filter, query).length).toBeGreaterThan(0);
+    }
+    expect(activeConditions(DEFAULT_FILTER, "")).toEqual([]);
+    expect(filterCharacters(roster, DEFAULT_FILTER, "", ME)).toHaveLength(roster.length);
+  });
+  it("条件の行の文（読み上げる文）は条件と件数だけ", () => {
+    expect(conditionSummary(["自探索者", "死亡"], 30, 0)).toBe("条件: 自探索者・死亡　全30人中 0人");
+    expect(conditionSummary(["「探偵」"], 8, 2)).toBe("条件: 「探偵」　全8人中 2人");
+  });
+});
+
+describe("一覧画面の作り（list.ts）", () => {
+  const source = readFileSync(new URL("../src/ui/characters/list.ts", import.meta.url), "utf8");
+  it("「条件を解除」のボタンは条件の行の1か所だけ", () => {
+    expect(source.match(/button\("条件を解除"/g)).toHaveLength(1);
+  });
+  it("読み上げ（role=status）は条件の文の要素にだけ付け、ボタンを含む行には付けない", () => {
+    expect(source).toMatch(/className: "cl-result-text", role: "status"/);
+    expect(source).not.toMatch(/className: "cl-result", role: "status"/);
   });
 });
 

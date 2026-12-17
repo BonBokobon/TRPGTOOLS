@@ -90,7 +90,6 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-result-text{overflow-wrap:anywhere}
 /* 条件に合うキャラがいないときの知らせは、カードの列ではなく一覧の幅いっぱいに出す。 */
 .cl-grid>.ce-empty{grid-column:1/-1}
-.cl-empty{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 /* 並び: PC は6列、スマホは3列（夏目さんの指定）。カードが小さいので、文字や余白はカードの幅（cqi）に合わせて縮める。 */
 .cl-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
 /* カード: Figma のキャラカードを参考に。黒い板の四隅を斜めに落とし、立ち絵を全面に敷いて下を黒へ溶かす。
