@@ -58,6 +58,8 @@ describe("ToSuzu character template API", () => {
   it("creates a ToSuzu character atomically with template, tags, student occupation and fixed skills", async () => {
     const character = await createToSuzu();
     expect(character.template).toEqual({ type: "tosuzu", grade: 2, class: "C" });
+    expect(character.lastUsedAt).toBeTruthy();
+    expect(character.lastUsedAt).toBe(character.createdAt);
     expect(character.tags).toEqual(["戸鈴高校", "2年C組"]);
     expect(character.data.occupation).toBe("学生");
     expect(character.data.skills.filter((skill) => ["dodge", "hide", "stealth"].includes(skill.key ?? "")))

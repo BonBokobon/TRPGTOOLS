@@ -596,4 +596,35 @@ describe("Library character contract API",()=>{
   expect(normalizeLegacyCharacterData({},"legacy-native-language-default").nativeLanguageName).toBe("日本語");
  });
 
+ it("records last_used_at on successful saves without adding a revision for a no-op save",async()=>{
+  const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"最終使用日時"})});
+  expect(created.status).toBe(201);
+  const id=created.body.data.id;
+  expect(created.body.data.lastUsedAt).toBeTruthy();
+  expect(created.body.data.lastUsedAt).toBe(created.body.data.createdAt);
+
+  const original=await call("/api/characters/"+id);
+  const noOp=await call("/api/characters/"+id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{name:"最終使用日時"}})});
+  expect(noOp.status).toBe(200);
+  expect(noOp.body.data.revision).toBe(1);
+  expect(noOp.body.data.updatedAt).toBe(original.body.data.updatedAt);
+  expect(noOp.body.data.lastUsedAt).toBeTruthy();
+  expect(noOp.body.data.lastUsedAt).not.toBe(original.body.data.lastUsedAt);
+
+  const changed=await call("/api/characters/"+id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{name:"保存後"}})});
+  expect(changed.status).toBe(200);
+  expect(changed.body.data.revision).toBe(2);
+  expect(changed.body.data.lastUsedAt).toBe(changed.body.data.updatedAt);
+
+  const forged=await call("/api/characters/"+id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:2,patch:{lastUsedAt:"2000-01-01T00:00:00.000Z"}})});
+  expect(forged.status).toBe(400);
+  expect(forged.body.error.code).toBe("UNKNOWN_FIELD");
+  const current=await call("/api/characters/"+id);
+  expect(current.body.data.lastUsedAt).toBe(changed.body.data.lastUsedAt);
+
+  const failed=await call("/api/characters/"+id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({revision:1,patch:{name:"古い保存"}})});
+  expect(failed.status).toBe(409);
+  expect((await call("/api/characters/"+id)).body.data.lastUsedAt).toBe(changed.body.data.lastUsedAt);
+ });
+
 });
