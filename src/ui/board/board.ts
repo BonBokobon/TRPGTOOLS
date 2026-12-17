@@ -119,8 +119,7 @@ function card(c: PresentedCharacter): HTMLElement {
     ? h("dl", { className: "bd-values" }, ...view.values.map((v) => h("div", {},
       h("dt", { textContent: v.label }),
       h("dd", { textContent: `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}` }))))
-    // 自分が？？？で出したキャラは、上の注記で「値も伏せている」と伝えるので、ここには何も出さない。
-    : view.mine ? null : h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます" });
+    : h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます" });
   const actions = h("div", { className: "bd-card-actions" });
   if (view.libraryCharacterId && !view.secretArt) {
     actions.appendChild(h("a", { className: "bd-link", href: `characters.html#/c/${view.libraryCharacterId}`, target: "_blank", rel: "noopener", textContent: "詳細（キャラ庫）" }));
@@ -256,7 +255,7 @@ function renderBring() {
       ? h("fieldset", { className: "bd-presentation" },
         h("legend", { textContent: "盤面での見せ方（作成者だけが選べます）" }),
         h("label", {}, h("input", { type: "radio", name, value: "name-and-portrait", checked: true }), " 名前と立ち絵を見せる"),
-        h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " ？？？で出す（名前も立ち絵も隠す）"))
+        h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " ？？？で出す（ほかの人には名前も立ち絵も隠す）"))
       : null;
     const otherLabel = otherRoomsLabel(row.otherRooms);
     const action = row.onBoard

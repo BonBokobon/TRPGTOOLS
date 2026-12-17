@@ -128,9 +128,13 @@ export function resourceValues(c: BoardCharacter): ResourceValue[] {
   ];
 }
 
-export function displayNameOf(c: PresentedCharacter): string {
+/**
+ * 盤面カードの名前。匿名キャラを「？？？」にするのは作成者以外だけ（閑の決定 2026-12-18、SPEC 3.10・3.11、契約 1-1）。
+ * 作成者本人には名前を出す。ログの発言者名は別で、作成者の画面でも「？？？」のまま（logView）。
+ */
+export function displayNameOf(c: PresentedCharacter, viewer?: Viewer): string {
   if (isHidden(c)) return c.displayName || ANONYMOUS_NAME;
-  if (c.secretPresentation === "anonymous") return ANONYMOUS_NAME;
+  if (c.secretPresentation === "anonymous" && c.creatorPlayerId !== viewer?.playerId) return ANONYMOUS_NAME;
   return c.displayNameOverride?.trim() || c.name;
 }
 
@@ -138,49 +142,47 @@ export function cardView(c: PresentedCharacter, viewer: Viewer, library: Library
   if (isHidden(c)) {
     const anonymous = !("portraitAssetId" in c);
     return {
-      id: c.id, name: displayNameOf(c), secretArt: anonymous, portraitAssetId: anonymous ? null : c.portraitAssetId ?? null,
+      id: c.id, name: displayNameOf(c, viewer), secretArt: anonymous, portraitAssetId: anonymous ? null : c.portraitAssetId ?? null,
       values: null, imageColor: null, dead: false, mine: false, removable: false, libraryCharacterId: null, note: null,
     };
   }
   const mine = c.creatorPlayerId === viewer.playerId;
   const anonymous = c.secretPresentation === "anonymous";
+  // 匿名キャラを隠すのは作成者以外だけ。サーバーは作成者以外には中身を隠して送るので、ここに来るのはふつう作成者本人。念のため画面でも伏せる。
+  const concealed = anonymous && !mine;
   // 盤面キャラにはまだイメージカラーが載っていない（SPEC 3.11、サーバー側の後続）。見られるキャラは、キャラ庫の今の色を使う。
   const fromBoard = (c as BoardCharacter & { imageColor?: unknown }).imageColor;
   const imageColor = typeof fromBoard === "string" ? fromBoard : library(c.libraryCharacterId)?.data.imageColor ?? null;
   return {
     id: c.id,
-    name: displayNameOf(c),
-    secretArt: anonymous,
-    portraitAssetId: anonymous ? null : c.portraitAssetId,
-    // 匿名キャラは作成者の画面でも値を出さない（Issue #55: 作成者向けの詳しい中身も、この盤面UIでは出さない）。
-    values: anonymous ? null : resourceValues(c),
-    // 匿名キャラは作成者の画面でも色を出さない（作成者以外と見た目をそろえる）。
-    imageColor: anonymous ? null : imageColor,
+    name: displayNameOf(c, viewer),
+    secretArt: concealed,
+    portraitAssetId: concealed ? null : c.portraitAssetId,
+    values: concealed ? null : resourceValues(c),
+    imageColor: concealed ? null : imageColor,
     dead: c.snapshot.status === "dead",
     mine,
     removable: canWrite(viewer) && (c.libraryVisibility === "everyone" || mine),
-    libraryCharacterId: anonymous && !mine ? null : c.libraryCharacterId,
-    note: anonymous && mine ? "あなたが？？？で出したキャラです。ほかの人には名前も立ち絵も見えません。盤面では値も伏せています。" : null,
+    libraryCharacterId: concealed ? null : c.libraryCharacterId,
+    note: anonymous && mine ? "ほかの人には「？？？」で見えます（名前・立ち絵・色も隠れます）。発言のログは、あなたの画面でも「？？？」です。" : null,
   };
 }
 
 export interface SpeakerOption { value: string; label: string; boardCharacterId: string | null }
 /**
  * 発言者に選べる人とキャラ。自分（キャラなし）と、自分が動かせる盤面キャラ。
- * 中身が隠されて届いたキャラ（作成者以外の秘匿キャラ・匿名キャラ）は選べない。匿名キャラは作成者でも「？？？」と出す。
+ * 中身が隠されて届いたキャラ（作成者以外の秘匿キャラ・匿名キャラ）は選べない。
+ * 自分の匿名キャラは名前で出し、ログでは「？？？」になることを添える（閑の決定 2026-12-18）。
  */
 export function speakerOptions(state: BoardState, viewer: Viewer, playerName: string): SpeakerOption[] {
   const options: SpeakerOption[] = [{ value: "", label: `${playerName}（キャラなし）`, boardCharacterId: null }];
-  let anonymousCount = 0;
-  const anonymousTotal = state.characters.filter((c) => !isHidden(c) && c.secretPresentation === "anonymous" && c.creatorPlayerId === viewer.playerId).length;
   for (const c of state.characters) {
     if (isHidden(c)) continue;
     const mine = c.creatorPlayerId === viewer.playerId;
     if (c.secretPresentation === "anonymous" && !mine) continue;
     if (c.libraryVisibility === "creator" && !mine) continue;
-    let label = displayNameOf(c);
-    // 自分の匿名キャラが2人以上いると見分けられないので、出した順の番号だけ付ける（名前は出さない）。
-    if (c.secretPresentation === "anonymous" && anonymousTotal > 1) label = `${ANONYMOUS_NAME}（${++anonymousCount}）`;
+    const name = displayNameOf(c, viewer);
+    const label = c.secretPresentation === "anonymous" ? `${name}（ログでは${ANONYMOUS_NAME}）` : name;
     options.push({ value: c.id, label, boardCharacterId: c.id });
   }
   return options;
@@ -202,8 +204,6 @@ export function removalWarning(c: PresentedCharacter, library: LibraryLookup): s
     if ((onBoard ?? null) !== (inLibrary ?? null)) lines.push(`${label}: キャラ庫 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
   }
   if (c.snapshot.status !== lib.status) lines.push("状態がキャラ庫と違います");
-  // 匿名キャラは値を出さない（作成者の画面でも）。違いがあることだけ伝える。
-  if (c.secretPresentation === "anonymous" && lines.length > 0) return ["盤面の値や状態がキャラ庫と違います"];
   return lines;
 }
 

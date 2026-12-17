@@ -82,14 +82,18 @@ describe("cardView", () => {
     const v = cardView(hidden, other, () => undefined);
     expect(v).toMatchObject({ name: "黒崎", secretArt: false, portraitAssetId: "asset-2", values: null, removable: false, libraryCharacterId: null });
   });
-  it("shows anonymous characters as ？？？ with the secret art, even to their creator", () => {
+  it("shows anonymous characters as ？？？ with the secret art to everyone but their creator", () => {
     const hidden: HiddenBoardCharacter = { id: "bc-3", secret: true, displayName: ANONYMOUS_NAME };
     expect(cardView(hidden, other, () => undefined)).toMatchObject({ name: ANONYMOUS_NAME, secretArt: true, portraitAssetId: null, values: null });
+    // 万一、作成者以外に中身つきで届いても画面では伏せる。
+    expect(cardView(board({ secretPresentation: "anonymous" }), other, lookup(library())))
+      .toMatchObject({ name: ANONYMOUS_NAME, secretArt: true, portraitAssetId: null, values: null, imageColor: null, libraryCharacterId: null });
+  });
+  it("shows anonymous characters in full to their creator (閑の決定 2026-12-18)", () => {
     const own = cardView(board({ secretPresentation: "anonymous", libraryVisibility: "creator" }), me, lookup(library()));
-    expect(own).toMatchObject({ name: ANONYMOUS_NAME, secretArt: true, portraitAssetId: null, imageColor: null, removable: true });
-    // Issue #55: 作成者にも値は出さない（名前・立ち絵・色と同じく伏せる）。外す操作だけ残す。
-    expect(own.values).toBeNull();
-    expect(own.note).toContain("？？？");
+    expect(own).toMatchObject({ name: "東雲 晴", secretArt: false, portraitAssetId: "asset-1", imageColor: "#3AA99F", removable: true, libraryCharacterId: "lc-1" });
+    expect(own.values).not.toBeNull();
+    expect(own.note).toContain("ほかの人には「？？？」");
   });
   it("does not let spectators remove anything", () => {
     expect(cardView(board(), spectator, lookup(library())).removable).toBe(false);
@@ -109,8 +113,7 @@ describe("speakerOptions", () => {
       board({ id: "bc-5", secretPresentation: "anonymous", name: "自分の匿名B" }),
     ]);
     const options = speakerOptions(s, me, "夏目");
-    expect(options.map((o) => o.label)).toEqual(["夏目（キャラなし）", "東雲 晴", "？？？（1）", "？？？（2）"]);
-    expect(options.some((o) => o.label.includes("自分の匿名"))).toBe(false);
+    expect(options.map((o) => o.label)).toEqual(["夏目（キャラなし）", "東雲 晴", "自分の匿名A（ログでは？？？）", "自分の匿名B（ログでは？？？）"]);
   });
 });
 
@@ -118,10 +121,6 @@ describe("removalWarning", () => {
   it("lists HP/MP/SAN that differ from the library", () => {
     expect(removalWarning(board(), lookup(library()))).toEqual([]);
     expect(removalWarning(board(), lookup(library({ hp: 13 })))).toEqual(["HP: キャラ庫 13 → 盤面 11"]);
-  });
-  it("does not show the values of anonymous characters, even to their creator", () => {
-    expect(removalWarning(board({ secretPresentation: "anonymous" }), lookup(library({ hp: 13 })))).toEqual(["盤面の値や状態がキャラ庫と違います"]);
-    expect(removalWarning(board({ secretPresentation: "anonymous" }), lookup(library()))).toEqual([]);
   });
 });
 
