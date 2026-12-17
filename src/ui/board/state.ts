@@ -3,6 +3,8 @@
 // 隠された情報を推測で埋めない。
 import type { BoardCharacter, LibraryCharacter, Log, RoomRole, RoomVariable } from "../../shared/models";
 import { previewEffective } from "../characters/logic";
+import { otherRoomsCount, type OtherRoomsSource } from "../other-rooms";
+export { noOtherRooms, otherRoomsLabel, type OtherRoomsSource } from "../other-rooms";
 
 /** 作成者以外に送られる、中身を隠した盤面キャラ（presentCharacter の戻り値）。 */
 export interface HiddenBoardCharacter { id: string; secret: true; displayName: string; portraitAssetId?: string | null }
@@ -150,14 +152,15 @@ export function cardView(c: PresentedCharacter, viewer: Viewer, library: Library
     name: displayNameOf(c),
     secretArt: anonymous,
     portraitAssetId: anonymous ? null : c.portraitAssetId,
-    values: resourceValues(c),
+    // 匿名キャラは作成者の画面でも値を出さない（Issue #55: 作成者向けの詳しい中身も、この盤面UIでは出さない）。
+    values: anonymous ? null : resourceValues(c),
     // 匿名キャラは作成者の画面でも色を出さない（作成者以外と見た目をそろえる）。
     imageColor: anonymous ? null : imageColor,
     dead: c.snapshot.status === "dead",
     mine,
     removable: canWrite(viewer) && (c.libraryVisibility === "everyone" || mine),
     libraryCharacterId: anonymous && !mine ? null : c.libraryCharacterId,
-    note: anonymous && mine ? "あなたが？？？で出したキャラです。ほかの人には名前も立ち絵も見えません。" : null,
+    note: anonymous && mine ? "あなたが？？？で出したキャラです。ほかの人には名前も立ち絵も見えません。盤面では値も伏せています。" : null,
   };
 }
 
@@ -199,6 +202,8 @@ export function removalWarning(c: PresentedCharacter, library: LibraryLookup): s
     if ((onBoard ?? null) !== (inLibrary ?? null)) lines.push(`${label}: キャラ庫 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
   }
   if (c.snapshot.status !== lib.status) lines.push("状態がキャラ庫と違います");
+  // 匿名キャラは値を出さない（作成者の画面でも）。違いがあることだけ伝える。
+  if (c.secretPresentation === "anonymous" && lines.length > 0) return ["盤面の値や状態がキャラ庫と違います"];
   return lines;
 }
 
@@ -212,9 +217,6 @@ export interface BringRow {
   /** 他の部屋にもいる数。everyone キャラだけ（creator-only では部屋の存在自体を出さない）。 */
   otherRooms: number | null;
 }
-/** 他の部屋にいる数を返す出どころ。サーバーの API が決まるまでは画面の外から差し込む（今は常に null）。 */
-export type OtherRoomsSource = (libraryCharacterId: string) => number | null;
-export const noOtherRooms: OtherRoomsSource = () => null;
 
 export function bringRows(library: LibraryCharacter[], state: BoardState, viewer: Viewer, otherRooms: OtherRoomsSource): BringRow[] {
   const onBoard = new Set(state.characters.filter((c): c is BoardCharacter => !isHidden(c)).map((c) => c.libraryCharacterId));
@@ -225,11 +227,10 @@ export function bringRows(library: LibraryCharacter[], state: BoardState, viewer
       character,
       onBoard: onBoard.has(character.id),
       canChoosePresentation: character.creatorPlayerId === viewer.playerId,
-      otherRooms: character.visibility === "everyone" ? otherRooms(character.id) : null,
+      otherRooms: otherRoomsCount(character, otherRooms),
     }));
 }
 
-export const otherRoomsLabel = (count: number | null) => count && count > 0 ? `他の部屋にもいます（${count}部屋）` : null;
 
 /** 新しく盤面へ出すときのイベント。見せ方は作成者だけが選べる（作成者以外は送らず、サーバーの既定に任せる）。 */
 export function upsertEvent(character: LibraryCharacter, roomId: string, presentation: "name-and-portrait" | "anonymous" | null, id: string) {

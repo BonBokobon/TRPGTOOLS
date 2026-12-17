@@ -87,7 +87,8 @@ describe("cardView", () => {
     expect(cardView(hidden, other, () => undefined)).toMatchObject({ name: ANONYMOUS_NAME, secretArt: true, portraitAssetId: null, values: null });
     const own = cardView(board({ secretPresentation: "anonymous", libraryVisibility: "creator" }), me, lookup(library()));
     expect(own).toMatchObject({ name: ANONYMOUS_NAME, secretArt: true, portraitAssetId: null, imageColor: null, removable: true });
-    expect(own.values).not.toBeNull();
+    // Issue #55: 作成者にも値は出さない（名前・立ち絵・色と同じく伏せる）。外す操作だけ残す。
+    expect(own.values).toBeNull();
     expect(own.note).toContain("？？？");
   });
   it("does not let spectators remove anything", () => {
@@ -117,6 +118,10 @@ describe("removalWarning", () => {
   it("lists HP/MP/SAN that differ from the library", () => {
     expect(removalWarning(board(), lookup(library()))).toEqual([]);
     expect(removalWarning(board(), lookup(library({ hp: 13 })))).toEqual(["HP: キャラ庫 13 → 盤面 11"]);
+  });
+  it("does not show the values of anonymous characters, even to their creator", () => {
+    expect(removalWarning(board({ secretPresentation: "anonymous" }), lookup(library({ hp: 13 })))).toEqual(["盤面の値や状態がキャラ庫と違います"]);
+    expect(removalWarning(board({ secretPresentation: "anonymous" }), lookup(library()))).toEqual([]);
   });
 });
 
