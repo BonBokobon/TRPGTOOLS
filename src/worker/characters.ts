@@ -738,15 +738,22 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const nextVisibility=next.visibility;
  const timestamp=uniqueTimestamp();
   const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
- if(same)return ok(before);
+ if(same){
+  const usedAt=uniqueTimestamp();
+  const saved=await env.DB.prepare("UPDATE library_characters SET last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)")
+   .bind(usedAt,characterId,existing.revision,auth.player.id).run();
+  if(saved.meta.changes!==1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+  const used=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
+  return used?ok(fromRow(used)):fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+ }
  const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
   !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first());
  const visibilityChanged=nextVisibility!==before.visibility;
   const boardPresentationChanged=visibilityChanged||portraitChanged;
   const statements:any[]=[
    env.DB.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?").bind(characterId),
-   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
-    .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,characterId,Number(body.revision),auth.player.id)
+   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
+    .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,timestamp,characterId,Number(body.revision),auth.player.id)
   ];
   if(boardPresentationChanged){
    const assignments:string[]=[];
