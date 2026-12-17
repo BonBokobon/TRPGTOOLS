@@ -80,7 +80,7 @@ export const DAMAGE_BONUS_MODIFIER_MAX = 128;
 export const ABILITY_ADJUST_HINT = "能力値の補正値は、シナリオの報酬などで能力値がずっと上がった分を、振った基本値と分けて入れておく欄です。呪文やけがのように、そのうち元に戻る増減は「一時変更」に理由と一緒に入れます。";
 export const DERIVED_ADJUST_HINT = "最大値増減と補正値は、シナリオの効果などで、能力値からの計算どおりでない値を使いたいときに入れる欄です。自動の値は書きかえず、そこからの増減だけを持つので、あとで能力値が変わっても増減はそのまま残ります。マイナスも入れられます。";
 export const DAMAGE_BONUS_ADJUST_HINT = "ダメージボーナスの補正値は、自動の値に足す分を入れる欄です。BCDice の式で書けます（例: 1D4、+2）。自動の値は能力値から計算したまま残ります。";
-export const SKILL_BASE_ADJUST_HINT = "初期値の横の「補正」は、いあきゃらなどから取り込んだキャラで、元のシートの初期値がこちらの一覧と違った分を入れておく欄です。一覧の初期値はそのままで、このキャラの初期値だけを合わせます（マイナスで減らします）。";
+export const SKILL_BASE_ADJUST_HINT = "初期値の横の「修正値」は、いあきゃらなどから取り込んだキャラで、元のシートの初期値がこちらの一覧と違った分を入れておく欄です。一覧の初期値はそのままで、このキャラの初期値だけを合わせます（マイナスで減らします）。";
 /** 能力値の欄のインフォアイコンから開く説明（夏目さんの依頼 2026-12-17）。 */
 export const ABILITY_INFO: readonly string[] = [
   "合計＝基本値＋補正値＋一時変更。派生値には一時変更も含めます。",
@@ -305,7 +305,7 @@ const SERVER_MESSAGES: Record<string, string> = {
   DUPLICATE_CUSTOM_SKILL: "同じ名前の追加技能が2つあります。名前を変えるか、1つを削除してください。",
   INVALID_SKILL_IDENTITY: "技能の種類が正しくありません。再読み込みしてやり直してください。",
   INVALID_SKILL_SPECIALTY: "この技能には分野を付けられません。",
-  INVALID_SKILL_ADJUSTMENT: "初期値の補正が正しくありません。補正後の初期値が0より下にならないようにしてください。",
+  INVALID_SKILL_ADJUSTMENT: "初期値の修正値が正しくありません。修正後の初期値が0より下にならないようにしてください。",
   CTHULHU_MYTHOS_SKILL_REQUIRED: "クトゥルフ神話の技能は消せません。",
   TOSUZU_TEMPLATE_CONSTRAINT: "戸鈴高校の探索者は、職業「学生」と回避・隠れる・忍び歩きのその他 +15 を変えられません。",
   ASSET_NOT_FOUND: "立ち絵の画像が見つかりません。選び直してください。",

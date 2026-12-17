@@ -654,7 +654,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     only.onchange = () => filterRows();
     // 初期値の補正の説明は、「取得技能だけ表示」の下に1つだけ置く（夏目さんの依頼 2026-12-17）。
     const tools = h("div", { className: "sk-tools" }, search, h("label", { className: "sk-only" }, only, " 取得技能だけ表示"),
-      h("p", { className: "sk-help" }, h("span", { textContent: "補正値とは" }), infoButton("補正値", [SKILL_BASE_ADJUST_HINT])));
+      h("p", { className: "sk-help" }, h("span", { textContent: "修正値とは" }), infoButton("修正値", [SKILL_BASE_ADJUST_HINT])));
 
     const rowEls = new Map<SkillRow, { el: HTMLElement; baseNum: HTMLElement | null; total: HTMLElement }>();
     const nativeLanguageInput = h("input", { type: "text", value: nativeLanguageName(), maxLength: 64, placeholder: "例: 日本語" });
@@ -725,12 +725,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           const adj = integer(() => k.baseValueAdjustment, (v) => {
             k.baseValueAdjustment = v ?? 0;
             const base = rowBase(row, D());
-            markInvalid(adj, base !== null && base + k.baseValueAdjustment < 0 ? `補正後の初期値が0より下になります（初期値 ${base}）。` : null);
+            markInvalid(adj, base !== null && base + k.baseValueAdjustment < 0 ? `修正後の初期値が0より下になります（初期値 ${base}）。` : null);
             commit();
-          }, { label: `${label()}の初期値の補正`, min: -Number.MAX_SAFE_INTEGER, emptyZero: true });
+          }, { label: `${label()}の初期値の修正値`, min: -Number.MAX_SAFE_INTEGER, emptyZero: true });
           adj.classList.add("sk-adj-input");
           adj.title = `${std.name}の一覧の初期値に足す数（マイナスで減らす）`;
-          parts.push(h("label", { className: "sk-adj" }, h("span", { textContent: "補正" }), adj));
+          parts.push(h("label", { className: "sk-adj" }, h("span", { textContent: "修正値" }), adj));
         }
         baseCell.replaceChildren(...parts);
       }
@@ -1019,7 +1019,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         } else if (src.base < item.ourBase) {
           // こちらより小さい初期値は、差を「初期値の補正」に入れる。確かめて直せるように欄を出す（閑さんの決定7、契約 5.7）。
           const adj = h("input", { type: "text", inputMode: "numeric", className: "ce-num sk-ia-adj", id: `ia-adj-${index}`, value: String(item.adjustment) });
-          adj.setAttribute("aria-label", `${item.label}の初期値の補正`);
+          adj.setAttribute("aria-label", `${item.label}の初期値の修正値`);
           const result = h("span", {});
           const show = () => { result.textContent = `→ 初期値 ${Math.max(0, item.ourBase + item.adjustment)}`; };
           adj.oninput = () => {
@@ -1030,8 +1030,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
             show();
           };
           show();
-          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより ${item.ourBase - src.base} 小さいです（こちら ${item.ourBase}）。差を初期値の補正に入れます。` }),
-            h("label", { className: "sk-ia-adj-row" }, "補正 ", adj, " ", result));
+          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより ${item.ourBase - src.base} 小さいです（こちら ${item.ourBase}）。差を初期値の修正値に入れます。` }),
+            h("label", { className: "sk-ia-adj-row" }, "修正値 ", adj, " ", result));
         }
         // 戸鈴の回避・隠れる・忍び歩きのその他は +15 の固定のまま。いあきゃらの値が違うときだけ知らせる。
         if (item.locked && src.other !== TOSUZU_BONUS) notes.push(h("span", { className: "warn", textContent: `その他は戸鈴の固定の ${TOSUZU_BONUS} にします` }));
@@ -1051,9 +1051,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         // 初期値の補正を確かめるまで確定しない（閑さんの決定7「利用者の手動調整が終わるまで確定できない」）。
         const box = h("input", { type: "checkbox", id: "ia-adjust-ok", checked: adjustmentChecked });
         box.onchange = () => { adjustmentChecked = box.checked; if (box.checked) adjustLeft.hidden = true; };
-        parts.push(h("p", { className: "sk-ia-note warn", textContent: "初期値がこちらより小さい技能があります。表の「補正」を確かめ、必要なら直してください。" }),
-          h("p", { className: "sk-help" }, h("span", { textContent: "補正値とは？" }), infoButton("補正値", [SKILL_BASE_ADJUST_HINT])),
-          h("label", { className: "ce-check" }, box, "初期値の補正を確認しました"), adjustLeft);
+        parts.push(h("p", { className: "sk-ia-note warn", textContent: "初期値がこちらより小さい技能があります。表の「修正値」を確かめ、必要なら直してください。" }),
+          h("p", { className: "sk-help" }, h("span", { textContent: "修正値とは？" }), infoButton("修正値", [SKILL_BASE_ADJUST_HINT])),
+          h("label", { className: "ce-check" }, box, "初期値の修正値を確認しました"), adjustLeft);
       }
       const unknown = items.map((item, index) => [item, index] as const).filter(([item]) => !item.key);
       const catLeft = h("p", { className: "sk-ia-note warn", role: "alert", hidden: true });
@@ -1101,7 +1101,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         }
         if (blocker?.kind === "adjustment") {
           const wrong = items[blocker.index] && badAdjustment(items[blocker.index]!);
-          adjustLeft.textContent = wrong ? "補正後の初期値が0より下になる技能があります" : "初期値の補正を確認してください";
+          adjustLeft.textContent = wrong ? "修正後の初期値が0より下になる技能があります" : "初期値の修正値を確認してください";
           adjustLeft.hidden = false;
           focusOn(preview.querySelector(wrong ? `#ia-adj-${blocker.index}` : "#ia-adjust-ok") as HTMLElement | null);
           return;
