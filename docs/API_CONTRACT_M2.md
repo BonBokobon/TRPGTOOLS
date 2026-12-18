@@ -42,7 +42,7 @@ interface SceneState {
 
 - 初期値は `{ name: "", backgroundAssetId: null, foregroundAssetId: null, mapAssetId: null }`。
 - `name` はtrim後0〜100文字。空文字は「場面名なし」として許可する。
-- 各asset IDはnullまたは既存のplayer asset ID。非nullの場合、書き込み者がそのassetを所有していることを検証する。
+- patchで新たに指定・差し替える非null asset IDは既存のplayer asset IDであり、書き込み者が所有していることを検証する。patchに含まれない既存参照は保持し、他のPLが設定した既存画像を理由に無関係な部分更新を拒否しない。
 - 未知キー、禁止キー、型違い、過大な文字列、存在しないasset ID、他人所有asset IDは拒否する。部分更新であっても、更新後の全体状態が正規形を満たすこと。
 - `scene_json` はこの型のJSONのみを保存する。旧 `{}` 等は読み込み時に上記初期値へ正規化する。任意キーを保持・再配信しない。
 
@@ -113,7 +113,7 @@ interface Panel {
 - ID・roomId・createdByPlayerId・revision・timestampsはサーバー管理。revisionは新規1、更新ごとに単調増加する。
 - パネルの作成・編集・移動・表示面切替・公開範囲変更・削除はKP・PL双方に許可する。作成者本人だけに限定しない。spectatorは拒否する。
 - `locked=true` は通常のドラッグ・変形操作を拒否する状態とする。KPを含め、明示的にunlockする操作を経ずに位置や寸法を書き換えてはならない。unlock自体はKP・PL双方が可能。
-- 他人所有の画像を指定した場合は拒否する。表裏両方の画像は、パネルを作成・更新する操作者が所有していなければならない。
+- 新規作成時、またはassetId/backAssetIdを新たに指定・差し替える時は、その画像を操作プレイヤー自身が所有していなければならない。画像フィールドを変更しない通常編集（メモ・位置・公開範囲等）は、既存画像の所有者が別PLであっても許可する。
 
 ### 4.2 盤面座標単位の提案
 
@@ -183,10 +183,9 @@ interface Panel {
 
 ```ts
 type ClientPanelEvent =
-  | { kind: "panel:upsert"; panel: Pick<Panel,
-      "id" | "roomId" | "assetId" | "backAssetId" | "showingBack" |
-      "scope" | "scenePresetId" | "position" | "width" | "height" |
-      "rotation" | "zIndex" | "visibility" | "locked" | "memo" | "revision"> }
+  | { kind: "panel:upsert"; panel: Omit<Panel,
+      "roomId" | "createdByPlayerId" | "revision" | "createdAt" | "updatedAt">;
+      expectedPanelRevision: number | null }
   | { kind: "panel:remove"; panelId: Id; expectedPanelRevision: number };
 ```
 
@@ -197,6 +196,7 @@ type ClientPanelEvent =
 - ドラッグ移動はドラッグ中に逐次送信しない。ドラッグ終了時に確定した最終座標を一回だけ送る。キャンセル時は送信しない。
 - 配信は受信者ごとにvisibilityでフィルタする。visibility変更・削除で見えなくなった受信者には、対象データを含めず、必要なら汎用resync/removal signalのみを送る。
 - spectatorからの両イベントは拒否する。
+- createではexpectedPanelRevision=null、updateでは現在revisionを必須とする。idは作成時に一意性を検証し、roomId/createdByPlayerIdは接続済みidentityから確定する。
 
 ## 7. キャラ駒の位置契約予約
 
@@ -212,6 +212,13 @@ interface BoardCharacterPlacement {
   position: BoardCharacterPosition;
   positionRevision: number;
 }
+
+type ClientBoardCharacterMove = {
+  kind: "board-character:move";
+  boardCharacterId: Id;
+  position: BoardCharacterPosition;
+  expectedPositionRevision: number;
+};
 ```
 
 - 単位はパネルと同じBU。座標原点・精度・変換規則も4.2に従う。
@@ -220,6 +227,7 @@ interface BoardCharacterPlacement {
 - 移動権限は現行のキャラ編集権限に従う。everyoneキャラは編集可能なroom member、creator-onlyキャラはcreator本人のみ。spectatorは読み取り専用。KPに他PLの駒を無条件で動かす特権は付けない。
 - 駒移動は確定時に一回だけ送信し、履歴対象とする。移動中の逐次送信はしない。
 - 位置更新はpositionRevisionで競合を検出する。位置以外のBoardCharacter.boardRevisionと混同しない。
+- 将来の `board-character:move` はドラッグ終了時に一回だけ送る。roomId/playerIdはサーバーidentityから解決し、同一room内の対象とキャラ編集権限を検証する。
 
 ## 8. 盤面変更履歴とundo
 
