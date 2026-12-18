@@ -605,10 +605,12 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   return ok({detached:true});
  }
  const collection=path==="/api/characters";
+ const otherRooms=path.match(/^\/api\/characters\/([^/]+)\/other-rooms$/);
  const item=path.match(/^\/api\/characters\/([^/]+)$/);
- if(!collection&&!item)return null;
+ if(!collection&&!item&&!otherRooms)return null;
  if(collection&&request.method!=="GET"&&request.method!=="POST")return null;
- if(item&&!["GET","PATCH","DELETE"].includes(request.method))return null;\n if(otherRooms&&request.method!=="GET")return null;
+ if(item&&!["GET","PATCH","DELETE"].includes(request.method))return null;
+ if(otherRooms&&request.method!=="GET")return null;
  const auth=await authenticate(request,env);
  if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
  if(auth.claims.role==="spectator"&&request.method!=="GET")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
@@ -663,8 +665,15 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   return row?ok(fromRow(row),201):fail(500,"INTERNAL_ERROR","Character could not be loaded after creation.");
  }
  let characterId:string;
- try{characterId=decodeURIComponent(item![1]);}catch{return fail(400,"INVALID_INPUT","Character ID encoding is invalid.");}
+ try{characterId=decodeURIComponent((otherRooms??item)![1]);}catch{return fail(400,"INVALID_INPUT","Character ID encoding is invalid.");}
  if(!idPattern.test(characterId))return fail(400,"INVALID_INPUT","Character ID is invalid.");
+ if(otherRooms){
+  const library=await env.DB.prepare("SELECT id,visibility,creator_player_id FROM library_characters WHERE id=?").bind(characterId).first<{id:string;visibility:"everyone"|"creator";creator_player_id:string}>();
+  if(!library||library.visibility!=="everyone"&&library.creator_player_id!==auth.player.id)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+  if(library.visibility!=="everyone")return ok({count:null});
+  const result=await env.DB.prepare("SELECT COUNT(DISTINCT room_id) AS count FROM board_characters WHERE library_character_id=? AND room_id<>? AND is_removed=0 AND library_visibility='everyone' AND secret_presentation='name-and-portrait'").bind(characterId,auth.claims.roomId).first<{count:number}>();
+  return ok({count:Number(result?.count??0)});
+ }
  const existing=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
  if(!existing)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
  const visible=existing.visibility==="everyone"||existing.creator_player_id===auth.player.id;
