@@ -1,0 +1,361 @@
+# M2 Board API Contract（契約予約）
+
+- Status: Draft / review required
+- Owner: GPT（共有型・Worker/API・権限・永続化契約）
+- UI owner: Claude（実装時）
+- Specification basis: `SPEC.md` 3.11 / 3.12、Draft PR #58
+- PR scope: M2で必要になる盤面接続契約の先行予約。既存機能の画面実装・DB migration・Worker動作変更は含まない。
+- PR #58 の SPEC 3.12 と TASKS.md への反映を仕様の正本とする。本書はその決定をAPI・データ契約へ具体化する。食い違いがあれば閑・ぼんの確認を得て修正する。
+
+## 1. 目的と実装時期
+
+背景・前景・マップ、スクリーンパネル／マーカーパネル相当、BGM、盤面オブジェクトの変更履歴、キャラ駒の位置について、後続実装でデータ構造や権限を作り直さずに済むよう契約を先行予約する。
+
+- M2契約PR: 型、部分更新規則、権限、イベント形、画像参照・配信、履歴・undo規則を確定する。
+- M2では背景・マップ画像API等、M2の受け入れに必要な範囲のみ別途実装する。前景・パネル・BGM・履歴UI等の実機能は本書だけを理由に前倒ししない。
+- パネル／前景の画面・操作、シーンプリセット、BGM再生、特定PL向け公開はM4以降。特定PLを名指しする公開範囲は含めない。
+- 本PRでは実装、migration、デプロイ、Browser Run実環境確認、リモートD1適用を行わない。
+
+## 2. 共通規則
+
+- JSONフィールドはcamelCase。時刻はISO-8601 UTC。
+- D1を正本とし、Durable Objectは部屋単位のコマンド直列化・配信を担う。
+- `expectedRoomRevision` は盤面共有状態を変更するコマンドで必須とし、room revisionを比較する。room revisionは盤面共有状態の変更が確定した場合に限り1増加させる。対象はシーン（場面名・背景・前景・マップ）、BGM共有状態、パネル、キャラ駒の位置、シーンプリセット切替、セーブ/ロードによる盤面復元等である。チャット、ダイス、個人音量、キャラのHP/MP/SAN等のステータス変更、その他盤面共有状態を変えない操作では増加させない。panel/駒位置など個別revisionを持つ対象は個別revisionも併用し、room revisionと個別revisionの両方が一致した場合だけ適用する。どちらか不一致なら何も変更せず、該当する競合コードと最新snapshotを返す。room revisionは盤面共有状態全体の競合検出、個別revisionは対象エンティティの競合検出に用いる。
+- actorPlayerId、roomId、createdAt、revision、createdByPlayerIdはサーバーが確定する。クライアント入力を信用しない。
+- spectatorは全ての書き込みを拒否する。KPとPLは本書で定める盤面編集操作を行える。
+- 画像アセットは引き続きプレイヤー所有である。部屋やパネルに設定できる画像は、原則として操作プレイヤー自身が所有するものに限る。他プレイヤーの画像を横取り・再割当できない。
+
+## 3. 型付きシーン状態と room:patch
+
+### 3.1 正規形
+
+自由形式JSONを廃止し、シーン状態を次の許可キーだけを持つ型付きオブジェクトとして扱う。
+
+```ts
+interface SceneState {
+  name: string;
+  backgroundAssetId: Id | null;
+  foregroundAssetId: Id | null;
+  mapAssetId: Id | null;
+}
+```
+
+- 初期値は `{ name: "", backgroundAssetId: null, foregroundAssetId: null, mapAssetId: null }`。
+- `name` はtrim後0〜100文字。空文字は「場面名なし」として許可する。
+- patchで新たに指定・差し替える非null asset IDは既存のplayer asset IDであり、書き込み者が所有していることを検証する。patchに含まれない既存参照は保持し、他のPLが設定した既存画像を理由に無関係な部分更新を拒否しない。
+- 未知キー、禁止キー、型違い、過大な文字列、存在しないasset ID、他人所有asset IDは拒否する。部分更新であっても、更新後の全体状態が正規形を満たすこと。
+- `scene_json` はこの型のJSONのみを保存する。旧 `{}` 等は読み込み時に上記初期値へ正規化する。任意キーを保持・再配信しない。
+
+### 3.2 room:patch
+
+既存の `room:patch` を、型付きシーン状態の部分更新として定義し直す。
+
+```ts
+type ScenePatch = Partial<SceneState>;
+type ClientRoomPatch = {
+  kind: "room:patch";
+  expectedRoomRevision: number;
+  patch: ScenePatch;
+};
+```
+
+- patchは空でないobject。キーは `name | backgroundAssetId | foregroundAssetId | mapAssetId` のみ。
+- patchに含まれないフィールドは変更しない。asset IDのnullは参照解除を意味する。
+- 検証後に全体状態を組み立て、同一D1トランザクション内でシーン状態・asset_references・room revisionを更新する。
+- 背景・前景・マップの変更権限はKP・PL双方にある。spectatorは拒否する。現行のKP限定チェックは撤廃する。
+- 部分更新の入力が不正なら全体を拒否し、一部だけ適用しない。
+
+### 3.3 BGM
+
+- BGMの変更権限は背景・前景・マップと同じくKP・PL双方にある。spectatorは読み取り専用。
+- BGMは各自の音量設定と分離する。曲・トラックの変更は部屋の共有状態と変更履歴の対象、各自の音量は個人設定であり履歴対象外。
+- BGMの具体的なデータ型・音声アセットAPI・再生UIはM4で定義・実装する。画像専用の `player_assets` に音声を混在させない。M2の `room:patch` に未定義のBGMキーを許容してはならない。
+
+## 4. パネル契約
+
+### 4.1 型
+
+```ts
+type PanelScope = "resident" | "scene";
+type PanelVisibility = "self" | "others" | "everyone" | "none";
+
+interface BoardPosition {
+  x: number;
+  y: number;
+}
+
+interface Panel {
+  id: Id;
+  roomId: Id;
+  assetId: Id;
+  backAssetId: Id | null;
+  showingBack: boolean;
+  scope: PanelScope;
+  scenePresetId: Id | null;
+  position: BoardPosition;
+  width: number;
+  height: number;
+  rotation: number;
+  zIndex: number;
+  visibility: PanelVisibility;
+  locked: boolean;
+  memo: string;
+  createdByPlayerId: Id;
+  revision: number;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+```
+
+- `assetId` は表面画像で必須。 `backAssetId` は裏面画像で任意。 `showingBack=true` はbackAssetIdが非nullの場合のみ許可する。
+- `scope="resident"` の場合 `scenePresetId=null`。 `scope="scene"` の場合は有効なscene preset IDが必須。シーンプリセット機能そのものはM4で実装する。
+- `position` はパネル中心の座標。width/heightは回転前の寸法。rotationは時計回りの度数で、保存時に `[0, 360)` へ正規化する。zIndexは重なり順の整数。
+- memoは0〜2,000文字。lockedは操作上の固定状態であり、権限や所有者を意味しない。
+- ID・roomId・createdByPlayerId・revision・timestampsはサーバー管理。revisionは新規1、更新ごとに単調増加する。
+- パネルの作成・編集・移動・表示面切替・公開範囲変更・削除はKP・PL双方に許可する。作成者本人だけに限定しない。spectatorは拒否する。
+- `locked=true` は通常のドラッグ・変形操作を拒否する状態とする。KPを含め、明示的にunlockする操作を経ずに位置や寸法を書き換えてはならない。unlock自体はKP・PL双方が可能。
+- 新規作成時、またはassetId/backAssetIdを新たに指定・差し替える時は、その画像を操作プレイヤー自身が所有していなければならない。画像フィールドを変更しない通常編集（メモ・位置・公開範囲等）は、既存画像の所有者が別PLであっても許可する。
+
+### 4.2 盤面座標単位の提案
+
+**Board Unit（BU）** を採用する案とする。
+
+- 仮想盤面の基準幅を1,000 BUとする。1 BUは基準盤面幅の1/1,000。
+- 基準盤面の高さは16:9比率で562.5 BU。座標原点は左上、xは右向き、yは下向き。
+- `position.x/y` はパネル中心の座標、`width/height` はBU。0.001 BU単位（小数第3位）までを許可する。
+- rotationは度数で小数第1位まで。zIndexは整数。
+- ブラウザのviewport、CSS pixel、devicePixelRatio、ズーム率を保存値に含めない。画面への変換はクライアントのviewport変換層で行い、縦横比を保って表示する。
+- 盤面の表示領域は基準16:9の仮想平面をletterbox等で表示する。画面サイズが変わっても同じBU座標が同じ論理位置を指す。
+- 座標・寸法は有限数であり、座標は基準盤面の外側も許可する（ドラッグ中や盤面端配置で切り捨てない）。座標は各軸±1,000,000 BU以内、width/heightは0より大きく上限1,000 BU。値は0.001 BU刻みに正規化する。
+
+この単位案は画面ピクセルから独立し、ドラッグ・拡大縮小・回転・履歴復元で同じ値を再利用できる。16:9の仮想盤面を採用する点は本PRのレビュー対象とする。
+
+### 4.3 公開範囲と管理権限
+
+公開範囲はパネル作成者（`createdByPlayerId`）を基準に解釈する。
+
+| visibility | 通常の盤面閲覧者 |
+| --- | --- |
+| `self` | 作成者本人のみ |
+| `others` | 作成者本人を除く部屋参加者 |
+| `everyone` | 部屋参加者全員 |
+| `none` | 誰にも通常配信しない |
+
+- `self` / `others` / `everyone` / `none` のいずれも、見えない人へパネルデータ自体をsnapshot/eventで配信しない。クライアントで隠すだけの実装は禁止。`everyone` と `others` の「部屋参加者」にはspectatorを含める。spectatorは読み取り専用である。
+- 管理画面では作成者本人とKPが、`none` / `others` のパネルの存在・設定を確認し、編集・削除できる。これは管理用の別フィルタであり、通常の盤面公開範囲を変更しない。`self` は管理画面でも作成者本人だけが閲覧・管理でき、KPにも例外を認めない。
+- `self` は作成者本人だけが通常閲覧できる。`none` は通常閲覧者には誰にも配信せず、管理画面では作成者本人とKPが管理できる。
+- KPは他人のパネルも管理できるが、KPだからといって通常閲覧者として公開範囲を無視してはならない。管理画面用データと通常盤面データを混ぜない。
+- PLが作成したパネルの公開設定を別のPL/KPが変更できる。変更後の配信先は新しいvisibilityでサーバー側が再計算する。
+- 特定PLへの名指し公開、visibleToPlayerIds等の指定公開は含めない。
+
+### 4.4 表裏画像の配信
+
+- `showingBack=false` の通常表示では表面assetIdのみを画像取得対象とする。`showingBack=true` では裏面backAssetIdのみを通常表示対象とする。
+- 現在見せていない側の画像ID・配信URL・署名URL・画像バイト列を、通常閲覧者へ送ってはならない。
+- 非表示面の画像は画像アセット所有者（パネル作成者は自身所有画像のみ配置できるため通常は作成者）だけが取得できる。KPはパネルの管理メタデータを確認・変更できるが、画像アセット所有者でない場合、非表示面の画像本体を取得できる特権は持たない。
+- 表示面の画像は、パネルデータを通常閲覧できる者、または管理画面で確認できる作成者/KPが取得できる。ただし画像所有者チェック・asset ID実在チェックは常に行う。
+- 面の切替は一つの原子的な更新とし、受信者ごとの配信判定と画像取得判定を同じvisibility/showingBack状態から行う。
+
+## 5. 画像参照・配信・削除防止
+
+### 5.1 参照インデックス
+
+既存 `asset_references.target_type` に `room` と `panel` を追加する。
+
+- `room`: `target_id=roomId`。シーン状態から参照されるbackground/foreground/map assetを登録する。
+- `panel`: `target_id=panelId`。表面assetと裏面asset（設定されていれば）の両方を登録する。
+- 既存の `library_character` / `board_character` は維持する。
+- 参照インデックスはサーバー管理の派生データ。クライアントから直接登録・削除できない。
+- シーン/パネル本体と参照インデックスの追加・更新・削除は同一D1トランザクションで行う。画像所有者・asset実在を検証し、部分成功を残さない。
+- 参照中の画像削除は拒否する。参照解除と削除の競合は既存画像契約と同様に409で扱う。
+- `asset_references` のCHECK制約は既存値を保持したまま `room` / `panel` / `history` を許容するmigrationで置き換える。既存データの欠落・参照消失を起こさない。`history` は8.3の履歴専用参照である。
+
+### 5.2 画像取得権限
+
+- 部屋のシーン状態から参照される背景・前景・マップ画像は、その部屋の参加者全員（spectatorを含む）が取得できる。
+- パネルの画像はvisibilityで見える人が、現在表示中の面だけ取得できる。作成者/KPの管理画面例外は4.3・4.4に従う。
+- 画像取得APIは単にasset IDが実在するかだけでなく、参照元（room/panel）、対象roomのmembership、panel visibility、showingBack、asset ownerをサーバー側で検証する。
+- room/panelから参照が外れた画像は、他の参照がなければ通常の所有者専用画像ライブラリ権限に戻る。
+- 背景・マップ画像APIは初回実装時から本節の参照・配信規則を適用する。後付けの公開URL方式にしない。
+
+## 6. 将来のリアルタイムイベント
+
+以下は将来イベントとして型・意味を予約する。本PRではparseCommandへの受け入れ、永続化、broadcast、UI接続は実装しない。
+
+```ts
+type ClientPanelEvent =
+  | { kind: "panel:upsert"; expectedRoomRevision: number;
+      panel: Omit<Panel,
+        "id" | "roomId" | "createdByPlayerId" | "revision" | "createdAt" | "updatedAt" | "zIndex">
+        & { zIndex?: number };
+      panelId?: Id; expectedPanelRevision: number | null }
+  | { kind: "panel:remove"; expectedRoomRevision: number;
+      panelId: Id; expectedPanelRevision: number };
+```
+
+- actor identity、createdByPlayerId、revision、createdAt、updatedAtはサーバーが確定する。クライアントがcreatedByPlayerIdを偽装できない。
+- upsertは新規作成・更新の両方を表す。更新はexpected revisionを検証し、競合時は `PANEL_REVISION_CONFLICT`。
+- removeは対象room内のpanel IDとexpectedPanelRevisionを検証する。削除は履歴復元可能な形（tombstoneまたは同等の保存）とする。
+- panel:upsert / panel:removeはaccepted commandのroom revisionを1増加させる。
+- ドラッグ移動はドラッグ中に逐次送信しない。ドラッグ終了時に確定した最終座標を一回だけ送る。キャンセル時は送信しない。
+- 配信は受信者ごとにvisibilityでフィルタする。visibility変更・削除で見えなくなった受信者には、対象データを含めず、必要なら汎用resync/removal signalのみを送る。
+- spectatorからの両イベントは拒否する。
+- createでは`panelId`を指定せず、サーバーがIDを生成する。updateでは既存`panelId`と現在の`expectedPanelRevision`を必須とする。ID衝突はサーバー側の一意制約で拒否し、クライアントに再利用可能なIDを選ばせない。roomId/createdByPlayerIdは接続済みidentityから確定する。すべての作成・更新・削除で`expectedRoomRevision`と個別panel revisionの両方を検証する。
+- `panel:upsert` の入力では作成・更新とも `zIndex` を省略可能とする。新規作成時に省略された場合、サーバーが `scope="resident"` なら5、`scope="scene"` なら50を設定する。更新時に省略された場合は既存値を保持する。明示された値は整数として検証し、編集権限を持つactorの指定値として保存する。背景・前景・マップ自体のzIndexはそれぞれ0/1/2に固定し、クライアントから変更できない。パネルのzIndexは0/1/2を含む整数を指定できる。
+
+## 7. キャラ駒の位置契約予約
+
+現行BoardCharacterのsnapshotとは分離して、盤面上の位置を持つ。
+
+```ts
+interface BoardCharacterPosition {
+  x: number;
+  y: number;
+}
+
+interface BoardCharacterPlacement {
+  position: BoardCharacterPosition;
+  zIndex: number; // default 100
+  positionRevision: number;
+}
+
+type ClientBoardCharacterMove = {
+  kind: "board-character:move";
+  boardCharacterId: Id;
+  position?: BoardCharacterPosition;
+  zIndex?: number;
+  expectedRoomRevision: number;
+  expectedPositionRevision: number;
+};
+```
+
+- 単位はパネルと同じBU。座標原点・精度・変換規則も4.2に従う。
+- `position` は駒の中心座標。viewport pixelを保存しない。盤面外座標を許可する。
+- `zIndex` は盤面全体共通の重なり順で、大きい値ほど上に表示する。新規配置時の既定値は100。背景・前景・マップ自体のzIndexはそれぞれ0/1/2に固定し、クライアントから変更できない。駒のzIndexは0/1/2を含む整数を編集権限を持つ利用者が指定できる。
+- `board-character:move` は位置またはzIndexの少なくとも一方を含める。省略したフィールドは現在値を保持する。zIndexだけを変更する場合もpositionを暗黙に変更しない。
+- 位置またはzIndexのいずれかが変わった場合、`positionRevision` を1増加させる。競合検出には従来どおり `expectedPositionRevision` を用いる。
+- 駒の位置・zIndexはLibraryCharacterやBoardCharacter.snapshotへ混ぜず、盤面配置状態として保存する。キャラクターシートの同期で位置・zIndexを上書きしない。
+- 移動権限は現行のキャラ編集権限に従う。everyoneキャラは編集可能なroom member、creator-onlyキャラはcreator本人のみ。spectatorは読み取り専用。KPに他PLの駒を無条件で動かす特権は付けない。
+- 駒位置のsnapshot・event配信先はBoardCharacter本体と同じ閲覧predicateでサーバー側フィルタする。位置だけを閲覧権限のない相手へ送ってはならない。`secretPresentation="anonymous"` は作成者以外にキャラの存在自体を出さず、位置・ID・件数も配信しない。creator-onlyキャラは既存の公開presentationで存在・立ち絵を見せることが許可された受信者に限って位置を配信する。位置配信の範囲をキャラ本体より広げない。
+- 駒の位置・zIndex変更は確定時に一回だけ送信し、履歴対象とする。移動中の逐次送信はしない。位置が変わった場合のactionは `move`、zIndexだけが変わった場合は `update` とする。
+- 位置・zIndex更新はpositionRevisionで競合を検出する。位置以外のBoardCharacter.boardRevisionと混同しない。`expectedRoomRevision`と`expectedPositionRevision`の両方を検証し、両方一致した場合のみ更新する。
+- 将来の `board-character:move` は位置またはzIndexの確定時に一回だけ送る。roomId/playerIdはサーバーidentityから解決し、同一room内の対象とキャラ編集権限を検証する。
+
+## 8. 盤面変更履歴とundo
+
+### 8.1 保存単位と対象
+
+履歴は部屋ごと・操作ユーザーごとに直近5アクションまで保存する。1アクションは確定した1操作であり、ドラッグ移動は終了時に1件と数える。
+
+対象:
+- 盤面オブジェクトの移動: キャラ駒、resident/sceneパネル
+- BGMの曲変更（各自の音量設定を除く）
+- 盤面オブジェクトの編集: 背景・前景・マップ変更、パネルの画像面/大きさ/回転/メモ/固定/スコープ等。キャラ駒のステータス変更は除外
+- パネル・キャラクターの公開設定変更
+- 作成・削除。削除は削除前の完全な状態を保持し復元可能にする
+
+履歴エントリの論理型:
+
+```ts
+type BoardHistoryTargetType =
+  | "scene" | "bgm" | "panel" | "panelPosition" | "panelVisibility"
+  | "boardCharacterPosition" | "boardCharacterVisibility";
+
+type BoardHistoryAction =
+  | "create" | "update" | "move" | "visibility" | "delete";
+
+interface BoardActionHistory {
+  id: Id;
+  roomId: Id;
+  actorPlayerId: Id;
+  targetType: BoardHistoryTargetType;
+  targetId: Id;
+  action: BoardHistoryAction;
+  before: unknown | null;
+  after: unknown | null;
+  createdAt: ISODateTime;
+  previousMutationId: Id | null; // undo chain用の内部情報
+}
+```
+
+- before/afterは復元可能な正規化状態。削除ではafter=null、作成ではbefore=null。作成・編集・削除を問わず、before/afterのどちらかが参照する画像（差し替え前の表面・裏面、旧背景・前景・マップを含む）は履歴が保持される間、復元可能な状態で保護する。
+- 履歴はroomId + actorPlayerIdごとに新しい順で最大5件。6件目の確定時に最古を破棄する。履歴保持のために無期限の全操作ログへ拡張しない。
+- 操作者・対象・変更前後の状態・時刻を必ず保持する。サーバーがactor/timeを付与し、クライアントが偽装できない。
+- 履歴一覧は本人の履歴だけを返す。非公開パネル、creator-only/anonymousキャラ等に関する履歴は、本人であっても対象を閲覧できる権限がない場合は対象データを返さない。履歴一覧API/WebSocketとも同じフィルタを適用し、履歴の存在や件数から非公開対象を推測できるメタデータも漏らさない。
+- キャラ駒のステータス変更は既存のプレイ操作であり、本履歴対象外。キャラクター公開設定は対象とする。
+
+### 8.2 undoの条件と探索順
+
+- undoできるのは操作した本人だけ。KPであっても他人の履歴はundoできない。
+- 本人の履歴を新しい順に走査し、対象の現在状態がその履歴のafter状態と一致し、かつその操作が対象の現在の変更系列の末尾である場合だけundo可能とする。
+- 別ユーザーがその対象をさらに変更している場合はその履歴をスキップし、さらに前の履歴を順に探す。スキップした履歴は削除・書換えしない。
+- 1回の「戻す」でundoするのは最初に見つかった直近1件だけ。候補を見つけたらそれより古い履歴を同じ操作内で続けて戻さない。
+- undo成功時はbefore状態を復元する。リソースrevisionは単調増加させる。undoした履歴エントリだけを履歴から外し、undo自体を新しい履歴アクションとして記録しない。復元対象は当該履歴targetType系列が担当するフィールドに限定し、同じエンティティの別系列で後から変更されたフィールドには触れない。
+- 複数の同一ユーザー操作を順にundoできるよう、変更系列は `(roomId, targetType, targetId)` 単位で管理する。つまり同じpanelでも通常編集（`panel`）・位置（`panelPosition`）・公開設定（`panelVisibility`）は別系列とし、駒位置（`boardCharacterPosition`）とキャラ公開設定（`boardCharacterVisibility`）も別系列とする。`panel`系列は位置・公開設定以外の編集フィールド（画像面、寸法、回転、zIndex、固定、スコープ、メモ等）を担当する。
+- `boardCharacterPosition`系列は駒の `position` と `zIndex` を一体のplacement状態として担当する。before/afterには両フィールドを保持し、位置変更とzIndex変更のどちらから発生したundoでも両者の整合したplacement状態を復元する。この系列の `positionRevision` は位置・zIndexのいずれの変更でも進める。`panelPosition`系列は位置フィールドのみ、`panelVisibility`系列は公開範囲フィールドのみを担当する。各履歴のbefore/afterには、そのtargetType系列が担当するフィールドだけを保持し、undoもそのフィールドだけを復元する。各系列は内部的な `lastMutationId` を持ち、履歴は `previousMutationId` を保持する。通常の履歴対象更新時に当該系列のlastMutationIdを履歴IDへ進め、undo時はpreviousMutationIdへ戻す。これにより他ユーザーの後続変更は検出され、同一ユーザーの直前操作はundo後に再び候補になれる。
+- 一つの `panel:upsert` が `panel` / `panelPosition` / `panelVisibility` の複数系列に属するフィールドを同時変更した場合、変更された系列ごとに履歴エントリを分割して記録し、それぞれの担当フィールドだけをbefore/afterに保持する。通常画面操作は1操作1系列に寄せる。分割された系列イベントはそれぞれ1アクションとして数え、部屋・操作者ごとの直近5件上限を個別に消費する。上限超過時の最古履歴破棄も系列イベント単位で行う。対象状態の比較は正規化済みの意味的状態を用い、revisionやupdatedAt等のサーバー管理メタデータは状態比較から除く。変更系列の検証はlastMutationIdで行う。キャラステータス変更など履歴対象外の操作はlastMutationIdを進めず、履歴系列を切らない。一方、シーンプリセット一括切替やセーブ/ロード復元など履歴対象外の一括変更は、影響を受ける各targetType系列にopaque mutation IDを設定して系列を進める。opaque mutation自体はundo履歴に追加せず、これより前の候補は系列不一致でスキップする。
+- 削除操作はafter=nullの状態とtombstoneを比較し、undo時はbefore状態を同一IDで復元する。作成操作のundoは作成物を削除する。
+- 候補がなく、履歴が空または保存済み5件すべてスキップされた場合は「戻せる操作がありません」と表示する。
+- undoはroom revisionと対象revisionを検証し、競合時は何も変更せず最新状態を返す。履歴一覧取得は本人の履歴のみとし、undo要求にも`expectedRoomRevision`を必須とする。
+
+### 8.3 保存・配信の実装上の予約
+
+- 保存先は `room_action_history` 等の部屋・操作者単位で効率よく直近5件を取得できる形とする。既存の汎用 `history` はLibrary等の履歴と混同せず、別テーブルを推奨する。
+- 履歴行と対象リソースの更新、lastMutationId、room revisionは同一トランザクションで更新する。
+- 履歴が参照するbefore/after画像は `asset_references` の `target_type="history"`（`target_id=historyId`）等の履歴専用参照として登録し、現行の `room` / `panel` 参照とは分離する。履歴行の作成・更新と参照登録は同一トランザクションで行う。
+- 履歴が上限超過で破棄・undo成功で消費された時は、その履歴の画像参照を同一トランザクションで解除する。参照解除後、他のlive room/panel参照または他履歴参照がなければ通常の所有者専用画像へ戻し、画像削除を解禁する。
+- panel削除tombstoneは、復元可能な履歴が1件でも参照している間だけ保持する。該当履歴がすべて破棄・消費され、他のlive参照もなくなった時点でtombstoneとpanel由来のasset_referencesを同一トランザクションで掃除する。roomの旧scene画像も同様に、live参照を外した後は履歴参照が残る間だけ保護し、最後の履歴参照解除時にGC可能とする。GCはD1上の参照確認を条件付きで行い、R2削除との競合で参照中画像を消さない。
+- 削除対象の復元用状態・参照画像は、履歴が残っている間に削除・GCされないようにする。履歴が期限切れ/上限超過で破棄された後は、その履歴だけを根拠とする復元を保証しない。
+- undoの結果は通常のrecipient filterを通じてroom eventとして配信するが、undo自体の新規履歴行は作らない。
+
+## 9. パネル・シーン・画像・履歴の保存案
+
+### 9.1 画像fitと盤面全体の重なり順（2026-12-18 閑決定）
+
+画像fitとzIndexはSPEC 3.12の決定を本契約で具体化する。
+
+- 背景・前景画像は舞台（16:9）を埋める `cover` とする。はみ出す端は中央固定で切り取り、crop位置は保存・個別変更しない。
+- マップ画像は `contain` とし、画像全体を表示して余白を許す。
+- 重なり順は盤面全体で共通の数値 `zIndex` とし、大きい値ほど上に表示する。パネル同士だけでなく、背景・前景・マップ・パネル・キャラ駒の前後関係も同じ数値軸で決める。
+- 既定値と編集可否は次のとおり。
+
+| オブジェクト | 既定zIndex | 変更 |
+| --- | ---: | --- |
+| 背景 | 0 | 固定・変更不可 |
+| 前景 | 1 | 固定・変更不可 |
+| マップ | 2 | 固定・変更不可 |
+| 常駐パネル | 5 | 編集可 |
+| シーン限りパネル | 50 | 編集可 |
+| キャラ駒 | 100 | 編集可 |
+
+- 前景は背景の直上に置き、マップ・パネル・キャラ駒より下に置く。背景・前景・マップのzIndexはサーバー側で既定値に固定し、クライアントから変更できない。
+- パネルは101以上を指定でき、キャラ駒より上に重ねられる。パネルとキャラ駒のみzIndexを編集できる。
+- 同じzIndexのオブジェクト同士は、後から更新されたものを上に表示する。サーバー側の更新順を用いて決定し、クライアント時刻には依存しない。
+
+- パネルはJSON配列をroomsに埋め込まず、`room_panels` のパネル単位の行で保存することを推奨する。IDはサーバー生成とし、room_id + idの一意制約を設ける。room_id、id、scope、scene_preset_id、created_by_player_id、visibility、showing_back、asset_id、back_asset_id、position、geometry、revision、locked、memo、timestamps、tombstoneを列または検証可能なJSON列で持つ。
+- room_id + panel idで一意。room_id + scope + scene_preset_id + z_index等に検索用indexを設ける。
+- パネル単位の行なら、snapshot/event時にSQLでvisibility・scope・scenePresetIdを絞り、見えないデータをWorker側で落としてから配信できる。
+- scene stateはrooms.scene_jsonを型付きJSONとして維持できる。`name`変更も`targetType="scene"`の履歴対象とする。BGMの状態は音声契約が決まるM4で分離して定義する。
+- `asset_references` は既存の派生インデックスを拡張する。room/panel参照の登録・削除を本体と同一トランザクションにする。
+- この保存案は将来migrationの設計前提であり、本PRでmigrationを追加しない。
+
+## 10. 本契約に含めないもの
+
+- パネルと前景の画面・操作実装
+- シーンプリセットの作成・切替UIおよび一括切替処理
+- BGMの音声アセットAPI、再生、クロスフェード、各自音量UI
+- 特定PL向け公開（名指し公開、visibleToPlayerIds）
+- パネルのドラッグ・拡縮・回転UI
+- 盤面変更履歴の画面UI（ただし履歴のデータ・undo API/event契約は予約する）
+- デプロイ、Browser Run実環境確認、リモートD1適用
+
+## 11. レビュー確認事項
+
+1. 盤面座標（基準幅1,000 BU、16:9、0.001 BU刻み）と座標上限を採用してよいか。
+2. KPの管理画面例外と、非表示面画像の取得権限（asset ownerのみ）をこの分離でよいか。
+3. targetType単位の `lastMutationId / previousMutationId` とopaque mutationによるundo系列管理を採用してよいか。
+4. パネルを独立した `room_panels` 行で保存し、削除は履歴参照が残る間だけ保持するtombstoneにする方針でよいか。
+5. BGM状態を画像アセットとは分離し、M4で音声型を定義する方針でよいか。
+6. 画像fitと盤面全体のzIndex規則はSPEC 3.12および9.1の決定に従う。
+
+未承認の点は本PRで実装に進まず、ぼんレビュー／閑確認で確定する。
