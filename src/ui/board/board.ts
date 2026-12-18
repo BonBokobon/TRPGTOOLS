@@ -24,6 +24,8 @@ import {
   stepValue, valuesEvent, valuesLogText, type ValuesDraft,
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
+import { freshDiceLogs } from "./sound";
+import diceSoundUrl from "./sounds/dice-roll.mp3";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -33,6 +35,7 @@ const SPEAKER_KEY = "trpgtools.board.speaker";
 /** 立ち絵を出すか（盤面の「立ち絵」ボタン。スマホで盤面を広く見たいとき用、閑要望）。 */
 const PORTRAITS_KEY = "trpgtools.board.portraits";
 const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
+const DICE_SOUND_KEY = "trpgtools.board.diceSound";
 
 interface Session { api: Api; identity: SessionIdentity; urls: UrlCache; base: string }
 let session: Session | null = null;
@@ -237,7 +240,31 @@ function diceBody(content: string, payload: Record<string, unknown>): HTMLElemen
     d.result ? h("div", { className: "bd-dice-result", dataset: { outcome: d.outcome ?? "none" }, textContent: d.result }) : null);
 }
 
+// ---------- ダイスの音 ----------
+let seenLogs: Set<string> | null = null;
+let diceAudio: HTMLAudioElement | null = null;
+const diceSoundOn = () => { try { return localStorage.getItem(DICE_SOUND_KEY) !== "off"; } catch { return true; } };
+function playDiceSound() {
+  if (!diceSoundOn()) return;
+  diceAudio ??= new Audio(diceSoundUrl);
+  diceAudio.volume = 0.7;
+  diceAudio.currentTime = 0;
+  // 画面をまだ一度も押していないと、ブラウザが鳴らさないことがある。そのときは黙って何もしない。
+  diceAudio.play().catch(() => {});
+}
+function renderDiceSoundToggle() {
+  const on = diceSoundOn();
+  const toggle = byId("dice-sound");
+  toggle.setAttribute("aria-pressed", String(on));
+  toggle.textContent = on ? "ダイスの音: オン" : "ダイスの音: オフ";
+}
+
 function renderLog() {
+  if (state) {
+    const { seen, fresh } = freshDiceLogs(seenLogs, state.logs);
+    seenLogs = seen;
+    if (fresh) playDiceSound();
+  }
   const list = byId("log");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   list.replaceChildren(...(state?.logs ?? []).map(logItem));
@@ -323,13 +350,13 @@ function renderBring() {
     .filter((r) => !mineOnly || r.character.creatorPlayerId === viewer().playerId);
   const list = byId("bring-list");
   list.replaceChildren();
-  if (!rows.length) list.appendChild(h("li", { className: "bd-muted", textContent: library.length ? "条件に合うキャラがいません。" : "キャラ庫にキャラがいません。" }));
+  if (!rows.length) list.appendChild(h("li", { className: "bd-muted", textContent: library.length ? "条件に合うキャラがいません。" : "キャラクター管理画面にキャラがいません。" }));
   for (const row of rows) {
     const c = row.character;
     const name = `bring-${c.id}`;
     const presentation = row.canChoosePresentation && !row.onBoard
       ? h("fieldset", { className: "bd-presentation" },
-        h("legend", { textContent: "盤面での見せ方（作成者だけが選べます）" }),
+        h("legend", { textContent: "盤面での公開設定（作成者だけが選べます）" }),
         h("label", {}, h("input", { type: "radio", name, value: "name-and-portrait", checked: true }), " 名前と立ち絵を見せる"),
         h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " ？？？で出す（ほかの人には名前も立ち絵も隠す）"))
       : null;
@@ -360,8 +387,8 @@ async function bring(character: LibraryCharacter, presentation: "name-and-portra
       if (!(error instanceof RoomCommandError && error.code === "SECRET_PRESENTATION_CONFLICT")) throw error;
       await send(null);
       notify(valueEvents
-        ? "前に出したときの見せ方のまま、盤面へ戻しました。見せ方は、ステータスのアイコンを押して「見せ方を変える」から変えられます。"
-        : "前に出したときの見せ方のまま、盤面へ戻しました。");
+        ? "前に出したときの公開設定のまま、盤面へ戻しました。公開設定は、アイコンを押して開く画面の「公開設定」から変えられます。"
+        : "前に出したときの公開設定のまま、盤面へ戻しました。");
     }
     renderBring();
   } catch (error) {
@@ -382,7 +409,7 @@ function confirmRemove(c: PresentedCharacter) {
   box.replaceChildren();
   box.hidden = !warning.length;
   if (warning.length) {
-    box.appendChild(h("p", { textContent: "盤面の値がキャラ庫と違います。外すと、盤面の値は消えます（キャラ庫には入りません）。" }));
+    box.appendChild(h("p", { textContent: "盤面の値がキャラクター管理画面と違います。外すと、盤面の値は消えます（キャラクター管理画面には入りません）。" }));
     box.appendChild(h("ul", {}, ...warning.map((line) => h("li", { textContent: line }))));
   }
   byId<HTMLButtonElement>("remove-ok").onclick = async () => {
@@ -496,12 +523,13 @@ function buildCharacterHead(c: PresentedCharacter) {
   const note = byId("values-note");
   note.textContent = view.note ?? "";
   note.hidden = !view.note;
+  // 詳細はキャラの名前の右に置く（夏目 12-18）。
+  const detail = byId<HTMLAnchorElement>("values-detail");
+  detail.hidden = !(view.libraryCharacterId && !view.secretArt);
+  if (!detail.hidden) detail.href = `characters.html#/c/${view.libraryCharacterId}`;
   const menu = byId("values-menu");
   menu.replaceChildren();
-  if (view.libraryCharacterId && !view.secretArt) {
-    menu.appendChild(h("a", { className: "bd-link", href: `characters.html#/c/${view.libraryCharacterId}`, target: "_blank", rel: "noopener", textContent: "詳細（キャラ庫）" }));
-  }
-  if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("見せ方を変える", () => openPresentation(c.id), "ce-small"));
+  if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開設定", () => openPresentation(c.id), "ce-small"));
   if (view.removable) menu.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
   menu.hidden = !menu.childElementCount;
 }
@@ -710,7 +738,7 @@ function openPresentation(id: string) {
   if (!c || !canSwitchPresentation(c, viewer())) return;
   switching = { id, sending: false };
   byId("presentation-name").textContent = cardView(c, viewer(), libraryLookup).name;
-  byId("presentation-now").textContent = `今の見せ方: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  byId("presentation-now").textContent = `今の公開設定: ${PRESENTATION_LABELS[c.secretPresentation]}`;
   for (const input of Array.from(presentationDialog().querySelectorAll<HTMLInputElement>("input[name=presentation]"))) {
     input.checked = input.value === c.secretPresentation;
     input.onchange = updatePresentation;
@@ -734,7 +762,7 @@ function refreshPresentation() {
   if (!switching || !presentationDialog().open) return;
   const c = findBoardCharacter(switching.id);
   if (!c || !canSwitchPresentation(c, viewer())) { presentationDialog().close(); switching = null; return; }
-  byId("presentation-now").textContent = `今の見せ方: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  byId("presentation-now").textContent = `今の公開設定: ${PRESENTATION_LABELS[c.secretPresentation]}`;
   updatePresentation();
 }
 async function savePresentation() {
@@ -749,7 +777,7 @@ async function savePresentation() {
     switching = null;
   } catch (error) {
     if (switching) switching.sending = false;
-    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "見せ方を切り替えられませんでした。");
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "公開設定を変えられませんでした。");
     updatePresentation();
   }
 }
@@ -897,10 +925,27 @@ function setupViewport() {
 }
 
 // ---------- 立ち絵の表示 ----------
+/** ダイアログの枠の外を押したら閉じる。枠の中から押し始めて外で離したとき（文字を選ぶときなど）は閉じない。 */
+function closeOnBackdrop(dialog: HTMLDialogElement) {
+  const outside = (e: MouseEvent) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let downOutside = false;
+  dialog.addEventListener("pointerdown", (e) => { downOutside = e.target === dialog && outside(e); });
+  dialog.addEventListener("click", (e) => {
+    if (downOutside && e.target === dialog && outside(e)) dialog.close();
+    downOutside = false;
+  });
+}
+
+/** 盤面の立ち絵の表示・非表示（夏目 12-18: 切り替えられるように。ボタンに今の状態を出す）。 */
 function setPortraits(show: boolean) {
   byId("portraits").hidden = !show;
-  byId("portraits-toggle").setAttribute("aria-pressed", String(show));
-  localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide");
+  const toggle = byId("portraits-toggle");
+  toggle.setAttribute("aria-pressed", String(show));
+  toggle.textContent = show ? "立ち絵: 表示" : "立ち絵: 非表示";
+  try { localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide"); } catch { /* 覚えられなくても切り替えはする */ }
 }
 
 // ---------- スマホのタブ ----------
@@ -934,8 +979,15 @@ export function boot(options: BoardBoot = {}) {
   byId("values-close").onclick = () => valuesDialog().close();
   byId("values-ok").onclick = () => void saveValues();
   byId("values-reload").onclick = () => { if (openCharId) openCharacter(openCharId); };
+  // 枠の外（暗くなったところ）を押しても閉じる（夏目 12-18）。Esc と同じく、送っていない変更は消える。
+  closeOnBackdrop(valuesDialog());
   valuesDialog().addEventListener("close", () => { if (!editing?.sending) { editing = null; openCharId = null; } });
   byId("growth-open").onclick = openGrowth;
+  renderDiceSoundToggle();
+  byId("dice-sound").onclick = () => {
+    try { localStorage.setItem(DICE_SOUND_KEY, diceSoundOn() ? "off" : "on"); } catch { /* 覚えられなくても切り替えはする */ }
+    renderDiceSoundToggle();
+  };
   byId("growth-close").onclick = () => growthDialog().close();
   byId("growth-excluded").oninput = () => {
     try { localStorage.setItem(GROWTH_EXCLUDED_KEY, byId<HTMLTextAreaElement>("growth-excluded").value); } catch { /* 保存できなくても集計はできる */ }

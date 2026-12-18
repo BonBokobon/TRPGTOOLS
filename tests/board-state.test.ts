@@ -120,7 +120,7 @@ describe("speakerOptions", () => {
 describe("removalWarning", () => {
   it("lists HP/MP/SAN that differ from the library", () => {
     expect(removalWarning(board(), lookup(library()))).toEqual([]);
-    expect(removalWarning(board(), lookup(library({ hp: 13 })))).toEqual(["HP: キャラ庫 13 → 盤面 11"]);
+    expect(removalWarning(board(), lookup(library({ hp: 13 })))).toEqual(["HP: キャラクター管理画面 13 → 盤面 11"]);
   });
 });
 

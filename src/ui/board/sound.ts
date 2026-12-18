@@ -1,0 +1,14 @@
+// ダイスの音（夏目 12-18: ダイスロールをした際に鳴らす）。
+// 盤面を開いたときに読み込んだログでは鳴らさず、そのあと届いたダイスのログ（自分のも、ほかの人のも）で鳴らす。
+
+/**
+ * 前に見たログの id と今のログを比べ、新しく届いたダイスのログの数を返す。
+ * seen が null（はじめて読み込んだとき）は、全部を見たことにして 0 を返す。
+ */
+export function freshDiceLogs(seen: Set<string> | null, logs: readonly { id: string; type: string }[]): { seen: Set<string>; fresh: number } {
+  const next = new Set(logs.map((log) => log.id));
+  if (!seen) return { seen: next, fresh: 0 };
+  let fresh = 0;
+  for (const log of logs) if (log.type === "dice" && !seen.has(log.id)) fresh += 1;
+  return { seen: next, fresh };
+}

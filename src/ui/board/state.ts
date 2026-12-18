@@ -202,9 +202,9 @@ export function removalWarning(c: PresentedCharacter, library: LibraryLookup): s
     ["SAN", board?.san?.current, lib.data.derived.san.current],
   ];
   for (const [label, onBoard, inLibrary] of pairs) {
-    if ((onBoard ?? null) !== (inLibrary ?? null)) lines.push(`${label}: キャラ庫 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
+    if ((onBoard ?? null) !== (inLibrary ?? null)) lines.push(`${label}: キャラクター管理画面 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
   }
-  if (c.snapshot.status !== lib.status) lines.push("状態がキャラ庫と違います");
+  if (c.snapshot.status !== lib.status) lines.push("状態がキャラクター管理画面と違います");
   return lines;
 }
 
@@ -247,9 +247,9 @@ export function upsertEvent(character: LibraryCharacter, roomId: string, present
 export const ROOM_ERROR_MESSAGES: Record<string, string> = {
   FORBIDDEN: "この操作はできません。",
   BOARD_CHARACTER_NOT_FOUND: "そのキャラはもう盤面にいません。",
-  CHARACTER_NOT_FOUND: "キャラ庫にそのキャラが見つかりません。",
-  CHARACTER_REVISION_CONFLICT: "キャラ庫のキャラが変わりました。一覧を読み直してから、もう一度連れてきてください。",
-  SECRET_PRESENTATION_CONFLICT: "見せ方は、前に盤面へ出したときのまま変えられません。",
+  CHARACTER_NOT_FOUND: "キャラクター管理画面にそのキャラが見つかりません。",
+  CHARACTER_REVISION_CONFLICT: "キャラクター管理画面のキャラが変わりました。一覧を読み直してから、もう一度連れてきてください。",
+  SECRET_PRESENTATION_CONFLICT: "公開設定は、前に盤面へ出したときのまま変えられません。",
   ASSET_NOT_FOUND: "立ち絵の画像が見つかりません。",
   INVALID_MESSAGE: "送れない内容です。",
   // 2-5 の値の変更（仮）。ほかの人が先に同じキャラの値を変えていたとき。

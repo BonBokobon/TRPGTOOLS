@@ -53,13 +53,16 @@
         </div>
         <ul id="characters" class="bd-statuses"></ul>
       </div>
-      <button type="button" id="portraits-toggle" class="ce-small bd-portraits-toggle" aria-pressed="true">立ち絵</button>
+      <button type="button" id="portraits-toggle" class="ce-small bd-portraits-toggle" aria-pressed="true" aria-label="立ち絵を出す">立ち絵: 表示</button>
       <div id="portraits" class="bd-portraits" aria-label="立ち絵"></div>
     </section>
     <section class="bd-chat" aria-labelledby="bd-log-title">
       <div class="bd-chat-head">
         <h2 id="bd-log-title">チャット</h2>
-        <button type="button" id="growth-open" class="ce-small">成長チェック</button>
+        <div class="bd-chat-tools">
+          <button type="button" id="dice-sound" class="ce-small" aria-pressed="true" aria-label="ダイスの音を鳴らす">ダイスの音: オン</button>
+          <button type="button" id="growth-open" class="ce-small">成長チェック</button>
+        </div>
       </div>
       <ol id="log" class="bd-log" aria-live="polite"></ol>
       <form id="composer" class="bd-composer">
@@ -94,7 +97,7 @@
 
 <dialog id="remove" class="ce-dialog bd-remove" aria-labelledby="bd-remove-title">
   <h2 id="bd-remove-title"><span id="remove-name"></span> を盤面から外しますか？</h2>
-  <p>もう一度連れてきたときは、キャラ庫の今の値から始まります。外す前の盤面の値は戻りません。</p>
+  <p>もう一度連れてきたときは、キャラクター管理画面の今の値から始まります。外す前の盤面の値は戻りません。</p>
   <div id="remove-warning" class="bd-warning" hidden></div>
   <div class="bd-dialog-actions">
     <button type="button" id="remove-cancel">やめる</button>
@@ -104,11 +107,14 @@
 <!-- 盤面のキャラ（TASKS 2-5）。アイコンや帯を押すと開く。値を変える・見せ方・詳細・盤面から外すをここにまとめる。盤面の値だけが変わり、キャラ庫は変わらない。 -->
 <dialog id="values" class="ce-dialog bd-values" aria-labelledby="bd-values-title">
   <div class="ce-dialog-head">
-    <h2 id="bd-values-title"><small class="bd-eyebrow">盤面のキャラ</small><span id="values-name"></span></h2>
+    <div class="bd-values-heading">
+      <h2 id="bd-values-title"><small class="bd-eyebrow" lang="en">STATES WINDOW</small><span id="values-name"></span></h2>
+      <a id="values-detail" class="bd-link" target="_blank" rel="noopener" hidden>詳細（キャラクター管理画面）</a>
+    </div>
     <button type="button" id="values-close" class="ce-small">閉じる</button>
   </div>
   <p id="values-note" class="bd-st-note" hidden></p>
-  <p id="values-intro" class="bd-muted">ここで変えるのは盤面の値だけです。キャラ庫の値は変わりません（キャラ庫へ持ち帰る「反映」は準備中です）。</p>
+  <p id="values-intro" class="bd-muted">ここで変えるのは盤面の値だけです。キャラクター管理画面の値は変わりません（キャラクター管理画面へ持ち帰る「反映」は準備中です）。</p>
   <div id="values-stale" class="bd-warning" role="alert" hidden>
     <p>ほかの人がこのキャラの値を変えました。</p>
     <button type="button" id="values-reload" class="ce-small">今の値で開き直す（入れた変更は消えます）</button>
@@ -129,10 +135,10 @@
 
 <!-- 見せ方の切り替え（TASKS 2-5）。作成者だけ。 -->
 <dialog id="presentation" class="ce-dialog bd-remove" aria-labelledby="bd-presentation-title">
-  <h2 id="bd-presentation-title"><span id="presentation-name"></span> の見せ方</h2>
+  <h2 id="bd-presentation-title"><span id="presentation-name"></span> の公開設定</h2>
   <p id="presentation-now" class="bd-muted"></p>
   <fieldset class="bd-presentation-choice">
-    <legend class="ce-visually-hidden">見せ方</legend>
+    <legend class="ce-visually-hidden">公開設定</legend>
     <label><input type="radio" name="presentation" value="name-and-portrait"> 名前と立ち絵を見せる</label>
     <label><input type="radio" name="presentation" value="anonymous"> ？？？で出す（ほかの人には名前も立ち絵も隠す）</label>
   </fieldset>
