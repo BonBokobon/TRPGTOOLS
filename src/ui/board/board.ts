@@ -154,6 +154,7 @@ function statusRow(c: PresentedCharacter): HTMLElement {
   if (valueEvents && canSwitchPresentation(c, viewer())) actions.appendChild(button("見せ方を変える", () => openPresentation(c.id), "ce-small"));
   if (view.removable) actions.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
   const icon = h("button", { type: "button", className: "bd-st-icon", ariaLabel: view.name });
+  icon.title = view.name;
   icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
   icon.setAttribute("aria-controls", detailId);
   icon.setAttribute("aria-expanded", String(open));
