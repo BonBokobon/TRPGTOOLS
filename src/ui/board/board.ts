@@ -153,9 +153,12 @@ function statusRow(c: PresentedCharacter): HTMLElement {
   if (editable) actions.appendChild(button("値を変える", () => openValues(c.id), "ce-small"));
   if (valueEvents && canSwitchPresentation(c, viewer())) actions.appendChild(button("見せ方を変える", () => openPresentation(c.id), "ce-small"));
   if (view.removable) actions.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
-  const icon = h("button", { type: "button", className: "bd-st-icon", ariaLabel: view.name });
-  icon.title = view.name;
+  // ほかの人には？？？で見えるキャラ（作成者の画面）: 文字の札は出さず、アイコンを暗くして太い「？」をかぶせる（夏目 12-18）。
+  const label = view.note ? `${view.name}（ほかの人には？？？）` : view.name;
+  const icon = h("button", { type: "button", className: "bd-st-icon" + (view.note ? " bd-st-secret" : ""), ariaLabel: label });
+  icon.title = label;
   icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
+  if (view.note) icon.appendChild(h("span", { className: "bd-st-mark", textContent: "？" }));
   icon.setAttribute("aria-controls", detailId);
   icon.setAttribute("aria-expanded", String(open));
   icon.onclick = () => { openStatus = openStatus === view.id ? null : view.id; renderCharacters(); };
@@ -182,7 +185,6 @@ function statusRow(c: PresentedCharacter): HTMLElement {
   root.appendChild(h("div", { className: "bd-st-detail", id: detailId },
     h("div", { className: "bd-st-body" },
       h("h3", { className: "bd-name" + (view.dead ? " ce-dead-name" : ""), textContent: view.name }),
-      view.note ? h("span", { className: "bd-st-badge", textContent: "ほかの人には？？？" }) : null,
       bars),
     actions.childElementCount ? actions : null));
   return root;

@@ -43,6 +43,9 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-st-dead .bd-st-icon{--bd-color:#FF0000}
 .bd-st-icon{width:42px;height:42px;min-height:0;padding:0;border-color:var(--bd-color,var(--ce-line));--ce-btn-line:var(--bd-color,var(--ce-line));--ce-btn-cut:6px;overflow:hidden;background:#000}
 .bd-st-icon .bd-icon-img{width:100%;height:100%}
+.bd-st-secret{position:relative}
+.bd-st-secret .bd-icon-img{filter:brightness(.3)}
+.bd-st-mark{position:absolute;inset:0;display:grid;place-items:center;font-size:28px;font-weight:900;line-height:1;color:#FFFCF0;text-shadow:0 0 4px #100F0F;pointer-events:none}
 .bd-st-body{display:grid;gap:2px;min-width:0;align-content:center}
 .bd-st .bd-name{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .bd-name{margin:0;font-size:13px;line-height:1.3;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -54,7 +57,6 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-bar[data-kind=SAN]{--bd-bar:var(--bd-san)}
 .bd-bar span{position:relative;color:#FFFCF0;text-shadow:0 0 2px #100F0F}
 .bd-st-note{grid-column:1/-1;margin:0;font-size:12px;line-height:1.4;color:var(--ce-sub)}
-.bd-st-badge{font-size:11px;font-weight:700;color:var(--ce-warn)}
 .bd-st-detail{display:contents}
 .bd-st-actions{grid-column:1/-1;display:none;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:4px 6px;background:rgb(16 15 15 / .94)}
 .bd-st-open .bd-st-actions{display:flex}
