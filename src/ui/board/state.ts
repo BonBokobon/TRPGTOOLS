@@ -151,9 +151,8 @@ export function cardView(c: PresentedCharacter, viewer: Viewer, library: Library
   const anonymous = c.secretPresentation === "anonymous";
   // 匿名キャラを隠すのは作成者以外だけ。サーバーは作成者以外には中身を隠して送るので、ここに来るのはふつう作成者本人。念のため画面でも伏せる。
   const concealed = anonymous && !mine;
-  // 盤面キャラにはまだイメージカラーが載っていない（SPEC 3.11、サーバー側の後続）。見られるキャラは、キャラ庫の今の色を使う。
-  const fromBoard = (c as BoardCharacter & { imageColor?: unknown }).imageColor;
-  const imageColor = typeof fromBoard === "string" ? fromBoard : library(c.libraryCharacterId)?.data.imageColor ?? null;
+  // イメージカラーはBoardCharacterの正式フィールド。RoomHubがキャラ庫の最新値を読み取り、秘匿フィルタ後に配信する。
+  const imageColor = c.imageColor;
   return {
     id: c.id,
     name: displayNameOf(c, viewer),
