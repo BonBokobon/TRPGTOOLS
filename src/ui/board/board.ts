@@ -139,63 +139,44 @@ const colorOf = (imageColor: string | null) => imageColor ? accentFor(imageColor
  * 左上のステータス1行。アイコンを押すと、詳細へのリンクと「盤面から外す」が出る。
  * スマホではアイコンだけを並べ、押したときに名前・ステータス・操作を横に出す（CCFOLIA のスマホ表示、2026-12-18 夏目さん）。
  */
-let openStatus: string | null = null;
 function statusRow(c: PresentedCharacter): HTMLElement {
   const view = cardView(c, viewer(), libraryLookup);
-  const open = openStatus === view.id;
-  const root = h("li", { className: "bd-st" + (view.dead ? " bd-st-dead" : "") + (open ? " bd-st-open" : "") });
+  const root = h("li", { className: "bd-st" + (view.dead ? " bd-st-dead" : "") });
   const color = colorOf(view.imageColor);
   if (color) root.style.setProperty("--bd-color", color);
-  const detailId = `bd-detail-${view.id}`;
-  const actions = h("div", { className: "bd-st-actions" });
-  if (view.note) actions.appendChild(h("p", { className: "bd-st-note", textContent: view.note }));
-  if (view.libraryCharacterId && !view.secretArt) {
-    actions.appendChild(h("a", { className: "bd-link", href: `characters.html#/c/${view.libraryCharacterId}`, target: "_blank", rel: "noopener", textContent: "詳細（キャラ庫）" }));
-  }
   const editable = valueEvents && canEditValues(c, viewer());
-  if (editable) actions.appendChild(button("値を変える", () => openValues(c.id), "ce-small"));
-  if (valueEvents && canSwitchPresentation(c, viewer())) actions.appendChild(button("見せ方を変える", () => openPresentation(c.id), "ce-small"));
-  if (view.removable) actions.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
+  // アイコンや帯を押すと、そのキャラの画面（値・見せ方・詳細・盤面から外す）が一発で開く（夏目 12-18）。
   // ほかの人には？？？で見えるキャラ（作成者の画面）: 文字の札は出さず、アイコンを暗くして太い「？」をかぶせる（夏目 12-18）。
   const label = view.note ? `${view.name}（ほかの人には？？？）` : view.name;
-  const icon = h("button", { type: "button", className: "bd-st-icon" + (view.note ? " bd-st-secret" : ""), ariaLabel: label });
+  const icon = h("button", { type: "button", className: "bd-st-icon" + (view.note ? " bd-st-secret" : ""), ariaLabel: `${label}を開く` });
   icon.title = label;
+  icon.setAttribute("aria-haspopup", "dialog");
   icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
   if (view.note) icon.appendChild(h("span", { className: "bd-st-mark", textContent: "？" }));
-  icon.setAttribute("aria-controls", detailId);
-  icon.setAttribute("aria-expanded", String(open));
-  icon.onclick = () => { openStatus = openStatus === view.id ? null : view.id; renderCharacters(); };
+  icon.onclick = () => openCharacter(c.id);
   const bars = view.values
     ? h("div", { className: "bd-bars" }, ...view.values.map((v) => {
       const ratio = barRatio(v);
       const text = `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}`;
-      // 値を変えられるキャラは、帯を押すと値の画面を開く（CCFOLIA でステータスを押すと編集できるのに寄せる）。
-      const bar = editable
-        ? h("button", { type: "button", className: "bd-bar bd-bar-edit", dataset: { kind: v.label }, ariaLabel: `${v.label} ${text}（押すと変える）` },
-          h("span", { textContent: v.label }), h("span", { textContent: text }))
-        : h("div", { className: "bd-bar", dataset: { kind: v.label }, role: "meter", ariaLabel: v.label },
-          h("span", { textContent: v.label }), h("span", { textContent: text }));
-      if (editable) (bar as HTMLButtonElement).onclick = () => openValues(c.id, v.label.toLowerCase() as "hp" | "mp" | "san");
-      else {
-        if (v.current !== null) { bar.setAttribute("aria-valuenow", String(v.current)); bar.setAttribute("aria-valuemin", "0"); }
-        if (v.max !== null) bar.setAttribute("aria-valuemax", String(v.max));
-      }
+      const key = v.label.toLowerCase() as CurrentKey;
+      const bar = h("button", { type: "button", className: "bd-bar bd-bar-edit", dataset: { kind: v.label }, ariaLabel: `${v.label} ${text}（押すと開く）` },
+        h("span", { textContent: v.label }), h("span", { textContent: text }));
+      bar.setAttribute("aria-haspopup", "dialog");
+      bar.onclick = () => openCharacter(c.id, editable ? key : undefined);
       if (ratio !== null) bar.style.setProperty("--bd-ratio", String(ratio));
       return bar;
     }))
     : h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます" });
   root.appendChild(icon);
-  root.appendChild(h("div", { className: "bd-st-detail", id: detailId },
+  root.appendChild(h("div", { className: "bd-st-detail" },
     h("div", { className: "bd-st-body" },
       h("h3", { className: "bd-name" + (view.dead ? " ce-dead-name" : ""), textContent: view.name }),
-      bars),
-    actions.childElementCount ? actions : null));
+      bars)));
   return root;
 }
 
 function renderCharacters() {
   const list = byId("characters");
-  if (openStatus && !state?.characters.some((c) => c.id === openStatus)) openStatus = null;
   list.replaceChildren();
   if (!state) { list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" })); return; }
   if (!state.characters.length) list.appendChild(h("li", { className: "bd-muted", textContent: "盤面にキャラはいません。" }));
@@ -223,6 +204,16 @@ function renderStage() {
 function logItem(log: BoardState["logs"][number]): HTMLElement {
   const v = logView(log);
   const who = logSpeaker(log, state!, viewer(), libraryLookup);
+  if (v.type === "status") {
+    // ダイス以外のステータス変更（HP・MP・SAN・状態）は、アイコンと吹き出しを出さず1行に詰める（夏目 12-18）。
+    const row = h("li", { className: "bd-log-item bd-log-compact", dataset: { type: v.type } },
+      h("b", { textContent: v.speaker }),
+      h("span", { className: "bd-log-text", textContent: v.content }),
+      h("time", { dateTime: log.createdAt, textContent: v.time }),
+      v.scope ? h("span", { className: "ce-badge", textContent: v.scope }) : null);
+    if (who.color) row.style.setProperty("--bd-name", who.color);
+    return row;
+  }
   const body = v.type === "dice" ? diceBody(log.content, log.payload) : h("div", { className: "bd-log-text", textContent: v.content });
   const icon = h("span", { className: "bd-icon" });
   icon.setAttribute("aria-hidden", "true");
@@ -396,6 +387,7 @@ function confirmRemove(c: PresentedCharacter) {
   }
   byId<HTMLButtonElement>("remove-ok").onclick = async () => {
     dialog.close();
+    if (openCharId === c.id) closeCharacter();
     try {
       await connection?.send({ kind: "board-character:remove", boardCharacterId: c.id });
     } catch (error) {
@@ -410,6 +402,10 @@ function confirmRemove(c: PresentedCharacter) {
 type CurrentKey = "hp" | "mp" | "san";
 interface Editing { id: string; base: BoardCharacter; draft: ValuesDraft; sending: boolean }
 let editing: Editing | null = null;
+/** 開いているキャラ。値を変えられない人のときは editing は null のまま。 */
+let openCharId: string | null = null;
+/** 画面を作ったときのキャラの版（見られるだけの画面を、変わったときだけ作り直すため）。 */
+let shown = "";
 const valuesDialog = () => byId<HTMLDialogElement>("values");
 const findBoardCharacter = (id: string) => state?.characters.find((c) => c.id === id);
 
@@ -461,22 +457,77 @@ function numberField(label: string, get: () => number | null, set: (v: number | 
   return { row, input };
 }
 
-function openValues(id: string, focus?: CurrentKey, growth: string[] = []) {
+/**
+ * 盤面のキャラの画面を開く。値を変えられる人には値の欄、見られるだけの人には今の値を出し、
+ * 詳細（キャラ庫）・見せ方を変える・盤面から外すもこの画面にまとめる（夏目 12-18）。
+ */
+function openCharacter(id: string, focus?: CurrentKey, growth: string[] = []) {
   const c = findBoardCharacter(id);
-  if (!c || !canEditValues(c, viewer())) return;
-  editing = { id, base: c, draft: draftOf(c), sending: false };
+  if (!c) return;
+  openCharId = id;
+  editing = !isHidden(c) && valueEvents && canEditValues(c, viewer()) ? { id, base: c, draft: draftOf(c), sending: false } : null;
   // 成長チェックの集計から開いたときは、集めた技能にチェックを入れた状態で開く（送るのは「変える」を押したとき）。
-  for (const skillId of growth) editing.draft.growth[skillId] = true;
-  buildValues(focus, growth.length > 0);
+  if (editing) for (const skillId of growth) editing.draft.growth[skillId] = true;
+  buildCharacter(c, focus, growth.length > 0);
   if (!valuesDialog().open) valuesDialog().showModal();
+}
+
+const shownKey = (c: PresentedCharacter) => isHidden(c) ? "hidden" : `${c.boardRevision}|${c.secretPresentation}|${c.libraryVisibility}`;
+
+/** 画面の見出し・操作・本文を作り直す。 */
+function buildCharacter(c: PresentedCharacter, focus?: CurrentKey, openGrowth = false) {
+  shown = shownKey(c);
+  buildCharacterHead(c);
+  const editable = !!editing;
+  byId("values-intro").hidden = !editable;
+  byId("values-summary").hidden = !editable;
+  byId("values-actions").hidden = !editable;
+  byId("values-stale").hidden = true;
+  if (editable) buildValues(focus, openGrowth);
+  else buildReadOnly(c);
+}
+
+/** 見出し（名前）と、詳細・見せ方・盤面から外すの操作。 */
+function buildCharacterHead(c: PresentedCharacter) {
+  const view = cardView(c, viewer(), libraryLookup);
+  const name = byId("values-name");
+  name.textContent = view.name;
+  name.classList.toggle("ce-dead-name", view.dead);
+  const note = byId("values-note");
+  note.textContent = view.note ?? "";
+  note.hidden = !view.note;
+  const menu = byId("values-menu");
+  menu.replaceChildren();
+  if (view.libraryCharacterId && !view.secretArt) {
+    menu.appendChild(h("a", { className: "bd-link", href: `characters.html#/c/${view.libraryCharacterId}`, target: "_blank", rel: "noopener", textContent: "詳細（キャラ庫）" }));
+  }
+  if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("見せ方を変える", () => openPresentation(c.id), "ce-small"));
+  if (view.removable) menu.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
+  menu.hidden = !menu.childElementCount;
+}
+
+/** 値を変えられない人（観戦者、ほかの人のキャラ）には、今の値を見せるだけにする。 */
+function buildReadOnly(c: PresentedCharacter) {
+  const view = cardView(c, viewer(), libraryLookup);
+  const body = byId("values-body");
+  body.replaceChildren();
+  if (isHidden(c) || !view.values) {
+    body.appendChild(h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます。" }));
+    return;
+  }
+  const list = h("dl", { className: "bd-readonly" });
+  for (const v of view.values) {
+    list.appendChild(h("dt", { textContent: v.label }));
+    list.appendChild(h("dd", { textContent: `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}` }));
+  }
+  list.appendChild(h("dt", { textContent: "状態" }));
+  list.appendChild(h("dd", { textContent: STATUS_LABELS[c.snapshot.status] }));
+  body.appendChild(h("section", { className: "bd-values-section" }, h("h3", { textContent: "今の値" }), list));
 }
 
 function buildValues(focus?: CurrentKey, openGrowth = false) {
   if (!editing) return;
   const { base: c, draft } = editing;
-  const view = cardView(c, viewer(), libraryLookup);
-  byId("values-name").textContent = view.name;
-  byId("values-stale").hidden = true;
   const max = maxValues(c);
   const body = byId("values-body");
   body.replaceChildren();
@@ -582,17 +633,43 @@ function updateValuesSummary() {
 
 /** 盤面が変わったとき（ほかの人の操作も）。開いているキャラが外されたら閉じ、ほかの人が値を変えたら知らせる。 */
 function refreshValues() {
-  if (!editing || !valuesDialog().open) return;
-  const latest = findBoardCharacter(editing.id);
-  if (!latest || !canEditValues(latest, viewer())) {
-    valuesDialog().close();
+  if (!openCharId || !valuesDialog().open) return;
+  const latest = findBoardCharacter(openCharId);
+  if (!latest) {
+    closeCharacter();
+    notify("そのキャラは盤面から外れました。");
+    return;
+  }
+  const nowEditable = !isHidden(latest) && valueEvents && canEditValues(latest, viewer());
+  if (!editing) {
+    if (nowEditable) openCharacter(latest.id);
+    else if (shownKey(latest) !== shown) buildCharacter(latest);
+    return;
+  }
+  if (!nowEditable) {
     editing = null;
-    notify("そのキャラは盤面から外れたか、値を変えられなくなりました。");
+    buildCharacter(latest);
+    notify("このキャラの値は変えられなくなりました。");
     return;
   }
   // 自分の送った変更が届いたときは閉じる処理（saveValues）に任せる。
-  byId("values-stale").hidden = editing.sending || latest.boardRevision === editing.base.boardRevision;
+  if (editing.sending || shownKey(latest) === shown) { updateValuesSummary(); return; }
+  if (!diffValues(editing.base, editing.draft).changes.length) {
+    // まだ何も変えていなければ、知らせずに今の値で開き直す（自分で見せ方を切り替えたときも）。
+    editing = { id: latest.id, base: latest, draft: draftOf(latest), sending: false };
+    buildCharacter(latest);
+    return;
+  }
+  shown = shownKey(latest);
+  buildCharacterHead(latest);
+  byId("values-stale").hidden = latest.boardRevision === editing.base.boardRevision;
   updateValuesSummary();
+}
+
+function closeCharacter() {
+  openCharId = null;
+  editing = null;
+  if (valuesDialog().open) valuesDialog().close();
 }
 
 async function saveValues() {
@@ -612,8 +689,7 @@ async function saveValues() {
     updateValuesSummary();
     return;
   }
-  valuesDialog().close();
-  editing = null;
+  closeCharacter();
   if (!logText) return;
   try {
     await connection.send({ kind: "log:append", log: { id: crypto.randomUUID(), boardCharacterId: base.id, visibility: "everyone", visibleToPlayerIds: [], type: "status", content: logText, payload: {} } });
@@ -709,7 +785,7 @@ function renderGrowth() {
       const checked = new Set((character.snapshot.skills ?? []).filter((skill) => skill.growthChecked).map((skill) => skill.id));
       const fresh = ids.filter((id) => !checked.has(id));
       if (fresh.length) {
-        section.appendChild(button(`盤面の成長チェックにつける（${fresh.length}件）`, () => { growthDialog().close(); openValues(character.id, undefined, fresh); }, "ce-small bd-growth-apply"));
+        section.appendChild(button(`盤面の成長チェックにつける（${fresh.length}件）`, () => { growthDialog().close(); openCharacter(character.id, undefined, fresh); }, "ce-small bd-growth-apply"));
       } else if (ids.length) {
         section.appendChild(h("p", { className: "bd-growth-unmatched", textContent: "どれも盤面の成長チェックがついています。" }));
       }
@@ -857,8 +933,8 @@ export function boot(options: BoardBoot = {}) {
   byId("values-cancel").onclick = () => valuesDialog().close();
   byId("values-close").onclick = () => valuesDialog().close();
   byId("values-ok").onclick = () => void saveValues();
-  byId("values-reload").onclick = () => { if (editing) openValues(editing.id); };
-  valuesDialog().addEventListener("close", () => { if (editing && !editing.sending) editing = null; });
+  byId("values-reload").onclick = () => { if (openCharId) openCharacter(openCharId); };
+  valuesDialog().addEventListener("close", () => { if (!editing?.sending) { editing = null; openCharId = null; } });
   byId("growth-open").onclick = openGrowth;
   byId("growth-close").onclick = () => growthDialog().close();
   byId("growth-excluded").oninput = () => {

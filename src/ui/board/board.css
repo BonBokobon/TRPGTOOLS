@@ -58,9 +58,15 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-bar span{position:relative;color:#FFFCF0;text-shadow:0 0 2px #100F0F}
 .bd-st-note{grid-column:1/-1;margin:0;font-size:12px;line-height:1.4;color:var(--ce-sub)}
 .bd-st-detail{display:contents}
-.bd-st-actions{grid-column:1/-1;display:none;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:4px 6px;background:rgb(16 15 15 / .94)}
-.bd-st-open .bd-st-actions{display:flex}
 .bd-link{color:var(--ce-accent);font-size:12px;font-weight:700}
+/* 盤面のキャラの画面: 見出しは小さな「盤面のキャラ」の上にキャラの名前。操作は下にまとめる。 */
+.bd-eyebrow{display:block;font-size:11px;font-weight:700;letter-spacing:.144em;color:var(--ce-sub)}
+.bd-values #values-note{margin:0 0 8px}
+.bd-values-menu{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding-top:10px;margin-bottom:12px;border-top:1px solid var(--ce-line)}
+.bd-values-menu[hidden],.bd-values [hidden]{display:none}
+.bd-readonly{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:0}
+.bd-readonly dt{font-weight:700;color:var(--ce-sub)}
+.bd-readonly dd{margin:0}
 
 /* アイコン（ステータス・ログ・発言欄）: 立ち絵の上のほうを正方形に切り出す。 */
 .bd-icon{flex:none;width:32px;height:32px;display:grid;place-items:center;overflow:hidden;background:#000;border:1px solid var(--bd-color,var(--ce-line));
@@ -96,6 +102,10 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-log-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:12px;color:var(--ce-sub)}
 .bd-log-head b{color:var(--bd-name,var(--ce-ink));font-size:13px}
 .bd-bubble{padding:6px 10px;background:var(--ce-soft);border-radius:12px;justify-self:start;max-width:100%} /* 吹き出しは丸いまま */
+/* ダイス以外のステータス変更のログは、アイコンと吹き出しを出さず1行に詰める（夏目 12-18）。 */
+.bd-log-item.bd-log-compact{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;font-size:12px;color:var(--ce-sub);padding-left:40px}
+.bd-log-compact b{color:var(--bd-name,var(--ce-ink));font-size:12px}
+.bd-log-compact .bd-log-text{color:var(--ce-ink)}
 .bd-log-item[data-type=system] .bd-bubble{background:transparent;border:1px dashed var(--ce-line)}
 .bd-log-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .bd-dice .bd-log-text{color:var(--ce-sub);font-size:13px}
@@ -113,7 +123,8 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-dice-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
 .bd-dice-keys button{min-height:30px;padding:0;font-size:12px;font-weight:700;--ce-btn-cut:5px}
 .bd-dice-keys button{position:relative}
-.bd-dice-count{position:absolute;top:1px;right:4px;font-size:10px;line-height:1;font-weight:700;color:var(--ce-accent);pointer-events:none}
+/* 振る個数: 右上に塗りつぶしの丸と黒い数字（夏目 12-18）。2けたは横に伸ばす。 */
+.bd-dice-count{position:absolute;top:2px;right:2px;min-width:14px;height:14px;padding:0 3px;box-sizing:border-box;border-radius:7px;background:var(--ce-accent);color:#100F0F;font-size:10px;line-height:14px;font-weight:900;text-align:center;pointer-events:none}
 .bd-dice-count:empty{display:none}
 .bd-composer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
 .bd-composer textarea{min-height:64px;max-height:30dvh;resize:none;line-height:1.5}
@@ -211,18 +222,12 @@ button.bd-bar-edit:hover{outline:1px solid var(--bd-bar);outline-offset:-1px}
   body[data-tab=stage] .bd-log,body[data-tab=stage] .bd-chat-head{display:none}
   .bd-spectator[data-tab=stage] .bd-chat{display:none}
   .bd-zoom{top:auto;bottom:calc(clamp(140px,45%,320px) + 8px)}
-  /* アイコンを縦に並べる。押すと右に名前・HP・MP・SAN・操作を出す。 */
+  /* アイコンを縦に並べる。押すと盤面のキャラの画面（値・操作）が開く。 */
   .bd-roster{width:auto;max-width:calc(100% - 24px)}
   .bd-statuses{overflow:visible;gap:6px;justify-items:start}
   .bd-st{display:block;padding:0;background:none;border:0;clip-path:none}
   .bd-st-icon{width:42px;height:42px;border-width:2px}
-  .bd-st-detail{display:none;position:absolute;z-index:4;left:52px;top:0;width:min(240px,calc(100vw - 88px));padding:8px 10px;gap:6px;
-    background:var(--ce-bg);border:1px solid var(--bd-color,var(--ce-line));
-    clip-path:polygon(8px 0,calc(100% - 8px) 0,100% 8px,100% calc(100% - 8px),calc(100% - 8px) 100%,8px 100%,0 calc(100% - 8px),0 8px)}
-  .bd-st-open .bd-st-detail{display:grid}
-  .bd-st .bd-name{position:static;width:auto;height:auto;clip:auto}
-  .bd-bar{height:16px;font-size:11px;line-height:16px}
-  .bd-st-actions{padding:0;background:none}
+  .bd-st-detail{display:none} /* 狭い画面はアイコンだけ。押すと盤面のキャラの画面が開く */
   .bd-st-dead .bd-st-icon{--bd-color:#FF0000}
   .bd-portraits{height:clamp(140px,45%,320px)}
   .bd-composer{gap:5px;padding:6px 10px calc(6px + env(safe-area-inset-bottom))}

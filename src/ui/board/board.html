@@ -101,25 +101,27 @@
     <button type="button" id="remove-ok" class="ce-danger">外す</button>
   </div>
 </dialog>
-<!-- 盤面の値（TASKS 2-5）。盤面の値だけが変わり、キャラ庫は変わらない。 -->
+<!-- 盤面のキャラ（TASKS 2-5）。アイコンや帯を押すと開く。値を変える・見せ方・詳細・盤面から外すをここにまとめる。盤面の値だけが変わり、キャラ庫は変わらない。 -->
 <dialog id="values" class="ce-dialog bd-values" aria-labelledby="bd-values-title">
   <div class="ce-dialog-head">
-    <h2 id="bd-values-title"><span id="values-name"></span> の盤面の値</h2>
+    <h2 id="bd-values-title"><small class="bd-eyebrow">盤面のキャラ</small><span id="values-name"></span></h2>
     <button type="button" id="values-close" class="ce-small">閉じる</button>
   </div>
-  <p class="bd-muted">ここで変えるのは盤面の値だけです。キャラ庫の値は変わりません（キャラ庫へ持ち帰る「反映」は準備中です）。</p>
+  <p id="values-note" class="bd-st-note" hidden></p>
+  <p id="values-intro" class="bd-muted">ここで変えるのは盤面の値だけです。キャラ庫の値は変わりません（キャラ庫へ持ち帰る「反映」は準備中です）。</p>
   <div id="values-stale" class="bd-warning" role="alert" hidden>
     <p>ほかの人がこのキャラの値を変えました。</p>
     <button type="button" id="values-reload" class="ce-small">今の値で開き直す（入れた変更は消えます）</button>
   </div>
   <div id="values-body" class="bd-values-body"></div>
-  <section class="bd-values-section bd-values-summary" aria-labelledby="bd-values-changes-title">
+  <section id="values-summary" class="bd-values-section bd-values-summary" aria-labelledby="bd-values-changes-title">
     <h3 id="bd-values-changes-title">変えるもの</h3>
     <ul id="values-changes" class="bd-changes"></ul>
     <label class="bd-check"><input id="values-log" type="checkbox"> チャットに残す</label>
     <p id="values-log-note" class="bd-muted"></p>
   </section>
-  <div class="bd-dialog-actions">
+  <div id="values-menu" class="bd-values-menu" hidden></div>
+  <div id="values-actions" class="bd-dialog-actions">
     <button type="button" id="values-cancel">やめる</button>
     <button type="button" id="values-ok" class="ce-primary" disabled>変える</button>
   </div>
