@@ -101,6 +101,8 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-chat-tools{display:flex;gap:6px}
 .bd-log{list-style:none;margin:0;padding:10px 12px;display:grid;gap:10px;align-content:start;overflow-y:auto;flex:1;min-height:0}
 .bd-log-item{display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px;align-items:start}
+/* ログとログの間に罫線（夏目 12-18） */
+.bd-log > li + li{border-top:1px solid var(--ce-line);padding-top:10px}
 .bd-log-main{min-width:0;display:grid;gap:2px}
 .bd-log-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:12px;color:var(--ce-sub)}
 .bd-log-head b{color:var(--bd-name,var(--ce-ink));font-size:13px}
