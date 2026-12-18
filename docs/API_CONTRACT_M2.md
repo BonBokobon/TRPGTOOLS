@@ -404,3 +404,24 @@ interface BoardHistoryListEntry {
 6. 画像fitと盤面全体のzIndex規則はSPEC 3.12および9.1の決定に従う。
 
 未承認の点は本PRで実装に進まず、ぼんレビュー／閑確認で確定する。
+
+
+## 12. M2 盤面キャラのイメージカラー・他部屋表示（2-1）
+
+### 12.1 BoardCharacter.imageColor
+
+- `BoardCharacter` は `imageColor: string | null` を正式フィールドとして持つ。
+- 値はLibraryCharacter.data.imageColorの現在値を参照する。形式は既存キャラ契約に従い `#RRGGBB`（大文字）または `null`。
+- 盤面値・キャラシートsnapshotとは独立した表示属性であり、キャラ庫の色変更を盤面へ自動反映する。
+- Workerはキャラ庫の色変更時に、当該キャラが盤面に存在する各roomのroom revisionとboard revisionを進め、各RoomHubへ汎用resync通知を送る。色変更だけでキャラシートsnapshotを更新しない。
+- RoomHubは盤面snapshot生成時にLibraryの現在色を読み込み、BoardCharacter.imageColorへ設定する。recipient向け秘匿処理の後にのみ配信する。anonymousキャラは作成者以外へ、creator-onlyキャラは作成者以外へimageColorを配信しない。
+- 色の参照元をLibraryに一本化するため、board_charactersへimage_color列を追加しない。色変更時に各部屋の複製値を更新する方式も採らない。
+
+### 12.2 他の部屋にいる数
+
+- 認証済みの `GET /api/characters/:id/other-rooms` を提供し、応答は `{ count: number | null }` とする。room ID・room name・参加者情報は返さない。
+- 対象キャラの閲覧権限がない場合は通常のキャラ取得と同じく `404 CHARACTER_NOT_FOUND` とする。
+- `visibility="creator"` のキャラは作成者本人にも他の部屋の存在・件数を返さず、 `count: null` とする。
+- `visibility="everyone"` のキャラについて、現在のセッションのroomを除外し、他roomの `board_characters` のうち `is_removed=0`、 `library_visibility="everyone"`、 `secret_presentation="name-and-portrait"` を満たすroomのdistinct件数だけを返す。
+- anonymous presentation、creator-only presentation、removed/tombstoneは件数に含めない。room名・room IDを返さず、個々の部屋の存在を特定できない形にする。
+- UIは `count=null` または取得失敗時には表示しない。creator-onlyキャラについてはAPIを呼ばず、画面にも表示しない。
