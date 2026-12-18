@@ -84,7 +84,8 @@ async function loadLibrary() {
     const byId = new Map(counts);
     otherRooms = (id) => byId.get(id) ?? null;
   } catch {
-    library = [];\n    otherRooms = noOtherRooms;
+    library = [];
+    otherRooms = noOtherRooms;
   }
   render();
 }

@@ -252,7 +252,8 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
    const original=String(x.ammunition);
    const numericAmmo=original.trim()===""?null:Number(original);
    if(numericAmmo!==null&&Number.isFinite(numericAmmo)&&numericAmmo>=0)ammunition={current:numericAmmo,max:null};
-   else if(original.trim()!=="")memo=[memo,`旧弾薬数: ${original}`].filter(Boolean).join("\n");
+   else if(original.trim()!=="")memo=[memo,`旧弾薬数: ${original}`].filter(Boolean).join("
+");
   }
   const pair=(v:any)=>({current:nullableNum(v?.current),max:nullableNum(v?.max)});
   return {id:itemId(x,"weapon",index),name:text(x.name),skill:text(x.skill),damage:text(x.damage),range:text(x.range),
@@ -265,7 +266,8 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   const legacyNote=oldValue?"旧『価値』欄: "+oldValue:"";
   return {
    id:itemId(x,"realEstate",index),name:text(x.name),address:text(x.address),
-   memo:legacyNote&&!memo.includes(legacyNote)?[memo,legacyNote].filter(Boolean).join("\n"):memo
+   memo:legacyNote&&!memo.includes(legacyNote)?[memo,legacyNote].filter(Boolean).join("
+"):memo
   };
  });
  d.mythosItems=list(legacy.mythosItems).map((source:any,index:number)=>{const x=isObject(source)?source:{};return {id:itemId(x,"mythosItem",index),name:text(x.name),type:x.type==="spellbook"?"spellbook":"artifact",memo:text(x.memo)};});
@@ -504,7 +506,8 @@ function validateData(data:LibraryCharacterData):string|null{
  if(!Array.isArray(data.realEstate))return "realEstate";
  for(let i=0;i<data.realEstate.length;i++){
   const item=data.realEstate[i] as unknown;
-  if(!isObject(item)||typeof item.name!=="string"||typeof item.address!=="string"||/[\r\n\u2028\u2029]/u.test(item.address)||typeof item.memo!=="string")return `realEstate[${i}]`;
+  if(!isObject(item)||typeof item.name!=="string"||typeof item.address!=="string"||/[\r
+\u2028\u2029]/u.test(item.address)||typeof item.memo!=="string")return `realEstate[${i}]`;
  }
  if(!Array.isArray(data.mythosItems))return "mythosItems";
  for(let i=0;i<data.mythosItems.length;i++){
@@ -758,7 +761,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
   !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first());
  const visibilityChanged=nextVisibility!==before.visibility;
-  const imageColorChanged=next.data.imageColor!==before.data.imageColor;\n  const boardPresentationChanged=visibilityChanged||portraitChanged||imageColorChanged;
+  const imageColorChanged=next.data.imageColor!==before.data.imageColor;
+  const boardPresentationChanged=visibilityChanged||portraitChanged||imageColorChanged;
   const statements:any[]=[
    env.DB.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?").bind(characterId),
    env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
