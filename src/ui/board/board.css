@@ -126,12 +126,13 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-log-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .bd-dice .bd-log-text{color:var(--ce-sub);font-size:13px}
 .bd-dice-result{font-weight:700;overflow-wrap:anywhere}
-/* 最終出目: 色をつけて強調（夏目 12-18）。色は成功・失敗に合わせ、どちらでもない時はアクセントカラー。 */
+/* 最終出目: 色をつけて強調（夏目 12-18）。色は成功が青・クリティカルが緑・失敗が白・ファンブルが赤、判定のない時はアクセントカラー。 */
 .bd-dice-final{font-size:1.25em;font-weight:900;color:var(--ce-accent)}
+.bd-dice-result[data-outcome=success] .bd-dice-final{color:#4385BE}
 .bd-dice-result[data-outcome=critical] .bd-dice-final{color:#879A39}
 .bd-dice-result[data-outcome=failure] .bd-dice-final{color:var(--ce-ink)}
 .bd-dice-result[data-outcome=fumble] .bd-dice-final{color:var(--ce-bad)}
-.bd-dice-result[data-outcome=success]{color:var(--ce-accent)}
+.bd-dice-result[data-outcome=success]{color:#4385BE} /* 成功は Flexoki の青（夏目 12-18） */
 .bd-dice-result[data-outcome=critical]{color:#879A39}
 .bd-dice-result[data-outcome=failure]{color:var(--ce-sub)}
 .bd-dice-result[data-outcome=fumble]{color:var(--ce-bad)}
