@@ -758,7 +758,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
   !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first());
  const visibilityChanged=nextVisibility!==before.visibility;
-  const boardPresentationChanged=visibilityChanged||portraitChanged;
+  const imageColorChanged=next.data.imageColor!==before.data.imageColor;\n  const boardPresentationChanged=visibilityChanged||portraitChanged||imageColorChanged;
   const statements:any[]=[
    env.DB.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?").bind(characterId),
    env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
