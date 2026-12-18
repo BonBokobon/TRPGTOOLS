@@ -251,8 +251,8 @@ type ClientBoardCharacterMove = {
 
 ```ts
 type BoardHistoryTargetType =
-  | "scene" | "bgm" | "panel" | "boardCharacterPosition"
-  | "boardCharacterVisibility";
+  | "scene" | "bgm" | "panel" | "panelPosition" | "panelVisibility"
+  | "boardCharacterPosition" | "boardCharacterVisibility";
 
 type BoardHistoryAction =
   | "create" | "update" | "move" | "visibility" | "delete";
@@ -284,7 +284,7 @@ interface BoardActionHistory {
 - 別ユーザーがその対象をさらに変更している場合はその履歴をスキップし、さらに前の履歴を順に探す。スキップした履歴は削除・書換えしない。
 - 1回の「戻す」でundoするのは最初に見つかった直近1件だけ。候補を見つけたらそれより古い履歴を同じ操作内で続けて戻さない。
 - undo成功時はbefore状態を復元する。リソースrevisionは単調増加させる。undoした履歴エントリだけを履歴から外し、undo自体を新しい履歴アクションとして記録しない。
-- 複数の同一ユーザー操作を順にundoできるよう、変更系列は `(roomId, targetType, targetId)` 単位で管理する。つまり同じpanelでも位置と公開設定等のtargetTypeが異なれば別系列とし、駒位置とキャラ公開設定も別系列とする。各系列は内部的な `lastMutationId` を持ち、履歴は `previousMutationId` を保持する。通常の履歴対象更新時に当該系列のlastMutationIdを履歴IDへ進め、undo時はpreviousMutationIdへ戻す。これにより他ユーザーの後続変更は検出され、同一ユーザーの直前操作はundo後に再び候補になれる。
+- 複数の同一ユーザー操作を順にundoできるよう、変更系列は `(roomId, targetType, targetId)` 単位で管理する。つまり同じpanelでも通常編集・位置（`panelPosition`）・公開設定（`panelVisibility`）は別系列とし、駒位置（`boardCharacterPosition`）とキャラ公開設定（`boardCharacterVisibility`）も別系列とする。各系列は内部的な `lastMutationId` を持ち、履歴は `previousMutationId` を保持する。通常の履歴対象更新時に当該系列のlastMutationIdを履歴IDへ進め、undo時はpreviousMutationIdへ戻す。これにより他ユーザーの後続変更は検出され、同一ユーザーの直前操作はundo後に再び候補になれる。
 - 対象状態の比較は正規化済みの意味的状態を用い、revisionやupdatedAt等のサーバー管理メタデータは状態比較から除く。変更系列の検証はlastMutationIdで行う。キャラステータス変更など履歴対象外の操作はlastMutationIdを進めず、履歴系列を切らない。一方、シーンプリセット一括切替やセーブ/ロード復元など履歴対象外の一括変更は、影響を受ける各targetType系列にopaque mutation IDを設定して系列を進める。opaque mutation自体はundo履歴に追加せず、これより前の候補は系列不一致でスキップする。
 - 削除操作はafter=nullの状態とtombstoneを比較し、undo時はbefore状態を同一IDで復元する。作成操作のundoは作成物を削除する。
 - 候補がなく、履歴が空または保存済み5件すべてスキップされた場合は「戻せる操作がありません」と表示する。
