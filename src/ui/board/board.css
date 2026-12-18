@@ -98,9 +98,20 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-portraits{position:absolute;z-index:1;left:0;right:0;bottom:0;height:clamp(140px,42%,360px);display:flex;justify-content:center;align-items:flex-end;gap:4px;padding:0 12px;
   overflow-x:auto;pointer-events:none;container-type:size}
 .bd-portraits[hidden]{display:none}
-/* 高さをそろえる（夏目 12-19）。幅は（列の高さ − 名前の帯 20px）× 絵の縦横比。絵が読めるまでは 1:2。 */
-.bd-portrait{position:relative;flex:none;height:100%;width:calc((100cqh - 20px) * var(--bd-art-ratio, .5));margin:0;display:flex;flex-direction:column;filter:brightness(.8);transition:filter .2s}
+/* 高さをそろえる（夏目 12-19）。幅は（立ち絵の高さ − 名前の帯 20px）× 絵の縦横比。絵が読めるまでは 1:2。
+   身長（高・中・低、夏目 12-19）で立ち絵の高さを --bd-height 倍にする。足元はそろう。 */
+.bd-portrait{position:relative;flex:none;pointer-events:auto;height:calc(var(--bd-height, .88) * 100%);width:calc((var(--bd-height, .88) * 100cqh - 20px) * var(--bd-art-ratio, .5));margin:0;display:flex;flex-direction:column;filter:brightness(.8);transition:filter .2s}
 /* 発言していないキャラは透かさず明度を下げて暗くする。下げるのは 80% まで（夏目 12-19）。 */
+.bd-portraits button.bd-portrait-hit{position:absolute;inset:0;z-index:1;width:auto;min-height:0;padding:0;border:0;border-radius:0;clip-path:none;background:transparent;cursor:pointer}
+.bd-portraits button.bd-portrait-hit::after{content:none}
+.bd-portraits button.bd-portrait-hit:focus-visible{outline:2px solid var(--ce-accent);outline-offset:-2px}
+.bd-height-menu{position:absolute;z-index:7;display:grid;gap:6px;padding:8px 10px;border:1px solid var(--ce-line);background:var(--ce-bg);box-shadow:0 8px 24px rgb(0 0 0 / .5)}
+.bd-height-menu[hidden]{display:none}
+.bd-height-title{margin:0;display:flex;gap:8px;font-size:12px;font-weight:700;color:var(--ce-sub)}
+.bd-height-title span:first-child{color:var(--ce-ink);max-width:10em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bd-height-options{display:flex;gap:6px}
+.bd-height-options button{min-width:44px}
+.bd-height-options button[aria-pressed=true]{background:var(--ce-accent);border-color:var(--ce-accent);color:#100F0F;--ce-btn-line:var(--ce-accent)}
 .bd-portrait[data-latest]{filter:none}
 .bd-portrait .bd-portrait-art{flex:1;min-height:0}
 .bd-portrait-art img{width:100%;height:100%;object-fit:contain;object-position:bottom}

@@ -27,6 +27,7 @@ import {
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
 import { freshDiceLogs } from "./sound";
 import { chatPalette, filterPalette } from "./palette";
+import { DEFAULT_PORTRAIT_HEIGHT, PORTRAIT_HEIGHTS, heightLabel, heightScale, readHeights, type PortraitHeight } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
 
@@ -37,6 +38,9 @@ const SESSION_KEY = "trpgtools.images.session";
 const SPEAKER_KEY = "trpgtools.board.speaker";
 /** 立ち絵を出すか（盤面の「立ち絵」ボタン。スマホで盤面を広く見たいとき用、閑要望）。 */
 const PORTRAITS_KEY = "trpgtools.board.portraits";
+const HEIGHTS_KEY = "trpgtools.board.heights";
+/** 立ち絵の身長（盤面のキャラごと。今は自分の画面だけに覚える）。 */
+let heights: Record<string, PortraitHeight> = {};
 const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
 const DICE_SOUND_KEY = "trpgtools.board.diceSound";
 
@@ -204,10 +208,72 @@ function renderStage() {
     if (view.id === latest) fig.dataset.latest = "";
     const color = colorOf(view.imageColor);
     if (color) fig.style.setProperty("--bd-color", color);
+    const height = heights[c.id] ?? DEFAULT_PORTRAIT_HEIGHT;
+    fig.style.setProperty("--bd-height", String(heightScale(height)));
     fig.appendChild(art(view, firstLetter(view.name), "bd-portrait-art"));
     fig.appendChild(h("figcaption", { textContent: view.name }));
+    // 立ち絵を押すと身長（高・中・低）を選べる（夏目 12-19）。
+    const hit = h("button", { type: "button", className: "bd-portrait-hit", ariaLabel: `${view.name}の身長を選ぶ（いま${heightLabel(height)}）` });
+    hit.dataset.id = c.id;
+    hit.setAttribute("aria-haspopup", "true");
+    hit.setAttribute("aria-expanded", String(heightMenuFor === c.id));
+    hit.onclick = () => (heightMenuFor === c.id ? closeHeightMenu(true) : openHeightMenu(c.id, view.name));
+    fig.appendChild(hit);
     strip.appendChild(fig);
   }
+}
+
+// ---------- 立ち絵の身長 ----------
+let heightMenuFor: string | null = null;
+const heightHit = (id: string) => byId("portraits").querySelector<HTMLButtonElement>(`button.bd-portrait-hit[data-id="${CSS.escape(id)}"]`);
+function openHeightMenu(id: string, name: string) {
+  heightMenuFor = id;
+  const menu = byId("height-menu");
+  byId("height-name").textContent = name;
+  const current = heights[id] ?? DEFAULT_PORTRAIT_HEIGHT;
+  byId("height-options").replaceChildren(...PORTRAIT_HEIGHTS.map((option) => {
+    const b = button(option.label, () => chooseHeight(id, option.key), "ce-small");
+    b.setAttribute("aria-pressed", String(option.key === current));
+    return b;
+  }));
+  menu.hidden = false;
+  const hit = heightHit(id);
+  hit?.setAttribute("aria-expanded", "true");
+  // 押した立ち絵の上のあたりに出す。盤面の端からははみ出さない。
+  const host = (menu.offsetParent as HTMLElement | null) ?? menu.parentElement!;
+  const hostBox = host.getBoundingClientRect();
+  const box = (hit ?? host).getBoundingClientRect();
+  const left = box.left - hostBox.left + box.width / 2 - menu.offsetWidth / 2;
+  menu.style.left = `${Math.max(8, Math.min(left, hostBox.width - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, box.top - hostBox.top + 8)}px`;
+  menu.querySelector<HTMLButtonElement>("button[aria-pressed=true]")?.focus();
+}
+function closeHeightMenu(focusBack: boolean) {
+  if (!heightMenuFor) return;
+  const id = heightMenuFor;
+  heightMenuFor = null;
+  byId("height-menu").hidden = true;
+  const hit = heightHit(id);
+  hit?.setAttribute("aria-expanded", "false");
+  if (focusBack) hit?.focus();
+}
+function chooseHeight(id: string, key: PortraitHeight) {
+  heights = { ...heights, [id]: key };
+  try { localStorage.setItem(HEIGHTS_KEY, JSON.stringify(heights)); } catch { /* 覚えられなくても今の画面は変える */ }
+  renderStage();
+  closeHeightMenu(true);
+}
+function setupHeightMenu() {
+  try { heights = readHeights(localStorage.getItem(HEIGHTS_KEY)); } catch { heights = {}; }
+  const menu = byId("height-menu");
+  menu.onkeydown = (event) => { if (event.key === "Escape") { event.preventDefault(); closeHeightMenu(true); } };
+  // メニューと立ち絵の外を押したら閉じる。
+  document.addEventListener("pointerdown", (event) => {
+    if (!heightMenuFor) return;
+    const target = event.target as Node;
+    if (menu.contains(target) || (target as Element).closest?.(".bd-portrait-hit")) return;
+    closeHeightMenu(false);
+  });
 }
 
 function logItem(log: BoardState["logs"][number]): HTMLElement {
@@ -1051,6 +1117,7 @@ function closeOnBackdrop(dialog: HTMLDialogElement) {
 /** 盤面の立ち絵の表示・非表示（夏目 12-18: 切り替えられるように。ボタンに今の状態を出す）。 */
 function setPortraits(show: boolean) {
   byId("portraits").hidden = !show;
+  if (!show) closeHeightMenu(false);
   const toggle = byId("portraits-toggle");
   toggle.setAttribute("aria-pressed", String(show));
   toggle.textContent = show ? "立ち絵: 表示" : "立ち絵: 非表示";
@@ -1078,6 +1145,7 @@ export function boot(options: BoardBoot = {}) {
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
   setupComposer();
   setupPalette();
+  setupHeightMenu();
   setupViewport();
   const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");
   if (emptyArt) { emptyArt.src = emptyArtUrl; emptyArt.hidden = false; }
