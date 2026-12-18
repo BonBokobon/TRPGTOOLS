@@ -88,7 +88,8 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 
 /* チャット: 右の全高の列。上がログ、下が発言欄。 */
 .bd-chat{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--ce-line);background:var(--ce-bg)}
-.bd-chat-head{margin:0;padding:8px 12px;font-size:14px;border-bottom:1px solid var(--ce-line)}
+.bd-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 12px;border-bottom:1px solid var(--ce-line)}
+.bd-chat-head h2{margin:0;font-size:14px}
 .bd-log{list-style:none;margin:0;padding:10px 12px;display:grid;gap:10px;align-content:start;overflow-y:auto;flex:1;min-height:0}
 .bd-log-item{display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px;align-items:start}
 .bd-log-main{min-width:0;display:grid;gap:2px}
@@ -237,3 +238,20 @@ button.bd-bar-edit:hover{outline:1px solid var(--bd-bar);outline-offset:-1px}
   .bd-values input,.bd-values select{font-size:16px}
   .bd-growth{grid-template-columns:minmax(0,1fr)}
 }
+
+/* 成長チェック */
+.bd-growth-dialog{width:min(520px,calc(100vw - 24px))}
+.bd-growth-dialog > p{margin:0 0 10px;font-size:13px}
+.bd-growth-result{display:grid;gap:10px;max-height:min(55vh,480px);overflow-y:auto}
+.bd-growth-group{padding:8px 10px;border:1px solid var(--bd-color,var(--ce-line))}
+.bd-growth-group h3{margin:0 0 6px;font-size:14px;color:var(--bd-color,var(--ce-ink));overflow-wrap:anywhere}
+.bd-growth-skills{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px}
+.bd-growth-skills li{padding:2px 8px;background:#282726;font-size:13px;font-weight:700}
+.bd-growth-skills small{margin-left:4px;color:var(--ce-sub);font-weight:400}
+.bd-growth-unmatched{margin:6px 0 0;font-size:12px;color:var(--ce-sub)}
+.bd-growth-apply{margin-top:8px}
+.bd-growth-settings{margin-top:12px}
+.bd-growth-settings summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--ce-accent)}
+.bd-growth-settings textarea{width:100%;margin-top:6px;font:inherit;font-size:14px}
+.bd-growth-settings p{margin:4px 0 6px;font-size:12px}
+@media (max-width:760px){.bd-growth-settings textarea{font-size:16px}}

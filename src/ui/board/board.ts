@@ -23,6 +23,7 @@ import {
   canEditValues, canLogValues, canSwitchPresentation, diffValues, draftOf, growthRows, maxValues, presentationEvent, presentationNotes, PRESENTATION_LABELS,
   stepValue, valuesEvent, valuesLogText, type ValuesDraft,
 } from "./values";
+import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -31,6 +32,7 @@ const SESSION_KEY = "trpgtools.images.session";
 const SPEAKER_KEY = "trpgtools.board.speaker";
 /** 立ち絵を出すか（盤面の「立ち絵」ボタン。スマホで盤面を広く見たいとき用、閑要望）。 */
 const PORTRAITS_KEY = "trpgtools.board.portraits";
+const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
 
 interface Session { api: Api; identity: SessionIdentity; urls: UrlCache; base: string }
 let session: Session | null = null;
@@ -116,6 +118,7 @@ function render() {
   renderSpeakers();
   refreshValues();
   refreshPresentation();
+  if (growthDialog().open) renderGrowth();
 }
 
 /** 立ち絵を出す枠。匿名キャラ（作成者以外）は秘密カードの画像、立ち絵がなければ名前の1文字。 */
@@ -458,15 +461,17 @@ function numberField(label: string, get: () => number | null, set: (v: number | 
   return { row, input };
 }
 
-function openValues(id: string, focus?: CurrentKey) {
+function openValues(id: string, focus?: CurrentKey, growth: string[] = []) {
   const c = findBoardCharacter(id);
   if (!c || !canEditValues(c, viewer())) return;
   editing = { id, base: c, draft: draftOf(c), sending: false };
-  buildValues(focus);
+  // 成長チェックの集計から開いたときは、集めた技能にチェックを入れた状態で開く（送るのは「変える」を押したとき）。
+  for (const skillId of growth) editing.draft.growth[skillId] = true;
+  buildValues(focus, growth.length > 0);
   if (!valuesDialog().open) valuesDialog().showModal();
 }
 
-function buildValues(focus?: CurrentKey) {
+function buildValues(focus?: CurrentKey, openGrowth = false) {
   if (!editing) return;
   const { base: c, draft } = editing;
   const view = cardView(c, viewer(), libraryLookup);
@@ -517,7 +522,7 @@ function buildValues(focus?: CurrentKey) {
     onlyValued.onchange = renderGrowth;
     updateGrowthSummary();
     renderGrowth();
-    body.appendChild(h("details", { className: "bd-values-section bd-values-more" }, summary,
+    body.appendChild(h("details", { className: "bd-values-section bd-values-more", open: openGrowth }, summary,
       h("div", { className: "bd-growth-tools" }, search, h("label", { className: "bd-check" }, onlyValued, " 技能値のある技能だけ")),
       list));
   }
@@ -673,6 +678,46 @@ async function savePresentation() {
   }
 }
 
+// ---------- 成長チェック（チャットを遡って成功した技能を集める） ----------
+const growthDialog = () => byId<HTMLDialogElement>("growth");
+function growthExcludedText(): string {
+  try { return localStorage.getItem(GROWTH_EXCLUDED_KEY) ?? DEFAULT_GROWTH_EXCLUDED; } catch { return DEFAULT_GROWTH_EXCLUDED; }
+}
+function openGrowth() {
+  byId<HTMLTextAreaElement>("growth-excluded").value = growthExcludedText();
+  renderGrowth();
+  if (!growthDialog().open) growthDialog().showModal();
+}
+function renderGrowth() {
+  const box = byId("growth-result");
+  box.replaceChildren();
+  if (!state) return;
+  const groups = collectGrowth(state.logs, parseExcluded(byId<HTMLTextAreaElement>("growth-excluded").value));
+  if (!groups.length) { box.appendChild(h("p", { className: "bd-muted", textContent: "成功した技能判定はまだありません。" })); return; }
+  for (const group of groups) {
+    const character = group.boardCharacterId ? state.characters.find((c) => c.id === group.boardCharacterId) : undefined;
+    const section = h("section", { className: "bd-growth-group" });
+    const color = character ? colorOf(cardView(character, viewer(), libraryLookup).imageColor) : null;
+    if (color) section.style.setProperty("--bd-color", color);
+    section.appendChild(h("h3", { textContent: group.name }));
+    section.appendChild(h("ul", { className: "bd-growth-skills" }, ...group.skills.map((skill) =>
+      h("li", {}, skill.name, skill.count > 1 ? h("small", { textContent: `×${skill.count}` }) : null))));
+    // 値を変えられるキャラなら、集めた技能を盤面の成長チェックにつけられる（値の画面を、チェックを入れた状態で開く）。
+    if (valueEvents && character && canEditValues(character, viewer())) {
+      const { ids, unmatched } = matchGrowthSkills(character, group.skills.map((skill) => skill.name));
+      if (unmatched.length) section.appendChild(h("p", { className: "bd-growth-unmatched", textContent: `キャラの技能に無いもの: ${unmatched.join("、")}` }));
+      const checked = new Set((character.snapshot.skills ?? []).filter((skill) => skill.growthChecked).map((skill) => skill.id));
+      const fresh = ids.filter((id) => !checked.has(id));
+      if (fresh.length) {
+        section.appendChild(button(`盤面の成長チェックにつける（${fresh.length}件）`, () => { growthDialog().close(); openValues(character.id, undefined, fresh); }, "ce-small bd-growth-apply"));
+      } else if (ids.length) {
+        section.appendChild(h("p", { className: "bd-growth-unmatched", textContent: "どれも盤面の成長チェックがついています。" }));
+      }
+    }
+    box.appendChild(section);
+  }
+}
+
 // ---------- 発言欄 ----------
 /** ダイスのボタンの右上に、発言欄の式で振る個数を出す。 */
 function updateDiceCounts() {
@@ -814,6 +859,17 @@ export function boot(options: BoardBoot = {}) {
   byId("values-ok").onclick = () => void saveValues();
   byId("values-reload").onclick = () => { if (editing) openValues(editing.id); };
   valuesDialog().addEventListener("close", () => { if (editing && !editing.sending) editing = null; });
+  byId("growth-open").onclick = openGrowth;
+  byId("growth-close").onclick = () => growthDialog().close();
+  byId("growth-excluded").oninput = () => {
+    try { localStorage.setItem(GROWTH_EXCLUDED_KEY, byId<HTMLTextAreaElement>("growth-excluded").value); } catch { /* 保存できなくても集計はできる */ }
+    renderGrowth();
+  };
+  byId("growth-reset").onclick = () => {
+    byId<HTMLTextAreaElement>("growth-excluded").value = DEFAULT_GROWTH_EXCLUDED;
+    try { localStorage.removeItem(GROWTH_EXCLUDED_KEY); } catch { /* 同上 */ }
+    renderGrowth();
+  };
   byId("presentation-cancel").onclick = () => presentationDialog().close();
   byId("presentation-ok").onclick = () => void savePresentation();
   presentationDialog().addEventListener("close", () => { if (switching && !switching.sending) switching = null; });

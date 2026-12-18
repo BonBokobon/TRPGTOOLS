@@ -57,7 +57,10 @@
       <div id="portraits" class="bd-portraits" aria-label="立ち絵"></div>
     </section>
     <section class="bd-chat" aria-labelledby="bd-log-title">
-      <h2 id="bd-log-title" class="bd-chat-head">チャット</h2>
+      <div class="bd-chat-head">
+        <h2 id="bd-log-title">チャット</h2>
+        <button type="button" id="growth-open" class="ce-small">成長チェック</button>
+      </div>
       <ol id="log" class="bd-log" aria-live="polite"></ol>
       <form id="composer" class="bd-composer">
         <div class="bd-composer-who">
@@ -136,6 +139,22 @@
     <button type="button" id="presentation-cancel">やめる</button>
     <button type="button" id="presentation-ok" class="ce-primary" disabled>切り替える</button>
   </div>
+</dialog>
+<!-- 成長チェック（6版）: チャットを遡り、成功した技能を発言者ごとに集める。 -->
+<dialog id="growth" class="ce-dialog bd-growth-dialog" aria-labelledby="bd-growth-title">
+  <div class="ce-dialog-head">
+    <h2 id="bd-growth-title">成長チェック（6版）</h2>
+    <button type="button" id="growth-close" class="ce-small">閉じる</button>
+  </div>
+  <p class="bd-muted">チャットを遡って、技能判定（CCB・CC）で成功した技能を発言者ごとに集めます。決定的成功も数えます。</p>
+  <div id="growth-result" class="bd-growth-result" aria-live="polite"></div>
+  <details class="bd-growth-settings">
+    <summary>対象外の技能</summary>
+    <label class="ce-visually-hidden" for="growth-excluded">対象外の技能</label>
+    <textarea id="growth-excluded" rows="3" autocomplete="off"></textarea>
+    <p class="bd-muted">読点かカンマで区切ります。「STR×5」「SANチェック」「正気度ロール」は、STR・SAN・正気度として扱います。</p>
+    <button type="button" id="growth-reset" class="ce-small">はじめの一覧に戻す</button>
+  </details>
 </dialog>
 <script type="module" src="board.js"></script>
 </body>
