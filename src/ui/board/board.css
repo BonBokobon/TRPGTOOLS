@@ -86,6 +86,8 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-icon{flex:none;width:32px;height:32px;display:grid;place-items:center;overflow:hidden;background:#000;border:1px solid var(--bd-color,var(--ce-line));
   clip-path:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px)}
 .bd-icon-img{display:grid;place-items:center;overflow:hidden}
+/* チャットのアイコンも盤面のステータスのアイコンと同じ切り抜き: 枠いっぱいに広げ、上をそろえて cover（夏目 12-19）。 */
+.bd-icon .bd-icon-img{width:100%;height:100%}
 .bd-icon-img img{width:100%;height:100%;object-fit:cover;object-position:top}
 .bd-noimage{font-size:14px;font-weight:700;color:var(--ce-sub)}
 .bd-secret-art{background:#000 url("../characters/images/secret-card.webp") center/cover no-repeat}
