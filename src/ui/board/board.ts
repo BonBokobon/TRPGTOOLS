@@ -11,6 +11,7 @@ import { h, button } from "../characters/dom";
 import { accentFor } from "../characters/image-color";
 import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
+import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
 import { addShortcutDie, diceContent, dicePayload, parseDice, readDiceLog, SHORTCUT_SIDES } from "./dice";
 import {
   barRatio, bringRows, canWrite, cardView, isHidden, latestSpeakerId, logSpeaker, logView, noOtherRooms, otherRoomsLabel, removalWarning, roomErrorMessage, speakerOptions, upsertEvent,
@@ -397,6 +398,68 @@ function setupComposer() {
   }));
 }
 
+// ---------- 盤面の移動と拡大・縮小 ----------
+// 1本指（マウス）のドラッグで動かし、2本指のピンチで拡大・縮小する。PC は Ctrl（Mac は ⌘）+ホイールで拡大・縮小、ホイールだけなら動かす（Figma と同じ）。
+let view: View | null = null;
+function setupViewport() {
+  const canvas = byId("canvas");
+  const world = byId("world");
+  const frame = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
+  const worldSize = () => ({ width: world.offsetWidth, height: world.offsetHeight });
+  const apply = (next: View) => {
+    view = clampView(next, frame(), worldSize());
+    world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+    byId("zoom-reset").textContent = `${Math.round(view.scale * 100)}%`;
+  };
+  const reset = () => apply(centerView(frame(), worldSize()));
+  const center = (): Point => ({ x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 });
+  const local = (e: { clientX: number; clientY: number }): Point => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const pointers = new Map<number, Point>();
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture?.(e.pointerId);
+    pointers.set(e.pointerId, local(e));
+    canvas.classList.add("bd-dragging");
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const before = pointers.get(e.pointerId);
+    if (!before || !view) return;
+    const now = local(e);
+    if (pointers.size === 1) {
+      apply(panBy(view, now.x - before.x, now.y - before.y));
+    } else if (pointers.size === 2) {
+      const other = [...pointers.entries()].find(([id]) => id !== e.pointerId)![1];
+      apply(pinch(view, [before, other], [now, other]));
+    }
+    pointers.set(e.pointerId, now);
+  });
+  const release = (e: PointerEvent) => {
+    pointers.delete(e.pointerId);
+    if (!pointers.size) canvas.classList.remove("bd-dragging");
+  };
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+  canvas.addEventListener("wheel", (e) => {
+    if (!view) return;
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) apply(zoomAt(view, Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * 0.01), local(e)));
+    else apply(panBy(view, -e.deltaX, -e.deltaY));
+  }, { passive: false });
+  byId("zoom-in").onclick = () => view && apply(zoomAt(view, 1.25, center()));
+  byId("zoom-out").onclick = () => view && apply(zoomAt(view, 0.8, center()));
+  byId("zoom-reset").onclick = reset;
+  // 初めて大きさが分かったとき（タブを切り替えて盤面が出たときも）に真ん中を出し、枠の大きさが変わったら出すぎを直す。
+  const fit = () => {
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    if (view) apply(view); else reset();
+  };
+  if (typeof ResizeObserver === "function") new ResizeObserver(fit).observe(canvas);
+  else addEventListener("resize", fit);
+  fit();
+}
+
 // ---------- 立ち絵の表示 ----------
 function setPortraits(show: boolean) {
   byId("portraits").hidden = !show;
@@ -418,6 +481,7 @@ export function boot(options: BoardBoot = {}) {
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); };
   setupComposer();
+  setupViewport();
   setPortraits(localStorage.getItem(PORTRAITS_KEY) !== "hide");
   byId("portraits-toggle").onclick = () => setPortraits(byId("portraits").hidden);
   byId("bring-open").onclick = openBring;
