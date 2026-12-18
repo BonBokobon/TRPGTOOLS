@@ -118,34 +118,29 @@ const firstLetter = (name: string) => [...name][0] ?? "？";
 /** イメージカラーは暗い背景で読める明るさにして、枠・名前の色に使う。 */
 const colorOf = (imageColor: string | null) => imageColor ? accentFor(imageColor).color : null;
 
-/** 左上のステータス1行。アイコンを押すと、詳細へのリンクと「盤面から外す」が出る。 */
-const openActions = new Set<string>();
+/**
+ * 左上のステータス1行。アイコンを押すと、詳細へのリンクと「盤面から外す」が出る。
+ * スマホではアイコンだけを並べ、押したときに名前・ステータス・操作を横に出す（CCFOLIA のスマホ表示、2026-12-18 夏目さん）。
+ */
+let openStatus: string | null = null;
 function statusRow(c: PresentedCharacter): HTMLElement {
   const view = cardView(c, viewer(), libraryLookup);
-  const root = h("li", { className: "bd-st" + (view.dead ? " bd-st-dead" : "") });
+  const open = openStatus === view.id;
+  const root = h("li", { className: "bd-st" + (view.dead ? " bd-st-dead" : "") + (open ? " bd-st-open" : "") });
   const color = colorOf(view.imageColor);
   if (color) root.style.setProperty("--bd-color", color);
-  const actionsId = `bd-actions-${view.id}`;
-  const actions = h("div", { className: "bd-st-actions", id: actionsId });
+  const detailId = `bd-detail-${view.id}`;
+  const actions = h("div", { className: "bd-st-actions" });
   if (view.note) actions.appendChild(h("p", { className: "bd-st-note", textContent: view.note }));
   if (view.libraryCharacterId && !view.secretArt) {
     actions.appendChild(h("a", { className: "bd-link", href: `characters.html#/c/${view.libraryCharacterId}`, target: "_blank", rel: "noopener", textContent: "詳細（キャラ庫）" }));
   }
   if (view.removable) actions.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
-  actions.hidden = !openActions.has(view.id);
-  const icon = h("button", { type: "button", className: "bd-st-icon", ariaLabel: `${view.name}の操作` });
+  const icon = h("button", { type: "button", className: "bd-st-icon", ariaLabel: view.name });
   icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
-  if (actions.childElementCount) {
-    icon.setAttribute("aria-controls", actionsId);
-    icon.setAttribute("aria-expanded", String(!actions.hidden));
-    icon.onclick = () => {
-      if (openActions.has(view.id)) openActions.delete(view.id); else openActions.add(view.id);
-      actions.hidden = !openActions.has(view.id);
-      icon.setAttribute("aria-expanded", String(!actions.hidden));
-    };
-  } else {
-    icon.disabled = true;
-  }
+  icon.setAttribute("aria-controls", detailId);
+  icon.setAttribute("aria-expanded", String(open));
+  icon.onclick = () => { openStatus = openStatus === view.id ? null : view.id; renderCharacters(); };
   const bars = view.values
     ? h("div", { className: "bd-bars" }, ...view.values.map((v) => {
       const ratio = barRatio(v);
@@ -159,16 +154,18 @@ function statusRow(c: PresentedCharacter): HTMLElement {
     }))
     : h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます" });
   root.appendChild(icon);
-  root.appendChild(h("div", { className: "bd-st-body" },
-    h("h3", { className: "bd-name" + (view.dead ? " ce-dead-name" : ""), textContent: view.name }),
-    view.note ? h("span", { className: "bd-st-badge", textContent: "ほかの人には？？？" }) : null,
-    bars));
-  if (actions.childElementCount) root.appendChild(actions);
+  root.appendChild(h("div", { className: "bd-st-detail", id: detailId },
+    h("div", { className: "bd-st-body" },
+      h("h3", { className: "bd-name" + (view.dead ? " ce-dead-name" : ""), textContent: view.name }),
+      view.note ? h("span", { className: "bd-st-badge", textContent: "ほかの人には？？？" }) : null,
+      bars),
+    actions.childElementCount ? actions : null));
   return root;
 }
 
 function renderCharacters() {
   const list = byId("characters");
+  if (openStatus && !state?.characters.some((c) => c.id === openStatus)) openStatus = null;
   list.replaceChildren();
   if (!state) { list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" })); return; }
   if (!state.characters.length) list.appendChild(h("li", { className: "bd-muted", textContent: "盤面にキャラはいません。" }));

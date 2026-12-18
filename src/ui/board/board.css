@@ -1,6 +1,7 @@
 /* 盤面（Issue #55）。色・面取り・ボタンはキャラクター管理画面（characters.css）と同じものを使う。ダークモードのみ。
    並びは CCFOLIA に寄せる（2026-12-18 夏目さん）: PC は 盤面 | チャット の2列。盤面の左上にキャラごとのステータス、下に立ち絵。
-   チャットは上がログ、下が発言欄（話す人・ダイスのボタン・複数行の入力）。スマホは上のタブで 盤面 / ログ を切り替え、発言欄はいつも画面の下（閑要望）。 */
+   チャットは上がログ、下が発言欄（話す人・ダイスのボタン・複数行の入力）。
+   スマホは上のタブで 盤面 / チャット を切り替える。盤面ではステータスを省いてアイコンだけ、押すと横に出す（2026-12-18 夏目さん）。 */
 body{--bd-chat:minmax(320px,380px);--bd-hp:#D14D41;--bd-mp:#4385BE;--bd-san:#8B7EC8}
 .bd-app{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
 .bd-app[hidden]{display:none}
@@ -24,13 +25,13 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 /* 盤面: 背景・マップ（2-4）ができるまでは方眼だけ。 */
 .bd-board{position:relative;min-height:0;overflow:hidden;background-color:#151413;
   background-image:linear-gradient(#282726 1px,transparent 1px),linear-gradient(90deg,#282726 1px,transparent 1px);background-size:32px 32px;background-position:-1px -1px}
-.bd-stage-empty{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);margin:0;color:var(--ce-sub);font-size:13px;white-space:nowrap}
+.bd-stage-empty{position:absolute;right:12px;bottom:calc(clamp(140px,42%,360px) + 8px);margin:0;color:var(--ce-sub);font-size:12px;white-space:nowrap}
 
 /* 左上のステータス（CCFOLIA のキャラ一覧に寄せる）: アイコンと、HP・MP・SAN の帯。 */
 .bd-roster{position:absolute;z-index:2;left:12px;top:12px;width:min(280px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:8px}
 .bd-roster-head{display:flex}
 .bd-statuses{list-style:none;margin:0;padding:0 2px 0 0;display:grid;gap:6px;overflow-y:auto;align-content:start}
-.bd-st{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 8px;padding:6px 8px;background:rgb(16 15 15 / .82);border:1px solid var(--bd-line,var(--ce-line));
+.bd-st{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 8px;padding:6px 8px;background:rgb(16 15 15 / .94);border:1px solid var(--bd-line,var(--ce-line));
   --bd-cut:8px;clip-path:polygon(var(--bd-cut) 0,calc(100% - var(--bd-cut)) 0,100% var(--bd-cut),100% calc(100% - var(--bd-cut)),calc(100% - var(--bd-cut)) 100%,var(--bd-cut) 100%,0 calc(100% - var(--bd-cut)),0 var(--bd-cut))}
 .bd-st-dead{--bd-line:#FF0000}
 .bd-st-icon{width:44px;height:44px;min-height:0;padding:0;border-color:var(--bd-color,var(--ce-line));--ce-btn-line:var(--bd-color,var(--ce-line));--ce-btn-cut:6px;overflow:hidden;background:#000}
@@ -46,8 +47,9 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-bar span{position:relative;color:#FFFCF0;text-shadow:0 0 2px #100F0F}
 .bd-st-note{grid-column:1/-1;margin:0;font-size:12px;line-height:1.4;color:var(--ce-sub)}
 .bd-st-badge{font-size:11px;font-weight:700;color:var(--ce-warn)}
-.bd-st-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
-.bd-st-actions[hidden]{display:none}
+.bd-st-detail{display:contents}
+.bd-st-actions{grid-column:1/-1;display:none;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.bd-st-open .bd-st-actions{display:flex}
 .bd-link{color:var(--ce-accent);font-size:12px;font-weight:700}
 
 /* アイコン（ステータス・ログ・発言欄）: 立ち絵の上のほうを正方形に切り出す。 */
@@ -134,7 +136,8 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
   .bd-roster{width:min(240px,calc(100% - 24px))}
 }
 
-/* スマホ: 上のタブで 盤面 / ログ を切り替える。発言欄はどちらのタブでも画面のいちばん下（盤面を見ながら発言できる）。 */
+/* スマホ: 上のタブで 盤面 / チャット を切り替える。盤面はキャラのアイコンだけ（ステータスは押したときだけ横に出す）、
+   チャットはログと発言欄を画面いっぱいに出す（2026-12-18 夏目さん、CCFOLIA のスマホ表示に合わせる）。 */
 @media (max-width:760px){
   .bd-header{padding:6px 12px}
   .bd-nav a{display:none}
@@ -144,16 +147,20 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
   .bd-tabs button[aria-selected=true]{color:var(--ce-ink);border-bottom-color:var(--ce-accent)}
   .bd-tabs button:focus-visible{outline-offset:-4px}
   main.bd-main{display:flex;flex-direction:column}
-  .bd-board{flex:1}
-  .bd-chat{flex:none;border-left:0}
-  body[data-tab=log] .bd-board{display:none}
-  body[data-tab=log] .bd-chat{flex:1}
-  body[data-tab=stage] .bd-log,body[data-tab=stage] .bd-chat-head{display:none}
-  .bd-spectator[data-tab=stage] .bd-chat{display:none}
-  .bd-roster{width:min(240px,calc(100% - 24px));max-height:calc(100% - 24px)}
-  .bd-st{grid-template-columns:36px minmax(0,1fr);padding:4px 6px}
-  .bd-st-icon{width:36px;height:36px}
-  .bd-portraits{height:clamp(120px,40%,260px)}
+  .bd-board,.bd-chat{flex:1;border-left:0}
+  body[data-tab=log] .bd-board,body[data-tab=stage] .bd-chat{display:none}
+  .bd-stage-empty{display:none}
+  /* アイコンを縦に並べる。押すと右に名前・HP・MP・SAN・操作を出す。 */
+  .bd-roster{width:auto;max-width:calc(100% - 24px)}
+  .bd-statuses{overflow:visible;gap:6px;justify-items:start}
+  .bd-st{display:block;padding:0;background:none;border:0;clip-path:none}
+  .bd-st-icon{width:44px;height:44px;border-width:2px}
+  .bd-st-detail{display:none;position:absolute;z-index:4;left:52px;top:0;width:min(240px,calc(100vw - 88px));padding:8px 10px;gap:6px;
+    background:var(--ce-bg);border:1px solid var(--bd-color,var(--ce-line));
+    clip-path:polygon(8px 0,calc(100% - 8px) 0,100% 8px,100% calc(100% - 8px),calc(100% - 8px) 100%,8px 100%,0 calc(100% - 8px),0 8px)}
+  .bd-st-open .bd-st-detail{display:grid}
+  .bd-st-dead .bd-st-icon{--bd-color:#FF0000}
+  .bd-portraits{height:clamp(140px,45%,320px)}
   .bd-composer{gap:5px;padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
   /* iOS で入力時に拡大されないよう 16px（docs/ui/5_Mobile.png） */
   .bd-composer textarea,.bd-composer select{font-size:16px}

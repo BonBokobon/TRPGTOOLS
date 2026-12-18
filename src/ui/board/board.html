@@ -29,10 +29,10 @@
     </nav>
   </header>
   <p id="notice" class="bd-notice" role="alert" hidden></p>
-  <!-- スマホだけ: 盤面とログの切り替え。発言欄はどちらでも画面のいちばん下に出す（閑要望）。 -->
+  <!-- スマホだけ: 盤面とチャットの切り替え（2026-12-18 夏目さん。チャットは CCFOLIA のスマホと同じく画面いっぱいに出す）。 -->
   <nav class="bd-tabs" role="tablist" aria-label="表示の切り替え">
     <button type="button" role="tab" data-tab="stage">盤面</button>
-    <button type="button" role="tab" data-tab="log">ログ <span id="log-count" class="bd-count"></span></button>
+    <button type="button" role="tab" data-tab="log">チャット <span id="log-count" class="bd-count"></span></button>
   </nav>
   <!-- CCFOLIA に寄せた並び（2026-12-18 夏目さん）: 左が盤面（左上にキャラのステータス、下に立ち絵）、右がチャット（上がログ、下が発言欄）。 -->
   <main class="bd-main">
@@ -60,7 +60,7 @@
         <div id="dice-keys" class="bd-dice-keys" role="group" aria-label="ダイスを足す"></div>
         <div class="bd-composer-row">
           <label class="ce-visually-hidden" for="text">発言・ダイス</label>
-          <textarea id="text" rows="3" autocomplete="off" enterkeyhint="send" placeholder="発言 / CCB<=65 目星 / 1d100（Enter で送信、Shift+Enter で改行）"></textarea>
+          <textarea id="text" rows="3" autocomplete="off" enterkeyhint="send" placeholder="発言・ダイス（例: CCB<=65 目星）" title="Enter で送信、Shift+Enter で改行"></textarea>
           <button id="send" class="ce-primary" disabled>送信</button>
         </div>
         <p class="bd-dice-note">ダイスは仮の判定です。BCDice に置き換えるまで、細かい判定がちがうことがあります。</p>
