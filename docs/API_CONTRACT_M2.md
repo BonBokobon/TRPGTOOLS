@@ -186,7 +186,8 @@ interface Panel {
 type ClientPanelEvent =
   | { kind: "panel:upsert"; expectedRoomRevision: number;
       panel: Omit<Panel,
-        "id" | "roomId" | "createdByPlayerId" | "revision" | "createdAt" | "updatedAt">;
+        "id" | "roomId" | "createdByPlayerId" | "revision" | "createdAt" | "updatedAt" | "zIndex">
+        & { zIndex?: number };
       panelId?: Id; expectedPanelRevision: number | null }
   | { kind: "panel:remove"; expectedRoomRevision: number;
       panelId: Id; expectedPanelRevision: number };
@@ -200,6 +201,7 @@ type ClientPanelEvent =
 - 配信は受信者ごとにvisibilityでフィルタする。visibility変更・削除で見えなくなった受信者には、対象データを含めず、必要なら汎用resync/removal signalのみを送る。
 - spectatorからの両イベントは拒否する。
 - createでは`panelId`を指定せず、サーバーがIDを生成する。updateでは既存`panelId`と現在の`expectedPanelRevision`を必須とする。ID衝突はサーバー側の一意制約で拒否し、クライアントに再利用可能なIDを選ばせない。roomId/createdByPlayerIdは接続済みidentityから確定する。すべての作成・更新・削除で`expectedRoomRevision`と個別panel revisionの両方を検証する。
+- `panel:upsert` の入力では作成・更新とも `zIndex` を省略可能とする。新規作成時に省略された場合、サーバーが `scope="resident"` なら5、`scope="scene"` なら50を設定する。更新時に省略された場合は既存値を保持する。明示された値は整数として検証し、編集権限を持つactorの指定値として保存する。背景・前景・マップの固定レイヤー値はパネル入力では指定できない。
 
 ## 7. キャラ駒の位置契約予約
 
@@ -213,13 +215,15 @@ interface BoardCharacterPosition {
 
 interface BoardCharacterPlacement {
   position: BoardCharacterPosition;
+  zIndex: number; // default 100
   positionRevision: number;
 }
 
 type ClientBoardCharacterMove = {
   kind: "board-character:move";
   boardCharacterId: Id;
-  position: BoardCharacterPosition;
+  position?: BoardCharacterPosition;
+  zIndex?: number;
   expectedRoomRevision: number;
   expectedPositionRevision: number;
 };
@@ -227,12 +231,15 @@ type ClientBoardCharacterMove = {
 
 - 単位はパネルと同じBU。座標原点・精度・変換規則も4.2に従う。
 - `position` は駒の中心座標。viewport pixelを保存しない。盤面外座標を許可する。
-- 駒の位置はLibraryCharacterやBoardCharacter.snapshotへ混ぜず、盤面配置状態として保存する。キャラクターシートの同期で位置を上書きしない。
+- `zIndex` は盤面全体共通の重なり順で、大きい値ほど上に表示する。新規配置時の既定値は100。背景・前景・マップの固定レイヤー値は指定できず、駒のzIndexは編集権限を持つ利用者が変更できる。
+- `board-character:move` は位置またはzIndexの少なくとも一方を含める。省略したフィールドは現在値を保持する。zIndexだけを変更する場合もpositionを暗黙に変更しない。
+- 位置またはzIndexのいずれかが変わった場合、`positionRevision` を1増加させる。競合検出には従来どおり `expectedPositionRevision` を用いる。
+- 駒の位置・zIndexはLibraryCharacterやBoardCharacter.snapshotへ混ぜず、盤面配置状態として保存する。キャラクターシートの同期で位置・zIndexを上書きしない。
 - 移動権限は現行のキャラ編集権限に従う。everyoneキャラは編集可能なroom member、creator-onlyキャラはcreator本人のみ。spectatorは読み取り専用。KPに他PLの駒を無条件で動かす特権は付けない。
 - 駒位置のsnapshot・event配信先はBoardCharacter本体と同じ閲覧predicateでサーバー側フィルタする。位置だけを閲覧権限のない相手へ送ってはならない。`secretPresentation="anonymous"` は作成者以外にキャラの存在自体を出さず、位置・ID・件数も配信しない。creator-onlyキャラは既存の公開presentationで存在・立ち絵を見せることが許可された受信者に限って位置を配信する。位置配信の範囲をキャラ本体より広げない。
-- 駒移動は確定時に一回だけ送信し、履歴対象とする。移動中の逐次送信はしない。
-- 位置更新はpositionRevisionで競合を検出する。位置以外のBoardCharacter.boardRevisionと混同しない。`expectedRoomRevision`と`expectedPositionRevision`の両方を検証し、両方一致した場合のみ更新する。
-- 将来の `board-character:move` はドラッグ終了時に一回だけ送る。roomId/playerIdはサーバーidentityから解決し、同一room内の対象とキャラ編集権限を検証する。
+- 駒の位置・zIndex変更は確定時に一回だけ送信し、履歴対象とする。移動中の逐次送信はしない。位置が変わった場合のactionは `move`、zIndexだけが変わった場合は `update` とする。
+- 位置・zIndex更新はpositionRevisionで競合を検出する。位置以外のBoardCharacter.boardRevisionと混同しない。`expectedRoomRevision`と`expectedPositionRevision`の両方を検証し、両方一致した場合のみ更新する。
+- 将来の `board-character:move` は位置またはzIndexの確定時に一回だけ送る。roomId/playerIdはサーバーidentityから解決し、同一room内の対象とキャラ編集権限を検証する。
 
 ## 8. 盤面変更履歴とundo
 
@@ -284,7 +291,8 @@ interface BoardActionHistory {
 - 別ユーザーがその対象をさらに変更している場合はその履歴をスキップし、さらに前の履歴を順に探す。スキップした履歴は削除・書換えしない。
 - 1回の「戻す」でundoするのは最初に見つかった直近1件だけ。候補を見つけたらそれより古い履歴を同じ操作内で続けて戻さない。
 - undo成功時はbefore状態を復元する。リソースrevisionは単調増加させる。undoした履歴エントリだけを履歴から外し、undo自体を新しい履歴アクションとして記録しない。復元対象は当該履歴targetType系列が担当するフィールドに限定し、同じエンティティの別系列で後から変更されたフィールドには触れない。
-- 複数の同一ユーザー操作を順にundoできるよう、変更系列は `(roomId, targetType, targetId)` 単位で管理する。つまり同じpanelでも通常編集（`panel`）・位置（`panelPosition`）・公開設定（`panelVisibility`）は別系列とし、駒位置（`boardCharacterPosition`）とキャラ公開設定（`boardCharacterVisibility`）も別系列とする。`panel`系列は位置・公開設定以外の編集フィールド（画像面、寸法、回転、zIndex、固定、スコープ、メモ等）を担当する。`panelPosition`系列は位置フィールドのみ、`panelVisibility`系列は公開範囲フィールドのみを担当する。各履歴のbefore/afterには、そのtargetType系列が担当するフィールドだけを保持し、undoもそのフィールドだけを復元する。各系列は内部的な `lastMutationId` を持ち、履歴は `previousMutationId` を保持する。通常の履歴対象更新時に当該系列のlastMutationIdを履歴IDへ進め、undo時はpreviousMutationIdへ戻す。これにより他ユーザーの後続変更は検出され、同一ユーザーの直前操作はundo後に再び候補になれる。
+- 複数の同一ユーザー操作を順にundoできるよう、変更系列は `(roomId, targetType, targetId)` 単位で管理する。つまり同じpanelでも通常編集（`panel`）・位置（`panelPosition`）・公開設定（`panelVisibility`）は別系列とし、駒位置（`boardCharacterPosition`）とキャラ公開設定（`boardCharacterVisibility`）も別系列とする。`panel`系列は位置・公開設定以外の編集フィールド（画像面、寸法、回転、zIndex、固定、スコープ、メモ等）を担当する。
+- `boardCharacterPosition`系列は駒の `position` と `zIndex` を一体のplacement状態として担当する。before/afterには両フィールドを保持し、位置変更とzIndex変更のどちらから発生したundoでも両者の整合したplacement状態を復元する。この系列の `positionRevision` は位置・zIndexのいずれの変更でも進める。`panelPosition`系列は位置フィールドのみ、`panelVisibility`系列は公開範囲フィールドのみを担当する。各履歴のbefore/afterには、そのtargetType系列が担当するフィールドだけを保持し、undoもそのフィールドだけを復元する。各系列は内部的な `lastMutationId` を持ち、履歴は `previousMutationId` を保持する。通常の履歴対象更新時に当該系列のlastMutationIdを履歴IDへ進め、undo時はpreviousMutationIdへ戻す。これにより他ユーザーの後続変更は検出され、同一ユーザーの直前操作はundo後に再び候補になれる。
 - 一つの `panel:upsert` が `panel` / `panelPosition` / `panelVisibility` の複数系列に属するフィールドを同時変更した場合、変更された系列ごとに履歴エントリを分割して記録し、それぞれの担当フィールドだけをbefore/afterに保持する。通常画面操作は1操作1系列に寄せる。分割された系列イベントはそれぞれ1アクションとして数え、部屋・操作者ごとの直近5件上限を個別に消費する。上限超過時の最古履歴破棄も系列イベント単位で行う。対象状態の比較は正規化済みの意味的状態を用い、revisionやupdatedAt等のサーバー管理メタデータは状態比較から除く。変更系列の検証はlastMutationIdで行う。キャラステータス変更など履歴対象外の操作はlastMutationIdを進めず、履歴系列を切らない。一方、シーンプリセット一括切替やセーブ/ロード復元など履歴対象外の一括変更は、影響を受ける各targetType系列にopaque mutation IDを設定して系列を進める。opaque mutation自体はundo履歴に追加せず、これより前の候補は系列不一致でスキップする。
 - 削除操作はafter=nullの状態とtombstoneを比較し、undo時はbefore状態を同一IDで復元する。作成操作のundoは作成物を削除する。
 - 候補がなく、履歴が空または保存済み5件すべてスキップされた場合は「戻せる操作がありません」と表示する。
