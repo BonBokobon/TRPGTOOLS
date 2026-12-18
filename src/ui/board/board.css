@@ -146,13 +146,15 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-composer-who{display:flex;align-items:center;gap:8px}
 .bd-composer-who select{min-height:36px;padding-block:4px}
 .bd-dice-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
-/* ダイスのボタン: Figma「Cheese Nan Ver3.0」COMMANDS の絵柄（明るい灰の角丸、黒い線の多面体、右上に面の数）。夏目 12-18。 */
-.bd-dice-keys .bd-dice-key{position:relative;display:block;width:100%;max-width:48px;justify-self:center;aspect-ratio:1;min-height:0;padding:0;border:1px solid #FFFCF0;border-radius:17%;background:#DAD8CE;color:#100F0F;box-shadow:inset 0 4px 4px rgb(0 0 0 / .25);clip-path:none}
+/* ダイスのボタン: Figma「Cheese Nan Ver3.0」COMMANDS の素材（夏目さんから 12-18）。絵と面の数は白（夏目「色は白にして」）。
+   白い線が見えるよう、地は暗い色にした。角丸と内側の影は Figma のまま。 */
+.bd-dice-keys .bd-dice-key{position:relative;display:block;width:100%;max-width:48px;justify-self:center;aspect-ratio:1;min-height:0;padding:0;border:1px solid var(--ce-line);border-radius:17%;background:var(--ce-soft);color:#FFFCF0;box-shadow:inset 0 4px 4px rgb(0 0 0 / .25);clip-path:none;container-type:inline-size}
 .bd-dice-keys .bd-dice-key::after{content:none}
-.bd-dice-keys .bd-dice-key:hover{background:#E6E4D9}
+.bd-dice-keys .bd-dice-key:hover{border-color:#FFFCF0;background:#282726}
 .bd-dice-keys .bd-dice-key:focus-visible{outline:2px solid var(--ce-accent);outline-offset:2px}
-.bd-dice-icon{display:block;width:100%;height:100%;fill:none;stroke:#100F0F;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.bd-dice-sides{fill:#100F0F;stroke:none;font-size:30px;font-weight:600}
+.bd-dice-icon{position:absolute;inset:0;overflow:hidden;border-radius:inherit}
+.bd-dice-part{position:absolute;background:currentColor;-webkit-mask:var(--bd-dice-art) center/100% 100% no-repeat;mask:var(--bd-dice-art) center/100% 100% no-repeat}
+.bd-dice-sides{position:absolute;top:6%;right:5%;font-size:33cqw;font-weight:600;line-height:1;color:currentColor}
 /* 振る個数: 右下に塗りつぶしの丸と黒い数字（夏目 12-18）。右上は面の数なので下へ。2けたは横に伸ばす。 */
 .bd-dice-count{position:absolute;bottom:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;box-shadow:0 0 0 2px var(--ce-soft);background:var(--ce-accent);color:#100F0F;font-size:11px;line-height:16px;font-weight:900;text-align:center;pointer-events:none}
 .bd-dice-count:empty{display:none}

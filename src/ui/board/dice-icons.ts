@@ -1,73 +1,57 @@
-// ダイスのボタンの絵（夏目 12-18: Figma「Cheese Nan Ver3.0」の COMMANDS を参考に）。
-// 96 四方の枠に、黒い線で多面体を描き、右上に面の数を出す。Figma の素材は取り出せなかったので、見た目を合わせて描き直した。
-const SVG_NS = "http://www.w3.org/2000/svg";
+// ダイスのボタンの絵（夏目 12-18）。夏目さんからもらった Figma「Cheese Nan Ver3.0」COMMANDS の素材（SVG）をそのまま使い、
+// CSS のマスクで白く塗る（「色は白にして」）。置く位置と大きさは Figma の 96 四方の枠での位置に合わせる。
+import d3 from "./dice-icons/d3.svg";
+import d4 from "./dice-icons/d4.svg";
+import d6 from "./dice-icons/d6.svg";
+import d8 from "./dice-icons/d8.svg";
+import d10 from "./dice-icons/d10.svg";
+import d12 from "./dice-icons/d12.svg";
+import d20 from "./dice-icons/d20.svg";
+import d100 from "./dice-icons/d100.svg";
 
-type Shape = { lines: string[]; scale?: number; x?: number; y?: number };
+/** 96 四方の枠の中での位置と大きさ（Figma の値）。 */
+export interface DiceArtPart { src: string; x: number; y: number; w: number; h: number }
 
-/** 10面（d100 では2つ並べる）。 */
-const D10 = [
-  "M48 10 L84 40 L80 64 L48 88 L16 64 L12 40 Z",
-  "M48 10 L32 58 L48 70 L64 58 Z",
-  "M12 40 L32 58 M84 40 L64 58 M16 64 L32 58 M80 64 L64 58 M48 70 L48 88",
-];
-
-/** 12面: 外側の十角形、内側の五角形、それをつなぐ線。 */
-function d12(): string[] {
-  const cx = 46, cy = 52;
-  const pt = (r: number, deg: number) => {
-    const a = (deg - 90) * Math.PI / 180;
-    return `${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
-  };
-  const outer = Array.from({ length: 10 }, (_, i) => pt(40, i * 36));
-  const inner = Array.from({ length: 5 }, (_, i) => pt(19, i * 72));
-  const spokes = inner.map((p, i) => `M${p} L${pt(30, i * 72)}`).join(" ");
-  const mid = Array.from({ length: 5 }, (_, i) => `M${pt(30, i * 72)} L${pt(40, i * 72 - 36)} M${pt(30, i * 72)} L${pt(40, i * 72 + 36)}`).join(" ");
-  return [`M${outer.join(" L")} Z`, `M${inner.join(" L")} Z`, spokes, mid];
-}
-
-const SHAPES: Record<number, Shape[]> = {
-  3: [{ lines: ["M40 22 Q48 8 56 22 L84 74 Q91 88 76 88 L20 88 Q5 88 12 74 Z"] }],
-  4: [{ lines: ["M46 12 L88 84 L8 84 Z", "M46 12 L40 64 L8 84 M40 64 L88 84"] }],
-  6: [{ lines: ["M8 10 H86 V88 H8 Z"] }],
-  8: [{ lines: ["M46 10 L82 30 L82 70 L46 90 L10 70 L10 30 Z", "M46 10 L82 70 L10 70 Z"] }],
-  10: [{ lines: D10 }],
-  12: [{ lines: d12() }],
-  20: [{ lines: [
-    "M46 10 L82 30 L82 70 L46 90 L10 70 L10 30 Z",
-    "M46 30 L66 64 L26 64 Z",
-    "M46 10 L46 30 M10 30 L46 30 L82 30 M10 30 L26 64 L10 70 M26 64 L46 90 L66 64 M82 30 L66 64 L82 70",
-  ] }],
-  100: [{ lines: D10, scale: 0.6, x: 2, y: 10 }, { lines: D10, scale: 0.6, x: 36, y: 38 }],
+export const DICE_ART: Record<number, DiceArtPart[]> = {
+  3: [{ src: d3, x: 3.1, y: 11.4, w: 88, h: 81 }],
+  4: [{ src: d4, x: -2, y: 13, w: 96, h: 83 }],
+  6: [{ src: d6, x: 8, y: 10, w: 80, h: 80 }],
+  8: [{ src: d8, x: 7, y: 11, w: 80, h: 80 }],
+  10: [{ src: d10, x: 8, y: 11, w: 79, h: 80 }],
+  12: [{ src: d12, x: 7, y: 11, w: 80, h: 80 }],
+  20: [{ src: d20, x: -1.2, y: 11, w: 95, h: 80 }],
+  100: [{ src: d100, x: 7, y: 17, w: 47.25, h: 48 }, { src: d100, x: 40, y: 43, w: 47.25, h: 48 }],
 };
 
-/** 面の数ごとの線（テスト用に出す）。 */
-export function diceIconLines(sides: number): string[] {
-  return (SHAPES[sides] ?? []).flatMap((s) => s.lines);
+const pct = (n: number) => `${(n / 96 * 100).toFixed(3)}%`;
+
+/** ダイスのボタンに入れる絵と、右上の面の数。読み上げはボタンの aria-label に任せる。 */
+/** CSS の url() に入れられる形にする。SVG のデータURLは " と # がそのままだと壊れるので、中身を符号化し直す。 */
+export function cssImageUrl(src: string): string {
+  const head = "data:image/svg+xml,";
+  if (!src.startsWith(head)) return `url("${src.replace(/"/g, "%22")}")`;
+  let body = src.slice(head.length);
+  try { body = decodeURIComponent(body); } catch { /* 符号化されていなければそのまま */ }
+  return `url("${head}${encodeURIComponent(body)}")`;
 }
 
-/** ダイスのボタンに入れる絵。読み上げはボタンの aria-label に任せる。 */
-export function diceIcon(sides: number): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 96 96");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  svg.setAttribute("class", "bd-dice-icon");
-  for (const shape of SHAPES[sides] ?? []) {
-    const g = document.createElementNS(SVG_NS, "g");
-    if (shape.scale) g.setAttribute("transform", `translate(${shape.x ?? 0} ${shape.y ?? 0}) scale(${shape.scale})`);
-    for (const d of shape.lines) {
-      const path = document.createElementNS(SVG_NS, "path");
-      path.setAttribute("d", d);
-      g.appendChild(path);
-    }
-    svg.appendChild(g);
+export function diceIcon(sides: number): HTMLElement {
+  const box = document.createElement("span");
+  box.className = "bd-dice-icon";
+  box.setAttribute("aria-hidden", "true");
+  for (const part of DICE_ART[sides] ?? []) {
+    const piece = document.createElement("span");
+    piece.className = "bd-dice-part";
+    piece.style.left = pct(part.x);
+    piece.style.top = pct(part.y);
+    piece.style.width = pct(part.w);
+    piece.style.height = pct(part.h);
+    piece.style.setProperty("--bd-dice-art", cssImageUrl(part.src));
+    box.appendChild(piece);
   }
-  const label = document.createElementNS(SVG_NS, "text");
-  label.setAttribute("x", "92");
-  label.setAttribute("y", "32");
-  label.setAttribute("text-anchor", "end");
-  label.setAttribute("class", "bd-dice-sides");
+  const label = document.createElement("span");
+  label.className = "bd-dice-sides";
   label.textContent = String(sides);
-  svg.appendChild(label);
-  return svg;
+  box.appendChild(label);
+  return box;
 }
