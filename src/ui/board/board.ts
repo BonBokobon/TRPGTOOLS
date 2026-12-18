@@ -78,8 +78,13 @@ async function loadLibrary() {
   if (!session) return;
   try {
     library = await session.api.characters();
+    const counts = await Promise.all(library.filter((c) => c.visibility === "everyone").map(async (c) => {
+      try { return [c.id, (await session!.api.otherRooms(c.id)).count] as const; } catch { return [c.id, null] as const; }
+    }));
+    const byId = new Map(counts);
+    otherRooms = (id) => byId.get(id) ?? null;
   } catch {
-    library = [];
+    library = [];\n    otherRooms = noOtherRooms;
   }
   render();
 }

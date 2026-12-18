@@ -608,7 +608,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const item=path.match(/^\/api\/characters\/([^/]+)$/);
  if(!collection&&!item)return null;
  if(collection&&request.method!=="GET"&&request.method!=="POST")return null;
- if(item&&!["GET","PATCH","DELETE"].includes(request.method))return null;
+ if(item&&!["GET","PATCH","DELETE"].includes(request.method))return null;\n if(otherRooms&&request.method!=="GET")return null;
  const auth=await authenticate(request,env);
  if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
  if(auth.claims.role==="spectator"&&request.method!=="GET")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
