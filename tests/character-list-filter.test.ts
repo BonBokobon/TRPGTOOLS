@@ -167,6 +167,9 @@ describe("一覧画面の作り（list.ts）", () => {
     expect(source).toMatch(/tagRow\(character\.tags\)/);
     expect(source).toMatch(/if \(!tags\.length\) row\.setAttribute\("aria-hidden", "true"\)/);
   });
+  it("切れたタグも指を置けば全部読める（title にタグを並べる）", () => {
+    expect(source).toMatch(/row\.title = tags\.slice\(0, 3\)\.join\("・"\)/);
+  });
 });
 
 describe("絞り込みの保存と復元", () => {
@@ -288,6 +291,14 @@ describe("一覧画面のスマホ表示（CSS）", () => {
   });
   it("タグの行はタグがなくても1行ぶんの高さを取る", () => {
     expect(css).toMatch(/\n\.cl-tags\{[^}]*min-height:calc\(clamp\(9px,7cqi,12px\) \* 1\.5 \+ 2px\)/);
+  });
+  it("タグは1行ぶんの高さで切り、入らないタグは2行目に送って隠す", () => {
+    const row = css.match(/\n\.cl-tags\{([^}]*)\}/)?.[1] ?? "";
+    for (const rule of ["flex-wrap:wrap", "overflow:hidden", "height:calc(clamp(9px,7cqi,12px) * 1.5 + 2px)", "align-content:flex-start"]) expect(row).toContain(rule);
+  });
+  it("タグは縮めず、1つ目だけで入らないときだけ行の幅で「…」に切る", () => {
+    const badge = css.match(/\n\.cl-tags \.ce-badge\{([^}]*)\}/)?.[1] ?? "";
+    for (const rule of ["flex:0 0 auto", "max-width:100%", "white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis"]) expect(badge).toContain(rule);
   });
   it("死亡したキャラのカードは立ち絵と背景を白黒にし、名前は赤のまま", () => {
     expect(css).toContain(".cl-card-dead .cl-art{filter:grayscale(1)}");
