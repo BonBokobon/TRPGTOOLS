@@ -27,6 +27,7 @@ import {
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
 import { freshDiceLogs } from "./sound";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
+import emptyArtUrl from "./empty-nan.png";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -1014,6 +1015,8 @@ export function boot(options: BoardBoot = {}) {
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); };
   setupComposer();
   setupViewport();
+  const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");
+  if (emptyArt) { emptyArt.src = emptyArtUrl; emptyArt.hidden = false; }
   setPortraits(localStorage.getItem(PORTRAITS_KEY) !== "hide");
   byId("portraits-toggle").onclick = () => setPortraits(byId("portraits").hidden);
   byId("bring-open").onclick = openBring;

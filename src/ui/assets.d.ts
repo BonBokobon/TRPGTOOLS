@@ -9,3 +9,9 @@ declare module "*.svg" {
   const url: string;
   export default url;
 }
+
+// 盤面が空のときの絵など（本番は file ローダーで URL、確認ページは dataurl）。
+declare module "*.png" {
+  const url: string;
+  export default url;
+}

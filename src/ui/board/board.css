@@ -30,7 +30,8 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
   background-image:linear-gradient(#282726 1px,transparent 1px),linear-gradient(90deg,#282726 1px,transparent 1px);background-size:48px 48px;background-position:-1px -1px;
   box-shadow:0 0 0 1px var(--ce-line)}
 .bd-stage-empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:16px;margin:0;color:#878580;opacity:.5;pointer-events:none}
-.bd-stage-empty-art{display:block;width:160px;height:160px;background:currentColor;-webkit-mask:var(--bd-empty-art) center/contain no-repeat;mask:var(--bd-empty-art) center/contain no-repeat}
+/* 空の盤面の絵: 夏目さんの手描き（Figma 188:5218、12-19 に PNG でもらった）。陰影を残したまま灰色に。 */
+.bd-stage-empty-art{display:block;width:160px;height:auto;filter:grayscale(1);user-select:none;-webkit-user-drag:none}
 .bd-stage-empty-art[hidden]{display:none}
 .bd-stage-empty-word{margin:0;font-size:32px;font-weight:700;letter-spacing:.144em;line-height:1;white-space:nowrap}
 /* 盤面の右上のダイスの吹き出し（夏目 12-18）。形はキャラクター管理画面の吹き出し（.ce-toast）をそのまま使い、
