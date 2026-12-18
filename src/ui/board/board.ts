@@ -132,6 +132,8 @@ function art(source: { secretArt: boolean; portraitAssetId: string | null }, fal
   if (source.secretArt) { box.classList.add("bd-secret-art"); return box; }
   if (!source.portraitAssetId) { box.appendChild(h("span", { className: "bd-noimage", textContent: fallback })); return box; }
   const img = h("img", { alt: "", decoding: "async" });
+  // 立ち絵は高さをそろえ、幅は絵の縦横比に任せる（夏目 12-19「幅を揃えるのではなく、高さを合わせることを優先して」）。
+  img.onload = () => { if (img.naturalWidth && img.naturalHeight) box.closest<HTMLElement>(".bd-portrait")?.style.setProperty("--bd-art-ratio", String(img.naturalWidth / img.naturalHeight)); };
   box.appendChild(img);
   session!.urls.get(source.portraitAssetId).then((url) => { img.src = url; }).catch(() => { img.remove(); box.appendChild(h("span", { className: "bd-noimage", textContent: "!" })); });
   return box;
