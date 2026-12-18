@@ -111,6 +111,9 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-composer-who select{min-height:36px;padding-block:4px}
 .bd-dice-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
 .bd-dice-keys button{min-height:30px;padding:0;font-size:12px;font-weight:700;--ce-btn-cut:5px}
+.bd-dice-keys button{position:relative}
+.bd-dice-count{position:absolute;top:1px;right:4px;font-size:10px;line-height:1;font-weight:700;color:var(--ce-accent);pointer-events:none}
+.bd-dice-count:empty{display:none}
 .bd-composer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
 .bd-composer textarea{min-height:64px;max-height:30dvh;resize:none;line-height:1.5}
 .bd-composer #send{min-height:44px;padding-inline:16px}

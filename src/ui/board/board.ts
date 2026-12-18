@@ -14,7 +14,7 @@ import { parseInteger, STATUS_LABELS } from "../characters/logic";
 import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
-import { addShortcutDie, diceContent, dicePayload, parseDice, readDiceLog, SHORTCUT_SIDES } from "./dice";
+import { addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog, SHORTCUT_SIDES } from "./dice";
 import {
   barRatio, bringRows, canWrite, cardView, isHidden, latestSpeakerId, logSpeaker, logView, noOtherRooms, otherRoomsLabel, removalWarning, roomErrorMessage, speakerOptions, upsertEvent,
   type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type Viewer,
@@ -674,11 +674,24 @@ async function savePresentation() {
 }
 
 // ---------- 発言欄 ----------
+/** ダイスのボタンの右上に、発言欄の式で振る個数を出す。 */
+function updateDiceCounts() {
+  const counts = shortcutDieCounts(byId<HTMLTextAreaElement>("text").value);
+  for (const key of Array.from(byId("dice-keys").querySelectorAll<HTMLButtonElement>("button[data-sides]"))) {
+    const sides = Number(key.dataset.sides);
+    const n = counts.get(sides) ?? 0;
+    const badge = key.querySelector<HTMLElement>(".bd-dice-count")!;
+    badge.textContent = n ? String(n) : "";
+    key.setAttribute("aria-label", `${sides}面ダイスを1つ足す${n ? `（いま${n}個）` : ""}`);
+  }
+}
+
 /** 入力に合わせて発言欄の高さを伸ばす（上限は CSS の max-height）。 */
 function fitText() {
   const input = byId<HTMLTextAreaElement>("text");
   input.style.height = "";
   if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`;
+  updateDiceCounts();
 }
 function setupComposer() {
   const input = byId<HTMLTextAreaElement>("text");
@@ -690,11 +703,14 @@ function setupComposer() {
   };
   input.oninput = fitText;
   // ダイスのボタン: 押すたびに個数を足す（1d3+2d6 のように混ぜられる。閑要望 2026-12-15）。
+  // 振る個数をボタンの右上に小さく出す（夏目 12-18）。発言欄の先頭のダイス式から数えるので、手で書き換えても合う。
   byId("dice-keys").replaceChildren(...SHORTCUT_SIDES.map((sides) => {
-    const key = h("button", { type: "button", textContent: `d${sides}`, ariaLabel: `${sides}面ダイスを1つ足す` });
+    const key = h("button", { type: "button", ariaLabel: `${sides}面ダイスを1つ足す` }, `d${sides}`, h("span", { className: "bd-dice-count" }));
+    key.dataset.sides = String(sides);
     key.onclick = () => { input.value = addShortcutDie(input.value, sides); fitText(); input.focus(); };
     return key;
   }));
+  updateDiceCounts();
 }
 
 // ---------- 盤面の移動と拡大・縮小 ----------

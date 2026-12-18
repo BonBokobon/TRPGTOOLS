@@ -113,6 +113,22 @@ export const SHORTCUT_SIDES = [3, 4, 6, 8, 10, 12, 20, 100] as const;
  * 先頭がダイス式（1d6、1d3+2d6+1 など）なら、押した面の個数を1つ増やす（面の小さい順に並べ、足す数などはそのまま後ろに残す）。
  * 先頭がダイス式でなければ、先頭に「1dN 」を足し、元の文字は技能名などのラベルとして後ろに残す。
  */
+/** 発言欄の先頭のダイス式から、面ごとの個数を数える（ダイスのボタンの右上に出す数）。先頭がダイス式でなければ空。 */
+export function shortcutDieCounts(text: string): Map<number, number> {
+  const counts = new Map<number, number>();
+  const match = text.match(/^\s*(\S+)/);
+  if (!match) return counts;
+  const head = toHalfWidth(match[1]!);
+  if (!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/i.test(head)) return counts;
+  for (const term of head.match(/[+-]?(\d*d\d+|\d+)/gi) ?? []) {
+    const dice = term.match(/^\+?(\d*)d(\d+)$/i);
+    if (!dice) continue;
+    const s = Number(dice[2]);
+    counts.set(s, (counts.get(s) ?? 0) + (dice[1] ? Number(dice[1]) : 1));
+  }
+  return counts;
+}
+
 export function addShortcutDie(text: string, sides: number): string {
   const match = text.match(/^\s*(\S+)([\s\S]*)$/);
   if (!match) return `1d${sides}`;
