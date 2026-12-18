@@ -113,7 +113,7 @@ interface Panel {
 - memoは0〜2,000文字。lockedは操作上の固定状態であり、権限や所有者を意味しない。
 - ID・roomId・createdByPlayerId・revision・timestampsはサーバー管理。revisionは新規1、更新ごとに単調増加する。
 - パネルの作成・編集・移動・表示面切替・公開範囲変更・削除はKP・PL双方に許可する。作成者本人だけに限定しない。spectatorは拒否する。
-- `locked=true` は通常のドラッグ・変形操作を拒否する状態とする。KPを含め、明示的にunlockする操作を経ずに位置や寸法を書き換えてはならない。unlock自体はKP・PL双方が可能。ロック中のパネルに対して位置・寸法・回転を変更する要求は `PANEL_LOCKED`（共通の論理エラーコード）で拒否し、状態を一切変更しない。公開範囲・メモ等、位置・寸法・回転以外の更新はロック中も許可する。
+- `locked=true` はパネルの盤面上の位置を固定する状態とする。ロック中に `position.x/y` を変更する要求は `PANEL_LOCKED`（共通の論理エラーコード）で拒否し、状態を変更しない。固定対象はX/Y座標のみであり、width/height・rotation・zIndex・画像面・公開範囲・メモ等の更新、および `panel:remove` による削除はロック中も許可する。unlock自体はKP・PL双方が可能。ロック中の `panel:upsert` で `locked=false` と位置変更を同時に要求しても、同一要求内での暗黙unlockとは扱わず `PANEL_LOCKED` とする。先に位置を変更しないunlockを確定し、その後の別要求でX/Yを変更する。
 - 新規作成時、またはassetId/backAssetIdを新たに指定・差し替える時は、その画像を操作プレイヤー自身が所有していなければならない。画像フィールドを変更しない通常編集（メモ・位置・公開範囲等）は、既存画像の所有者が別PLであっても許可する。
 
 ### 4.2 盤面座標単位の提案
@@ -296,7 +296,7 @@ interface BoardActionHistory {
 - 一つの `panel:upsert` が `panel` / `panelPosition` / `panelVisibility` の複数系列に属するフィールドを同時変更した場合、変更された系列ごとに履歴エントリを分割して記録し、それぞれの担当フィールドだけをbefore/afterに保持する。通常画面操作は1操作1系列に寄せる。分割された系列イベントはそれぞれ1アクションとして数え、部屋・操作者ごとの直近5件上限を個別に消費する。上限超過時の最古履歴破棄も系列イベント単位で行う。対象状態の比較は正規化済みの意味的状態を用い、revisionやupdatedAt等のサーバー管理メタデータは状態比較から除く。変更系列の検証はlastMutationIdで行う。キャラステータス変更など履歴対象外の操作はlastMutationIdを進めず、履歴系列を切らない。一方、シーンプリセット一括切替やセーブ/ロード復元など履歴対象外の一括変更は、影響を受ける各targetType系列にopaque mutation IDを設定して系列を進める。opaque mutation自体はundo履歴に追加せず、これより前の候補は系列不一致でスキップする。
 - 削除操作はafter=nullの状態とtombstoneを比較し、undo時はbefore状態を同一IDで復元する。作成操作のundoは作成物を削除する。
 - 候補がなく、履歴が空または保存済み5件すべてスキップされた場合は「戻せる操作がありません」と表示する。
-- undoはroom revisionと対象revisionを検証し、競合時は何も変更せず最新状態を返す。履歴一覧取得は本人の履歴のみとし、undo要求にも`expectedRoomRevision`を必須とする。
+- undoはroom revisionと対象revisionを検証し、競合時は何も変更せず最新状態を返す。undo要求のroom revisionは、既存 `room:command` envelopeの `expectedRevision` で指定する。独立した `expectedRoomRevision` フィールドは設けない。履歴一覧取得は読み取り専用のため、revision競合検証の対象外とする。
 
 ### 8.3 保存・配信の実装上の予約
 
@@ -320,11 +320,23 @@ type ClientBoardHistoryEvent =
   | { kind: "board-history:undo" };
 ```
 
-- board-history:list は現在のroom revisionを使う通常のcommandとして送る。サーバーは要求したsocketだけに応答し、他のroom memberへbroadcastしない。
-- 履歴一覧応答は type="board-history:snapshot"、commandId、現在のrevision、本人の履歴 entries を持つ。entriesは新しい順で最大5件。履歴対象の閲覧権限が失われている場合、その対象のデータ・存在・件数を推測できる情報を返さない。
+- board-history:list は既存 `room:command` envelopeで送るが、読み取り専用操作として通常の書き込みcommandとは別に扱う。envelopeの `expectedRevision` は形式上含めてもrevision競合検証には使用せず、サーバーは要求時点の最新room revisionで応答する。spectatorを含むroom memberに許可し、要求したsocketだけに応答して他のroom memberへbroadcastしない。listはroom revisionを変更せず、書き込みcommand用の `commandId` 重複排除キャッシュにも登録しない。同じcommandIdで再要求された場合も、その時点の最新履歴一覧を返す。
+- 履歴一覧応答は type="board-history:snapshot"、commandId、現在のroom revision、本人の履歴 entries を持つ。entriesは新しい順で最大5件。保存用 `BoardActionHistory` をそのまま返してはならず、公開用の次の型へ変換する。
+
+```ts
+interface BoardHistoryListEntry {
+  id: Id;
+  targetType: BoardHistoryTargetType;
+  action: BoardHistoryAction;
+  createdAt: ISODateTime;
+  summary: string | null; // 閲覧可能な情報だけからサーバーが生成する表示用要約
+}
+```
+
+`targetId`、`before`、`after`、`previousMutationId`その他の内部系列情報・復元用生データは公開型に含めない。閲覧権限を失った対象のentryは一覧から除外し、その対象の存在・件数・内容を推測できる情報も返さない。
 - 一覧は接続時に自動配信しない。クライアントが必要時に board-history:list を要求する。履歴が追加・消費された場合も、他人の履歴を含む一覧をroom全体へbroadcastしない。画面側は成功応答後に必要に応じて再取得する。
 - board-history:undo は本人の履歴を新しい順に走査し、契約8.2の条件を満たす直近1件だけを戻す。クライアントは対象IDやbefore/afterを指定しない。サーバーは現在のroom revisionをcommand envelopeの expectedRevision で検証し、undoの確定時にroom revisionを1増加させる。
-- undo成功時は、復元された対象の通常のroom eventを全受信者向けの既存recipient filterに通して配信する。イベントにはcommandIdと新しいrevisionを含める。操作者には通常のcommand成功応答（room event）を返す。履歴一覧自体はbroadcastせず、本人が再取得する。
+- undo成功時は、復元対象に対応する通常操作と同じevent kind・payload形式でroom eventを生成し、§6のrecipient filterを通して配信する。作成物・削除物の復元は通常の作成/upsert event、更新・移動・公開設定の復元は対応する通常の更新eventを用いる。公開範囲の復元により閲覧権限を失う受信者には、§6の規則に従って対象データを含まないremoval signalを送る。各配信eventにはcommandIdと新しいroom revisionを含める。操作者への成功通知はこのroom eventのみとし、別途 `room:ack` を重ねて送らない。履歴一覧自体はbroadcastせず、本人が再取得する。
 - undo成功時に対象のrevisionは単調増加させる。undoした履歴行・履歴画像参照の消費と対象状態の復元、変更系列のlastMutationId復元、room revision更新は同一D1 transactionで行う。
 
 エラーコード:
@@ -332,12 +344,12 @@ type ClientBoardHistoryEvent =
 | code | 発生条件 | 動作 |
 | --- | --- | --- |
 | NOTHING_TO_UNDO | 本人の保存済み履歴が空、または保存済み履歴を走査しても戻せる候補がない | 変更せず拒否する。画面表示は「戻せる操作がありません」 |
-| PANEL_LOCKED | locked=true のパネルに対して位置・寸法・回転を変更しようとした | 変更せず拒否する。先に明示的なunlockを要求する |
+| PANEL_LOCKED | locked=true のパネルに対して `position.x/y` を変更しようとした | 変更せず拒否する。先に別要求で明示的なunlockを完了する |
 | REVISION_CONFLICT | command envelopeのexpectedRevisionと現在のroom revisionが不一致 | 変更せず拒否し、最新snapshotを返す |
 | FORBIDDEN | spectator、または対象履歴・対象リソースへの操作権限がない | 対象情報を漏らさず拒否する |
 
 - NOTHING_TO_UNDO は履歴一覧取得の成功（空配列）とは区別する。履歴一覧は空でも正常応答である。
-- PANEL_LOCKED はKP/PLを問わず同じ条件で返す。KP特権による暗黙unlockは設けない。
+- PANEL_LOCKED はKP/PLを問わず同じ条件で返す。KP特権による暗黙unlockは設けない。ロック中のwidth/height・rotation・zIndex変更と削除は許可する。
 - 履歴一覧取得は読み取り専用とし、spectatorにも本人の履歴一覧の取得だけは許可する（通常、spectator自身の操作履歴は存在しない）。spectatorによるundoは FORBIDDEN。
 - これらのエラーは既存のroom error envelopeに載せ、commandIdを対応付ける。
 
