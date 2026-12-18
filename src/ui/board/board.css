@@ -95,12 +95,13 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 /* 立ち絵: 盤面の下に並べる。いちばん新しい発言のキャラを前に出す。スマホでは隠せる（閑要望）。 */
 .bd-portraits-toggle{position:absolute;z-index:3;right:12px;top:12px}
 .bd-portraits-toggle[aria-pressed=false]{color:var(--ce-sub)}
-.bd-portraits{position:absolute;z-index:1;left:0;right:0;bottom:0;height:clamp(140px,42%,360px);display:flex;justify-content:center;align-items:flex-end;gap:4px;padding:0 12px;
+.bd-portraits{position:absolute;z-index:1;left:0;right:0;bottom:0;height:clamp(175px,52.5%,450px);display:flex;justify-content:center;align-items:flex-end;gap:4px;padding:0 12px;
   overflow-x:auto;pointer-events:none;container-type:size}
 .bd-portraits[hidden]{display:none}
 /* 高さをそろえる（夏目 12-19）。幅は（立ち絵の高さ − 名前の帯 20px）× 絵の縦横比。絵が読めるまでは 1:2。
-   身長（高・中・低、夏目 12-19）で立ち絵の高さを --bd-height 倍にする。足元はそろう。 */
-.bd-portrait{position:relative;flex:none;pointer-events:auto;height:calc(var(--bd-height, .88) * 100%);width:calc((var(--bd-height, .88) * 100cqh - 20px) * var(--bd-art-ratio, .5));margin:0;display:flex;flex-direction:column;filter:brightness(.8);transition:filter .2s}
+   身長（スライダーで 75%〜125%、夏目 12-19）で立ち絵の高さを --bd-height 倍にする。足元はそろう。
+   125% でも列に収まるよう、100% は列の高さの 80%（列そのものを 1.25 倍にして、100% は今までと同じ大きさ）。 */
+.bd-portrait{position:relative;flex:none;pointer-events:auto;height:calc(var(--bd-height, 1) * 80%);width:calc((var(--bd-height, 1) * 80cqh - 20px) * var(--bd-art-ratio, .5));margin:0;display:flex;flex-direction:column;filter:brightness(.8);transition:filter .2s}
 /* 発言していないキャラは透かさず明度を下げて暗くする。下げるのは 80% まで（夏目 12-19）。 */
 .bd-portraits button.bd-portrait-hit{position:absolute;inset:0;z-index:1;width:auto;min-height:0;padding:0;border:0;border-radius:0;clip-path:none;background:transparent;cursor:pointer}
 .bd-portraits button.bd-portrait-hit::after{content:none}
@@ -109,9 +110,10 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-height-menu[hidden]{display:none}
 .bd-height-title{margin:0;display:flex;gap:8px;font-size:12px;font-weight:700;color:var(--ce-sub)}
 .bd-height-title span:first-child{color:var(--ce-ink);max-width:10em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bd-height-options{display:flex;gap:6px}
-.bd-height-options button{min-width:44px}
-.bd-height-options button[aria-pressed=true]{background:var(--ce-accent);border-color:var(--ce-accent);color:#100F0F;--ce-btn-line:var(--ce-accent)}
+.bd-height-slider{display:grid;justify-items:center;gap:4px;font-size:12px;font-weight:700;color:var(--ce-sub)}
+/* 縦のスライダー: 上が高い（125%）、下が低い（75%）。 */
+.bd-height-slider input{writing-mode:vertical-lr;direction:rtl;width:28px;height:140px;min-height:0;padding:0;border:0;background:transparent;accent-color:var(--ce-accent)}
+.bd-height-value{text-align:center;font-size:13px;font-variant-numeric:tabular-nums}
 .bd-portrait[data-latest]{filter:none}
 .bd-portrait .bd-portrait-art{flex:1;min-height:0}
 .bd-portrait-art img{width:100%;height:100%;object-fit:contain;object-position:bottom}
@@ -294,7 +296,7 @@ button.bd-bar-edit:hover{outline:1px solid var(--bd-bar);outline-offset:-1px}
   .bd-st-icon{width:42px;height:42px;border-width:2px}
   .bd-st-detail{display:none} /* 狭い画面はアイコンだけ。押すと盤面のキャラの画面が開く */
   .bd-st-dead .bd-st-icon{--bd-color:#FF0000}
-  .bd-portraits{height:clamp(140px,45%,320px)}
+  .bd-portraits{height:clamp(175px,56.25%,400px)}
   .bd-composer{gap:5px;padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
   /* iOS で入力時に拡大されないよう 16px（docs/ui/5_Mobile.png） */
   .bd-composer textarea,.bd-composer select{font-size:16px}

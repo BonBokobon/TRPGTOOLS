@@ -27,7 +27,7 @@ import {
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
 import { freshDiceLogs } from "./sound";
 import { chatPalette, filterPalette } from "./palette";
-import { DEFAULT_PORTRAIT_HEIGHT, PORTRAIT_HEIGHTS, heightLabel, heightScale, readHeights, type PortraitHeight } from "./heights";
+import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
 
@@ -40,7 +40,7 @@ const SPEAKER_KEY = "trpgtools.board.speaker";
 const PORTRAITS_KEY = "trpgtools.board.portraits";
 const HEIGHTS_KEY = "trpgtools.board.heights";
 /** 立ち絵の身長（盤面のキャラごと。今は自分の画面だけに覚える）。 */
-let heights: Record<string, PortraitHeight> = {};
+let heights: Record<string, number> = {};
 const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
 const DICE_SOUND_KEY = "trpgtools.board.diceSound";
 
@@ -208,12 +208,13 @@ function renderStage() {
     if (view.id === latest) fig.dataset.latest = "";
     const color = colorOf(view.imageColor);
     if (color) fig.style.setProperty("--bd-color", color);
-    const height = heights[c.id] ?? DEFAULT_PORTRAIT_HEIGHT;
-    fig.style.setProperty("--bd-height", String(heightScale(height)));
+    const height = heights[c.id] ?? HEIGHT_DEFAULT;
+    fig.dataset.id = c.id;
+    fig.style.setProperty("--bd-height", String(height / 100));
     fig.appendChild(art(view, firstLetter(view.name), "bd-portrait-art"));
     fig.appendChild(h("figcaption", { textContent: view.name }));
-    // 立ち絵を押すと身長（高・中・低）を選べる（夏目 12-19）。
-    const hit = h("button", { type: "button", className: "bd-portrait-hit", ariaLabel: `${view.name}の身長を選ぶ（いま${heightLabel(height)}）` });
+    // 立ち絵を押すと身長をスライダーで変えられる（夏目 12-19）。
+    const hit = h("button", { type: "button", className: "bd-portrait-hit", ariaLabel: `${view.name}の身長を変える（いま${height}%）` });
     hit.dataset.id = c.id;
     hit.setAttribute("aria-haspopup", "true");
     hit.setAttribute("aria-expanded", String(heightMenuFor === c.id));
@@ -230,23 +231,26 @@ function openHeightMenu(id: string, name: string) {
   heightMenuFor = id;
   const menu = byId("height-menu");
   byId("height-name").textContent = name;
-  const current = heights[id] ?? DEFAULT_PORTRAIT_HEIGHT;
-  byId("height-options").replaceChildren(...PORTRAIT_HEIGHTS.map((option) => {
-    const b = button(option.label, () => chooseHeight(id, option.key), "ce-small");
-    b.setAttribute("aria-pressed", String(option.key === current));
-    return b;
-  }));
+  const range = byId<HTMLInputElement>("height-range");
+  range.value = String(heights[id] ?? HEIGHT_DEFAULT);
+  showHeightValue();
   menu.hidden = false;
   const hit = heightHit(id);
   hit?.setAttribute("aria-expanded", "true");
-  // 押した立ち絵の上のあたりに出す。盤面の端からははみ出さない。
+  // 押した立ち絵の横あたりに出す。盤面の端からははみ出さない。
   const host = (menu.offsetParent as HTMLElement | null) ?? menu.parentElement!;
   const hostBox = host.getBoundingClientRect();
   const box = (hit ?? host).getBoundingClientRect();
   const left = box.left - hostBox.left + box.width / 2 - menu.offsetWidth / 2;
   menu.style.left = `${Math.max(8, Math.min(left, hostBox.width - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${Math.max(8, box.top - hostBox.top + 8)}px`;
-  menu.querySelector<HTMLButtonElement>("button[aria-pressed=true]")?.focus();
+  menu.style.top = `${Math.max(8, Math.min(box.top - hostBox.top + 8, hostBox.height - menu.offsetHeight - 8))}px`;
+  range.focus();
+}
+function showHeightValue() {
+  const range = byId<HTMLInputElement>("height-range");
+  const value = `${clampHeight(Number(range.value))}%`;
+  byId("height-value").textContent = value;
+  range.setAttribute("aria-valuetext", value);
 }
 function closeHeightMenu(focusBack: boolean) {
   if (!heightMenuFor) return;
@@ -257,15 +261,23 @@ function closeHeightMenu(focusBack: boolean) {
   hit?.setAttribute("aria-expanded", "false");
   if (focusBack) hit?.focus();
 }
-function chooseHeight(id: string, key: PortraitHeight) {
-  heights = { ...heights, [id]: key };
+/** スライダーを動かしている間は立ち絵だけを変え、離したら覚える。 */
+function previewHeight(id: string, value: number) {
+  heights = { ...heights, [id]: value }; // 動かしている途中で盤面が描き直されても戻らないように
+  const fig = byId("portraits").querySelector<HTMLElement>(`figure.bd-portrait[data-id="${CSS.escape(id)}"]`);
+  fig?.style.setProperty("--bd-height", String(value / 100));
+}
+function saveHeight(id: string, value: number) {
+  heights = { ...heights, [id]: value };
   try { localStorage.setItem(HEIGHTS_KEY, JSON.stringify(heights)); } catch { /* 覚えられなくても今の画面は変える */ }
-  renderStage();
-  closeHeightMenu(true);
+  heightHit(id)?.setAttribute("aria-label", `${byId("height-name").textContent ?? ""}の身長を変える（いま${value}%）`);
 }
 function setupHeightMenu() {
   try { heights = readHeights(localStorage.getItem(HEIGHTS_KEY)); } catch { heights = {}; }
   const menu = byId("height-menu");
+  const range = byId<HTMLInputElement>("height-range");
+  range.oninput = () => { showHeightValue(); if (heightMenuFor) previewHeight(heightMenuFor, clampHeight(Number(range.value))); };
+  range.onchange = () => { if (heightMenuFor) saveHeight(heightMenuFor, clampHeight(Number(range.value))); };
   menu.onkeydown = (event) => { if (event.key === "Escape") { event.preventDefault(); closeHeightMenu(true); } };
   // メニューと立ち絵の外を押したら閉じる。
   document.addEventListener("pointerdown", (event) => {

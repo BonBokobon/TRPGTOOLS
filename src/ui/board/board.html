@@ -63,7 +63,12 @@
       <!-- 立ち絵を押すと開く身長の選択（夏目 12-19）。 -->
       <div id="height-menu" class="bd-height-menu" role="group" aria-labelledby="bd-height-title" hidden>
         <p id="bd-height-title" class="bd-height-title"><span id="height-name"></span><span>身長</span></p>
-        <div id="height-options" class="bd-height-options"></div>
+        <div class="bd-height-slider">
+          <span aria-hidden="true">高</span>
+          <input id="height-range" type="range" min="75" max="125" step="1" value="100" aria-labelledby="bd-height-title" aria-describedby="height-value">
+          <span aria-hidden="true">低</span>
+        </div>
+        <output id="height-value" class="bd-height-value" for="height-range">100%</output>
       </div>
     </section>
     <section class="bd-chat" aria-labelledby="bd-log-title">
