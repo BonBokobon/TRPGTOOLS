@@ -14,6 +14,7 @@ import { parseInteger, STATUS_LABELS } from "../characters/logic";
 import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
+import { diceIcon } from "./dice-icons";
 import { addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog, SHORTCUT_SIDES } from "./dice";
 import {
   barRatio, bringRows, canWrite, cardView, isHidden, latestSpeakerId, logSpeaker, logView, noOtherRooms, otherRoomsLabel, removalWarning, roomErrorMessage, speakerOptions, upsertEvent,
@@ -240,6 +241,28 @@ function diceBody(content: string, payload: Record<string, unknown>): HTMLElemen
     d.result ? h("div", { className: "bd-dice-result", dataset: { outcome: d.outcome ?? "none" }, textContent: d.result }) : null);
 }
 
+// ---------- 盤面の右上のダイスの吹き出し ----------
+// ダイスロールと結果だけは、チャットのログとは別に盤面の右上へ吹き出しで出す（夏目 12-18）。
+// 新しく届いたものだけを出し、少しして消す。重なるのは新しい3つまで。
+const DICE_POP_MS = 6000;
+const DICE_POP_MAX = 3;
+function popDice(log: BoardState["logs"][number]) {
+  const box = document.getElementById("dice-pops");
+  if (!box || !state) return;
+  const v = logView(log);
+  const who = logSpeaker(log, state, viewer(), libraryLookup);
+  const pop = h("div", { className: "bd-dice-pop" },
+    h("b", { className: "bd-dice-pop-name", textContent: v.speaker }),
+    diceBody(log.content, log.payload));
+  if (who.color) pop.style.setProperty("--bd-name", who.color);
+  box.insertBefore(pop, box.firstChild);
+  while (box.children.length > DICE_POP_MAX) box.lastElementChild!.remove();
+  setTimeout(() => {
+    pop.classList.add("bd-dice-pop-out");
+    setTimeout(() => pop.remove(), 400);
+  }, DICE_POP_MS);
+}
+
 // ---------- ダイスの音 ----------
 let seenLogs: Set<string> | null = null;
 let diceAudio: HTMLAudioElement | null = null;
@@ -261,9 +284,10 @@ function renderDiceSoundToggle() {
 
 function renderLog() {
   if (state) {
-    const { seen, fresh } = freshDiceLogs(seenLogs, state.logs);
+    const { seen, fresh, ids } = freshDiceLogs(seenLogs, state.logs);
     seenLogs = seen;
     if (fresh) playDiceSound();
+    for (const id of ids) { const log = state.logs.find((l) => l.id === id); if (log) popDice(log); }
   }
   const list = byId("log");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
@@ -271,6 +295,21 @@ function renderLog() {
   if (!state?.logs.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ発言はありません。" }));
   if (nearBottom) list.scrollTop = list.scrollHeight;
   byId("log-count").textContent = state ? String(state.logs.length) : "";
+  markUnread();
+}
+
+// ---------- チャットの新着 ----------
+// スマホでチャットのタブを開いていない間に発言が増えたら、タブに丸を付ける（夏目 12-18）。開いたら消す。
+let readLogCount: number | null = null;
+function chatVisible(): boolean {
+  const narrow = typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches;
+  return !narrow || document.body.dataset.tab === "log";
+}
+function markUnread() {
+  if (!state) { byId("log-new").hidden = true; return; }
+  const total = state.logs.length;
+  if (readLogCount === null || chatVisible() || total < readLogCount) readLogCount = total;
+  byId("log-new").hidden = total <= readLogCount;
 }
 
 /** 発言欄の左のアイコン（選んでいる発言者）。 */
@@ -854,7 +893,9 @@ function setupComposer() {
   // ダイスのボタン: 押すたびに個数を足す（1d3+2d6 のように混ぜられる。閑要望 2026-12-15）。
   // 振る個数をボタンの右上に小さく出す（夏目 12-18）。発言欄の先頭のダイス式から数えるので、手で書き換えても合う。
   byId("dice-keys").replaceChildren(...SHORTCUT_SIDES.map((sides) => {
-    const key = h("button", { type: "button", ariaLabel: `${sides}面ダイスを1つ足す` }, `d${sides}`, h("span", { className: "bd-dice-count" }));
+    const key = h("button", { type: "button", className: "bd-dice-key", ariaLabel: `${sides}面ダイスを1つ足す` }, h("span", { className: "bd-dice-count" }));
+    // ボタンの絵は Figma の COMMANDS を参考にした多面体の線画（夏目 12-18）。
+    key.insertBefore(diceIcon(sides), key.firstChild);
     key.dataset.sides = String(sides);
     key.onclick = () => { input.value = addShortcutDie(input.value, sides); fitText(); input.focus(); };
     return key;
@@ -953,6 +994,7 @@ function selectTab(tab: string) {
   document.body.dataset.tab = tab;
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>(".bd-tabs button"))) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   if (tab === "log") { const list = byId("log"); list.scrollTop = list.scrollHeight; }
+  markUnread();
 }
 
 // ---------- 起動 ----------

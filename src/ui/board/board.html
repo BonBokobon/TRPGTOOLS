@@ -32,15 +32,20 @@
   <!-- スマホだけ: 盤面とチャットの切り替え（2026-12-18 夏目さん）。発言欄はどちらのタブでも画面のいちばん下に出す。 -->
   <nav class="bd-tabs" role="tablist" aria-label="表示の切り替え">
     <button type="button" role="tab" data-tab="stage">盤面</button>
-    <button type="button" role="tab" data-tab="log">チャット <span id="log-count" class="bd-count"></span></button>
+    <button type="button" role="tab" data-tab="log">チャット <span id="log-count" class="bd-count"></span><span id="log-new" class="bd-new-dot" hidden><span class="ce-visually-hidden">（新しい発言があります）</span></span></button>
   </nav>
   <!-- CCFOLIA に寄せた並び（2026-12-18 夏目さん）: 左が盤面（左上にキャラのステータス、下に立ち絵）、右がチャット（上がログ、下が発言欄）。 -->
   <main class="bd-main">
     <section class="bd-board" aria-label="盤面">
       <!-- 広い盤面。ドラッグで動かし、ピンチ・Ctrl+ホイール・ボタンで拡大と縮小（2026-12-18 夏目さん、Figma のような動き）。 -->
       <div id="canvas" class="bd-canvas" aria-label="盤面（ドラッグで移動、ピンチで拡大・縮小）">
-        <div id="world" class="bd-world"><p class="bd-stage-empty">背景・マップはまだありません</p></div>
+        <div id="world" class="bd-world">
+          <!-- 何もない時: 絵と EMPTY を縦に積み、グレーで不透明度 50%（夏目 12-18）。絵は Figma の素材を受け取ったら入れる。 -->
+          <div class="bd-stage-empty"><span class="bd-stage-empty-art" hidden></span><p class="bd-stage-empty-word" lang="en" aria-hidden="true">EMPTY</p><p class="ce-visually-hidden">背景・マップはまだありません</p></div>
+        </div>
       </div>
+      <!-- ダイスロールと結果の吹き出し（盤面の右上、夏目 12-18）。読み上げはチャットのログに任せる。 -->
+      <div id="dice-pops" class="bd-dice-pops" aria-hidden="true"></div>
       <div class="bd-zoom" role="group" aria-label="盤面の拡大・縮小">
         <button type="button" id="zoom-in" class="ce-small" aria-label="拡大">＋</button>
         <button type="button" id="zoom-reset" class="ce-small" aria-label="100%に戻して真ん中を出す">100%</button>

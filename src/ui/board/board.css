@@ -29,7 +29,18 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-world{position:absolute;left:0;top:0;width:2400px;height:1600px;transform-origin:0 0;will-change:transform;background-color:#151413;
   background-image:linear-gradient(#282726 1px,transparent 1px),linear-gradient(90deg,#282726 1px,transparent 1px);background-size:48px 48px;background-position:-1px -1px;
   box-shadow:0 0 0 1px var(--ce-line)}
-.bd-stage-empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;color:var(--ce-sub);font-size:16px;white-space:nowrap}
+.bd-stage-empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:16px;margin:0;color:#878580;opacity:.5;pointer-events:none}
+.bd-stage-empty-art{display:block;width:160px;height:160px;background:currentColor;-webkit-mask:var(--bd-empty-art) center/contain no-repeat;mask:var(--bd-empty-art) center/contain no-repeat}
+.bd-stage-empty-art[hidden]{display:none}
+.bd-stage-empty-word{margin:0;font-size:32px;font-weight:700;letter-spacing:.144em;line-height:1;white-space:nowrap}
+/* 盤面の右上のダイスの吹き出し（夏目 12-18）。吹き出しなので角は丸いまま。拡大・縮小のボタンの左に出す。 */
+.bd-dice-pops{position:absolute;z-index:4;top:12px;right:68px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;width:min(300px,calc(100% - 92px));pointer-events:none}
+.bd-dice-pop{position:relative;max-width:100%;padding:8px 12px;border:1px solid var(--ce-line);border-radius:12px;background:var(--ce-soft);box-shadow:0 4px 12px rgb(0 0 0 / .4);animation:bd-pop-in .18s ease-out}
+.bd-dice-pop::after{content:"";position:absolute;top:12px;right:-6px;width:10px;height:10px;background:var(--ce-soft);border-top:1px solid var(--ce-line);border-right:1px solid var(--ce-line);transform:rotate(45deg)}
+.bd-dice-pop-name{display:block;margin-bottom:2px;font-size:12px;color:var(--bd-name,var(--ce-ink))}
+.bd-dice-pop-out{opacity:0;transition:opacity .4s}
+@keyframes bd-pop-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.bd-dice-pop{animation:none}.bd-dice-pop-out{transition:none}}
 .bd-zoom{position:absolute;z-index:3;right:12px;top:52px;display:grid;gap:4px}
 .bd-zoom button{min-width:44px;padding-inline:6px;font-weight:700}
 
@@ -120,16 +131,24 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-dice-result[data-outcome=failure]{color:var(--ce-sub)}
 .bd-dice-result[data-outcome=fumble]{color:var(--ce-bad)}
 .bd-count:empty{display:none}
+/* 新しい発言の印: タブの右に塗りつぶしの丸（夏目 12-18）。 */
+.bd-new-dot{display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--ce-accent);vertical-align:middle;position:relative;top:-1px}
+.bd-new-dot[hidden]{display:none}
 
 /* 発言欄: 話す人 → ダイスのボタン → 入力と送信。 */
 .bd-composer{display:grid;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--ce-line);background:var(--ce-soft)}
 .bd-composer-who{display:flex;align-items:center;gap:8px}
 .bd-composer-who select{min-height:36px;padding-block:4px}
 .bd-dice-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
-.bd-dice-keys button{min-height:30px;padding:0;font-size:12px;font-weight:700;--ce-btn-cut:5px}
-.bd-dice-keys button{position:relative}
-/* 振る個数: 右上に塗りつぶしの丸と黒い数字（夏目 12-18）。2けたは横に伸ばす。 */
-.bd-dice-count{position:absolute;top:2px;right:2px;min-width:14px;height:14px;padding:0 3px;box-sizing:border-box;border-radius:7px;background:var(--ce-accent);color:#100F0F;font-size:10px;line-height:14px;font-weight:900;text-align:center;pointer-events:none}
+/* ダイスのボタン: Figma「Cheese Nan Ver3.0」COMMANDS の絵柄（明るい灰の角丸、黒い線の多面体、右上に面の数）。夏目 12-18。 */
+.bd-dice-keys .bd-dice-key{position:relative;display:block;width:100%;max-width:48px;justify-self:center;aspect-ratio:1;min-height:0;padding:0;border:1px solid #FFFCF0;border-radius:17%;background:#DAD8CE;color:#100F0F;box-shadow:inset 0 4px 4px rgb(0 0 0 / .25);clip-path:none}
+.bd-dice-keys .bd-dice-key::after{content:none}
+.bd-dice-keys .bd-dice-key:hover{background:#E6E4D9}
+.bd-dice-keys .bd-dice-key:focus-visible{outline:2px solid var(--ce-accent);outline-offset:2px}
+.bd-dice-icon{display:block;width:100%;height:100%;fill:none;stroke:#100F0F;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.bd-dice-sides{fill:#100F0F;stroke:none;font-size:30px;font-weight:600}
+/* 振る個数: 右下に塗りつぶしの丸と黒い数字（夏目 12-18）。右上は面の数なので下へ。2けたは横に伸ばす。 */
+.bd-dice-count{position:absolute;bottom:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;box-shadow:0 0 0 2px var(--ce-soft);background:var(--ce-accent);color:#100F0F;font-size:11px;line-height:16px;font-weight:900;text-align:center;pointer-events:none}
 .bd-dice-count:empty{display:none}
 .bd-composer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
 .bd-composer textarea{min-height:64px;max-height:30dvh;resize:none;line-height:1.5}
@@ -239,7 +258,6 @@ button.bd-bar-edit:hover{outline:1px solid var(--bd-bar);outline-offset:-1px}
   /* iOS で入力時に拡大されないよう 16px（docs/ui/5_Mobile.png） */
   .bd-composer textarea,.bd-composer select{font-size:16px}
   .bd-composer textarea{min-height:44px;height:44px}
-  .bd-dice-keys button{min-height:32px}
   .bd-notice{top:auto;bottom:200px}
   /* 盤面の値: 狭い画面では ±5 を隠さず、ラベルを上に出す */
   .bd-value-row,.bd-items .bd-value-row{grid-template-columns:minmax(0,1fr)}

@@ -11,6 +11,7 @@ describe("ダイスの音", () => {
     const seen = new Set(["a", "b"]);
     const next = freshDiceLogs(seen, [{ id: "a", type: "dice" }, { id: "b", type: "chat" }, { id: "c", type: "chat" }, { id: "d", type: "dice" }, { id: "e", type: "status" }]);
     expect(next.fresh).toBe(1);
+    expect(next.ids).toEqual(["d"]);
     expect(freshDiceLogs(next.seen, [{ id: "a", type: "dice" }, { id: "d", type: "dice" }]).fresh).toBe(0);
   });
 });
