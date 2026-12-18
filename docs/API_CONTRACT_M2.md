@@ -201,7 +201,7 @@ type ClientPanelEvent =
 - 配信は受信者ごとにvisibilityでフィルタする。visibility変更・削除で見えなくなった受信者には、対象データを含めず、必要なら汎用resync/removal signalのみを送る。
 - spectatorからの両イベントは拒否する。
 - createでは`panelId`を指定せず、サーバーがIDを生成する。updateでは既存`panelId`と現在の`expectedPanelRevision`を必須とする。ID衝突はサーバー側の一意制約で拒否し、クライアントに再利用可能なIDを選ばせない。roomId/createdByPlayerIdは接続済みidentityから確定する。すべての作成・更新・削除で`expectedRoomRevision`と個別panel revisionの両方を検証する。
-- `panel:upsert` の入力では作成・更新とも `zIndex` を省略可能とする。新規作成時に省略された場合、サーバーが `scope="resident"` なら5、`scope="scene"` なら50を設定する。更新時に省略された場合は既存値を保持する。明示された値は整数として検証し、編集権限を持つactorの指定値として保存する。背景・前景・マップの固定レイヤー値はパネル入力では指定できない。
+- `panel:upsert` の入力では作成・更新とも `zIndex` を省略可能とする。新規作成時に省略された場合、サーバーが `scope="resident"` なら5、`scope="scene"` なら50を設定する。更新時に省略された場合は既存値を保持する。明示された値は整数として検証し、編集権限を持つactorの指定値として保存する。背景・前景・マップ自体のzIndexはそれぞれ0/1/2に固定し、クライアントから変更できない。パネルのzIndexは0/1/2を含む整数を指定できる。
 
 ## 7. キャラ駒の位置契約予約
 
@@ -231,7 +231,7 @@ type ClientBoardCharacterMove = {
 
 - 単位はパネルと同じBU。座標原点・精度・変換規則も4.2に従う。
 - `position` は駒の中心座標。viewport pixelを保存しない。盤面外座標を許可する。
-- `zIndex` は盤面全体共通の重なり順で、大きい値ほど上に表示する。新規配置時の既定値は100。背景・前景・マップの固定レイヤー値は指定できず、駒のzIndexは編集権限を持つ利用者が変更できる。
+- `zIndex` は盤面全体共通の重なり順で、大きい値ほど上に表示する。新規配置時の既定値は100。背景・前景・マップ自体のzIndexはそれぞれ0/1/2に固定し、クライアントから変更できない。駒のzIndexは0/1/2を含む整数を編集権限を持つ利用者が指定できる。
 - `board-character:move` は位置またはzIndexの少なくとも一方を含める。省略したフィールドは現在値を保持する。zIndexだけを変更する場合もpositionを暗黙に変更しない。
 - 位置またはzIndexのいずれかが変わった場合、`positionRevision` を1増加させる。競合検出には従来どおり `expectedPositionRevision` を用いる。
 - 駒の位置・zIndexはLibraryCharacterやBoardCharacter.snapshotへ混ぜず、盤面配置状態として保存する。キャラクターシートの同期で位置・zIndexを上書きしない。
