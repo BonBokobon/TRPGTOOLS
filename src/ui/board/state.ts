@@ -12,7 +12,7 @@ export interface HiddenBoardCharacter { id: string; secret: true; displayName: s
 export type PresentedCharacter = BoardCharacter | HiddenBoardCharacter;
 export const isHidden = (c: PresentedCharacter): c is HiddenBoardCharacter => "secret" in c && c.secret === true;
 
-/** 盤面の「？？？」の表示名。匿名キャラは作成者の画面でもこの名前にする（Issue #55・SPEC 3.10）。 */
+/** 盤面の「？？？」の表示名。匿名キャラは作成者以外の画面と、ログの発言者名（作成者の画面でも）に使う（閑の決定 2026-12-18）。 */
 export const ANONYMOUS_NAME = "？？？";
 
 export interface BoardState {
@@ -106,7 +106,7 @@ export interface CardView {
   removable: boolean;
   /** キャラ庫の閲覧画面へ飛べるか。 */
   libraryCharacterId: string | null;
-  /** 作成者向けの注意（匿名キャラは自分の画面でも？？？と出る）。 */
+  /** 作成者向けの注意（匿名キャラはほかの人には「？？？」で見える）。 */
   note: string | null;
 }
 
