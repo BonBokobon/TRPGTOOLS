@@ -23,6 +23,7 @@ import {
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
 import { viewerPreview, type ViewerSection, type ViewerTable } from "./viewer";
+import { noOtherRooms, otherRoomsCount, otherRoomsLabel, type OtherRoomsSource } from "../other-rooms";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
 const WHEEL_NOTCH = 40;
@@ -36,6 +37,11 @@ export interface EditorDeps {
    * 動作確認ページやテストで差し替えるためのもの。
    */
   readIachara?: (characterId: string, url: string, includePortrait: boolean) => Promise<IacharaSheet>;
+  /**
+   * 「他の部屋にもいる」数（Issue #55・SPEC 3.11）。サーバーの API が決まるまでは渡さず、何も出さない。
+   * 動作確認ページで差し替えるためのもの。
+   */
+  otherRooms?: OtherRoomsSource;
 }
 export interface Editor { readonly dirty: boolean; destroy(): void }
 
@@ -1226,6 +1232,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   const panels = h("div", { className: "ce-panels" });
   const titleText = h("h1", { className: "ce-title" });
   const badges = h("div", { className: "ce-badges" });
+  const otherRoomsBadge = () => {
+    const label = otherRoomsLabel(otherRoomsCount(W(), deps.otherRooms ?? noOtherRooms));
+    return label ? h("span", { className: "ce-badge ce-badge-rooms", textContent: label }) : null;
+  };
   const conflictBox = h("div", { className: "ce-conflict", hidden: true, role: "alert" },
     h("p", { textContent: "他の人が先に保存しました。入力中の内容はそのまま残してあります。" }),
     h("p", { className: "ce-hint", textContent: "「最新を読み込む」を押すと、入力中の内容は消えて最新の内容になります。残したい内容は先に控えてください。" }),
@@ -1265,6 +1275,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         draft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "作成中" }) : null,
         W().visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
         h("span", { className: statusBadgeClass(W().status), textContent: STATUS_LABELS[W().status] }),
+        otherRoomsBadge(),
       ].filter((x): x is HTMLSpanElement => !!x));
       const dirty = !!base && !!buildPatch(base, W());
       saveButton.disabled = readOnly || saving || !dirty;

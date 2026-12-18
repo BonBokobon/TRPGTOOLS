@@ -1,0 +1,152 @@
+// 部屋への WebSocket 接続（docs/REALTIME.md の手順どおり）。
+// 1. socket-ticket を取る → 2. ticket 付きで接続 → 3. room:snapshot を受ける → 4. room:command を送る（expectedRevision 付き）。
+// 送る操作は1つずつ順番に送り、ほかの人の操作と重なった（REVISION_CONFLICT）ときは、最新のスナップショットを受けてから送り直す。
+import type { ClientRoomEvent } from "../../worker/room-protocol";
+import { applyRoomEvent, fromSnapshot, type BoardState, type SnapshotMessage } from "./state";
+
+export type ConnectionStatus = "connecting" | "open" | "reconnecting" | "closed";
+export class RoomCommandError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+export interface ConnectionHandlers {
+  onState(state: BoardState): void;
+  onStatus(status: ConnectionStatus, detail?: string): void;
+  onPresence(playerIds: string[]): void;
+  /** 招待が無効になった・ログインが切れたなど、もう入れないとき。 */
+  onRevoked(message: string): void;
+}
+export interface Connection {
+  send(event: ClientRoomEvent): Promise<void>;
+  close(): void;
+}
+
+interface Pending { commandId: string; event: ClientRoomEvent; attempts: number; resolve(): void; reject(error: Error): void }
+const MAX_ATTEMPTS = 3;
+const RECONNECT_DELAYS = [1000, 2000, 5000, 10000];
+
+export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promise<string>, handlers: ConnectionHandlers): Connection {
+  let socket: WebSocket | null = null;
+  let state: BoardState | null = null;
+  let closed = false;
+  let retry = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const queue: Pending[] = [];
+  let inFlight: Pending | null = null;
+
+  const wsUrl = (t: string) => `${baseUrl.replace(/^http/, "ws")}/api/rooms/${encodeURIComponent(roomId)}/socket?ticket=${encodeURIComponent(t)}`;
+
+  const pump = () => {
+    if (inFlight || !socket || socket.readyState !== WebSocket.OPEN || !state) return;
+    const next = queue.shift();
+    if (!next) return;
+    inFlight = next;
+    next.attempts += 1;
+    socket.send(JSON.stringify({ type: "room:command", commandId: next.commandId, expectedRevision: state.revision, event: next.event }));
+  };
+  const finish = (error?: Error) => {
+    const done = inFlight;
+    inFlight = null;
+    if (done) error ? done.reject(error) : done.resolve();
+    pump();
+  };
+
+  const open = async () => {
+    if (closed) return;
+    handlers.onStatus(retry === 0 ? "connecting" : "reconnecting");
+    let t: string;
+    try {
+      t = await ticket();
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === "UNAUTHENTICATED") { handlers.onRevoked("ログインが切れました。招待リンクから入り直してください。"); return; }
+      scheduleReconnect(); return;
+    }
+    if (closed) return;
+    const ws = new WebSocket(wsUrl(t));
+    socket = ws;
+    ws.onmessage = (message) => {
+      let data: { type?: string } & Record<string, unknown>;
+      try { data = JSON.parse(String(message.data)); } catch { return; }
+      switch (data.type) {
+        case "room:snapshot":
+          retry = 0;
+          state = fromSnapshot(data.state as SnapshotMessage, Number(data.revision));
+          handlers.onStatus("open");
+          handlers.onState(state);
+          // 送り直し待ち（REVISION_CONFLICT のあと）があれば、新しい revision で送る。
+          pump();
+          break;
+        case "room:event": {
+          if (!state) return;
+          const result = applyRoomEvent(state, data.event, Number(data.revision));
+          if (result.kind === "resync") { reconnectNow(); return; }
+          state = result.state;
+          handlers.onState(state);
+          if (inFlight && data.commandId === inFlight.commandId) finish();
+          break;
+        }
+        case "room:ack":
+          if (state && Number.isSafeInteger(data.revision)) state = { ...state, revision: Number(data.revision) };
+          if (inFlight && data.commandId === inFlight.commandId) finish();
+          break;
+        case "room:error": {
+          const code = String(data.code ?? "UNKNOWN");
+          if (!inFlight || data.commandId !== inFlight.commandId) return;
+          if (code === "REVISION_CONFLICT" && inFlight.attempts < MAX_ATTEMPTS) {
+            // サーバーは続けて最新のスナップショットを送ってくる。受けたら pump で送り直す。
+            queue.unshift(inFlight);
+            inFlight = null;
+            return;
+          }
+          finish(new RoomCommandError(code, String(data.message ?? "")));
+          break;
+        }
+        case "room:presence":
+          handlers.onPresence(Array.isArray(data.playerIds) ? data.playerIds.map(String) : []);
+          break;
+      }
+    };
+    ws.onclose = (event) => {
+      if (socket !== ws) return;
+      socket = null;
+      if (inFlight) { queue.unshift(inFlight); inFlight = null; }
+      if (closed) return;
+      if (event.code === 4001) { handlers.onRevoked("招待リンクが無効になりました。KPに新しいリンクをもらってください。"); return; }
+      scheduleReconnect();
+    };
+  };
+  const scheduleReconnect = () => {
+    if (closed) return;
+    handlers.onStatus("reconnecting");
+    const delay = RECONNECT_DELAYS[Math.min(retry, RECONNECT_DELAYS.length - 1)]!;
+    retry += 1;
+    timer = setTimeout(() => { timer = null; void open(); }, delay);
+  };
+  /** 内容が足りないイベント（sync-required）を受けたので、つなぎ直してスナップショットを取り直す。 */
+  const reconnectNow = () => {
+    const ws = socket;
+    socket = null;
+    if (inFlight) { queue.unshift(inFlight); inFlight = null; }
+    try { ws?.close(1000, "resync"); } catch { /* 閉じ済み */ }
+    void open();
+  };
+
+  void open();
+  return {
+    send(event) {
+      return new Promise<void>((resolve, reject) => {
+        if (closed) { reject(new RoomCommandError("CLOSED", "接続が閉じています。")); return; }
+        queue.push({ commandId: crypto.randomUUID(), event, attempts: 0, resolve, reject });
+        pump();
+      });
+    },
+    close() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      try { socket?.close(1000, "leave"); } catch { /* 閉じ済み */ }
+      socket = null;
+      handlers.onStatus("closed");
+      for (const p of [inFlight, ...queue.splice(0)]) p?.reject(new RoomCommandError("CLOSED", "退出しました。"));
+      inFlight = null;
+    },
+  };
+}

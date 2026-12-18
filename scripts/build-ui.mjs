@@ -1,14 +1,15 @@
-// 画像ライブラリとキャラ庫のUIのビルド。出力の dist-ui/ は build-pages.mjs が dist/images/ へコピーする。
-// 2つの画面は同じフォルダに置き、画像の最適化 Worker と WASM を共有する。
+// 画像ライブラリ・キャラ庫・盤面のUIのビルド。出力の dist-ui/ は build-pages.mjs が dist/images/ へコピーする。
+// 画面は同じフォルダに置き（ログインも共有）、画像の最適化 Worker と WASM を共有する。
 import { build } from "esbuild";
 import { cp, rm } from "node:fs/promises";
 
 const output = new URL("../dist-ui/", import.meta.url);
 await rm(output, { recursive: true, force: true });
 await build({
-  entryPoints: ["src/ui/images/main.ts", "src/ui/images/optimize.worker.ts", "src/ui/characters/characters.ts"],
+  entryPoints: ["src/ui/images/main.ts", "src/ui/images/optimize.worker.ts", "src/ui/characters/characters.ts", "src/ui/board/board.ts"],
   bundle: true, format: "esm", target: "es2022", minify: true,
   outdir: "dist-ui", entryNames: "[name]", loader: { ".wasm": "file", ".woff2": "file", ".webp": "file" }, logLevel: "info",
 });
 await cp(new URL("../src/ui/images/images.html", import.meta.url), new URL("images.html", output));
 await cp(new URL("../src/ui/characters/characters.html", import.meta.url), new URL("characters.html", output));
+await cp(new URL("../src/ui/board/board.html", import.meta.url), new URL("board.html", output));

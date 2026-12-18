@@ -87,6 +87,9 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
         body: JSON.stringify({ revision, patch: { data: { portraitAssetId } } }),
       });
     },
+    /** 盤面の WebSocket に入るための使い捨てチケット（30秒・1回だけ。docs/REALTIME.md）。 */
+    socketTicket: (roomId: string) =>
+      json<{ ticket: string; expiresAt: string }>(`/api/rooms/${encodeURIComponent(roomId)}/socket-ticket`, { method: "POST" }),
   };
 }
 export type Api = ReturnType<typeof createApi>;

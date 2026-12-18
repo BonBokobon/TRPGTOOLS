@@ -14,7 +14,7 @@ describe("Pages build", () => {
       expect(readFileSync(`dist/${page}`)).toEqual(readFileSync(page));
     }
     // 画像ライブラリとキャラ庫の画面が参照するファイルがそろっていること。
-    for (const page of ["images.html", "characters.html"]) {
+    for (const page of ["images.html", "characters.html", "board.html"]) {
       const html = readFileSync(`dist/images/${page}`, "utf8");
       for (const [, reference] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
         expect(existsSync(`dist/images/${reference}`), `${page}: ${reference}`).toBe(true);
@@ -27,8 +27,12 @@ describe("Pages build", () => {
     const fonts = readdirSync("dist/images").filter((name) => name.endsWith(".woff2"));
     expect(fonts).toHaveLength(1);
     expect(readFileSync("dist/images/characters.css", "utf8")).toContain(fonts[0]);
+    // 盤面の CSS が参照する画像（？？？のカード）もそろっていること。
+    for (const [, asset] of readFileSync("dist/images/board.css", "utf8").matchAll(/url\(["']?\.?\/?([^"')]+\.webp)/g)) {
+      expect(existsSync(`dist/images/${asset}`), asset).toBe(true);
+    }
     // 画面側のバンドルには WASM を読み込むコードを入れない。
-    for (const bundle of ["main.js", "characters.js"]) {
+    for (const bundle of ["main.js", "characters.js", "board.js"]) {
       expect(readFileSync(`dist/images/${bundle}`, "utf8"), bundle).not.toMatch(/\.wasm|oxipng_bg/);
     }
   });

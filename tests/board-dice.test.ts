@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { addShortcutDie, diceContent, dicePayload, parseDice, readDiceLog } from "../src/ui/board/dice";
+
+/** 決めた目を順に出す。face は 1 始まりの目、sides はその式の面数。 */
+const faces = (...values: [number, number][]) => {
+  const queue = [...values];
+  return () => { const [face, sides] = queue.shift()!; return (face - 0.5) / sides; };
+};
+const roll = (input: string, random: () => number) => {
+  const parsed = parseDice(input, random);
+  if (parsed.kind !== "roll") throw new Error(parsed.kind);
+  return parsed.roll;
+};
+
+describe("parseDice", () => {
+  it("rolls CoC skill checks with the 5% rule (CCB)", () => {
+    expect(roll("CCB<=65 目星", faces([32, 100])).result).toBe("(1D100<=65) ＞ 32 ＞ 成功");
+    expect(roll("CCB<=65", faces([3, 100])).outcome).toBe("critical");
+    expect(roll("CCB<=65", faces([70, 100])).result).toBe("(1D100<=65) ＞ 70 ＞ 失敗");
+    expect(roll("CCB<=99", faces([97, 100])).outcome).toBe("success");
+    expect(roll("CCB<=65", faces([98, 100])).result).toBe("(1D100<=65) ＞ 98 ＞ 致命的失敗");
+  });
+  it("uses the 1% rule for CC", () => {
+    expect(roll("CC<=65", faces([3, 100])).outcome).toBe("success");
+    expect(roll("CC<=65", faces([1, 100])).outcome).toBe("critical");
+    expect(roll("CC<=65", faces([100, 100])).outcome).toBe("fumble");
+  });
+  it("accepts full-width input", () => {
+    expect(roll("ＣＣＢ＜＝５０", faces([10, 100])).result).toBe("(1D100<=50) ＞ 10 ＞ 成功");
+  });
+  it("adds up expressions like BCDice", () => {
+    expect(roll("1d100", faces([42, 100])).result).toBe("(1D100) ＞ 42");
+    expect(roll("2d6+3", faces([3, 6], [4, 6])).result).toBe("(2D6+3) ＞ 7[3,4]+3 ＞ 10");
+    expect(roll("1d3+2d6", faces([2, 3], [1, 6], [6, 6])).result).toBe("(1D3+2D6) ＞ 2[2]+7[1,6] ＞ 9");
+  });
+  it("treats ordinary text as chat and refuses secret dice for now", () => {
+    expect(parseDice("こんにちは").kind).toBe("not-dice");
+    expect(parseDice("d").kind).toBe("not-dice");
+    expect(parseDice("10").kind).toBe("not-dice");
+    expect(parseDice("SCCB<=50").kind).toBe("unsupported");
+    expect(parseDice("101d6").kind).toBe("unsupported");
+  });
+});
+
+describe("dice logs", () => {
+  it("keeps the result in the content so it survives without payload", () => {
+    const r = roll("CCB<=65 目星", faces([32, 100]));
+    const content = diceContent(r);
+    expect(content).toBe("CCB<=65 目星\n(1D100<=65) ＞ 32 ＞ 成功");
+    expect(dicePayload(r)).toEqual({ dice: { total: 32, rolls: [32], outcome: "success" } });
+    expect(readDiceLog(content, {})).toEqual({ command: "CCB<=65 目星", result: "(1D100<=65) ＞ 32 ＞ 成功", outcome: "success" });
+    expect(readDiceLog("CCB<=65\n(1D100<=65) ＞ 98 ＞ 致命的失敗", {}).outcome).toBe("fumble");
+  });
+});
+
+describe("addShortcutDie", () => {
+  it("starts a dice expression and counts presses of the same die", () => {
+    expect(addShortcutDie("", 6)).toBe("1d6");
+    expect(addShortcutDie("1d6", 6)).toBe("2d6");
+    expect(addShortcutDie("2d6", 3)).toBe("1d3+2d6");
+    expect(addShortcutDie("1d3+2d6", 100)).toBe("1d3+2d6+1d100");
+  });
+  it("keeps added numbers and the label after the expression", () => {
+    expect(addShortcutDie("2d6+3 ダメージ", 6)).toBe("3d6+3 ダメージ");
+    expect(addShortcutDie("１ｄ６", 6)).toBe("2d6");
+  });
+  it("puts the die in front of ordinary text so the text becomes the label", () => {
+    expect(addShortcutDie("目星", 100)).toBe("1d100 目星");
+    expect(addShortcutDie("CCB<=65", 6)).toBe("1d6 CCB<=65");
+  });
+  it("makes something parseDice can roll", () => {
+    expect(parseDice(addShortcutDie(addShortcutDie("", 3), 6), () => 0).kind).toBe("roll");
+  });
+});

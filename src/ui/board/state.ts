@@ -1,0 +1,314 @@
+// 盤面の状態と、画面に出す形への変換（Issue #55 の初回実装）。DOM を使わない部分だけをここに置き、テストする。
+// サーバーは受け取る人ごとにキャラを隠して送る（room-protocol の presentCharacter・presentEvent）。この画面はその結果をそのまま使い、
+// 隠された情報を推測で埋めない。
+import type { BoardCharacter, LibraryCharacter, Log, RoomRole, RoomVariable } from "../../shared/models";
+import { previewEffective } from "../characters/logic";
+import { accentFor } from "../characters/image-color";
+import { otherRoomsCount, type OtherRoomsSource } from "../other-rooms";
+export { noOtherRooms, otherRoomsLabel, type OtherRoomsSource } from "../other-rooms";
+
+/** 作成者以外に送られる、中身を隠した盤面キャラ（presentCharacter の戻り値）。 */
+export interface HiddenBoardCharacter { id: string; secret: true; displayName: string; portraitAssetId?: string | null }
+export type PresentedCharacter = BoardCharacter | HiddenBoardCharacter;
+export const isHidden = (c: PresentedCharacter): c is HiddenBoardCharacter => "secret" in c && c.secret === true;
+
+/** 盤面の「？？？」の表示名。匿名キャラは作成者以外の画面と、ログの発言者名（作成者の画面でも）に使う（閑の決定 2026-12-18）。 */
+export const ANONYMOUS_NAME = "？？？";
+
+export interface BoardState {
+  roomId: string;
+  revision: number;
+  scene: Record<string, unknown>;
+  characters: PresentedCharacter[];
+  variables: Record<string, RoomVariable>;
+  logs: Log[];
+}
+export interface SnapshotMessage {
+  roomId: string; revision: number; scene: Record<string, unknown>;
+  boardCharacters: Record<string, unknown>; variables: Record<string, RoomVariable>; logs: Log[];
+}
+
+const looksLikeCharacter = (value: unknown): value is PresentedCharacter =>
+  !!value && typeof value === "object" && typeof (value as { id?: unknown }).id === "string";
+
+export function fromSnapshot(snapshot: SnapshotMessage, revision: number): BoardState {
+  return {
+    roomId: snapshot.roomId,
+    revision,
+    scene: { ...snapshot.scene },
+    characters: Object.values(snapshot.boardCharacters).filter(looksLikeCharacter),
+    variables: { ...snapshot.variables },
+    logs: [...snapshot.logs].sort((a, b) => a.sequence - b.sequence),
+  };
+}
+
+/** room:event を当てた結果。sync-required のときは、受け取った内容では足りないので取り直す（resync）。 */
+export type ApplyResult = { kind: "applied"; state: BoardState } | { kind: "resync" };
+export function applyRoomEvent(state: BoardState, event: unknown, revision: number): ApplyResult {
+  if (!event || typeof event !== "object") return { kind: "resync" };
+  const e = event as { kind?: string } & Record<string, unknown>;
+  const next: BoardState = { ...state, revision };
+  switch (e.kind) {
+    case "log:append": {
+      const log = e.log as Log;
+      if (!log || typeof log.id !== "string") return { kind: "resync" };
+      next.logs = [...state.logs.filter((l) => l.id !== log.id), log].sort((a, b) => a.sequence - b.sequence);
+      return { kind: "applied", state: next };
+    }
+    case "board-character:upsert": {
+      const character = e.character;
+      if (!looksLikeCharacter(character)) return { kind: "resync" };
+      const exists = state.characters.some((c) => c.id === character.id);
+      next.characters = exists ? state.characters.map((c) => c.id === character.id ? character : c) : [...state.characters, character];
+      return { kind: "applied", state: next };
+    }
+    case "board-character:remove": {
+      next.characters = state.characters.filter((c) => c.id !== e.boardCharacterId);
+      return { kind: "applied", state: next };
+    }
+    case "room:patch":
+      next.scene = { ...state.scene, ...(e.patch as Record<string, unknown>) };
+      return { kind: "applied", state: next };
+    case "room-variable:upsert": {
+      const variable = e.variable as RoomVariable;
+      next.variables = { ...state.variables, [variable.id]: variable };
+      return { kind: "applied", state: next };
+    }
+    case "room-variable:remove": {
+      const { [String(e.variableId)]: _removed, ...rest } = state.variables;
+      next.variables = rest;
+      return { kind: "applied", state: next };
+    }
+    default:
+      // room.sync-required（秘匿キャラを外したとき・キャラ庫の変更など）と、まだ知らない種類。
+      return { kind: "resync" };
+  }
+}
+
+export interface Viewer { playerId: string; role: RoomRole }
+export const canWrite = (viewer: Viewer) => viewer.role !== "spectator";
+
+export interface ResourceValue { label: "HP" | "MP" | "SAN"; current: number | null; max: number | null }
+/** 盤面カードに出す内容。everyone キャラでも、ここに出すのは名前・立ち絵・現在値・イメージカラーだけ（SPEC 3.11）。 */
+export interface CardView {
+  id: string;
+  name: string;
+  /** 秘密カードの画像を出すか（匿名キャラ）。 */
+  secretArt: boolean;
+  portraitAssetId: string | null;
+  /** 現在値。見られないキャラは null（作成者以外の秘匿キャラなど）。 */
+  values: ResourceValue[] | null;
+  imageColor: string | null;
+  dead: boolean;
+  /** 自分が作ったキャラか（中身が見えるのは作成者だけ）。 */
+  mine: boolean;
+  /** 盤面から外せるか。 */
+  removable: boolean;
+  /** キャラ庫の閲覧画面へ飛べるか。 */
+  libraryCharacterId: string | null;
+  /** 作成者向けの注意（匿名キャラはほかの人には「？？？」で見える）。 */
+  note: string | null;
+}
+
+/** キャラ庫で今見られるキャラ（イメージカラーの手元の出どころ）。 */
+export type LibraryLookup = (libraryCharacterId: string) => LibraryCharacter | undefined;
+
+export function resourceValues(c: BoardCharacter): ResourceValue[] {
+  const snapshot = c.snapshot;
+  let max: ReturnType<typeof previewEffective> | null = null;
+  try {
+    max = previewEffective(snapshot as unknown as Parameters<typeof previewEffective>[0]);
+  } catch {
+    max = null; // 古い snapshot で能力値や技能が欠けている。現在値だけ出す。
+  }
+  const d = snapshot.derived;
+  return [
+    { label: "HP", current: d?.hp?.current ?? null, max: max?.hpMax ?? null },
+    { label: "MP", current: d?.mp?.current ?? null, max: max?.mpMax ?? null },
+    { label: "SAN", current: d?.san?.current ?? null, max: max?.sanMax ?? null },
+  ];
+}
+
+/**
+ * 盤面カードの名前。匿名キャラを「？？？」にするのは作成者以外だけ（閑の決定 2026-12-18、SPEC 3.10・3.11、契約 1-1）。
+ * 作成者本人には名前を出す。ログの発言者名は別で、作成者の画面でも「？？？」のまま（logView）。
+ */
+export function displayNameOf(c: PresentedCharacter, viewer?: Viewer): string {
+  if (isHidden(c)) return c.displayName || ANONYMOUS_NAME;
+  if (c.secretPresentation === "anonymous" && c.creatorPlayerId !== viewer?.playerId) return ANONYMOUS_NAME;
+  return c.displayNameOverride?.trim() || c.name;
+}
+
+export function cardView(c: PresentedCharacter, viewer: Viewer, library: LibraryLookup): CardView {
+  if (isHidden(c)) {
+    const anonymous = !("portraitAssetId" in c);
+    return {
+      id: c.id, name: displayNameOf(c, viewer), secretArt: anonymous, portraitAssetId: anonymous ? null : c.portraitAssetId ?? null,
+      values: null, imageColor: null, dead: false, mine: false, removable: false, libraryCharacterId: null, note: null,
+    };
+  }
+  const mine = c.creatorPlayerId === viewer.playerId;
+  const anonymous = c.secretPresentation === "anonymous";
+  // 匿名キャラを隠すのは作成者以外だけ。サーバーは作成者以外には中身を隠して送るので、ここに来るのはふつう作成者本人。念のため画面でも伏せる。
+  const concealed = anonymous && !mine;
+  // 盤面キャラにはまだイメージカラーが載っていない（SPEC 3.11、サーバー側の後続）。見られるキャラは、キャラ庫の今の色を使う。
+  const fromBoard = (c as BoardCharacter & { imageColor?: unknown }).imageColor;
+  const imageColor = typeof fromBoard === "string" ? fromBoard : library(c.libraryCharacterId)?.data.imageColor ?? null;
+  return {
+    id: c.id,
+    name: displayNameOf(c, viewer),
+    secretArt: concealed,
+    portraitAssetId: concealed ? null : c.portraitAssetId,
+    values: concealed ? null : resourceValues(c),
+    imageColor: concealed ? null : imageColor,
+    dead: c.snapshot.status === "dead",
+    mine,
+    removable: canWrite(viewer) && (c.libraryVisibility === "everyone" || mine),
+    libraryCharacterId: concealed ? null : c.libraryCharacterId,
+    note: anonymous && mine ? "ほかの人には「？？？」で見えます（名前・立ち絵・色も隠れます）。発言のログは、あなたの画面でも「？？？」です。" : null,
+  };
+}
+
+export interface SpeakerOption { value: string; label: string; boardCharacterId: string | null }
+/**
+ * 発言者に選べる人とキャラ。自分（キャラなし）と、自分が動かせる盤面キャラ。
+ * 中身が隠されて届いたキャラ（作成者以外の秘匿キャラ・匿名キャラ）は選べない。
+ * 自分の匿名キャラは名前で出し、ログでは「？？？」になることを添える（閑の決定 2026-12-18）。
+ */
+export function speakerOptions(state: BoardState, viewer: Viewer, playerName: string): SpeakerOption[] {
+  const options: SpeakerOption[] = [{ value: "", label: `${playerName}（キャラなし）`, boardCharacterId: null }];
+  for (const c of state.characters) {
+    if (isHidden(c)) continue;
+    const mine = c.creatorPlayerId === viewer.playerId;
+    if (c.secretPresentation === "anonymous" && !mine) continue;
+    if (c.libraryVisibility === "creator" && !mine) continue;
+    const name = displayNameOf(c, viewer);
+    const label = c.secretPresentation === "anonymous" ? `${name}（ログでは${ANONYMOUS_NAME}）` : name;
+    options.push({ value: c.id, label, boardCharacterId: c.id });
+  }
+  return options;
+}
+
+/** 盤面から外すときの注意。差分の計算（2-2）ができるまでは、HP・MP・SAN の現在値と状態だけを手元で比べる仮置き。 */
+export function removalWarning(c: PresentedCharacter, library: LibraryLookup): string[] {
+  if (isHidden(c)) return [];
+  const lib = library(c.libraryCharacterId);
+  if (!lib) return [];
+  const lines: string[] = [];
+  const board = c.snapshot.derived;
+  const pairs: [string, number | null | undefined, number | null | undefined][] = [
+    ["HP", board?.hp?.current, lib.data.derived.hp.current],
+    ["MP", board?.mp?.current, lib.data.derived.mp.current],
+    ["SAN", board?.san?.current, lib.data.derived.san.current],
+  ];
+  for (const [label, onBoard, inLibrary] of pairs) {
+    if ((onBoard ?? null) !== (inLibrary ?? null)) lines.push(`${label}: キャラ庫 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
+  }
+  if (c.snapshot.status !== lib.status) lines.push("状態がキャラ庫と違います");
+  return lines;
+}
+
+/** 連れてくる画面の1行。 */
+export interface BringRow {
+  character: LibraryCharacter;
+  /** 盤面にもういる。 */
+  onBoard: boolean;
+  /** 見せ方を選べる（作成者本人だけ）。 */
+  canChoosePresentation: boolean;
+  /** 他の部屋にもいる数。everyone キャラだけ（creator-only では部屋の存在自体を出さない）。 */
+  otherRooms: number | null;
+}
+
+export function bringRows(library: LibraryCharacter[], state: BoardState, viewer: Viewer, otherRooms: OtherRoomsSource): BringRow[] {
+  const onBoard = new Set(state.characters.filter((c): c is BoardCharacter => !isHidden(c)).map((c) => c.libraryCharacterId));
+  return library
+    // creator-only は作成者だけに届くが、念のため画面でも作成者以外には出さない。
+    .filter((c) => c.visibility === "everyone" || c.creatorPlayerId === viewer.playerId)
+    .map((character) => ({
+      character,
+      onBoard: onBoard.has(character.id),
+      canChoosePresentation: character.creatorPlayerId === viewer.playerId,
+      otherRooms: otherRoomsCount(character, otherRooms),
+    }));
+}
+
+
+/** 新しく盤面へ出すときのイベント。見せ方は作成者だけが選べる（作成者以外は送らず、サーバーの既定に任せる）。 */
+export function upsertEvent(character: LibraryCharacter, roomId: string, presentation: "name-and-portrait" | "anonymous" | null, id: string) {
+  return {
+    kind: "board-character:upsert" as const,
+    character: {
+      id, roomId, libraryCharacterId: character.id, displayNameOverride: null, revision: character.revision,
+      ...(presentation ? { secretPresentation: presentation } : {}),
+    },
+  };
+}
+
+export const ROOM_ERROR_MESSAGES: Record<string, string> = {
+  FORBIDDEN: "この操作はできません。",
+  BOARD_CHARACTER_NOT_FOUND: "そのキャラはもう盤面にいません。",
+  CHARACTER_NOT_FOUND: "キャラ庫にそのキャラが見つかりません。",
+  CHARACTER_REVISION_CONFLICT: "キャラ庫のキャラが変わりました。一覧を読み直してから、もう一度連れてきてください。",
+  SECRET_PRESENTATION_CONFLICT: "見せ方は、前に盤面へ出したときのまま変えられません。",
+  ASSET_NOT_FOUND: "立ち絵の画像が見つかりません。",
+  INVALID_MESSAGE: "送れない内容です。",
+  REVISION_CONFLICT: "ほかの人の操作と重なりました。",
+  PERSISTENCE_ERROR: "保存できませんでした。もう一度お試しください。",
+};
+export const roomErrorMessage = (code: string) => ROOM_ERROR_MESSAGES[code] ?? "うまくいきませんでした。もう一度お試しください。";
+
+/** ログの1件を画面に出す形。 */
+export interface LogView { id: string; speaker: string; time: string; type: Log["type"]; content: string; scope: string | null }
+export function logView(log: Log, timeZone?: string): LogView {
+  const time = new Date(log.createdAt);
+  const hhmm = Number.isNaN(time.getTime()) ? "" : time.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", hour12: false, ...(timeZone ? { timeZone } : {}) });
+  return {
+    id: log.id,
+    speaker: log.isAnonymous ? ANONYMOUS_NAME : log.speakerDisplayName,
+    time: hhmm,
+    type: log.type,
+    content: log.content,
+    scope: log.visibility === "kp" ? "KPだけ" : log.visibility === "players" ? "一部の人だけ" : null,
+  };
+}
+
+/** ステータス帯の長さ（0〜1）。最大値が分からないときは null（帯を出さず数字だけ）。 */
+export function barRatio(value: ResourceValue): number | null {
+  if (value.current === null || value.max === null || value.max <= 0) return null;
+  return Math.min(1, Math.max(0, value.current / value.max));
+}
+
+/** ログの発言者のアイコンと名前の色。 */
+export interface LogSpeaker {
+  /** 秘密カードの画像を出すか（匿名の発言）。 */
+  secretArt: boolean;
+  portraitAssetId: string | null;
+  /** 名前の色（イメージカラーを暗い背景で読める明るさにしたもの）。 */
+  color: string | null;
+  /** 立ち絵がないときにアイコンに出す1文字。 */
+  initial: string;
+}
+/**
+ * ログの1行のアイコンと色。匿名の発言は、作成者の画面でも誰の発言か分からないようにする（アイコンも色も出さない）。
+ * 盤面から外したキャラの発言は、名前の1文字だけ出す。
+ */
+export function logSpeaker(log: Log, state: BoardState, viewer: Viewer, library: LibraryLookup): LogSpeaker {
+  if (log.isAnonymous) return { secretArt: true, portraitAssetId: null, color: null, initial: ANONYMOUS_NAME[0]! };
+  const initial = [...(log.speakerDisplayName || "？")][0]!;
+  const character = log.boardCharacterId ? state.characters.find((c) => c.id === log.boardCharacterId) : undefined;
+  if (!character) return { secretArt: false, portraitAssetId: null, color: null, initial };
+  const view = cardView(character, viewer, library);
+  return {
+    secretArt: view.secretArt,
+    portraitAssetId: view.portraitAssetId,
+    color: view.imageColor ? accentFor(view.imageColor).color : null,
+    initial,
+  };
+}
+
+/** 立ち絵の列で前に出すキャラ（いちばん新しい発言のキャラ）。匿名の発言では誰も前に出さない（誰の発言か分かってしまうため）。 */
+export function latestSpeakerId(state: BoardState): string | null {
+  const last = state.logs.at(-1);
+  if (!last || last.isAnonymous) return null;
+  return last.boardCharacterId ?? null;
+}
