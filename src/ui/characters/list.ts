@@ -178,6 +178,8 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     const row = h("span", { className: "ce-badges cl-tags" },
       ...tags.slice(0, 3).map((tag) => h("span", { className: "ce-badge ce-badge-tag", textContent: tag })));
     if (!tags.length) row.setAttribute("aria-hidden", "true");
+    // 1行に入らないタグは隠れる（1つ目だけなら「…」に切れる）ので、指を置いたときに全部読めるようにする。
+    else row.title = tags.slice(0, 3).join("・");
     return row;
   }
   function card(character: LibraryCharacter): HTMLElement {
