@@ -98,6 +98,45 @@
     <button type="button" id="remove-ok" class="ce-danger">外す</button>
   </div>
 </dialog>
+<!-- 盤面の値（TASKS 2-5）。盤面の値だけが変わり、キャラ庫は変わらない。 -->
+<dialog id="values" class="ce-dialog bd-values" aria-labelledby="bd-values-title">
+  <div class="ce-dialog-head">
+    <h2 id="bd-values-title"><span id="values-name"></span> の盤面の値</h2>
+    <button type="button" id="values-close" class="ce-small">閉じる</button>
+  </div>
+  <p class="bd-muted">ここで変えるのは盤面の値だけです。キャラ庫の値は変わりません（キャラ庫へ持ち帰る「反映」は準備中です）。</p>
+  <div id="values-stale" class="bd-warning" role="alert" hidden>
+    <p>ほかの人がこのキャラの値を変えました。</p>
+    <button type="button" id="values-reload" class="ce-small">今の値で開き直す（入れた変更は消えます）</button>
+  </div>
+  <div id="values-body" class="bd-values-body"></div>
+  <section class="bd-values-section bd-values-summary" aria-labelledby="bd-values-changes-title">
+    <h3 id="bd-values-changes-title">変えるもの</h3>
+    <ul id="values-changes" class="bd-changes"></ul>
+    <label class="bd-check"><input id="values-log" type="checkbox"> チャットに残す</label>
+    <p id="values-log-note" class="bd-muted"></p>
+  </section>
+  <div class="bd-dialog-actions">
+    <button type="button" id="values-cancel">やめる</button>
+    <button type="button" id="values-ok" class="ce-primary" disabled>変える</button>
+  </div>
+</dialog>
+
+<!-- 見せ方の切り替え（TASKS 2-5）。作成者だけ。 -->
+<dialog id="presentation" class="ce-dialog bd-remove" aria-labelledby="bd-presentation-title">
+  <h2 id="bd-presentation-title"><span id="presentation-name"></span> の見せ方</h2>
+  <p id="presentation-now" class="bd-muted"></p>
+  <fieldset class="bd-presentation-choice">
+    <legend class="ce-visually-hidden">見せ方</legend>
+    <label><input type="radio" name="presentation" value="name-and-portrait"> 名前と立ち絵を見せる</label>
+    <label><input type="radio" name="presentation" value="anonymous"> ？？？で出す（ほかの人には名前も立ち絵も隠す）</label>
+  </fieldset>
+  <ul id="presentation-notes" class="bd-warning bd-notes" hidden></ul>
+  <div class="bd-dialog-actions">
+    <button type="button" id="presentation-cancel">やめる</button>
+    <button type="button" id="presentation-ok" class="ce-primary" disabled>切り替える</button>
+  </div>
+</dialog>
 <script type="module" src="board.js"></script>
 </body>
 </html>

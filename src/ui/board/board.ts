@@ -2,13 +2,15 @@
 // 招待リンクで入った部屋をそのまま盤面として出す（当面1部屋。部屋の一覧・作成は 4-1）。
 // 並びは CCFOLIA に寄せる（2026-12-18 夏目さん）。PC は 盤面 | チャット の2列で、盤面の左上にキャラのステータス、下に立ち絵。
 // スマホは上のタブで 盤面 / ログ を切り替え、発言欄はどちらでも画面の下に置く（2026-12-15 閑要望）。
-import type { LibraryCharacter, SessionIdentity } from "../../shared/models";
+// 盤面の値の変更と見せ方の切り替え（TASKS 2-5）は、サーバーのイベントができるまで本番では出さない（boot の valueEvents）。
+import type { BoardCharacter, CharacterStatus, LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { serverMessage } from "../images/logic";
 import { createUrlCache, type UrlCache } from "../images/url-cache";
 import "../characters/characters.css";
 import { h, button } from "../characters/dom";
 import { accentFor } from "../characters/image-color";
+import { parseInteger, STATUS_LABELS } from "../characters/logic";
 import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
@@ -17,6 +19,10 @@ import {
   barRatio, bringRows, canWrite, cardView, isHidden, latestSpeakerId, logSpeaker, logView, noOtherRooms, otherRoomsLabel, removalWarning, roomErrorMessage, speakerOptions, upsertEvent,
   type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type Viewer,
 } from "./state";
+import {
+  canEditValues, canLogValues, canSwitchPresentation, diffValues, draftOf, growthRows, maxValues, presentationEvent, presentationNotes, PRESENTATION_LABELS,
+  stepValue, valuesEvent, valuesLogText, type ValuesDraft,
+} from "./values";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -35,6 +41,11 @@ let presence: string[] = [];
 let status: ConnectionStatus = "connecting";
 /** 他の部屋にいる数の出どころ。サーバーの API ができたら差し替える（確認ページではモックを入れる）。 */
 let otherRooms: OtherRoomsSource = noOtherRooms;
+/**
+ * 盤面の値の変更と見せ方の切り替え（2-5）を出すか。サーバーにイベントができるまでは false（確認ページだけ true）。
+ * サーバーが知らない操作を送ると「送れない内容です」になるので、本番では出さない。
+ */
+let valueEvents = false;
 
 const viewer = (): Viewer => ({ playerId: session!.identity.player.id, role: session!.identity.role });
 const libraryLookup = (id: string) => library.find((c) => c.id === id);
@@ -103,6 +114,8 @@ function render() {
   renderStage();
   renderLog();
   renderSpeakers();
+  refreshValues();
+  refreshPresentation();
 }
 
 /** 立ち絵を出す枠。匿名キャラ（作成者以外）は秘密カードの画像、立ち絵がなければ名前の1文字。 */
@@ -136,6 +149,9 @@ function statusRow(c: PresentedCharacter): HTMLElement {
   if (view.libraryCharacterId && !view.secretArt) {
     actions.appendChild(h("a", { className: "bd-link", href: `characters.html#/c/${view.libraryCharacterId}`, target: "_blank", rel: "noopener", textContent: "詳細（キャラ庫）" }));
   }
+  const editable = valueEvents && canEditValues(c, viewer());
+  if (editable) actions.appendChild(button("値を変える", () => openValues(c.id), "ce-small"));
+  if (valueEvents && canSwitchPresentation(c, viewer())) actions.appendChild(button("見せ方を変える", () => openPresentation(c.id), "ce-small"));
   if (view.removable) actions.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
   const icon = h("button", { type: "button", className: "bd-st-icon", ariaLabel: view.name });
   icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
@@ -145,12 +161,19 @@ function statusRow(c: PresentedCharacter): HTMLElement {
   const bars = view.values
     ? h("div", { className: "bd-bars" }, ...view.values.map((v) => {
       const ratio = barRatio(v);
-      const bar = h("div", { className: "bd-bar", dataset: { kind: v.label }, role: "meter", ariaLabel: v.label },
-        h("span", { textContent: v.label }),
-        h("span", { textContent: `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}` }));
+      const text = `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}`;
+      // 値を変えられるキャラは、帯を押すと値の画面を開く（CCFOLIA でステータスを押すと編集できるのに寄せる）。
+      const bar = editable
+        ? h("button", { type: "button", className: "bd-bar bd-bar-edit", dataset: { kind: v.label }, ariaLabel: `${v.label} ${text}（押すと変える）` },
+          h("span", { textContent: v.label }), h("span", { textContent: text }))
+        : h("div", { className: "bd-bar", dataset: { kind: v.label }, role: "meter", ariaLabel: v.label },
+          h("span", { textContent: v.label }), h("span", { textContent: text }));
+      if (editable) (bar as HTMLButtonElement).onclick = () => openValues(c.id, v.label.toLowerCase() as "hp" | "mp" | "san");
+      else {
+        if (v.current !== null) { bar.setAttribute("aria-valuenow", String(v.current)); bar.setAttribute("aria-valuemin", "0"); }
+        if (v.max !== null) bar.setAttribute("aria-valuemax", String(v.max));
+      }
       if (ratio !== null) bar.style.setProperty("--bd-ratio", String(ratio));
-      if (v.current !== null) { bar.setAttribute("aria-valuenow", String(v.current)); bar.setAttribute("aria-valuemin", "0"); }
-      if (v.max !== null) bar.setAttribute("aria-valuemax", String(v.max));
       return bar;
     }))
     : h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます" });
@@ -339,7 +362,9 @@ async function bring(character: LibraryCharacter, presentation: "name-and-portra
       // 前に盤面へ出して外したキャラは、前の見せ方のまま戻る（見せ方の切り替えは 2-5 の専用操作）。
       if (!(error instanceof RoomCommandError && error.code === "SECRET_PRESENTATION_CONFLICT")) throw error;
       await send(null);
-      notify("前に出したときの見せ方のまま、盤面へ戻しました。");
+      notify(valueEvents
+        ? "前に出したときの見せ方のまま、盤面へ戻しました。見せ方は、ステータスのアイコンを押して「見せ方を変える」から変えられます。"
+        : "前に出したときの見せ方のまま、盤面へ戻しました。");
     }
     renderBring();
   } catch (error) {
@@ -372,6 +397,277 @@ function confirmRemove(c: PresentedCharacter) {
     }
   };
   dialog.showModal();
+}
+
+// ---------- 盤面の値（2-5） ----------
+// 値は下書きに入れておき、「変える」で1回にまとめて送る。盤面の値だけが変わり、キャラ庫は変わらない（持ち帰るのは 2-2 の反映）。
+type CurrentKey = "hp" | "mp" | "san";
+interface Editing { id: string; base: BoardCharacter; draft: ValuesDraft; sending: boolean }
+let editing: Editing | null = null;
+const valuesDialog = () => byId<HTMLDialogElement>("values");
+const findBoardCharacter = (id: string) => state?.characters.find((c) => c.id === id);
+
+/**
+ * PC で欄を選んでいるあいだだけ、マウスホイールで1ずつ増減する（キャラ庫の編集画面と同じ、夏目さんの指定）。
+ * 選んでいない欄の上ではいつも通りスクロールする。
+ */
+function wheelStep(input: HTMLInputElement, step: (delta: 1 | -1) => void) {
+  let pending = 0;
+  input.addEventListener("blur", () => { pending = 0; });
+  input.addEventListener("wheel", (event) => {
+    const e = event as WheelEvent;
+    const fine = typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches;
+    if (document.activeElement !== input || !fine || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    pending += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40;
+    if (Math.abs(pending) < 50) return;
+    step(pending < 0 ? 1 : -1);
+    pending = 0;
+  }, { passive: false });
+}
+
+/** 数の欄（± のボタン付き）。空欄は nullable のとき「—」（値なし）、そうでなければ 0。 */
+function numberField(label: string, get: () => number | null, set: (v: number | null) => void, opts: { nullable: boolean; steps: number[]; max?: number | null; kind?: string }) {
+  const input = h("input", { type: "text", inputMode: "numeric", className: "ce-num bd-num", value: get() === null ? "" : String(get()) });
+  input.setAttribute("aria-label", label);
+  const error = h("span", { className: "bd-field-error", role: "alert" });
+  const write = (v: number | null) => { set(v); input.value = v === null ? "" : String(v); input.removeAttribute("aria-invalid"); error.textContent = ""; updateValuesSummary(); };
+  input.oninput = () => {
+    const parsed = parseInteger(input.value, { nullable: opts.nullable });
+    if (parsed.ok) { set(parsed.value); input.removeAttribute("aria-invalid"); error.textContent = ""; }
+    else { input.setAttribute("aria-invalid", "true"); error.textContent = parsed.message; }
+    updateValuesSummary();
+  };
+  wheelStep(input, (d) => write(stepValue(get(), d)));
+  const stepButton = (n: number) => {
+    const b = h("button", { type: "button", className: "ce-small bd-step", textContent: n > 0 ? `+${n}` : `−${-n}`, ariaLabel: `${label}を${Math.abs(n)}${n > 0 ? "増やす" : "減らす"}` });
+    b.onclick = () => write(stepValue(get(), n));
+    return b;
+  };
+  const minus = opts.steps.filter((n) => n < 0).sort((a, b) => a - b);
+  const plus = opts.steps.filter((n) => n > 0).sort((a, b) => a - b);
+  const row = h("div", { className: "bd-value-row", dataset: opts.kind ? { kind: opts.kind } : {} },
+    h("span", { className: "bd-value-label", textContent: label }),
+    h("div", { className: "bd-value-controls" },
+      ...minus.map(stepButton), input, ...plus.map(stepButton),
+      opts.max !== undefined ? h("span", { className: "bd-value-max", textContent: opts.max === null ? "" : `/ ${opts.max}` }) : null),
+    error);
+  return { row, input };
+}
+
+function openValues(id: string, focus?: CurrentKey) {
+  const c = findBoardCharacter(id);
+  if (!c || !canEditValues(c, viewer())) return;
+  editing = { id, base: c, draft: draftOf(c), sending: false };
+  buildValues(focus);
+  if (!valuesDialog().open) valuesDialog().showModal();
+}
+
+function buildValues(focus?: CurrentKey) {
+  if (!editing) return;
+  const { base: c, draft } = editing;
+  const view = cardView(c, viewer(), libraryLookup);
+  byId("values-name").textContent = view.name;
+  byId("values-stale").hidden = true;
+  const max = maxValues(c);
+  const body = byId("values-body");
+  body.replaceChildren();
+
+  // 現在値（HP・MP・SAN）
+  const current = h("section", { className: "bd-values-section" }, h("h3", { textContent: "現在値" }));
+  const inputs: Partial<Record<CurrentKey, HTMLInputElement>> = {};
+  for (const [key, label] of [["hp", "HP"], ["mp", "MP"], ["san", "SAN"]] as const) {
+    const field = numberField(label, () => editing!.draft[key], (v) => { editing!.draft[key] = v; }, { nullable: true, steps: [-5, -1, 1, 5], max: max[key], kind: label });
+    inputs[key] = field.input;
+    current.appendChild(field.row);
+  }
+  body.appendChild(current);
+
+  // 状態
+  const status = h("select", { id: "values-status" }, ...(Object.keys(STATUS_LABELS) as CharacterStatus[])
+    .map((key) => h("option", { value: key, textContent: STATUS_LABELS[key], selected: key === draft.status })));
+  status.onchange = () => { editing!.draft.status = status.value as CharacterStatus; updateValuesSummary(); };
+  body.appendChild(h("section", { className: "bd-values-section" },
+    h("h3", {}, h("label", { htmlFor: "values-status", textContent: "状態" })), status));
+
+  // 技能の成長チェック
+  const skillCount = (c.snapshot.skills ?? []).length;
+  if (skillCount) {
+    const search = h("input", { type: "search", placeholder: "技能を探す", ariaLabel: "技能を探す" });
+    const onlyValued = h("input", { type: "checkbox", checked: true });
+    const list = h("ul", { className: "bd-growth" });
+    const summary = h("summary", {});
+    const renderGrowth = () => {
+      const rows = growthRows(c, editing!.draft, search.value, onlyValued.checked);
+      list.replaceChildren(...rows.map((row) => {
+        const box = h("input", { type: "checkbox", checked: row.checked });
+        box.onchange = () => { editing!.draft.growth[row.id] = box.checked; updateValuesSummary(); updateGrowthSummary(); };
+        return h("li", {}, h("label", {}, box, h("span", { textContent: row.label }), h("span", { className: "bd-growth-value", textContent: String(row.value) })));
+      }));
+      if (!rows.length) list.appendChild(h("li", { className: "bd-muted", textContent: "合う技能がありません。" }));
+    };
+    const updateGrowthSummary = () => {
+      const checked = Object.values(editing!.draft.growth).filter(Boolean).length;
+      summary.textContent = `技能の成長チェック（${checked}件）`;
+    };
+    search.oninput = renderGrowth;
+    onlyValued.onchange = renderGrowth;
+    updateGrowthSummary();
+    renderGrowth();
+    body.appendChild(h("details", { className: "bd-values-section bd-values-more" }, summary,
+      h("div", { className: "bd-growth-tools" }, search, h("label", { className: "bd-check" }, onlyValued, " 技能値のある技能だけ")),
+      list));
+  }
+
+  // 所持品と武器
+  const items = c.snapshot.inventory ?? [];
+  const weapons = c.snapshot.weapons ?? [];
+  if (items.length || weapons.length) {
+    const box = h("div", { className: "bd-items" });
+    for (const item of items) {
+      box.appendChild(numberField(item.name || "所持品", () => editing!.draft.quantity[item.id] ?? 0, (v) => { editing!.draft.quantity[item.id] = v ?? 0; }, { nullable: false, steps: [-1, 1] }).row);
+    }
+    for (const weapon of weapons) {
+      const name = weapon.name || "武器";
+      if (weapon.ammunition?.max !== null || weapon.ammunition?.current !== null) {
+        box.appendChild(numberField(`${name}の装弾数`, () => editing!.draft.ammunition[weapon.id] ?? null, (v) => { editing!.draft.ammunition[weapon.id] = v; }, { nullable: true, steps: [-1, 1], max: weapon.ammunition?.max ?? null }).row);
+      }
+      if (weapon.durability?.max !== null || weapon.durability?.current !== null) {
+        box.appendChild(numberField(`${name}の耐久`, () => editing!.draft.durability[weapon.id] ?? null, (v) => { editing!.draft.durability[weapon.id] = v; }, { nullable: true, steps: [-1, 1], max: weapon.durability?.max ?? null }).row);
+      }
+    }
+    if (box.childElementCount) {
+      body.appendChild(h("details", { className: "bd-values-section bd-values-more" },
+        h("summary", { textContent: `所持品と武器（${items.length + weapons.length}件）` }), box));
+    }
+  }
+
+  // チャットに残すか
+  const logBox = byId<HTMLInputElement>("values-log");
+  const loggable = canLogValues(c);
+  logBox.disabled = !loggable;
+  logBox.checked = loggable;
+  byId("values-log-note").textContent = loggable
+    ? "HP・MP・SAN・状態の変化を、このキャラの発言として残します。"
+    : c.secretPresentation === "anonymous"
+      ? "？？？で出しているので、値はチャットに残しません。"
+      : "作成者のみ公開のキャラなので、値はチャットに残しません。";
+  updateValuesSummary();
+  if (focus) inputs[focus]?.focus();
+}
+
+/** 変える値の一覧と「変える」ボタン。 */
+function updateValuesSummary() {
+  if (!editing) return;
+  const invalid = !!valuesDialog().querySelector("[aria-invalid=true]");
+  const { changes } = diffValues(editing.base, editing.draft);
+  const list = byId("values-changes");
+  list.replaceChildren(...changes.map((change) => h("li", {},
+    h("span", { textContent: change.label }),
+    h("span", { className: "bd-change-value", textContent: `${change.before} → ${change.after}` }),
+    change.delta ? h("span", { className: "bd-change-delta", dataset: { sign: change.delta > 0 ? "plus" : "minus" }, textContent: `（${change.delta > 0 ? "+" : ""}${change.delta}）` } ) : null)));
+  if (!changes.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ何も変えていません。" }));
+  const ok = byId<HTMLButtonElement>("values-ok");
+  ok.disabled = editing.sending || invalid || !changes.length || status !== "open";
+  ok.textContent = editing.sending ? "変えています…" : "変える";
+}
+
+/** 盤面が変わったとき（ほかの人の操作も）。開いているキャラが外されたら閉じ、ほかの人が値を変えたら知らせる。 */
+function refreshValues() {
+  if (!editing || !valuesDialog().open) return;
+  const latest = findBoardCharacter(editing.id);
+  if (!latest || !canEditValues(latest, viewer())) {
+    valuesDialog().close();
+    editing = null;
+    notify("そのキャラは盤面から外れたか、値を変えられなくなりました。");
+    return;
+  }
+  // 自分の送った変更が届いたときは閉じる処理（saveValues）に任せる。
+  byId("values-stale").hidden = editing.sending || latest.boardRevision === editing.base.boardRevision;
+  updateValuesSummary();
+}
+
+async function saveValues() {
+  if (!editing || !connection || editing.sending) return;
+  const { base, draft } = editing;
+  const { changes, patch } = diffValues(base, draft);
+  if (!patch) return;
+  const logText = byId<HTMLInputElement>("values-log").checked && canLogValues(base) ? valuesLogText(changes) : null;
+  editing.sending = true;
+  updateValuesSummary();
+  try {
+    await connection.send(valuesEvent(base, patch));
+  } catch (error) {
+    if (editing) editing.sending = false;
+    if (error instanceof RoomCommandError && error.code === "BOARD_REVISION_CONFLICT") byId("values-stale").hidden = false;
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "値を変えられませんでした。");
+    updateValuesSummary();
+    return;
+  }
+  valuesDialog().close();
+  editing = null;
+  if (!logText) return;
+  try {
+    await connection.send({ kind: "log:append", log: { id: crypto.randomUUID(), boardCharacterId: base.id, visibility: "everyone", visibleToPlayerIds: [], type: "status", content: logText, payload: {} } });
+  } catch {
+    notify("値は変えました。チャットには残せませんでした。");
+  }
+}
+
+// ---------- 見せ方の切り替え（2-5、作成者だけ） ----------
+let switching: { id: string; sending: boolean } | null = null;
+const presentationDialog = () => byId<HTMLDialogElement>("presentation");
+type Presentation = BoardCharacter["secretPresentation"];
+const pickedPresentation = () =>
+  (presentationDialog().querySelector<HTMLInputElement>("input[name=presentation]:checked")?.value ?? null) as Presentation | null;
+
+function openPresentation(id: string) {
+  const c = findBoardCharacter(id);
+  if (!c || !canSwitchPresentation(c, viewer())) return;
+  switching = { id, sending: false };
+  byId("presentation-name").textContent = cardView(c, viewer(), libraryLookup).name;
+  byId("presentation-now").textContent = `今の見せ方: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  for (const input of Array.from(presentationDialog().querySelectorAll<HTMLInputElement>("input[name=presentation]"))) {
+    input.checked = input.value === c.secretPresentation;
+    input.onchange = updatePresentation;
+  }
+  updatePresentation();
+  presentationDialog().showModal();
+}
+function updatePresentation() {
+  const c = switching && findBoardCharacter(switching.id);
+  if (!c || isHidden(c)) return;
+  const to = pickedPresentation() ?? c.secretPresentation;
+  const notes = presentationNotes(c, to);
+  const box = byId("presentation-notes");
+  box.replaceChildren(...notes.map((text) => h("li", { textContent: text })));
+  box.hidden = !notes.length;
+  const ok = byId<HTMLButtonElement>("presentation-ok");
+  ok.disabled = !notes.length || switching!.sending || status !== "open";
+  ok.textContent = switching!.sending ? "切り替えています…" : to === "anonymous" ? "？？？にする" : "名前と立ち絵を見せる";
+}
+function refreshPresentation() {
+  if (!switching || !presentationDialog().open) return;
+  const c = findBoardCharacter(switching.id);
+  if (!c || !canSwitchPresentation(c, viewer())) { presentationDialog().close(); switching = null; return; }
+  byId("presentation-now").textContent = `今の見せ方: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  updatePresentation();
+}
+async function savePresentation() {
+  const c = switching && findBoardCharacter(switching.id);
+  const to = pickedPresentation();
+  if (!c || isHidden(c) || !connection || !to || to === c.secretPresentation || switching!.sending) return;
+  switching!.sending = true;
+  updatePresentation();
+  try {
+    await connection.send(presentationEvent(c, to));
+    presentationDialog().close();
+    switching = null;
+  } catch (error) {
+    if (switching) switching.sending = false;
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "見せ方を切り替えられませんでした。");
+    updatePresentation();
+  }
 }
 
 // ---------- 発言欄 ----------
@@ -475,9 +771,14 @@ function selectTab(tab: string) {
 }
 
 // ---------- 起動 ----------
-export interface BoardBoot { otherRooms?: OtherRoomsSource }
+export interface BoardBoot {
+  otherRooms?: OtherRoomsSource;
+  /** 盤面の値の変更と見せ方の切り替え（2-5）を出す。サーバーにイベントができたら本番でも true にする。 */
+  valueEvents?: boolean;
+}
 export function boot(options: BoardBoot = {}) {
   if (options.otherRooms) otherRooms = options.otherRooms;
+  valueEvents = options.valueEvents ?? false;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); };
   setupComposer();
@@ -489,6 +790,14 @@ export function boot(options: BoardBoot = {}) {
   byId("bring-search").oninput = renderBring;
   byId("bring-mine").onchange = renderBring;
   byId("remove-cancel").onclick = () => byId<HTMLDialogElement>("remove").close();
+  byId("values-cancel").onclick = () => valuesDialog().close();
+  byId("values-close").onclick = () => valuesDialog().close();
+  byId("values-ok").onclick = () => void saveValues();
+  byId("values-reload").onclick = () => { if (editing) openValues(editing.id); };
+  valuesDialog().addEventListener("close", () => { if (editing && !editing.sending) editing = null; });
+  byId("presentation-cancel").onclick = () => presentationDialog().close();
+  byId("presentation-ok").onclick = () => void savePresentation();
+  presentationDialog().addEventListener("close", () => { if (switching && !switching.sending) switching = null; });
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>(".bd-tabs button"))) b.onclick = () => selectTab(b.dataset.tab!);
   selectTab("stage");
   byId("logout").onclick = () => showLogin("退出しました。");

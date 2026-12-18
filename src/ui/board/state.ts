@@ -252,6 +252,8 @@ export const ROOM_ERROR_MESSAGES: Record<string, string> = {
   SECRET_PRESENTATION_CONFLICT: "見せ方は、前に盤面へ出したときのまま変えられません。",
   ASSET_NOT_FOUND: "立ち絵の画像が見つかりません。",
   INVALID_MESSAGE: "送れない内容です。",
+  // 2-5 の値の変更（仮）。ほかの人が先に同じキャラの値を変えていたとき。
+  BOARD_REVISION_CONFLICT: "ほかの人が先にこのキャラの値を変えました。今の値を見てから、もう一度変えてください。",
   REVISION_CONFLICT: "ほかの人の操作と重なりました。",
   PERSISTENCE_ERROR: "保存できませんでした。もう一度お試しください。",
 };

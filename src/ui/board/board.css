@@ -137,6 +137,50 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-warning ul{margin:0;padding-left:1.2em}
 .bd-dialog-actions{display:flex;justify-content:flex-end;gap:8px}
 
+/* 盤面の値（2-5）。帯を押すと開く。 */
+button.bd-bar-edit{width:100%;min-height:0;border:0;border-radius:0;clip-path:none;cursor:pointer;text-align:left;font:inherit;font-size:11px;font-weight:700;color:inherit}
+button.bd-bar-edit::after{content:none}
+button.bd-bar-edit:hover{outline:1px solid var(--bd-bar);outline-offset:-1px}
+.bd-values{width:min(560px,calc(100vw - 24px))}
+.bd-values .ce-dialog-head h2{font-size:17px;overflow-wrap:anywhere}
+.bd-values>p.bd-muted{margin:0 0 10px}
+.bd-values-body{display:grid;gap:12px;margin-bottom:12px}
+.bd-values-section{display:grid;gap:6px;margin:0}
+.bd-values-section h3{margin:0;font-size:14px}
+.bd-values-section select{justify-self:start;min-width:10em}
+.bd-value-row{display:grid;grid-template-columns:4.5em minmax(0,1fr);align-items:center;gap:2px 8px}
+.bd-value-label{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bd-value-row[data-kind=HP] .bd-value-label{color:#E8705F}
+.bd-value-row[data-kind=MP] .bd-value-label{color:#66A0C8}
+.bd-value-row[data-kind=SAN] .bd-value-label{color:#A699D0}
+.bd-value-controls{display:flex;align-items:center;gap:4px;flex-wrap:nowrap}
+.bd-step{min-width:40px;padding-inline:4px;font-weight:700;--ce-btn-cut:5px}
+.bd-num{width:4.5em;text-align:center}
+.bd-value-max{min-width:3.5em;font-size:13px;color:var(--ce-sub);white-space:nowrap}
+.bd-field-error{grid-column:2;font-size:12px;color:var(--ce-bad)}
+.bd-field-error:empty{display:none}
+.bd-items .bd-value-row{grid-template-columns:minmax(0,9em) minmax(0,1fr)}
+.bd-items{display:grid;gap:6px;margin-top:6px}
+.bd-values-more{border:1px solid var(--ce-line);padding:6px 10px}
+.bd-values-more summary{cursor:pointer;font-weight:700;font-size:14px}
+.bd-growth-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:6px 0}
+.bd-growth-tools input[type=search]{flex:1 1 160px}
+.bd-growth{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:2px 12px;max-height:240px;overflow-y:auto}
+.bd-growth label{display:flex;align-items:center;gap:6px;font-size:14px;min-height:32px}
+.bd-growth-value{margin-left:auto;color:var(--ce-sub);font-size:13px}
+.bd-values-summary{padding-top:10px;border-top:1px solid var(--ce-line);margin-bottom:12px}
+.bd-changes{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:14px}
+.bd-changes li{display:flex;flex-wrap:wrap;gap:0 10px}
+.bd-change-value{font-weight:700}
+.bd-change-delta[data-sign=minus]{color:var(--ce-bad)}
+.bd-change-delta[data-sign=plus]{color:var(--ce-accent)}
+
+/* 見せ方の切り替え（2-5） */
+.bd-presentation-choice{margin:0 0 10px;padding:8px 10px;border:1px solid var(--ce-line);display:grid;gap:6px;font-size:14px}
+.bd-presentation-choice label{display:flex;align-items:center;gap:6px}
+.bd-notes{margin:0 0 10px;padding:8px 12px 8px 2em}
+.bd-notes[hidden]{display:none}
+
 /* 少し狭い PC・タブレット横（761〜1100px）: チャットを細くする */
 @media (max-width:1100px) and (min-width:761px){
   body{--bd-chat:minmax(280px,320px)}
@@ -178,4 +222,10 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
   .bd-composer textarea{min-height:44px;height:44px}
   .bd-dice-keys button{min-height:32px}
   .bd-notice{top:auto;bottom:200px}
+  /* 盤面の値: 狭い画面では ±5 を隠さず、ラベルを上に出す */
+  .bd-value-row,.bd-items .bd-value-row{grid-template-columns:minmax(0,1fr)}
+  .bd-field-error{grid-column:1}
+  .bd-step{min-width:36px}
+  .bd-values input,.bd-values select{font-size:16px}
+  .bd-growth{grid-template-columns:minmax(0,1fr)}
 }
