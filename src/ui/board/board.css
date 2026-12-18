@@ -33,13 +33,13 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-stage-empty-art{display:block;width:160px;height:160px;background:currentColor;-webkit-mask:var(--bd-empty-art) center/contain no-repeat;mask:var(--bd-empty-art) center/contain no-repeat}
 .bd-stage-empty-art[hidden]{display:none}
 .bd-stage-empty-word{margin:0;font-size:32px;font-weight:700;letter-spacing:.144em;line-height:1;white-space:nowrap}
-/* 盤面の右上のダイスの吹き出し（夏目 12-18）。吹き出しなので角は丸いまま。拡大・縮小のボタンの左に出す。 */
+/* 盤面の右上のダイスの吹き出し（夏目 12-18）。形はキャラクター管理画面の吹き出し（.ce-toast）をそのまま使い、
+   縁だけキャラの色（未設定ならアクセントカラー）にする。拡大・縮小のボタンの左に出す。 */
 .bd-dice-pops{position:absolute;z-index:4;top:12px;right:68px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;width:min(300px,calc(100% - 92px));pointer-events:none}
-.bd-dice-pop{position:relative;max-width:100%;padding:8px 12px;border:1px solid var(--ce-line);border-radius:12px;background:var(--ce-soft);box-shadow:0 4px 12px rgb(0 0 0 / .4);animation:bd-pop-in .18s ease-out}
-.bd-dice-pop::after{content:"";position:absolute;top:12px;right:-6px;width:10px;height:10px;background:var(--ce-soft);border-top:1px solid var(--ce-line);border-right:1px solid var(--ce-line);transform:rotate(45deg)}
+.bd-dice-pop{display:block;max-width:100%;border-color:var(--bd-pop-edge,var(--ce-accent));animation:ce-toast-in .18s ease-out}
 .bd-dice-pop-name{display:block;margin-bottom:2px;font-size:12px;color:var(--bd-name,var(--ce-ink))}
+.bd-dice-pop .bd-dice-final{font-size:1.6em;line-height:1}
 .bd-dice-pop-out{opacity:0;transition:opacity .4s}
-@keyframes bd-pop-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.bd-dice-pop{animation:none}.bd-dice-pop-out{transition:none}}
 .bd-zoom{position:absolute;z-index:3;right:12px;top:52px;display:grid;gap:4px}
 .bd-zoom button{min-width:44px;padding-inline:6px;font-weight:700}
@@ -126,6 +126,11 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-log-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .bd-dice .bd-log-text{color:var(--ce-sub);font-size:13px}
 .bd-dice-result{font-weight:700;overflow-wrap:anywhere}
+/* 最終出目: 色をつけて強調（夏目 12-18）。色は成功・失敗に合わせ、どちらでもない時はアクセントカラー。 */
+.bd-dice-final{font-size:1.25em;font-weight:900;color:var(--ce-accent)}
+.bd-dice-result[data-outcome=critical] .bd-dice-final{color:#879A39}
+.bd-dice-result[data-outcome=failure] .bd-dice-final{color:var(--ce-ink)}
+.bd-dice-result[data-outcome=fumble] .bd-dice-final{color:var(--ce-bad)}
 .bd-dice-result[data-outcome=success]{color:var(--ce-accent)}
 .bd-dice-result[data-outcome=critical]{color:#879A39}
 .bd-dice-result[data-outcome=failure]{color:var(--ce-sub)}

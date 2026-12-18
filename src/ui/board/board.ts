@@ -15,7 +15,7 @@ import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
 import { diceIcon } from "./dice-icons";
-import { addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog, SHORTCUT_SIDES } from "./dice";
+import { addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog, splitDiceResult, SHORTCUT_SIDES } from "./dice";
 import {
   barRatio, bringRows, canWrite, cardView, isHidden, latestSpeakerId, logSpeaker, logView, noOtherRooms, otherRoomsLabel, removalWarning, roomErrorMessage, speakerOptions, upsertEvent,
   type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type Viewer,
@@ -236,9 +236,12 @@ function logItem(log: BoardState["logs"][number]): HTMLElement {
 }
 function diceBody(content: string, payload: Record<string, unknown>): HTMLElement {
   const d = readDiceLog(content, payload);
+  // 最終出目は色をつけて強調する（夏目 12-18）。
+  const parts = splitDiceResult(d.result);
   return h("div", { className: "bd-dice" },
     h("div", { className: "bd-log-text", textContent: d.command }),
-    d.result ? h("div", { className: "bd-dice-result", dataset: { outcome: d.outcome ?? "none" }, textContent: d.result }) : null);
+    d.result ? h("div", { className: "bd-dice-result", dataset: { outcome: d.outcome ?? "none" } },
+      parts.before, parts.final ? h("b", { className: "bd-dice-final", textContent: parts.final }) : "", parts.after) : null);
 }
 
 // ---------- 盤面の右上のダイスの吹き出し ----------
@@ -251,10 +254,11 @@ function popDice(log: BoardState["logs"][number]) {
   if (!box || !state) return;
   const v = logView(log);
   const who = logSpeaker(log, state, viewer(), libraryLookup);
-  const pop = h("div", { className: "bd-dice-pop" },
+  // 吹き出しはキャラクター管理画面の吹き出し（ce-toast）と同じ形。縁はキャラの色、未設定ならアクセントカラー（夏目 12-18）。
+  const pop = h("div", { className: "ce-toast bd-dice-pop" },
     h("b", { className: "bd-dice-pop-name", textContent: v.speaker }),
     diceBody(log.content, log.payload));
-  if (who.color) pop.style.setProperty("--bd-name", who.color);
+  if (who.color) { pop.style.setProperty("--bd-name", who.color); pop.style.setProperty("--bd-pop-edge", who.color); }
   box.insertBefore(pop, box.firstChild);
   while (box.children.length > DICE_POP_MAX) box.lastElementChild!.remove();
   setTimeout(() => {

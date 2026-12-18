@@ -13,3 +13,15 @@ describe("ダイスのボタンの絵", () => {
     for (const sides of SHORTCUT_SIDES) for (const d of diceIconLines(sides)) expect(d).toMatch(/^[MLHVQZ0-9 .\-]+$/);
   });
 });
+
+import { splitDiceResult } from "../src/ui/board/dice";
+describe("ダイスの最終出目", () => {
+  it("最後の数を切り出す", () => {
+    expect(splitDiceResult("(1D100<=62) ＞ 40 ＞ 成功")).toEqual({ before: "(1D100<=62) ＞ ", final: "40", after: " ＞ 成功" });
+    expect(splitDiceResult("(2D6+3) ＞ 7[3,4]+3 ＞ 10")).toEqual({ before: "(2D6+3) ＞ 7[3,4]+3 ＞ ", final: "10", after: "" });
+    expect(splitDiceResult("(1D100) ＞ 80").final).toBe("80");
+  });
+  it("数がなければそのまま", () => {
+    expect(splitDiceResult("振れませんでした")).toEqual({ before: "振れませんでした", final: "", after: "" });
+  });
+});

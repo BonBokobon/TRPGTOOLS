@@ -105,6 +105,24 @@ export function readDiceLog(content: string, payload: Record<string, unknown>): 
   return { command, result, outcome };
 }
 
+/**
+ * ダイスの結果の文から、最終出目（最後に出てくる数）を切り出す（夏目 12-18: 色をつけて強調する）。
+ * 「(1D100<=62) ＞ 40 ＞ 成功」なら 40、「(2D6+3) ＞ 7[3,4]+3 ＞ 10」なら 10。数がなければ final は空。
+ */
+export function splitDiceResult(result: string): { before: string; final: string; after: string } {
+  const parts = result.split(" ＞ ");
+  for (let i = parts.length - 1; i >= 1; i -= 1) {
+    if (/^-?\d+$/.test(parts[i]!.trim())) {
+      return {
+        before: parts.slice(0, i).join(" ＞ ") + " ＞ ",
+        final: parts[i]!.trim(),
+        after: i < parts.length - 1 ? " ＞ " + parts.slice(i + 1).join(" ＞ ") : "",
+      };
+    }
+  }
+  return { before: result, final: "", after: "" };
+}
+
 /** 発言欄の上に並べるダイスの面（2026-12-15 閑要望）。 */
 export const SHORTCUT_SIDES = [3, 4, 6, 8, 10, 12, 20, 100] as const;
 
