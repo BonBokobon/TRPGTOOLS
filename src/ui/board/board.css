@@ -147,7 +147,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-new-dot[hidden]{display:none}
 
 /* 発言欄: 話す人 → ダイスのボタン → 入力と送信。 */
-.bd-composer{display:grid;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--ce-line);background:var(--ce-soft)}
+.bd-composer{position:relative;display:grid;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--ce-line);background:var(--ce-soft)}
 .bd-composer-who{display:flex;align-items:center;gap:8px}
 .bd-composer-who select{min-height:36px;padding-block:4px}
 .bd-dice-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
@@ -163,6 +163,23 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 /* 振る個数: 右下に塗りつぶしの丸と黒い数字（夏目 12-18）。右上は面の数なので下へ。2けたは横に伸ばす。 */
 .bd-dice-count{position:absolute;bottom:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;box-shadow:0 0 0 2px var(--ce-soft);background:var(--ce-accent);color:#100F0F;font-size:11px;line-height:16px;font-weight:900;text-align:center;pointer-events:none}
 .bd-dice-count:empty{display:none}
+/* チャットパレット（夏目 12-19）。発言欄の上に開き、行を押すと発言欄に入る。送るのは送信ボタンか Enter。 */
+.bd-palette-open{margin-left:auto;flex:none}
+.bd-palette{position:absolute;z-index:6;left:12px;right:12px;bottom:calc(100% - 4px);max-height:min(56dvh,420px);display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;
+  border:1px solid var(--ce-line);background:var(--ce-bg);box-shadow:0 8px 24px rgb(0 0 0 / .5)}
+.bd-palette[hidden]{display:none}
+.bd-palette-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bd-palette-head h2{margin:0;font-size:14px}
+.bd-palette input{min-height:36px;padding-block:4px}
+.bd-palette-list{list-style:none;margin:0;padding:0;overflow-y:auto;min-height:0}
+.bd-palette-list li + li{border-top:1px solid var(--ce-line)}
+.bd-palette-list button.bd-palette-line{width:100%;min-height:36px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 6px;
+  border:0;border-radius:0;clip-path:none;background:transparent;text-align:left;font-weight:400}
+.bd-palette-list button.bd-palette-line::after{content:none}
+.bd-palette-list button.bd-palette-line:hover,.bd-palette-list button.bd-palette-line:focus-visible{background:var(--ce-soft)}
+.bd-palette-line b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bd-palette-line span{color:var(--ce-sub);font-variant-numeric:tabular-nums}
+.bd-palette-empty{margin:0;color:var(--ce-sub);font-size:13px}
 .bd-composer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
 .bd-composer textarea{min-height:64px;max-height:30dvh;resize:none;line-height:1.5}
 .bd-composer #send{min-height:44px;padding-inline:16px}

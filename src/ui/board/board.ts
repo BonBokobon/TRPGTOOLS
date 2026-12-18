@@ -26,6 +26,7 @@ import {
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
 import { freshDiceLogs } from "./sound";
+import { chatPalette, filterPalette } from "./palette";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
 
@@ -124,6 +125,7 @@ function render() {
   refreshValues();
   refreshPresentation();
   if (growthDialog().open) renderGrowth();
+  renderPalette();
 }
 
 /** 立ち絵を出す枠。匿名キャラ（作成者以外）は秘密カードの画像、立ち絵がなければ名前の1文字。 */
@@ -881,6 +883,65 @@ function updateDiceCounts() {
   }
 }
 
+// ---------- チャットパレット ----------
+// 夏目 12-19「キャラクターが持っている技能を参照し、チャットパレットで入力できるようにして」（ココフォリアのチャットパレットが手本）。
+// 発言者に選んだキャラの技能・正気度・幸運・能力値×5 などを並べ、押すとその1行が発言欄に入る（送るのは自分で）。
+const paletteOpen = () => !byId("palette").hidden;
+function setPalette(open: boolean) {
+  byId("palette").hidden = !open;
+  byId("palette-open").setAttribute("aria-expanded", String(open));
+  if (open) { renderPalette(); byId<HTMLInputElement>("palette-search").focus(); }
+}
+function renderPalette() {
+  if (!state || !paletteOpen()) return;
+  const id = byId<HTMLSelectElement>("speaker").value;
+  const found = id ? state.characters.find((x) => x.id === id) : undefined;
+  const c = found && !isHidden(found) ? found : undefined;
+  const lc = c ? libraryLookup(c.libraryCharacterId) : undefined;
+  const list = byId("palette-list");
+  const empty = byId("palette-empty");
+  if (!c || !lc) {
+    list.replaceChildren();
+    empty.hidden = false;
+    empty.textContent = found ? "このキャラの技能は読めません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
+    return;
+  }
+  const lines = filterPalette(chatPalette(lc, c.snapshot), byId<HTMLInputElement>("palette-search").value);
+  empty.hidden = lines.length > 0;
+  empty.textContent = "当てはまる技能はありません。";
+  list.replaceChildren(...lines.map((line) => {
+    const target = line.command.split(" ")[0]!.replace(/^CCB?<=/i, "");
+    const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
+      h("b", { textContent: line.label }), h("span", { textContent: target }));
+    row.onclick = () => usePaletteLine(line.command);
+    return h("li", {}, row);
+  }));
+}
+function usePaletteLine(command: string) {
+  const input = byId<HTMLTextAreaElement>("text");
+  input.value = command;
+  fitText();
+  input.focus();
+}
+function setupPalette() {
+  byId("palette-open").onclick = () => setPalette(!paletteOpen());
+  byId("palette-close").onclick = () => { setPalette(false); byId("palette-open").focus(); };
+  const search = byId<HTMLInputElement>("palette-search");
+  search.oninput = renderPalette;
+  // 絞り込み欄で Enter を押すと、いちばん上の行を発言欄に入れる。
+  search.onkeydown = (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    byId("palette-list").querySelector<HTMLButtonElement>("button")?.click();
+  };
+  byId("palette").onkeydown = (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    setPalette(false);
+    byId("palette-open").focus();
+  };
+}
+
 /** 入力に合わせて発言欄の高さを伸ばす（上限は CSS の max-height）。 */
 function fitText() {
   const input = byId<HTMLTextAreaElement>("text");
@@ -1014,8 +1075,9 @@ export function boot(options: BoardBoot = {}) {
   if (options.otherRooms) otherRooms = options.otherRooms;
   valueEvents = options.valueEvents ?? false;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
-  byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); };
+  byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
   setupComposer();
+  setupPalette();
   setupViewport();
   const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");
   if (emptyArt) { emptyArt.src = emptyArtUrl; emptyArt.hidden = false; }

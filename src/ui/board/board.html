@@ -75,6 +75,17 @@
           <span id="speaker-icon" class="bd-icon" aria-hidden="true"></span>
           <label class="ce-visually-hidden" for="speaker">発言者</label>
           <select id="speaker"></select>
+          <button type="button" id="palette-open" class="ce-small bd-palette-open" aria-expanded="false" aria-controls="palette">パレット</button>
+        </div>
+        <div id="palette" class="bd-palette" role="region" aria-labelledby="bd-palette-title" hidden>
+          <div class="bd-palette-head">
+            <h2 id="bd-palette-title">チャットパレット</h2>
+            <button type="button" id="palette-close" class="ce-small">閉じる</button>
+          </div>
+          <label class="ce-visually-hidden" for="palette-search">技能を絞り込む</label>
+          <input id="palette-search" type="search" autocomplete="off" placeholder="技能を絞り込む（例: 目星）">
+          <ul id="palette-list" class="bd-palette-list"></ul>
+          <p id="palette-empty" class="bd-palette-empty" hidden></p>
         </div>
         <div id="dice-keys" class="bd-dice-keys" role="group" aria-label="ダイスを足す"></div>
         <div class="bd-composer-row">
