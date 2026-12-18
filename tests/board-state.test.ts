@@ -17,7 +17,7 @@ const derived = (hp: number, mp: number, san: number): CoC6Derived => ({
 const board = (o: Partial<BoardCharacter> = {}): BoardCharacter => ({
   id: "bc-1", roomId: "room-1", libraryCharacterId: "lc-1", name: "東雲 晴",
   snapshot: { abilities: abilities({ con: 12, siz: 13, pow: 14 }), derived: derived(11, 14, 70), skills: [], nativeLanguageName: "日本語", inventory: [], weapons: [], scars: [], insanityRecords: [], status: "alive" },
-  portraitAssetId: "asset-1", imageColor: null, displayNameOverride: null, secretPresentation: "name-and-portrait", libraryVisibility: "everyone",
+  portraitAssetId: "asset-1", imageColor: "#3AA99F", displayNameOverride: null, secretPresentation: "name-and-portrait", libraryVisibility: "everyone",
   creatorPlayerId: "p-1", libraryRevision: 3, boardRevision: 1, createdAt: "2026-12-18T00:00:00Z", updatedAt: "2026-12-18T00:00:00Z", ...o,
 });
 const library = (o: Partial<LibraryCharacter> & { hp?: number } = {}): LibraryCharacter => {
