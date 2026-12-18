@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, AbilityScores, BoardCharacter, CoC6Derived, LibraryCharacter, Log } from "../src/shared/models";
 import {
-  ANONYMOUS_NAME, applyRoomEvent, bringRows, cardView, fromSnapshot, logView, noOtherRooms, otherRoomsLabel, removalWarning,
+  ANONYMOUS_NAME, applyRoomEvent, barRatio, bringRows, latestSpeakerId, logSpeaker, cardView, fromSnapshot, logView, noOtherRooms, otherRoomsLabel, removalWarning,
   roomErrorMessage, speakerOptions, upsertEvent, type BoardState, type HiddenBoardCharacter, type Viewer,
 } from "../src/ui/board/state";
 
@@ -155,5 +155,37 @@ describe("logView", () => {
   it("has Japanese messages for room errors", () => {
     expect(roomErrorMessage("FORBIDDEN")).toBe("この操作はできません。");
     expect(roomErrorMessage("SOMETHING_NEW")).toContain("もう一度");
+  });
+});
+
+describe("status bars", () => {
+  it("gives the bar length, clamped, and none when the max is unknown", () => {
+    expect(barRatio({ label: "HP", current: 6, max: 12 })).toBe(0.5);
+    expect(barRatio({ label: "SAN", current: 120, max: 99 })).toBe(1);
+    expect(barRatio({ label: "MP", current: -2, max: 10 })).toBe(0);
+    expect(barRatio({ label: "HP", current: 6, max: null })).toBeNull();
+  });
+});
+
+describe("logSpeaker", () => {
+  const lib = library();
+  it("uses the character's portrait and image color for the log icon", () => {
+    const s = state([board()]);
+    expect(logSpeaker(log({ boardCharacterId: "bc-1", speakerDisplayName: "東雲 晴" }), s, other, lookup(lib)))
+      .toEqual({ secretArt: false, portraitAssetId: "asset-1", color: "#3AA99F", initial: "東" });
+  });
+  it("shows nothing that tells who wrote an anonymous log, even to the creator", () => {
+    const s = state([board({ secretPresentation: "anonymous" })]);
+    expect(logSpeaker(log({ boardCharacterId: "bc-1", isAnonymous: true, speakerDisplayName: ANONYMOUS_NAME }), s, me, lookup(lib)))
+      .toEqual({ secretArt: true, portraitAssetId: null, color: null, initial: "？" });
+  });
+  it("falls back to the first letter for a player or a character no longer on the board", () => {
+    expect(logSpeaker(log({ speakerDisplayName: "夏目" }), state([]), me, lookup(lib))).toEqual({ secretArt: false, portraitAssetId: null, color: null, initial: "夏" });
+    expect(logSpeaker(log({ boardCharacterId: "bc-gone", speakerDisplayName: "黒崎 蓮" }), state([]), me, lookup(lib)).initial).toBe("黒");
+  });
+  it("brings forward the latest speaker, but nobody after an anonymous log", () => {
+    expect(latestSpeakerId(state([board()], [log({ boardCharacterId: "bc-1" })]))).toBe("bc-1");
+    expect(latestSpeakerId(state([board()], [log({ boardCharacterId: "bc-1", isAnonymous: true })]))).toBeNull();
+    expect(latestSpeakerId(state([board()]))).toBeNull();
   });
 });

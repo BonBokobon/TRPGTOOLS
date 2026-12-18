@@ -104,3 +104,33 @@ export function readDiceLog(content: string, payload: Record<string, unknown>): 
       .find(([, text]) => result.endsWith(`＞ ${text}`))?.[0] ?? null;
   return { command, result, outcome };
 }
+
+/** 発言欄の上に並べるダイスの面（2026-12-15 閑要望）。 */
+export const SHORTCUT_SIDES = [3, 4, 6, 8, 10, 12, 20, 100] as const;
+
+/**
+ * ダイスのボタンを押したときの、発言欄の新しい中身。
+ * 先頭がダイス式（1d6、1d3+2d6+1 など）なら、押した面の個数を1つ増やす（面の小さい順に並べ、足す数などはそのまま後ろに残す）。
+ * 先頭がダイス式でなければ、先頭に「1dN 」を足し、元の文字は技能名などのラベルとして後ろに残す。
+ */
+export function addShortcutDie(text: string, sides: number): string {
+  const match = text.match(/^\s*(\S+)([\s\S]*)$/);
+  if (!match) return `1d${sides}`;
+  const head = toHalfWidth(match[1]!);
+  const rest = match[2]!;
+  if (!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/i.test(head) || !/d/i.test(head)) return `1d${sides} ${text.trimStart()}`;
+  const counts = new Map<number, number>();
+  const others: string[] = [];
+  for (const term of head.match(/[+-]?(\d*d\d+|\d+)/gi) ?? []) {
+    const dice = term.match(/^\+?(\d*)d(\d+)$/i);
+    if (dice) {
+      const s = Number(dice[2]);
+      counts.set(s, (counts.get(s) ?? 0) + (dice[1] ? Number(dice[1]) : 1));
+    } else {
+      others.push(/^[+-]/.test(term) ? term : `+${term}`);
+    }
+  }
+  counts.set(sides, (counts.get(sides) ?? 0) + 1);
+  const dice = [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([s, n]) => `${n}d${s}`).join("+");
+  return `${dice}${others.join("")}${rest}`;
+}

@@ -3,6 +3,7 @@
 // 隠された情報を推測で埋めない。
 import type { BoardCharacter, LibraryCharacter, Log, RoomRole, RoomVariable } from "../../shared/models";
 import { previewEffective } from "../characters/logic";
+import { accentFor } from "../characters/image-color";
 import { otherRoomsCount, type OtherRoomsSource } from "../other-rooms";
 export { noOtherRooms, otherRoomsLabel, type OtherRoomsSource } from "../other-rooms";
 
@@ -269,4 +270,45 @@ export function logView(log: Log, timeZone?: string): LogView {
     content: log.content,
     scope: log.visibility === "kp" ? "KPだけ" : log.visibility === "players" ? "一部の人だけ" : null,
   };
+}
+
+/** ステータス帯の長さ（0〜1）。最大値が分からないときは null（帯を出さず数字だけ）。 */
+export function barRatio(value: ResourceValue): number | null {
+  if (value.current === null || value.max === null || value.max <= 0) return null;
+  return Math.min(1, Math.max(0, value.current / value.max));
+}
+
+/** ログの発言者のアイコンと名前の色。 */
+export interface LogSpeaker {
+  /** 秘密カードの画像を出すか（匿名の発言）。 */
+  secretArt: boolean;
+  portraitAssetId: string | null;
+  /** 名前の色（イメージカラーを暗い背景で読める明るさにしたもの）。 */
+  color: string | null;
+  /** 立ち絵がないときにアイコンに出す1文字。 */
+  initial: string;
+}
+/**
+ * ログの1行のアイコンと色。匿名の発言は、作成者の画面でも誰の発言か分からないようにする（アイコンも色も出さない）。
+ * 盤面から外したキャラの発言は、名前の1文字だけ出す。
+ */
+export function logSpeaker(log: Log, state: BoardState, viewer: Viewer, library: LibraryLookup): LogSpeaker {
+  if (log.isAnonymous) return { secretArt: true, portraitAssetId: null, color: null, initial: ANONYMOUS_NAME[0]! };
+  const initial = [...(log.speakerDisplayName || "？")][0]!;
+  const character = log.boardCharacterId ? state.characters.find((c) => c.id === log.boardCharacterId) : undefined;
+  if (!character) return { secretArt: false, portraitAssetId: null, color: null, initial };
+  const view = cardView(character, viewer, library);
+  return {
+    secretArt: view.secretArt,
+    portraitAssetId: view.portraitAssetId,
+    color: view.imageColor ? accentFor(view.imageColor).color : null,
+    initial,
+  };
+}
+
+/** 立ち絵の列で前に出すキャラ（いちばん新しい発言のキャラ）。匿名の発言では誰も前に出さない（誰の発言か分かってしまうため）。 */
+export function latestSpeakerId(state: BoardState): string | null {
+  const last = state.logs.at(-1);
+  if (!last || last.isAnonymous) return null;
+  return last.boardCharacterId ?? null;
 }

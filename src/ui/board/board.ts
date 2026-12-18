@@ -1,18 +1,19 @@
 // 盤面の画面（Issue #55 / TASKS 2-1 の初回実装）。
 // 招待リンクで入った部屋をそのまま盤面として出す（当面1部屋。部屋の一覧・作成は 4-1）。
-// PC は 探索者 | 舞台 | ログ の3列、スマホは下のタブで切り替え、発言欄はどのタブでも画面の下に置く（2026-12-15 閑要望）。
+// 並びは CCFOLIA に寄せる（2026-12-18 夏目さん）。PC は 盤面 | チャット の2列で、盤面の左上にキャラのステータス、下に立ち絵。
+// スマホは上のタブで 盤面 / ログ を切り替え、発言欄はどちらでも画面の下に置く（2026-12-15 閑要望）。
 import type { LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { serverMessage } from "../images/logic";
 import { createUrlCache, type UrlCache } from "../images/url-cache";
 import "../characters/characters.css";
 import { h, button } from "../characters/dom";
-import { cardTintFor } from "../characters/image-color";
+import { accentFor } from "../characters/image-color";
 import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
-import { diceContent, dicePayload, parseDice, readDiceLog } from "./dice";
+import { addShortcutDie, diceContent, dicePayload, parseDice, readDiceLog, SHORTCUT_SIDES } from "./dice";
 import {
-  bringRows, canWrite, cardView, isHidden, logView, noOtherRooms, otherRoomsLabel, removalWarning, roomErrorMessage, speakerOptions, upsertEvent,
+  barRatio, bringRows, canWrite, cardView, isHidden, latestSpeakerId, logSpeaker, logView, noOtherRooms, otherRoomsLabel, removalWarning, roomErrorMessage, speakerOptions, upsertEvent,
   type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type Viewer,
 } from "./state";
 
@@ -21,6 +22,8 @@ const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unk
 /** キャラ庫・画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。 */
 const SESSION_KEY = "trpgtools.images.session";
 const SPEAKER_KEY = "trpgtools.board.speaker";
+/** 立ち絵を出すか（盤面の「立ち絵」ボタン。スマホで盤面を広く見たいとき用、閑要望）。 */
+const PORTRAITS_KEY = "trpgtools.board.portraits";
 
 interface Session { api: Api; identity: SessionIdentity; urls: UrlCache; base: string }
 let session: Session | null = null;
@@ -101,45 +104,75 @@ function render() {
   renderSpeakers();
 }
 
-function portraitImage(view: CardView, className: string): HTMLElement {
+/** 立ち絵を出す枠。匿名キャラ（作成者以外）は秘密カードの画像、立ち絵がなければ名前の1文字。 */
+function art(source: { secretArt: boolean; portraitAssetId: string | null }, fallback: string, className: string): HTMLElement {
   const box = h("div", { className });
-  if (view.secretArt) { box.classList.add("bd-secret-art"); return box; }
-  if (!view.portraitAssetId) { box.appendChild(h("span", { className: "bd-noimage", textContent: [...view.name][0] ?? "？" })); return box; }
+  if (source.secretArt) { box.classList.add("bd-secret-art"); return box; }
+  if (!source.portraitAssetId) { box.appendChild(h("span", { className: "bd-noimage", textContent: fallback })); return box; }
   const img = h("img", { alt: "", decoding: "async" });
   box.appendChild(img);
-  session!.urls.get(view.portraitAssetId).then((url) => { img.src = url; }).catch(() => { img.remove(); box.appendChild(h("span", { className: "bd-noimage", textContent: "!" })); });
+  session!.urls.get(source.portraitAssetId).then((url) => { img.src = url; }).catch(() => { img.remove(); box.appendChild(h("span", { className: "bd-noimage", textContent: "!" })); });
   return box;
 }
+const firstLetter = (name: string) => [...name][0] ?? "？";
+/** イメージカラーは暗い背景で読める明るさにして、枠・名前の色に使う。 */
+const colorOf = (imageColor: string | null) => imageColor ? accentFor(imageColor).color : null;
 
-function card(c: PresentedCharacter): HTMLElement {
+/** 左上のステータス1行。アイコンを押すと、詳細へのリンクと「盤面から外す」が出る。 */
+const openActions = new Set<string>();
+function statusRow(c: PresentedCharacter): HTMLElement {
   const view = cardView(c, viewer(), libraryLookup);
-  const root = h("article", { className: "bd-card" + (view.dead ? " bd-card-dead" : "") + (view.secretArt ? " bd-card-secret" : "") });
-  if (view.imageColor) root.style.setProperty("--bd-color", cardTintFor(view.imageColor));
-  const values = view.values
-    ? h("dl", { className: "bd-values" }, ...view.values.map((v) => h("div", {},
-      h("dt", { textContent: v.label }),
-      h("dd", { textContent: `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}` }))))
-    : h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます" });
-  const actions = h("div", { className: "bd-card-actions" });
+  const root = h("li", { className: "bd-st" + (view.dead ? " bd-st-dead" : "") });
+  const color = colorOf(view.imageColor);
+  if (color) root.style.setProperty("--bd-color", color);
+  const actionsId = `bd-actions-${view.id}`;
+  const actions = h("div", { className: "bd-st-actions", id: actionsId });
+  if (view.note) actions.appendChild(h("p", { className: "bd-st-note", textContent: view.note }));
   if (view.libraryCharacterId && !view.secretArt) {
     actions.appendChild(h("a", { className: "bd-link", href: `characters.html#/c/${view.libraryCharacterId}`, target: "_blank", rel: "noopener", textContent: "詳細（キャラ庫）" }));
   }
   if (view.removable) actions.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
-  root.appendChild(portraitImage(view, "bd-thumb"));
-  root.appendChild(h("div", { className: "bd-card-body" },
+  actions.hidden = !openActions.has(view.id);
+  const icon = h("button", { type: "button", className: "bd-st-icon", ariaLabel: `${view.name}の操作` });
+  icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
+  if (actions.childElementCount) {
+    icon.setAttribute("aria-controls", actionsId);
+    icon.setAttribute("aria-expanded", String(!actions.hidden));
+    icon.onclick = () => {
+      if (openActions.has(view.id)) openActions.delete(view.id); else openActions.add(view.id);
+      actions.hidden = !openActions.has(view.id);
+      icon.setAttribute("aria-expanded", String(!actions.hidden));
+    };
+  } else {
+    icon.disabled = true;
+  }
+  const bars = view.values
+    ? h("div", { className: "bd-bars" }, ...view.values.map((v) => {
+      const ratio = barRatio(v);
+      const bar = h("div", { className: "bd-bar", dataset: { kind: v.label }, role: "meter", ariaLabel: v.label },
+        h("span", { textContent: v.label }),
+        h("span", { textContent: `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}` }));
+      if (ratio !== null) bar.style.setProperty("--bd-ratio", String(ratio));
+      if (v.current !== null) { bar.setAttribute("aria-valuenow", String(v.current)); bar.setAttribute("aria-valuemin", "0"); }
+      if (v.max !== null) bar.setAttribute("aria-valuemax", String(v.max));
+      return bar;
+    }))
+    : h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます" });
+  root.appendChild(icon);
+  root.appendChild(h("div", { className: "bd-st-body" },
     h("h3", { className: "bd-name" + (view.dead ? " ce-dead-name" : ""), textContent: view.name }),
-    view.note ? h("p", { className: "bd-note", textContent: view.note }) : null,
-    values,
-    actions.childElementCount ? actions : null));
+    view.note ? h("span", { className: "bd-st-badge", textContent: "ほかの人には？？？" }) : null,
+    bars));
+  if (actions.childElementCount) root.appendChild(actions);
   return root;
 }
 
 function renderCharacters() {
   const list = byId("characters");
   list.replaceChildren();
-  if (!state) { list.appendChild(h("p", { className: "bd-muted", textContent: "読み込んでいます…" })); return; }
-  if (!state.characters.length) list.appendChild(h("p", { className: "bd-muted", textContent: "盤面にキャラはいません。" }));
-  for (const c of state.characters) list.appendChild(card(c));
+  if (!state) { list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" })); return; }
+  if (!state.characters.length) list.appendChild(h("li", { className: "bd-muted", textContent: "盤面にキャラはいません。" }));
+  for (const c of state.characters) list.appendChild(statusRow(c));
   byId("bring-open").hidden = !canWrite(viewer());
 }
 
@@ -147,30 +180,37 @@ function renderStage() {
   const strip = byId("portraits");
   strip.replaceChildren();
   if (!state) return;
+  const latest = latestSpeakerId(state);
   for (const c of state.characters) {
     const view = cardView(c, viewer(), libraryLookup);
-    const fig = h("figure", { className: "bd-portrait" + (view.dead ? " bd-card-dead" : "") });
-    if (view.imageColor) fig.style.setProperty("--bd-color", cardTintFor(view.imageColor));
-    fig.appendChild(portraitImage(view, "bd-thumb"));
+    const fig = h("figure", { className: "bd-portrait" + (view.dead ? " bd-portrait-dead" : "") });
+    if (view.id === latest) fig.dataset.latest = "";
+    const color = colorOf(view.imageColor);
+    if (color) fig.style.setProperty("--bd-color", color);
+    fig.appendChild(art(view, firstLetter(view.name), "bd-portrait-art"));
     fig.appendChild(h("figcaption", { textContent: view.name }));
     strip.appendChild(fig);
   }
-  const latest = state.logs.at(-1);
-  const box = byId("latest");
-  box.replaceChildren();
-  if (latest) box.appendChild(logItem(latest));
-  else box.appendChild(h("li", { className: "bd-muted", textContent: "まだ発言はありません。" }));
 }
 
 function logItem(log: BoardState["logs"][number]): HTMLElement {
   const v = logView(log);
+  const who = logSpeaker(log, state!, viewer(), libraryLookup);
   const body = v.type === "dice" ? diceBody(log.content, log.payload) : h("div", { className: "bd-log-text", textContent: v.content });
-  return h("li", { className: "bd-log-item", dataset: { type: v.type } },
-    h("div", { className: "bd-log-head" },
-      h("b", { textContent: v.speaker }),
-      h("time", { dateTime: log.createdAt, textContent: v.time }),
-      v.scope ? h("span", { className: "ce-badge", textContent: v.scope }) : null),
-    body);
+  const icon = h("span", { className: "bd-icon" });
+  icon.setAttribute("aria-hidden", "true");
+  if (who.color) icon.style.setProperty("--bd-color", who.color);
+  icon.appendChild(art(who, who.initial, "bd-icon-img"));
+  const item = h("li", { className: "bd-log-item", dataset: { type: v.type } },
+    icon,
+    h("div", { className: "bd-log-main" },
+      h("div", { className: "bd-log-head" },
+        h("b", { textContent: v.speaker }),
+        h("time", { dateTime: log.createdAt, textContent: v.time }),
+        v.scope ? h("span", { className: "ce-badge", textContent: v.scope }) : null),
+      h("div", { className: "bd-bubble" }, body)));
+  if (who.color) item.style.setProperty("--bd-name", who.color);
+  return item;
 }
 function diceBody(content: string, payload: Record<string, unknown>): HTMLElement {
   const d = readDiceLog(content, payload);
@@ -183,8 +223,24 @@ function renderLog() {
   const list = byId("log");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   list.replaceChildren(...(state?.logs ?? []).map(logItem));
+  if (!state?.logs.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ発言はありません。" }));
   if (nearBottom) list.scrollTop = list.scrollHeight;
   byId("log-count").textContent = state ? String(state.logs.length) : "";
+}
+
+/** 発言欄の左のアイコン（選んでいる発言者）。 */
+function renderSpeakerIcon() {
+  if (!state) return;
+  const id = byId<HTMLSelectElement>("speaker").value;
+  const c = id ? state.characters.find((x) => x.id === id) : undefined;
+  const box = byId("speaker-icon");
+  box.replaceChildren();
+  box.style.removeProperty("--bd-color");
+  if (!c) { box.appendChild(art({ secretArt: false, portraitAssetId: null }, firstLetter(session?.identity.player.displayName ?? ""), "bd-icon-img")); return; }
+  const view = cardView(c, viewer(), libraryLookup);
+  const color = colorOf(view.imageColor);
+  if (color) box.style.setProperty("--bd-color", color);
+  box.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
 }
 
 function renderSpeakers() {
@@ -194,13 +250,14 @@ function renderSpeakers() {
   const options = speakerOptions(state, viewer(), session.identity.player.displayName);
   select.replaceChildren(...options.map((o) => h("option", { value: o.value, textContent: o.label })));
   select.value = options.some((o) => o.value === previous) ? previous : "";
+  renderSpeakerIcon();
 }
 
 // ---------- 発言 ----------
 async function sendMessage(event: Event) {
   event.preventDefault();
   if (!session || !state || !connection) return;
-  const input = byId<HTMLInputElement>("text");
+  const input = byId<HTMLTextAreaElement>("text");
   const text = input.value;
   if (!text.trim()) return;
   const boardCharacterId = byId<HTMLSelectElement>("speaker").value || null;
@@ -214,6 +271,7 @@ async function sendMessage(event: Event) {
   try {
     await connection.send({ kind: "log:append", log: { id: crypto.randomUUID(), boardCharacterId, visibility: "everyone", visibleToPlayerIds: [], ...log } });
     input.value = "";
+    fitText();
   } catch (error) {
     notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "送れませんでした。");
   } finally {
@@ -318,6 +376,37 @@ function confirmRemove(c: PresentedCharacter) {
   dialog.showModal();
 }
 
+// ---------- 発言欄 ----------
+/** 入力に合わせて発言欄の高さを伸ばす（上限は CSS の max-height）。 */
+function fitText() {
+  const input = byId<HTMLTextAreaElement>("text");
+  input.style.height = "";
+  if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`;
+}
+function setupComposer() {
+  const input = byId<HTMLTextAreaElement>("text");
+  // Enter で送信、Shift+Enter で改行。日本語の変換中の Enter は送らない。
+  input.onkeydown = (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    byId<HTMLFormElement>("composer").requestSubmit();
+  };
+  input.oninput = fitText;
+  // ダイスのボタン: 押すたびに個数を足す（1d3+2d6 のように混ぜられる。閑要望 2026-12-15）。
+  byId("dice-keys").replaceChildren(...SHORTCUT_SIDES.map((sides) => {
+    const key = h("button", { type: "button", textContent: `d${sides}`, ariaLabel: `${sides}面ダイスを1つ足す` });
+    key.onclick = () => { input.value = addShortcutDie(input.value, sides); fitText(); input.focus(); };
+    return key;
+  }));
+}
+
+// ---------- 立ち絵の表示 ----------
+function setPortraits(show: boolean) {
+  byId("portraits").hidden = !show;
+  byId("portraits-toggle").setAttribute("aria-pressed", String(show));
+  localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide");
+}
+
 // ---------- スマホのタブ ----------
 function selectTab(tab: string) {
   document.body.dataset.tab = tab;
@@ -330,7 +419,10 @@ export interface BoardBoot { otherRooms?: OtherRoomsSource }
 export function boot(options: BoardBoot = {}) {
   if (options.otherRooms) otherRooms = options.otherRooms;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
-  byId<HTMLSelectElement>("speaker").onchange = (e) => sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value);
+  byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); };
+  setupComposer();
+  setPortraits(localStorage.getItem(PORTRAITS_KEY) !== "hide");
+  byId("portraits-toggle").onclick = () => setPortraits(byId("portraits").hidden);
   byId("bring-open").onclick = openBring;
   byId("bring-close").onclick = () => bringDialog().close();
   byId("bring-search").oninput = renderBring;

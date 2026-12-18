@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diceContent, dicePayload, parseDice, readDiceLog } from "../src/ui/board/dice";
+import { addShortcutDie, diceContent, dicePayload, parseDice, readDiceLog } from "../src/ui/board/dice";
 
 /** 決めた目を順に出す。face は 1 始まりの目、sides はその式の面数。 */
 const faces = (...values: [number, number][]) => {
@@ -50,5 +50,25 @@ describe("dice logs", () => {
     expect(dicePayload(r)).toEqual({ dice: { total: 32, rolls: [32], outcome: "success" } });
     expect(readDiceLog(content, {})).toEqual({ command: "CCB<=65 目星", result: "(1D100<=65) ＞ 32 ＞ 成功", outcome: "success" });
     expect(readDiceLog("CCB<=65\n(1D100<=65) ＞ 98 ＞ 致命的失敗", {}).outcome).toBe("fumble");
+  });
+});
+
+describe("addShortcutDie", () => {
+  it("starts a dice expression and counts presses of the same die", () => {
+    expect(addShortcutDie("", 6)).toBe("1d6");
+    expect(addShortcutDie("1d6", 6)).toBe("2d6");
+    expect(addShortcutDie("2d6", 3)).toBe("1d3+2d6");
+    expect(addShortcutDie("1d3+2d6", 100)).toBe("1d3+2d6+1d100");
+  });
+  it("keeps added numbers and the label after the expression", () => {
+    expect(addShortcutDie("2d6+3 ダメージ", 6)).toBe("3d6+3 ダメージ");
+    expect(addShortcutDie("１ｄ６", 6)).toBe("2d6");
+  });
+  it("puts the die in front of ordinary text so the text becomes the label", () => {
+    expect(addShortcutDie("目星", 100)).toBe("1d100 目星");
+    expect(addShortcutDie("CCB<=65", 6)).toBe("1d6 CCB<=65");
+  });
+  it("makes something parseDice can roll", () => {
+    expect(parseDice(addShortcutDie(addShortcutDie("", 3), 6), () => 0).kind).toBe("roll");
   });
 });
