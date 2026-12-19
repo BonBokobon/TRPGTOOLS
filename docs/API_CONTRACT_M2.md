@@ -296,6 +296,7 @@ interface BoardActionHistory {
 - `boardCharacterPosition`系列は駒の `position` と `zIndex` を一体のplacement状態として担当する。before/afterには両フィールドを保持し、位置変更とzIndex変更のどちらから発生したundoでも両者の整合したplacement状態を復元する。この系列の `positionRevision` は位置・zIndexのいずれの変更でも進める。`panelPosition`系列は位置フィールドのみ、`panelVisibility`系列は公開範囲フィールドのみを担当する。各履歴のbefore/afterには、そのtargetType系列が担当するフィールドだけを保持し、undoもそのフィールドだけを復元する。各系列は内部的な `lastMutationId` を持ち、履歴は `previousMutationId` を保持する。通常の履歴対象更新時に当該系列のlastMutationIdを履歴IDへ進め、undo時はpreviousMutationIdへ戻す。これにより他ユーザーの後続変更は検出され、同一ユーザーの直前操作はundo後に再び候補になれる。
 - 一つの `panel:upsert` が `panel` / `panelPosition` / `panelVisibility` の複数系列に属するフィールドを同時変更した場合、変更された系列ごとに履歴エントリを分割して記録し、それぞれの担当フィールドだけをbefore/afterに保持する。通常画面操作は1操作1系列に寄せる。分割された系列イベントはそれぞれ1アクションとして数え、部屋・操作者ごとの直近5件上限を個別に消費する。上限超過時の最古履歴破棄も系列イベント単位で行う。対象状態の比較は正規化済みの意味的状態を用い、revisionやupdatedAt等のサーバー管理メタデータは状態比較から除く。変更系列の検証はlastMutationIdで行う。キャラステータス変更など履歴対象外の操作はlastMutationIdを進めず、履歴系列を切らない。一方、シーンプリセット一括切替やセーブ/ロード復元など履歴対象外の一括変更は、影響を受ける各targetType系列にopaque mutation IDを設定して系列を進める。opaque mutation自体はundo履歴に追加せず、これより前の候補は系列不一致でスキップする。
 - 削除操作はafter=nullの状態とtombstoneを比較し、undo時はbefore状態を同一IDで復元する。作成操作のundoは作成物を削除する。
+- `boardCharacter` 系列の削除undoは、対象IDのtombstoneと当該系列のlastMutationIdが削除履歴の末尾のままで、同じIDのlive BoardCharacterが存在しない場合に限り復元する。再投入等で同じIDがliveになっている、または系列が後続変更されている場合はその候補をスキップし、より古いundo候補を探索する。削除時に系列lastMutationIdを進め、undo成功時はpreviousMutationIdへ戻す。復元は削除前のBoardCharacter全体（statusSettingsを含む）を同一IDで戻す。
 - 候補がなく、履歴が空または保存済み5件すべてスキップされた場合は「戻せる操作がありません」と表示する。
 - undoはroom revisionと対象revisionを検証し、競合時は何も変更せず最新状態を返す。undo要求のroom revisionは、既存 `room:command` envelopeの `expectedRevision` で指定する。独立した `expectedRoomRevision` フィールドは設けない。履歴一覧取得は読み取り専用のため、revision競合検証の対象外とする。
 
@@ -585,7 +586,7 @@ type BuiltinStatusId = "hp" | "mp" | "san";
 
 interface BoardAdditionalStatus {
   id: Id;
-  label: string;             // trim後1〜20文字
+  label: string;             // trim後、Unicodeコードポイントで1〜20文字
   currentValue: number;      // 整数、-1_000_000_000〜1_000_000_000
   maxValue: number | null;   // nullは最大値なし。数値は正整数、最大1_000_000_000
 }
@@ -599,7 +600,7 @@ interface BoardCharacterStatusSettings {
 
 この設定はBoardCharacterのboard-only領域（`statusSettings`）に保存する。表示対象はHP/MP/SANを含め合計最大8件、追加ステータスの登録上限は5件。最大値overrideは正整数のみ、最大1,000,000,000とし、null指定でLibrary由来の最大値へ戻す。追加ステータスの最大値は正整数またはnull（最大値なし）。現在値は最大値未満に制限せず、負数・最大値超過も許可する。
 
-追加ステータス名は前後空白を除いた後に1〜20文字でなければならず、同一キャラクター内で重複できず、HP/MP/SANとも一致できない。大文字小文字・全角半角は区別し、追加の正規化はしない。ルーム変数と同名の登録は許可し、UIは競合警告を表示する。ダイス参照の優先順位はルーム変数、HP/MP/SAN・追加ステータス、キャラクターパラメータの順とする。
+追加ステータス名は前後空白を除いた後にUnicodeコードポイントで1〜20文字でなければならず、同一キャラクター内で重複できず、HP/MP/SANとも一致できない。大文字小文字・全角半角は区別し、追加の正規化はしない。ルーム変数と同名の登録は許可し、UIは競合警告を表示する。ダイス参照の優先順位はルーム変数、HP/MP/SAN・追加ステータス、キャラクターパラメータの順とする。
 
 設定変更は次の専用commandで行う。
 
@@ -628,13 +629,16 @@ interface BoardCharacterUpdateStatusSettingsCommand {
 
 サーバーは認可後にexpectedBoardRevisionを検証する。KP/PLのうち対象キャラクターの現在値編集が許可される参加者は設定を変更でき、creator-only/anonymousはcreatorのみ、spectatorは不可とする。`expectedBoardRevision`競合なら全patchを適用せず、最新snapshotを返す。patchは空でない既知キーのみを許可し、複数変更は全て検証してから原子的に適用する。追加時のIDはサーバー生成。表示IDは存在し、重複がなく、合計8件以内でなければならない。設定の非公開配信範囲は対象キャラクターの現在値と同じとし、閲覧権限のないrecipient向けのredacted BoardCharacterには設定・追加ステータス値を含めない。
 
+追加操作後、追加ステータスは現在表示中の並びの末尾へ自動追加する。ただし表示数が既に8件なら登録だけ行い非表示とする。`displayedStatusIds`を同じpatchに含む場合、そのIDはpatch開始時点で存在する項目だけを指定できるため、新規生成IDは指定できない。削除された追加ステータスIDは表示設定から自動除去する。残る表示対象の順序は維持する。1patch内で同一の既存追加ステータスIDを複数回操作すること（updateの重複、removeとupdateの併記を含む）は拒否する。追加・更新・削除を先に適用し、その後 `displayedStatusIds` を適用する。最終状態で存在しないIDや重複IDを含む表示指定はpatch全体を拒否する。
+
 最大値があるステータスはバーを表示し、塗り割合のみ `clamp(currentValue / maxValue, 0, 1)` とする。数値表示はclamp前の実値を使う。実値が最大値の80%以下ならバーと数値を赤、それ以外は白とする。最大値なし、Library由来の最大値が0/未設定、または現在値未設定の場合はバーと赤表示を出さず、数値（未設定は既存表示の「—」）だけを表示する。最大値overrideがあればLibrary最大値に優先する。
 
-このcommandの書き込み権限と閲覧者判定は§13.2/§13.4と同一とする。設定変更でroom revisionと対象boardRevisionを各1増加し、操作者へACK、recipientには秘匿条件を適用したresyncを送る。no-opではrevision、event、receipt上の変更結果を増やさない。room revision更新、設定保存、command receiptは一つのtransactionで確定する。失敗時は部分適用しない。
+このcommandの書き込み権限と閲覧者判定は§13.2/§13.4と同一とする。設定変更でroom revisionと対象boardRevisionを各1増加し、操作者へACK、recipientには秘匿条件を適用したresyncを送る。no-opではrevision、event、receipt上の変更結果を増やさない。room revision更新、設定保存、条件を満たすstatus log、command receiptは一つのtransactionで確定する。no-op receiptもLibrary正本のvisibility/creator/revisionとBoardCharacterのboardRevisionが読み取り時から変わっていないことを同一batch内で確認してから保存する。失敗時は部分適用しない。
 
 履歴・ログ規則:
 - 最大値override、表示選択・順序、追加ステータスの作成・削除・名前・最大値変更はログに記録せず、変更履歴undoの対象にも含めない。
 - `logValues=true` の場合、追加ステータスの現在値変更だけは既存status log規則の対象に加える。ログ対象キャラクターは既存条件どおりeveryoneかつname-and-portrait表示の場合に限り、creator-only/anonymousでは作らない。`logValues=false`では作らない。本文・speaker等はサーバーが更新前後から生成する。形式は「ラベル: 変更前 → 変更後」とし、変更した値だけを1件のstatus logにまとめる。追加ステータスの行順はBoardCharacter上の登録順とする。
+- `logValues`は必須booleanで、UI既定値は§13.3と同じくONとする。利用者はOFFにできる。
 - 追加ステータス現在値変更は履歴対象外であり、lastMutationIdを進めない。
 - キャラクター削除の履歴beforeにはstatusSettingsを含め、undoによる削除復元では正確に戻す。通常の再投入はLibrary初期値から作り直し、削除前の設定を復元しない。
 
