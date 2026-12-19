@@ -8,6 +8,7 @@ import { TOSUZU_CLASSES, TOSUZU_GRADES } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
 import noMatchArtUrl from "./images/no-match.webp";
+import noMatchMapUrl from "./images/no-match-map.webp";
 import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, filterToggleLabel, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter, type ListFilter } from "./filter";
 
 export interface ListDeps {
@@ -24,6 +25,11 @@ type Kind = "general" | "tosuzu";
 const SEARCH_STORAGE = "trpgtools.characterList.search";
 /** 同じタブで別の人が入ったときに、前の人の検索の文字を残さない（ぼんさんのレビュー #67）。 */
 export function clearListSearch(): void { writeSession(SEARCH_STORAGE, ""); }
+/** 絞り込みで誰もいないときの絵と一言の組（夏目さんの絵、2026-12-19）。 */
+const NO_MATCH_ART: readonly { src: string; text: string }[] = [
+  { src: noMatchArtUrl, text: "そんな奴はいねーですよ。いまのところは" },
+  { src: noMatchMapUrl, text: "ええっと、どなたのことでしょうか……？" },
+];
 /** フェードインの遅れは、13枚目以降は12枚目と同じにする（キャラが多くても待たせない）。 */
 const INTRO_MAX_STEP = 12;
 
@@ -35,6 +41,8 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   let loaded = false;
   /** 一覧に入って最初に並べるときだけ true（カードのフェードイン）。 */
   let intro = true;
+  /** 誰もいないときに出す絵と一言の組（NO_MATCH_ART の番号）。当てはまる人が出たら選び直す。 */
+  let noMatchPick: number | null = null;
 
   const status = h("p", { className: "ce-status", role: "status", textContent: deps.notice ?? "" });
   if (deps.notice) status.dataset.kind = "ok";
@@ -191,9 +199,12 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
    * 絵は内容の幅の80%（最大480px）、文は白の半透明で絵の幅より少し狭く。条件の行の「条件を解除」で戻せる。
    */
   function noMatch(): HTMLElement {
+    // 絵と一言は2組からランダムに選ぶ（夏目さんの指定 2026-12-19）。誰もいない間は同じ組のまま（打つたびに変えない）。
+    noMatchPick ??= Math.floor(Math.random() * NO_MATCH_ART.length);
+    const { src, text } = NO_MATCH_ART[noMatchPick];
     return h("li", { className: "cl-none" },
-      h("img", { className: "cl-none-art", src: noMatchArtUrl, alt: "", draggable: false }),
-      h("p", { className: "cl-none-text", textContent: "そんな奴はいねーですよ。いまのところは" }));
+      h("img", { className: "cl-none-art", src, alt: "", draggable: false }),
+      h("p", { className: "cl-none-text", textContent: text }));
   }
   /** 見た目だけの飾り（読み上げは別に置いた「34歳」で行う）。 */
   function hidden<T extends HTMLElement>(element: T): T { element.setAttribute("aria-hidden", "true"); return element; }
@@ -242,6 +253,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     conditionLine.hidden = !conditions.length || !loaded;
     conditionText.textContent = conditionSummary(conditions, characters.length, shown.length);
     if (!loaded) return;
+    if (shown.length) noMatchPick = null;
     const empty = shown.length ? null : emptyListMessage(characters.length);
     grid.replaceChildren(...(shown.length ? shown.map(card) : [empty ? h("li", { className: "ce-empty", textContent: empty }) : noMatch()]));
     // 一覧に入ったときだけ、カードを左上から順にフェードインさせる（夏目さんの指定 2026-12-19、見本の GIF に合わせる）。

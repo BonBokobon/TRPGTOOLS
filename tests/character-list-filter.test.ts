@@ -192,7 +192,12 @@ describe("一覧画面の作り（list.ts）", () => {
   });
   it("絞り込みで誰も当てはまらないときは、カードの代わりに絵と一言を出す（夏目さんの指定 2026-12-19）", () => {
     expect(source).toContain('import noMatchArtUrl from "./images/no-match.webp"');
-    expect(source).toContain('textContent: "そんな奴はいねーですよ。いまのところは"');
+    // 絵と一言は2組からランダム。誰もいない間は同じ組のまま（夏目さんの指定 2026-12-19）
+    expect(source).toContain('import noMatchMapUrl from "./images/no-match-map.webp"');
+    expect(source).toContain('{ src: noMatchArtUrl, text: "そんな奴はいねーですよ。いまのところは" }');
+    expect(source).toContain('{ src: noMatchMapUrl, text: "ええっと、どなたのことでしょうか……？" }');
+    expect(source).toContain("noMatchPick ??= Math.floor(Math.random() * NO_MATCH_ART.length);");
+    expect(source).toContain("if (shown.length) noMatchPick = null;");
     expect(source).toMatch(/\[empty \? h\("li", \{ className: "ce-empty", textContent: empty \}\) : noMatch\(\)\]/);
     const css = readFileSync("src/ui/characters/characters.css", "utf8");
     expect(css).toContain(".cl-grid>.cl-none{grid-column:1/-1;justify-self:center;width:min(80%,480px)");
