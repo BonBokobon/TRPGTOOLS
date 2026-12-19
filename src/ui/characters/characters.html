@@ -8,7 +8,7 @@
 </head>
 <body>
 <form id="login" class="ce-login">
-  <h1>キャラクター管理画面</h1>
+  <div class="ce-head-title"><p class="ce-kicker">キャラクター管理画面</p><h1 class="ce-title ce-title-en" lang="en">CHARACTER LIBRARY</h1></div>
   <p>招待リンクの <code>#invite=</code> より後ろを入力します。</p>
   <label>APIのURL<input id="api" type="url" required></label>
   <label>招待トークン<input id="token" type="password" required autocomplete="off"></label>
@@ -19,10 +19,10 @@
 </form>
 <div id="app" hidden>
   <nav class="ce-nav" aria-label="ページ">
-    <a href="#/" aria-current="page">キャラクター管理画面</a>
+    <a href="board.html">盤面</a>
     <a href="images.html">画像ライブラリ</a>
     <span id="who" class="ce-who"></span>
-    <button type="button" id="logout">退出</button>
+    <button type="button" id="logout" class="ce-small">退出</button>
   </nav>
   <main id="view"></main>
 </div>

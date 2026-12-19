@@ -18,6 +18,8 @@ let view: { destroy(): void } | null = null;
 let editor: Editor | null = null;
 let notice: string | undefined;
 let currentHash = "";
+/** 一覧から編集画面へ移ったときのスクロール位置。一覧に戻ったら、読み込みのあとここへ戻す（夏目さんの指定 2026-12-19）。 */
+let listScroll = 0;
 const lock = createLock();
 
 function showLogin(text: string) {
@@ -35,16 +37,19 @@ const route = () => {
 };
 function render() {
   if (!session) return;
+  const r = route();
+  // 一覧から離れるときだけ位置を覚える（編集画面どうしの移動では変えない）。
+  if (r.kind === "edit" && view && !editor) listScroll = window.scrollY;
   view?.destroy(); editor = null;
   const root = byId<HTMLElement>("view");
-  const r = route();
   currentHash = location.hash;
   if (r.kind === "edit") {
     editor = openEditor(root, r.id, { ...session, lock, back: (message) => { notice = message; editor = null; location.hash = "#/"; } });
     view = editor;
   } else {
-    view = openList(root, { ...session, notice, open: (id) => { location.hash = `#/c/${id}`; } });
+    view = openList(root, { ...session, notice, restoreScroll: listScroll, open: (id) => { location.hash = `#/c/${id}`; } });
     notice = undefined;
+    listScroll = 0;
   }
   window.scrollTo(0, 0);
 }

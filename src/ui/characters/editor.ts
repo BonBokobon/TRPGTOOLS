@@ -23,7 +23,7 @@ import {
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
 import { viewerPreview, type ViewerSection, type ViewerTable } from "./viewer";
-import { noOtherRooms, otherRoomsCount, otherRoomsLabel, type OtherRoomsSource } from "../other-rooms";
+import { fetchOtherRooms, noOtherRooms, otherRoomsCount, otherRoomsLabel, type OtherRoomsSource } from "../other-rooms";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
 const WHEEL_NOTCH = 40;
@@ -38,8 +38,8 @@ export interface EditorDeps {
    */
   readIachara?: (characterId: string, url: string, includePortrait: boolean) => Promise<IacharaSheet>;
   /**
-   * 「他の部屋にもいる」数（Issue #55・SPEC 3.11）。サーバーの API が決まるまでは渡さず、何も出さない。
-   * 動作確認ページで差し替えるためのもの。
+   * 「他の部屋にもいる」数（Issue #55・SPEC 3.11）。渡さなければ、ページを開いたときにサーバーの
+   * GET /api/characters/:id/other-rooms（契約 12.2）から取る。テストで差し替えるためのもの。
    */
   otherRooms?: OtherRoomsSource;
 }
@@ -1232,8 +1232,20 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   const panels = h("div", { className: "ce-panels" });
   const titleText = h("h1", { className: "ce-title" });
   const badges = h("div", { className: "ce-badges" });
+  // 開いたときに一度だけ取る。全体公開のキャラだけ（作成者のみのキャラは呼ばない）。取れなければ何も出さない。
+  let fetchedRooms: OtherRoomsSource | null = null;
+  let roomsRequested = false;
+  function loadOtherRooms(character: LibraryCharacter) {
+    if (deps.otherRooms || roomsRequested || character.visibility !== "everyone") return;
+    roomsRequested = true;
+    void fetchOtherRooms([character], (id) => api.otherRooms(id)).then((source) => {
+      if (destroyed) return;
+      fetchedRooms = source;
+      changed();
+    });
+  }
   const otherRoomsBadge = () => {
-    const label = otherRoomsLabel(otherRoomsCount(W(), deps.otherRooms ?? noOtherRooms));
+    const label = otherRoomsLabel(otherRoomsCount(W(), deps.otherRooms ?? fetchedRooms ?? noOtherRooms));
     return label ? h("span", { className: "ce-badge ce-badge-rooms", textContent: label }) : null;
   };
   const conflictBox = h("div", { className: "ce-conflict", hidden: true, role: "alert" },
@@ -1274,7 +1286,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       badges.replaceChildren(...[
         draft ? h("span", { className: "ce-badge ce-badge-draft", textContent: "作成中" }) : null,
         W().visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
-        h("span", { className: statusBadgeClass(W().status), textContent: STATUS_LABELS[W().status] }),
+        // 「生存」と「死亡」の札は出さない（一覧のカードと同じ。死亡は名前の赤で示す。夏目さんの指定 2026-12-19）。
+        W().status === "retired" || W().status === "missing" ? h("span", { className: statusBadgeClass(W().status), textContent: STATUS_LABELS[W().status] }) : null,
+        W().status === "dead" ? h("span", { className: "ce-visually-hidden", textContent: STATUS_LABELS.dead }) : null,
         otherRoomsBadge(),
       ].filter((x): x is HTMLSpanElement => !!x));
       const dirty = !!base && !!buildPatch(base, W());
@@ -1375,6 +1389,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       conflict = false;
       conflictBox.hidden = true;
       renderAll();
+      loadOtherRooms(fresh);
       setStatus(confirmDiscard ? "最新の内容を読み込みました。" : "", confirmDiscard ? "ok" : "");
     } catch (error) {
       if (destroyed) return;

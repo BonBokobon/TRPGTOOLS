@@ -38,10 +38,12 @@ input[type=checkbox],input[type=radio]{width:20px;min-height:20px;margin:0;accen
 
 .ce-login{max-width:520px;margin:0 auto;padding:24px 16px;display:grid;gap:10px}
 .ce-login label{display:grid;gap:4px}
-.ce-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px max(16px,3vw);border-bottom:1px solid var(--ce-line)}
-.ce-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;padding:10px 0}
-.ce-nav a[aria-current]{text-decoration:underline;text-underline-offset:6px}
-.ce-who{margin-left:auto;color:var(--ce-sub);overflow-wrap:anywhere}
+/* ログイン画面の見出しも一覧と同じ形（小さい「キャラクター管理画面」＋大きい CHARACTER LIBRARY。夏目さんの指定 2026-12-19） */
+.ce-login .ce-head-title{margin-bottom:8px}
+/* 上の帯は盤面の帯と同じ形にそろえる（夏目さんの指定 2026-12-19）: 小さめの文字を右に寄せ、退出は小さいボタン。 */
+.ce-nav{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px 14px;padding:8px max(16px,3vw);border-bottom:1px solid var(--ce-line)}
+.ce-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;font-size:13px;padding:8px 0}
+.ce-who{color:var(--ce-sub);font-size:13px;overflow-wrap:anywhere}
 main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 
 /* 戻る・保存のボタンは、名前（和文）のベースラインに揃える（夏目さんの指定）。last baseline が使えないブラウザでは下揃え。 */
@@ -123,6 +125,10 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-plate-secret{background:#000 url("./images/secret-card.webp") center/cover no-repeat}
 .cl-art img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform .3s}
 .cl-art-empty{font-size:clamp(10px,8cqi,13px);color:#B7B5AC;margin-bottom:40%}
+/* 立ち絵がないカード: 盤面の空き表示と同じ Nan の絵を、灰色・半透明で出す（夏目さんの指定 2026-12-19）。 */
+.cl-art-none{display:grid;place-items:center;margin-bottom:45%}
+.cl-art .cl-art-nan{width:62cqi;height:auto;object-fit:contain;filter:grayscale(1);opacity:.5;transition:none;user-select:none;-webkit-user-drag:none}
+.cl-card:hover .cl-art .cl-art-nan{transform:none}
 /* 上は字が立ち絵に負けないよう薄く、下は文字の範囲を黒まで落とす */
 .cl-art::after{content:"";position:absolute;inset:0;background:linear-gradient(to bottom,rgb(16 15 15 / .7) 0,rgb(16 15 15 / 0) 14%,rgb(16 15 15 / 0) 55%,rgb(16 15 15 / .85) 72%,#100F0F 82%)}
 .cl-card:hover .cl-art img{transform:scale(1.03)}

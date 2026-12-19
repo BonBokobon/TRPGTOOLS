@@ -7,6 +7,7 @@ import type { CharacterTemplate } from "../../shared/models";
 import { TOSUZU_CLASSES, TOSUZU_GRADES } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
+import emptyArtUrl from "../board/empty-nan.png";
 import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, filterToggleLabel, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter, type ListFilter } from "./filter";
 
 export interface ListDeps {
@@ -14,6 +15,8 @@ export interface ListDeps {
   open(id: string): void;
   /** 編集画面から戻ったときの知らせ。 */
   notice?: string;
+  /** 編集画面から戻ったときに、一覧を読み込んだあと戻すスクロール位置（夏目さんの指定 2026-12-19）。 */
+  restoreScroll?: number;
 }
 
 type Kind = "general" | "tosuzu";
@@ -29,8 +32,10 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   if (deps.notice) status.dataset.kind = "ok";
   const grid = h("ul", { className: "cl-grid" });
   const searchId = uid("search");
-  const search = h("input", { type: "search", id: searchId, placeholder: "名前・職業・タグで探す" });
-  search.oninput = render;
+  // 検索の文字は一覧に戻っても残す（タブを閉じるまで。夏目さんの指定 2026-12-19）。絞り込みと並び順は次に開いたときも残る。
+  const SEARCH_STORAGE = "trpgtools.characterList.search";
+  const search = h("input", { type: "search", id: searchId, placeholder: "名前・職業・タグで探す", value: readSession(SEARCH_STORAGE) ?? "" });
+  search.oninput = () => { writeSession(SEARCH_STORAGE, search.value); render(); };
   // 絞り込みは「分類」と「状態」の2列。両方に合うキャラだけを出し、片方を変えてももう片方は残す（Issue #48）。
   // 選んだ絞り込みは並び順と同じく、次に開いたときも使う。
   const FILTER_STORAGE = "trpgtools.characterList.filter";
@@ -63,7 +68,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   filterToggle.setAttribute("aria-controls", filters.id);
   // いま効いている条件と件数。条件があるときだけ出し、まとめて外せるボタンを添える。
   const conditionText = h("span", { className: "cl-result-text", role: "status" });
-  const clearConditions = () => { search.value = ""; setFilter({ kinds: [], statuses: [] }); search.focus(); };
+  const clearConditions = () => { search.value = ""; writeSession(SEARCH_STORAGE, ""); setFilter({ kinds: [], statuses: [] }); search.focus(); };
   // 読み上げるのは条件の文だけ（ボタンは status の外に置く）。0件のときもこの行の「条件を解除」で外せる。
   const conditionLine = h("p", { className: "cl-result", hidden: true }, conditionText, button("条件を解除", clearConditions));
   // 並べ替え（夏目さんの指定）。選んだ順は次に開いたときも使う。
@@ -167,19 +172,25 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     if (tint) orb.style.setProperty("--cl-tint", cardTintFor(tint));
     const frame = h("span", { className: "cl-art" }, orb, slot);
     const id = character.data.portraitAssetId;
-    if (!id) { slot.replaceChildren(h("span", { className: "cl-art-empty", textContent: "立ち絵なし" })); return frame; }
+    // 立ち絵がないときは、盤面の空き表示と同じ Nan の絵を薄く出す（夏目さんの指定 2026-12-19）。
+    if (!id) { slot.replaceChildren(noPortrait()); return frame; }
     urls.get(id).then((url) => { if (!destroyed) slot.replaceChildren(h("img", { src: url, alt: "", loading: "lazy" })); },
       () => { if (!destroyed) slot.replaceChildren(h("span", { className: "cl-art-empty", textContent: "表示できません" })); });
     return frame;
+  }
+  function noPortrait(): HTMLElement {
+    const art = h("img", { className: "cl-art-nan", src: emptyArtUrl, alt: "", draggable: false });
+    return h("span", { className: "cl-art-none" }, art, h("span", { className: "ce-visually-hidden", textContent: "立ち絵なし" }));
   }
   /** 見た目だけの飾り（読み上げは別に置いた「34歳」で行う）。 */
   function hidden<T extends HTMLElement>(element: T): T { element.setAttribute("aria-hidden", "true"); return element; }
   function tagRow(tags: readonly string[]): HTMLElement {
     const row = h("span", { className: "ce-badges cl-tags" },
-      ...tags.slice(0, 3).map((tag) => h("span", { className: "ce-badge ce-badge-tag", textContent: tag })));
+      ...tags.map((tag) => h("span", { className: "ce-badge ce-badge-tag", textContent: tag })));
     if (!tags.length) row.setAttribute("aria-hidden", "true");
-    // 1行に入らないタグは隠れる（1つ目だけなら「…」に切れる）ので、指を置いたときに全部読めるようにする。
-    else row.title = tags.slice(0, 3).join("・");
+    // 数で打ち切らず、1行に入るだけ並べる（夏目さんの指定 2026-12-19）。入らない分は隠れる（1つ目だけなら「…」に切れる）ので、
+    // 指を置いたときに全部読めるようにする。
+    else row.title = tags.join("・");
     return row;
   }
   function card(character: LibraryCharacter): HTMLElement {
@@ -227,6 +238,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
       if (destroyed) return;
       loaded = true;
       render();
+      if (deps.restoreScroll) window.scrollTo(0, deps.restoreScroll);
     } catch (error) {
       if (destroyed) return;
       const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "読み込めませんでした。");
@@ -254,4 +266,12 @@ function readStored(key: string): string | null {
 }
 function writeStored(key: string, value: string): void {
   try { globalThis.localStorage?.setItem(key, value); } catch { /* 保存できなくても並べ替えはできる */ }
+}
+function readSession(key: string): string | null {
+  try { return globalThis.sessionStorage?.getItem(key) ?? null; } catch { return null; }
+}
+function writeSession(key: string, value: string): void {
+  try {
+    if (value) globalThis.sessionStorage?.setItem(key, value); else globalThis.sessionStorage?.removeItem(key);
+  } catch { /* 残せなくても探せる */ }
 }
