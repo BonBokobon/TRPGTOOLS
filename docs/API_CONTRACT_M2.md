@@ -434,8 +434,8 @@ interface BoardHistoryListEntry {
 - `visibility="everyone"` のキャラについて、現在のセッションのroomを除外し、他roomの `board_characters` のうち `is_removed=0`、 `library_visibility="everyone"`、 `secret_presentation="name-and-portrait"` を満たすroomのdistinct件数だけを返す。
 - anonymous presentation、creator-only presentation、removed/tombstoneは件数に含めない。room名・room IDを返さず、個々の部屋の存在を特定できない形にする。
 - UIは `count=null` または取得失敗時には表示しない。creator-onlyキャラについてはAPIを呼ばず、画面にも表示しない。
-- UIは通常のキャラ庫読み込みでは件数を取得せず、「連れてくる」画面を開いたときにだけ、everyoneキャラの件数を取得する（N+1呼び出しを起動時・競合時の再読み込みに広げないため）。一括取得APIは必要になってから検討する。
-- 表示場所のうち、キャラクター管理画面（庫の閲覧画面）側は未接続で残件とする（TASKS.md）。現時点で接続済みなのは「連れてくる」画面だけ。
+- UIは通常のキャラ庫一覧の読み込みでは件数を一括取得しない。件数取得は、(1)「連れてくる」画面を開いたときに対象となるeveryoneキャラごと、(2)キャラクター管理画面で特定キャラのページを開いたときにそのキャラ1件だけ、行う。キャラクター管理画面では一覧表示だけを理由に取得せず、個別ページを開くたびに他キャラ分を先読みしない。画面表示や通常の一覧再読み込みでN+1呼び出しを広げない。一括取得APIは必要になってから検討する。
+- 「連れてくる」画面とキャラクター管理画面の個別キャラページを表示場所とし、どちらもeveryoneキャラのみ対象とする。`count=null` または取得失敗時は表示しない。
 
 
 ## 13. M2 盤面キャラの値編集・見せ方切り替え（2-5）
