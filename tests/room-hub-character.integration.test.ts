@@ -293,7 +293,7 @@ describe("RoomHub character protocol against D1",()=>{
     }
     const latest=await env.DB.prepare("SELECT board_revision,snapshot_json FROM board_characters WHERE id=?").bind(boardId).first<{board_revision:number;snapshot_json:string}>();
     await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"stale-board-revision",expectedRevision:1,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:1,patch:{currentValues:{hp:0}},logValues:false}}));
-    expect(actor.messages.at(-1)).toMatchObject({type:"room:error",code:"BOARD_REVISION_CONFLICT"});
+    expect(actor.messages.at(-2)).toMatchObject({type:"room:error",code:"BOARD_REVISION_CONFLICT"});
     const afterConflict=await env.DB.prepare("SELECT snapshot_json,board_revision FROM board_characters WHERE id=?").bind(boardId).first<{snapshot_json:string;board_revision:number}>();
     expect(afterConflict?.board_revision).toBe(latest?.board_revision);
     expect(JSON.parse(afterConflict!.snapshot_json).derived.hp.current).toBe(JSON.parse(latest!.snapshot_json).derived.hp.current);
