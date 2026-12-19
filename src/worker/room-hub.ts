@@ -2,7 +2,7 @@ import {
  eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
  type RoomEvent, type StoredRoomState
 } from "./room-protocol";
-import type { BoardCharacter, Log, RoomRole, RoomVariable } from "../shared/models";
+import type { BoardCharacter, BoardValuesPatch, CharacterStatus, Log, RoomRole, RoomVariable } from "../shared/models";
 import { normalizeLegacyCharacterData } from "./characters";
 
 interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; inviteId:string|null; }
@@ -20,12 +20,29 @@ interface LogRow {
  board_character_id:string|null; content:string; visibility:Log["visibility"];
  visible_to_player_ids_json:string; payload_json:string; created_at:string; speaker_display_name:string; is_anonymous:number;
 }
+interface EditableBoardRow extends BoardRow {
+ library_visibility_current: "everyone"|"creator"; library_creator_player_id: string; library_revision_current: number;
+ library_name: string; library_status: CharacterStatus; library_data_json: string;
+}
+interface ReceiptRow { payload_fingerprint:string; result:"changed"|"noop"; revision:number; }
 const ATTACHMENT_VERSION=2;
 function uniqueRoomTimestamp():string{
  const ms=new Date().toISOString().slice(0,23);
  const suffix=String(Number.parseInt(crypto.randomUUID().replace(/-/g,"").slice(0,8),16)%1_000_000_000).padStart(9,"0");
  return `${ms}${suffix}Z`;
 }
+function canonicalJson(value:unknown):string{
+ if(Array.isArray(value))return `[${value.map(canonicalJson).join(",")}]`;
+ if(value&&typeof value==="object")return `{${Object.entries(value as Record<string,unknown>).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+ return JSON.stringify(value)??"null";
+}
+async function fingerprint(value:unknown):Promise<string>{
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonicalJson(value)));
+ return [...new Uint8Array(bytes)].map(v=>v.toString(16).padStart(2,"0")).join("");
+}
+const isPlainRecord=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==="object"&&!Array.isArray(value);
+function validBoundedInteger(value:unknown,min:number,max:number):value is number{return Number.isSafeInteger(value)&&Number(value)>=min&&Number(value)<=max;}
+const STATUS_LABEL:Record<CharacterStatus,string>={alive:"生存",dead:"死亡",retired:"引退",missing:"行方不明"};
 
 export function portraitAssetIdFromData(data: unknown): string | null {
  if(!data || typeof data !== "object") return null;
@@ -136,6 +153,10 @@ export class RoomHub {
   const command=parseCommand(message);
   if(!command){socket.send(this.error("INVALID_MESSAGE","Malformed or unsupported room command."));return;}
   if(identity.role==="spectator"){socket.send(this.error("FORBIDDEN","Spectators cannot modify the room.",command.commandId));return;}
+  if(command.event.kind==="board-character:update-values"||command.event.kind==="board-character:set-presentation"){
+   await this.processBoardMutation(socket,command,identity);
+   return;
+  }
   const room=await this.getRoom(identity.roomId);
   const recent=await this.state.storage.get<string[]>("recentCommandIds")??[];
   if(recent.includes(command.commandId)){
@@ -183,6 +204,193 @@ export class RoomHub {
   for(const peer of this.state.getWebSockets()){
    const recipient=this.identity(peer);if(!recipient||!eventVisibleTo(event,recipient.playerId,recipient.role))continue;
    try{peer.send(JSON.stringify({type:"room:event",revision:next.revision,commandId:command.commandId,event:presentEvent(event,recipient.playerId,{eventId,roomId:next.roomId,roomRevision:next.revision})}));}catch{}
+  }
+ }
+
+ private async processBoardMutation(socket:WebSocket,command:NonNullable<ReturnType<typeof parseCommand>>,identity:SocketIdentity):Promise<void>{
+  const event=command.event;
+  if(event.kind!=="board-character:update-values"&&event.kind!=="board-character:set-presentation")return;
+  const db=this.env.DB,roomId=identity.roomId,commandId=command.commandId;
+  const extraCommandFields=Object.fromEntries(Object.entries(command).filter(([key])=>!["type","commandId","expectedRevision","event"].includes(key)));
+  const businessPayload={event,extraCommandFields};
+  const digest=await fingerprint(businessPayload);
+  const receipt=await db.prepare("SELECT payload_fingerprint,result,revision FROM room_command_receipts WHERE room_id=? AND actor_player_id=? AND command_id=?")
+   .bind(roomId,identity.playerId,commandId).first<ReceiptRow>();
+  if(receipt){
+   if(receipt.payload_fingerprint!==digest){socket.send(this.error("COMMAND_ID_REUSE","This command ID was already used for a different operation.",commandId));return;}
+   socket.send(JSON.stringify({type:"room:ack",commandId,revision:Number(receipt.revision),result:receipt.result}));
+   if(event.kind==="board-character:set-presentation"&&receipt.result==="changed")this.sendSyncRequired([socket],Number(receipt.revision),commandId,roomId);
+   return;
+  }
+  // Only the authenticated member and canonical Library record may determine edit permission.
+  if(typeof event.boardCharacterId!=="string"||!event.boardCharacterId){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
+  const row=await db.prepare(`SELECT bc.*,lc.visibility AS library_visibility_current,lc.creator_player_id AS library_creator_player_id,lc.revision AS library_revision_current,
+    lc.name AS library_name,lc.status AS library_status,lc.data_json AS library_data_json
+    FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id
+    JOIN room_players rp ON rp.room_id=bc.room_id AND rp.player_id=? AND rp.role=?
+    WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0`)
+   .bind(identity.playerId,identity.role,event.boardCharacterId,roomId).first<EditableBoardRow>();
+  if(!row){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
+  const isCreator=row.library_creator_player_id===identity.playerId;
+  const canEditValues=isCreator||(row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait"&&identity.role!=="spectator");
+  if(!canEditValues){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
+  const allowedCommandKeys=event.kind==="board-character:update-values"
+   ?["kind","boardCharacterId","expectedBoardRevision","patch","logValues"]
+   :["kind","boardCharacterId","expectedBoardRevision","secretPresentation"];
+  if(event.kind==="board-character:set-presentation"&&!isCreator){socket.send(this.error("FORBIDDEN","Only the creator can change character presentation.",commandId));return;}
+  if(Object.keys(event).some(key=>!allowedCommandKeys.includes(key))||Object.keys(command).some(key=>!["type","commandId","expectedRevision","event"].includes(key))){
+   socket.send(this.error(event.kind==="board-character:update-values"?"INVALID_BOARD_VALUES_PATCH":"INVALID_PRESENTATION","The board update payload is invalid.",commandId));return;
+  }
+  const snapshot=parseJson<BoardCharacter["snapshot"]>(row.snapshot_json,{} as BoardCharacter["snapshot"]);
+  const timestamp=uniqueRoomTimestamp(),currentRoom=await this.getRoom(roomId);
+  let nextSnapshot=snapshot,changed=false,log:Log|null=null,secretPresentation=row.secret_presentation;
+  if(event.kind==="board-character:update-values"){
+   const result=this.applyBoardValuesPatch(snapshot,event.patch,event.logValues,row);
+   if(!result){socket.send(this.error("INVALID_BOARD_VALUES_PATCH","The board update payload is invalid.",commandId));return;}
+   nextSnapshot=result.snapshot;changed=result.changed;log=result.logRequested?await this.buildValuesLog(row,snapshot,nextSnapshot,roomId,identity.playerId,timestamp):null;
+  }else{
+   if(event.secretPresentation!=="name-and-portrait"&&event.secretPresentation!=="anonymous"){
+    socket.send(this.error("INVALID_PRESENTATION","The presentation value is invalid.",commandId));return;
+   }
+   secretPresentation=event.secretPresentation;changed=secretPresentation!==row.secret_presentation;
+  }
+  if(!Number.isSafeInteger(event.expectedBoardRevision)||Number(event.expectedBoardRevision)<0){
+   socket.send(this.error(event.kind==="board-character:update-values"?"INVALID_BOARD_VALUES_PATCH":"INVALID_PRESENTATION","The board revision is invalid.",commandId));return;
+  }
+  if(Number(event.expectedBoardRevision)!==Number(row.board_revision)){
+   socket.send(this.error("BOARD_REVISION_CONFLICT","The character changed; reload and retry.",commandId));
+   socket.send(JSON.stringify({type:"room:snapshot",revision:currentRoom.revision,state:snapshotOf(currentRoom,identity.playerId,identity.role)}));return;
+  }
+  if(!changed){
+   await db.batch([
+    db.prepare("DELETE FROM room_command_receipts WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"),
+    db.prepare("INSERT INTO room_command_receipts(room_id,actor_player_id,command_id,payload_fingerprint,result,revision,created_at) VALUES(?,?,?,?, 'noop', ?,?)")
+     .bind(roomId,identity.playerId,commandId,digest,currentRoom.revision,timestamp)
+   ]);
+   socket.send(JSON.stringify({type:"room:ack",commandId,revision:currentRoom.revision,result:"noop"}));return;
+  }
+  const nextBoardRevision=Number(row.board_revision)+1,nextRoomRevision=currentRoom.revision+1;
+  const historyId=event.kind==="board-character:set-presentation"?crypto.randomUUID():null;
+  const historyState=event.kind==="board-character:set-presentation"
+   ?await db.prepare("SELECT last_mutation_id FROM board_character_mutation_state WHERE room_id=? AND target_type='boardCharacterVisibility' AND target_id=?").bind(roomId,row.id).first<{last_mutation_id:string}>():null;
+  const statements=[
+   db.prepare(event.kind==="board-character:update-values"
+    ?`UPDATE board_characters SET snapshot_json=?,board_revision=?,updated_at=? WHERE id=? AND room_id=? AND board_revision=? AND is_removed=0
+    AND EXISTS(SELECT 1 FROM library_characters WHERE id=board_characters.library_character_id AND visibility=? AND creator_player_id=? AND revision=?)`
+    :`UPDATE board_characters SET secret_presentation=?,board_revision=?,updated_at=? WHERE id=? AND room_id=? AND board_revision=? AND is_removed=0
+      AND EXISTS(SELECT 1 FROM library_characters WHERE id=board_characters.library_character_id AND visibility=? AND creator_player_id=? AND revision=?)`)
+    .bind(...(event.kind==="board-character:update-values"?[JSON.stringify(nextSnapshot),nextBoardRevision,timestamp,row.id,roomId,row.board_revision,row.library_visibility_current,row.library_creator_player_id,row.library_revision_current]:[secretPresentation,nextBoardRevision,timestamp,row.id,roomId,row.board_revision,row.library_visibility_current,row.library_creator_player_id,row.library_revision_current])),
+   db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
+    .bind(timestamp,roomId,row.id,nextBoardRevision,timestamp),
+   db.prepare("DELETE FROM room_command_receipts WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"),
+  ];
+  if(historyId){
+   statements.push(db.prepare("INSERT INTO room_action_history(id,room_id,actor_player_id,target_type,target_id,action,before_json,after_json,created_at,previous_mutation_id) SELECT ?,?,?, 'boardCharacterVisibility',?,'visibility',?,?,?,? WHERE EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
+    .bind(historyId,roomId,identity.playerId,row.id,JSON.stringify({secretPresentation:row.secret_presentation}),JSON.stringify({secretPresentation}),timestamp,historyState?.last_mutation_id??null,row.id,nextBoardRevision,timestamp));
+   statements.push(db.prepare("INSERT INTO board_character_mutation_state(room_id,target_type,target_id,last_mutation_id) SELECT ?,'boardCharacterVisibility',?,? WHERE EXISTS(SELECT 1 FROM room_action_history WHERE id=?) ON CONFLICT(room_id,target_type,target_id) DO UPDATE SET last_mutation_id=excluded.last_mutation_id")
+    .bind(roomId,row.id,historyId,historyId));
+   statements.push(db.prepare("DELETE FROM room_action_history WHERE room_id=? AND actor_player_id=? AND target_type='boardCharacterVisibility' AND id NOT IN (SELECT id FROM room_action_history WHERE room_id=? AND actor_player_id=? AND target_type='boardCharacterVisibility' ORDER BY created_at DESC,id DESC LIMIT 5)")
+    .bind(roomId,identity.playerId,roomId,identity.playerId));
+  }
+  if(log)statements.push(db.prepare("INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at,speaker_display_name,is_anonymous) SELECT ?,?,?,'status',?,?,?,'everyone','[]','{}',?,?,0 WHERE EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
+   .bind(log.id,roomId,log.sequence,log.playerId,row.id,log.content,timestamp,log.speakerDisplayName,row.id,nextBoardRevision,timestamp));
+  statements.push(db.prepare("INSERT INTO room_command_receipts(room_id,actor_player_id,command_id,payload_fingerprint,result,revision,created_at) SELECT ?,?,?,?,'changed',?,? WHERE EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
+   .bind(roomId,identity.playerId,commandId,digest,nextRoomRevision,timestamp,row.id,nextBoardRevision,timestamp));
+  const results=await db.batch(statements);
+  if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1){
+   const latest=await db.prepare(`SELECT bc.board_revision,lc.visibility,lc.creator_player_id,lc.revision AS library_revision
+     FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id
+     WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0`).bind(row.id,roomId).first<{board_revision:number;visibility:string;creator_player_id:string;library_revision:number}>();
+   if(!latest){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
+   const libraryChanged=latest.visibility!==row.library_visibility_current||latest.creator_player_id!==row.library_creator_player_id||Number(latest.library_revision)!==Number(row.library_revision_current);
+   socket.send(this.error(libraryChanged?"LIBRARY_VISIBILITY_CONFLICT":"BOARD_REVISION_CONFLICT","The character changed; reload and retry.",commandId));
+   const latestRoom=await this.getRoom(roomId);
+   socket.send(JSON.stringify({type:"room:snapshot",revision:latestRoom.revision,state:snapshotOf(latestRoom,identity.playerId,identity.role)}));return;
+  }
+  socket.send(JSON.stringify({type:"room:ack",commandId,revision:nextRoomRevision,result:"changed"}));
+  if(log){
+   const stored={...log,roomId,boardCharacterId:row.id,visibility:"everyone" as const,visibleToPlayerIds:[],payload:{},createdAt:timestamp,type:"status" as const,isAnonymous:false};
+   for(const peer of this.state.getWebSockets())try{peer.send(JSON.stringify({type:"room:event",revision:nextRoomRevision,commandId,event:{kind:"log:append",log:stored}}));}catch{}
+  }
+  this.sendSyncRequired(this.state.getWebSockets(),nextRoomRevision,commandId,roomId);
+ }
+
+ private applyBoardValuesPatch(snapshot:BoardCharacter["snapshot"],rawPatch:unknown,rawLogValues:unknown,row:EditableBoardRow):{snapshot:BoardCharacter["snapshot"];changed:boolean;logRequested:boolean}|null{
+  if(!isPlainRecord(rawPatch)||Object.keys(rawPatch).length===0||typeof rawLogValues!=="boolean")return null;
+  const allowed=new Set(["currentValues","status","skills","inventory","weapons"]);
+  if(Object.keys(rawPatch).some(key=>!allowed.has(key)))return null;
+  const next=JSON.parse(JSON.stringify(snapshot)) as BoardCharacter["snapshot"];
+  let changed=false;
+  if("currentValues" in rawPatch){
+   const values=rawPatch.currentValues;
+   if(!isPlainRecord(values)||Object.keys(values).some(key=>!["hp","mp","san"].includes(key)))return null;
+   for(const [key,value] of Object.entries(values) as ["hp"|"mp"|"san",unknown][]){
+    if(value!==null&&!validBoundedInteger(value,-1_000_000_000,1_000_000_000))return null;
+    const resource=next.derived[key];
+    if(!resource||!resource.max)return null;
+    if(resource.current!==value){resource.current=value as number|null;changed=true;}
+   }
+  }
+  if("status" in rawPatch){
+   if(!["alive","dead","retired","missing"].includes(String(rawPatch.status)))return null;
+   if(next.status!==rawPatch.status){next.status=rawPatch.status as CharacterStatus;changed=true;}
+  }
+  if("skills" in rawPatch){
+   const entries=rawPatch.skills;
+   if(!Array.isArray(entries)||entries.length>500)return null;
+   const ids=new Set<string>();
+   for(const entry of entries){
+    if(!isPlainRecord(entry)||Object.keys(entry).length!==2||typeof entry.id!=="string"||!entry.id||typeof entry.growthChecked!=="boolean"||ids.has(entry.id))return null;
+    ids.add(entry.id);
+    const skill=next.skills.find(item=>item.id===entry.id);if(!skill)return null;
+    if(skill.growthChecked!==entry.growthChecked){skill.growthChecked=entry.growthChecked;changed=true;}
+   }
+  }
+  if("inventory" in rawPatch){
+   const entries=rawPatch.inventory;
+   if(!Array.isArray(entries)||entries.length>500)return null;
+   const ids=new Set<string>();
+   for(const entry of entries){
+    if(!isPlainRecord(entry)||Object.keys(entry).length!==2||typeof entry.id!=="string"||!entry.id||ids.has(entry.id)||!validBoundedInteger(entry.quantity,0,1_000_000_000))return null;
+    ids.add(entry.id);const item=next.inventory.find(value=>value.id===entry.id);if(!item)return null;
+    if(item.quantity!==entry.quantity){item.quantity=entry.quantity;changed=true;}
+   }
+  }
+  if("weapons" in rawPatch){
+   const entries=rawPatch.weapons;
+   if(!Array.isArray(entries)||entries.length>500)return null;
+   const ids=new Set<string>();
+   for(const entry of entries){
+    if(!isPlainRecord(entry)||typeof entry.id!=="string"||!entry.id||ids.has(entry.id)||Object.keys(entry).some(key=>!["id","ammunitionCurrent","durabilityCurrent"].includes(key))||Object.keys(entry).length<2)return null;
+    ids.add(entry.id);const weapon=next.weapons.find(value=>value.id===entry.id);if(!weapon)return null;
+    for(const [field,target] of [["ammunitionCurrent",weapon.ammunition],["durabilityCurrent",weapon.durability]] as const){
+     if(field in entry){const value=entry[field];if(value!==null&&!validBoundedInteger(value,0,1_000_000_000))return null;if(target.current!==value){target.current=value as number|null;changed=true;}}
+    }
+   }
+  }
+  return {snapshot:next,changed,logRequested:rawLogValues&&row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait"};
+ }
+
+ private async buildValuesLog(row:EditableBoardRow,before:BoardCharacter["snapshot"],after:BoardCharacter["snapshot"],roomId:string,playerId:string,createdAt:string):Promise<Log|null>{
+  const labels:[string,number|null,number|null][]=[];
+  for(const [key,label] of [["hp","HP"],["mp","MP"],["san","SAN"]] as const){
+   const oldValue=before.derived[key]?.current??null,newValue=after.derived[key]?.current??null;
+   if(oldValue!==newValue)labels.push([label,oldValue,newValue]);
+  }
+  if(before.status!==after.status)labels.push(["状態",null,null]);
+  if(!labels.length)return null;
+  const lines=labels.map(([label,oldValue,newValue])=>label==="状態"
+   ?`状態: ${STATUS_LABEL[before.status]} → ${STATUS_LABEL[after.status]}`
+   :`${label}: ${oldValue===null?"未設定":oldValue} → ${newValue===null?"未設定":newValue}`);
+  const sequenceRow=await this.env.DB.prepare("SELECT COALESCE(MAX(sequence),0)+1 AS next_sequence FROM logs WHERE room_id=?").bind(roomId).first<{next_sequence:number}>();
+  return {id:crypto.randomUUID(),roomId,sequence:Number(sequenceRow?.next_sequence??1),type:"status",playerId:null,boardCharacterId:row.id,content:lines.join("\n"),visibility:"everyone",visibleToPlayerIds:[],payload:{},createdAt,speakerDisplayName:row.display_name_override?.trim()||row.library_name,isAnonymous:false};
+ }
+
+ private sendSyncRequired(sockets:WebSocket[],revision:number,commandId:string,roomId:string):void{
+  const eventId=crypto.randomUUID();
+  for(const peer of sockets){
+   if(!this.identity(peer))continue;
+   try{peer.send(JSON.stringify({type:"room:event",revision,commandId,event:{kind:"room.sync-required",eventId,type:"room.sync-required",roomId,roomRevision:revision}}));}catch{}
   }
  }
 
@@ -364,6 +572,7 @@ export class RoomHub {
     ]);
     return {kind:"room-variable:remove",variableId:input.variableId,actorPlayerId:identity.playerId};
    }
+   default:return null;
   }
  }
 
