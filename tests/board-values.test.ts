@@ -66,7 +66,7 @@ describe("value draft and changes", () => {
     const c = board();
     const draft = draftOf(c);
     expect(draft).toMatchObject({ hp: 11, mp: 14, san: 70, status: "alive", quantity: { "i-1": 1 }, ammunition: { "w-1": 6 }, durability: { "w-1": 8 } });
-    expect(diffValues(c, draft)).toEqual({ changes: [], patch: null });
+    expect(diffValues(c, draft)).toEqual({ changes: [], patch: null, settings: null });
   });
   it("sends only what changed, as the value after the change", () => {
     const c = board();

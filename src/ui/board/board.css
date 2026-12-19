@@ -2,7 +2,7 @@
    並びは CCFOLIA に寄せる（2026-12-18 夏目さん）: PC は 盤面 | チャット の2列。盤面の左上にキャラごとのステータス、下に立ち絵。
    チャットは上がログ、下が発言欄（話す人・ダイスのボタン・複数行の入力）。
    スマホは上のタブで 盤面 / チャット を切り替える。盤面ではステータスを省いてアイコンだけ、押すと横に出す（2026-12-18 夏目さん）。 */
-body{--bd-chat:minmax(320px,380px);--bd-hp:#D14D41;--bd-mp:#4385BE;--bd-san:#8B7EC8}
+body{--bd-chat:minmax(320px,380px);--bd-bar-white:#FFFFFF;--bd-bar-red:#D14D41;--bd-bar-red-text:#E8705F}
 .bd-app{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
 .bd-app[hidden]{display:none}
 .bd-header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px max(16px,2vw);border-bottom:1px solid var(--ce-line)}
@@ -62,12 +62,18 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-st .bd-name{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .bd-name{margin:0;font-size:13px;line-height:1.3;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bd-bars{display:grid;gap:2px}
-.bd-bar{position:relative;display:flex;justify-content:space-between;gap:8px;height:13px;padding:0 5px;background:#282726;font-size:11px;line-height:13px;font-weight:700;overflow:hidden}
-.bd-bar::before{content:"";position:absolute;inset:0 auto 0 0;width:calc(var(--bd-ratio,0) * 100%);background:var(--bd-bar);opacity:.85}
-.bd-bar[data-kind=HP]{--bd-bar:var(--bd-hp)}
-.bd-bar[data-kind=MP]{--bd-bar:var(--bd-mp)}
-.bd-bar[data-kind=SAN]{--bd-bar:var(--bd-san)}
-.bd-bar span{position:relative;color:#FFFCF0;text-shadow:0 0 2px #100F0F}
+/* ステータスの帯（Issue #65、閑・夏目さんの決定 2026-12-20）: 帯は全員白（#FFFFFF）、最大値の5分の4以下で赤。文字の縁はつけない。
+   文字は2枚重ね。下の段は暗い地の上の文字（赤のときの数字は赤）。上の段（.bd-bar-fill）は塗った幅だけ切り抜いて、
+   白い帯の上は黒、赤い帯の上は白の文字にする。最大値なし・0以下・現在値が空は帯なし（data-tone=none）で数字だけ。 */
+.bd-bar{position:relative;display:block;height:13px;background:#282726;font-size:11px;line-height:13px;font-weight:700;overflow:hidden}
+.bd-bar-words{display:flex;justify-content:space-between;gap:8px;padding:0 5px;color:#FFFCF0;white-space:nowrap}
+.bd-bar-words>span{overflow:hidden;text-overflow:ellipsis}
+.bd-bar-value{flex:none}
+.bd-bar[data-tone=low]>.bd-bar-words .bd-bar-value{color:var(--bd-bar-red-text)}
+.bd-bar-fill{position:absolute;inset:0;background:var(--bd-bar-white);clip-path:inset(0 calc(100% - var(--bd-ratio,0) * 100%) 0 0);pointer-events:none}
+.bd-bar-fill .bd-bar-words{color:#100F0F}
+.bd-bar[data-tone=low] .bd-bar-fill{background:var(--bd-bar-red)}
+.bd-bar[data-tone=low] .bd-bar-fill .bd-bar-words,.bd-bar[data-tone=low] .bd-bar-fill .bd-bar-value{color:var(--bd-bar-white)}
 .bd-st-note{grid-column:1/-1;margin:0;font-size:12px;line-height:1.4;color:var(--ce-sub)}
 .bd-st-detail{display:contents}
 .bd-link{color:var(--ce-accent);font-size:12px;font-weight:700}
@@ -225,7 +231,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 /* 盤面の値（2-5）。帯を押すと開く。 */
 button.bd-bar-edit{width:100%;min-height:0;border:0;border-radius:0;clip-path:none;cursor:pointer;text-align:left;font:inherit;font-size:11px;font-weight:700;color:inherit}
 button.bd-bar-edit::after{content:none}
-button.bd-bar-edit:hover{outline:1px solid var(--bd-bar);outline-offset:-1px}
+button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
 .bd-values{width:min(560px,calc(100vw - 24px))}
 .bd-values .ce-dialog-head h2{font-size:17px;overflow-wrap:anywhere}
 .bd-values>p.bd-muted{margin:0 0 10px}
@@ -235,9 +241,27 @@ button.bd-bar-edit:hover{outline:1px solid var(--bd-bar);outline-offset:-1px}
 .bd-values-section select{justify-self:start;min-width:10em}
 .bd-value-row{display:grid;grid-template-columns:4.5em minmax(0,1fr);align-items:center;gap:2px 8px}
 .bd-value-label{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bd-value-row[data-kind=HP] .bd-value-label{color:#E8705F}
-.bd-value-row[data-kind=MP] .bd-value-label{color:#66A0C8}
-.bd-value-row[data-kind=SAN] .bd-value-label{color:#A699D0}
+/* STATES WINDOW のステータスの欄（2-3）。1行目に並べ替え・名前・帯に出す・消す、2行目に現在値と最大値。 */
+.bd-status-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.bd-status-head h3{margin:0}
+.bd-status-row{display:grid;gap:4px;padding:8px 0;border-top:1px solid #282726}
+.bd-status-hidden .bd-status-row-head .bd-value-label,.bd-status-hidden .bd-status-name{opacity:.7}
+.bd-status-row-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.bd-status-row-head .bd-value-label{min-width:3em;font-weight:700}
+.bd-status-name{width:auto;flex:1 1 10em;min-height:34px;padding:4px 8px}
+.bd-status-shown{margin-left:auto}
+.bd-move{min-width:32px;padding-inline:4px}
+.bd-max-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.bd-max-row .bd-num{width:6.5em}
+.bd-max-slash{font-size:13px;color:var(--ce-sub)}
+.bd-max-note{font-size:12px;color:var(--ce-sub)}
+.bd-field-warn{font-size:12px;color:var(--ce-warn)}
+.bd-field-warn:empty,.bd-field-error:empty{display:none}
+.bd-status-add{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:8px;border-top:1px solid #282726}
+.bd-status-add input{width:auto;flex:1 1 12em;min-height:34px;padding:4px 8px}
+.bd-status-note{font-size:12px}
+.bd-change-quiet{font-size:12px;color:var(--ce-sub)}
+.bd-readonly .bd-low{color:var(--bd-bar-red-text)}
 .bd-value-controls{display:flex;align-items:center;gap:4px;flex-wrap:nowrap}
 .bd-step{min-width:40px;padding-inline:4px;font-weight:700;--ce-btn-cut:5px}
 .bd-num{width:4.5em;text-align:center}
@@ -326,3 +350,6 @@ button.bd-bar-edit:hover{outline:1px solid var(--bd-bar);outline-offset:-1px}
 .bd-growth-settings textarea{width:100%;margin-top:6px;font:inherit;font-size:14px}
 .bd-growth-settings p{margin:4px 0 6px;font-size:12px}
 @media (max-width:760px){.bd-growth-settings textarea{font-size:16px}}
+/* ステータスの欄では名前を1行目に出すので、現在値の行は1列にする。 */
+.bd-status-row .bd-value-row{grid-template-columns:minmax(0,1fr)}
+.bd-status-row .bd-field-error,.bd-status-add .bd-field-error{grid-column:auto}

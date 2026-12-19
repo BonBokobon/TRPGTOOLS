@@ -19,6 +19,20 @@ const character=(overrides:Partial<BoardCharacter>={}):BoardCharacter=>({
 });
 
 describe("room protocol",()=>{
+ it("never sends board-only status settings of a hidden character to anyone but its creator (#77 Minor)",()=>{
+  const state=initialRoomState("room-1");
+  const withExtra={maxOverrides:{hp:42},additionalStatuses:[{id:"x-1",label:"気力",currentValue:3,maxValue:5}],displayedStatusIds:["hp","x-1"]};
+  for(const overrides of [{secretPresentation:"anonymous" as const,libraryVisibility:"everyone" as const},{secretPresentation:"name-and-portrait" as const,libraryVisibility:"creator" as const}]){
+   state.boardCharacters={"bc-1":character({...overrides,statusSettings:withExtra})};
+   const other=JSON.stringify(snapshotOf(state,"player-2","player").boardCharacters["bc-1"]);
+   expect(other).not.toContain("statusSettings");
+   expect(other).not.toContain("気力");
+   expect(other).not.toContain("42");
+   expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toMatchObject({statusSettings:withExtra});
+  }
+  state.boardCharacters={"bc-1":character({secretPresentation:"name-and-portrait",libraryVisibility:"everyone",statusSettings:withExtra})};
+  expect(snapshotOf(state,"player-2","player").boardCharacters["bc-1"]).toMatchObject({statusSettings:withExtra});
+ });
  it("reads portrait asset IDs from library character data rather than a nonexistent SQL column",()=>{
   expect(portraitAssetIdFromData({portraitAssetId:"portrait-1"})).toBe("portrait-1");
   expect(portraitAssetIdFromData({portraitAssetId:null})).toBeNull();
