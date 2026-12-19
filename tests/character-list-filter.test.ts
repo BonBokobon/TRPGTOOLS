@@ -185,6 +185,15 @@ describe("一覧画面の作り（list.ts）", () => {
     expect(app).toMatch(/if \(r\.kind === "edit" && view && !editor\) listScroll = window\.scrollY;\s*view\?\.destroy\(\); editor = null;/);
     expect(app).toContain("restoreScroll: listScroll");
   });
+  it("絞り込みで誰も当てはまらないときは、カードの代わりに絵と一言を出す（夏目さんの指定 2026-12-19）", () => {
+    expect(source).toContain('import noMatchArtUrl from "./images/no-match.webp"');
+    expect(source).toContain('textContent: "そんな奴はいねーですよ。いまのところは"');
+    expect(source).toMatch(/\[empty \? h\("li", \{ className: "ce-empty", textContent: empty \}\) : noMatch\(\)\]/);
+    const css = readFileSync("src/ui/characters/characters.css", "utf8");
+    expect(css).toContain(".cl-grid>.cl-none{grid-column:1/-1;justify-self:center;width:min(80%,600px)");
+    expect(css).toMatch(/\.cl-none-text\{margin:8px 0 0;[^}]*color:rgb\(255 255 255 \/ \.5\)/);
+    expect(css).toMatch(/\.cl-none-art\{[^}]*opacity:\.8/);
+  });
   it("一覧に入ったときだけ、カードを順にフェードインさせる（夏目さんの指定 2026-12-19）", () => {
     expect(source).toMatch(/if \(intro\) \{[\s\S]*?grid\.dataset\.intro = "";\s*intro = false;\s*\} else delete grid\.dataset\.intro;/);
     const css = readFileSync("src/ui/characters/characters.css", "utf8");

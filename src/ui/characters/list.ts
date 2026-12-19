@@ -7,6 +7,7 @@ import type { CharacterTemplate } from "../../shared/models";
 import { TOSUZU_CLASSES, TOSUZU_GRADES } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
+import noMatchArtUrl from "./images/no-match.webp";
 import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, filterToggleLabel, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter, type ListFilter } from "./filter";
 
 export interface ListDeps {
@@ -182,6 +183,15 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
       () => { if (!destroyed) slot.replaceChildren(h("span", { className: "cl-art-empty", textContent: "表示できません" })); });
     return frame;
   }
+  /**
+   * 絞り込み・検索で誰も当てはまらないときは、カードの代わりに絵と一言を出す（夏目さんの指定 2026-12-19）。
+   * 絵は内容の幅の80%（最大600px）、文は白の半透明で絵の幅より少し狭く。条件の行の「条件を解除」で戻せる。
+   */
+  function noMatch(): HTMLElement {
+    return h("li", { className: "cl-none" },
+      h("img", { className: "cl-none-art", src: noMatchArtUrl, alt: "", draggable: false }),
+      h("p", { className: "cl-none-text", textContent: "そんな奴はいねーですよ。いまのところは" }));
+  }
   /** 見た目だけの飾り（読み上げは別に置いた「34歳」で行う）。 */
   function hidden<T extends HTMLElement>(element: T): T { element.setAttribute("aria-hidden", "true"); return element; }
   function tagRow(tags: readonly string[]): HTMLElement {
@@ -230,7 +240,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     conditionText.textContent = conditionSummary(conditions, characters.length, shown.length);
     if (!loaded) return;
     const empty = shown.length ? null : emptyListMessage(characters.length);
-    grid.replaceChildren(...(shown.length ? shown.map(card) : empty ? [h("li", { className: "ce-empty", textContent: empty })] : []));
+    grid.replaceChildren(...(shown.length ? shown.map(card) : [empty ? h("li", { className: "ce-empty", textContent: empty }) : noMatch()]));
     // 一覧に入ったときだけ、カードを左上から順にフェードインさせる（夏目さんの指定 2026-12-19、見本の GIF に合わせる）。
     // 検索や絞り込みで並べ直すときは動かさない。
     if (intro) {

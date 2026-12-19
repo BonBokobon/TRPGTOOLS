@@ -98,6 +98,11 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-result-text{overflow-wrap:anywhere}
 /* 条件に合うキャラがいないときの知らせは、カードの列ではなく一覧の幅いっぱいに出す。 */
 .cl-grid>.ce-empty{grid-column:1/-1}
+/* 絞り込みで誰も当てはまらないときの絵と一言（夏目さんの指定 2026-12-19）。絵は内容の幅の80%・最大600px・不透明度80%、
+   文は絵の下8pxに、白の50%で、19文字が絵の幅の約9割に収まる大きさ（絵の幅に合わせて縮む）。 */
+.cl-grid>.cl-none{grid-column:1/-1;justify-self:center;width:min(80%,600px);container-type:inline-size;display:grid;justify-items:center;padding:8px 0 24px}
+.cl-none-art{display:block;width:100%;height:auto;opacity:.8;user-select:none;-webkit-user-drag:none}
+.cl-none-text{margin:8px 0 0;font-size:4.6cqi;line-height:1.5;font-weight:700;color:rgb(255 255 255 / .5);text-align:center;white-space:nowrap}
 /* 並び: PC は6列、スマホは3列（夏目さんの指定）。カードが小さいので、文字や余白はカードの幅（cqi）に合わせて縮める。 */
 .cl-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
 /* カード: Figma のキャラカードを参考に。黒い板の四隅を斜めに落とし、立ち絵を全面に敷いて下を黒へ溶かす。

@@ -15,3 +15,9 @@ declare module "*.png" {
   const url: string;
   export default url;
 }
+
+// キャラクター管理画面の絵（絞り込みで誰もいないときなど）。本番は file ローダーで URL。
+declare module "*.webp" {
+  const url: string;
+  export default url;
+}
