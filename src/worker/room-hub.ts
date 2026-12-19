@@ -1,3 +1,4 @@
+import { readScene, saveScene } from "./scene";
 import { applySettings, defaultSettings } from "./status-settings";
 import type { BoardCharacterStatusSettings } from "../shared/models";
 import {
@@ -12,7 +13,7 @@ import type { SyncCategory } from "../shared/models";
 
 interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; inviteId:string|null; }
 interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; ROOM_HUB?:DurableObjectNamespace; }
-interface RoomRow { id:string; revision:number; scene_json:string|null; }
+interface RoomRow { id:string; revision:number; scene_json:string|null; scene_validated:number; }
 interface BoardRow {
  status_settings_json:string;
  id:string; room_id:string; library_character_id:string; name:string; snapshot_json:string;
@@ -182,17 +183,19 @@ export class RoomHub {
    socket.send(this.error("REVISION_CONFLICT","Room state changed; apply the latest snapshot and retry.",command.commandId));
    socket.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,identity.playerId,identity.role)}));return;
   }
-  if(command.event.kind==="room:patch"&&identity.role!=="kp"){
-   socket.send(this.error("FORBIDDEN","Only the KP can change scene settings.",command.commandId));return;
-  }
-
   let event:RoomEvent|null;
   try{event=await this.persistEvent(command.event,identity,room);}
   catch(error){
    const code=error instanceof Error&&error.message.startsWith("ROOMHUB:")?error.message.slice(8)
     :error instanceof Error&&error.message.includes("PORTRAIT_ASSET_NOT_FOUND")?"ASSET_NOT_FOUND"
     :"PERSISTENCE_ERROR";
-   const message=code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
+   if(code==="REVISION_CONFLICT"){
+    const latest=await this.getRoom(identity.roomId);
+    socket.send(this.error(code,"Reload the room and retry.",command.commandId));
+    socket.send(JSON.stringify({type:"room:snapshot",revision:latest.revision,state:snapshotOf(latest,identity.playerId,identity.role)}));return;
+   }
+   const message=code==="INVALID_SCENE"?"Invalid scene or unavailable image."
+    :code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
     :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."
     :code==="CHARACTER_REVISION_CONFLICT"?"The Library character changed. Reload and retry."
     :code==="SECRET_PRESENTATION_CONFLICT"?"secretPresentation can only be changed through the dedicated operation."
@@ -718,12 +721,8 @@ export class RoomHub {
     return {kind:"board-character:remove",boardCharacterId:input.boardCharacterId,actorPlayerId:identity.playerId,secretPresentation:row.secret_presentation,libraryVisibility:row.library_visibility as "everyone"|"creator",creatorPlayerId:row.creator_player_id};
    }
    case "room:patch":{
-    if(identity.role!=="kp")throw new Error("ROOMHUB:FORBIDDEN");
-    const scene={...room.scene,...input.patch};
-    const result=await db.prepare("UPDATE rooms SET scene_json=?,revision=revision+1,updated_at=? WHERE id=?")
-     .bind(JSON.stringify(scene),timestamp,roomId).run();
-    if(!result.meta.changes)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
-    return {kind:"room:patch",patch:input.patch,actorPlayerId:identity.playerId};
+    const patch=await saveScene(db,identity,room.revision,readScene(room.scene,true),input.patch,timestamp);
+    return patch?{kind:"room:patch",patch,actorPlayerId:identity.playerId}:null;
    }
    case "room-variable:upsert":{
     const byId=await db.prepare("SELECT id,room_id,name FROM room_variables WHERE id=?").bind(input.variable.id)
@@ -764,7 +763,7 @@ export class RoomHub {
   }catch{return null;}
  }
  private async getRoom(roomId:string):Promise<StoredRoomState>{
-  const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
+  const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json,scene_validated FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,logRows,recent]=await Promise.all([
    this.env.DB.prepare("SELECT bc.*,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
@@ -774,7 +773,7 @@ export class RoomHub {
   ]);
   const state=initialRoomState(roomId);
   state.revision=Number(roomRow.revision);
-  state.scene=parseJson(roomRow.scene_json,{});
+  state.scene=readScene(parseJson(roomRow.scene_json,{}),roomRow.scene_validated===1);
   for(const row of boardRows.results??[]){
    const character=boardFromRow(row);
    if(row.library_data_json&&row.library_status&&row.library_revision_current!==undefined){

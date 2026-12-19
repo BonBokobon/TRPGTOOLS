@@ -9,13 +9,20 @@
 | 部品（現行） | 区分 | 移植先と変更点 | 先に必要なもの |
 |---|---|---|---|
 | `#stage` の 16:9 枠と重ね順の CSS（背景→マップ→立ち絵→駒） | 流用 | そのまま部品化 | |
-| 場面名 `#scene` / `#sceneIn` | 改修 | `room.scene` → `rooms.scene_json`、`room:patch`（KPのみ。現行と同じ権限） | |
-| 背景・マップの表示と消去 | 改修 | `scene` に asset ID を持つ | **背景・マップ用の画像API**（SPEC 3.9 は立ち絵のみ。今の配信条件では他の人に表示できない） |
+| 場面名 `#scene` / `#sceneIn` | 改修 | `room.scene` → `rooms.scene_json`、`room:patch`（契約§3に従いKP・PLが更新、観戦者は閲覧のみ） | |
+| 背景・マップの表示と消去 | 改修 | `scene` に asset ID を持つ | 既存の認証付き画像取得API。アップロード後、自分の画像IDをroom:patchに指定する |
 | 背景・マップのアップロード | 作り直し | 画像ライブラリの選択UIへ | 同上 |
 | 立ち絵の横並び表示 `.portraits` | 改修 | 盤面に重ねず、盤面の外の欄へ分ける（3人以上を想定）。`portraitAssetId` を fetch → Blob URL。秘匿 anonymous は作成者本人にだけ表示し、他の人には画像なし（契約 4.4） | 済: 庫で立ち絵を差し替えると、サーバーが同じ処理で盤面キャラの `portrait_asset_id` も更新し `character.updated` を配信する（#19）。残りは画面側で `character.updated` を受けて再取得する処理（2-4） |
-| 「立ち絵を舞台に表示」`c.stage` | 改修 | BoardCharacter に項目がないので `scene` に持つ | 現状 KP のみ変更可になる |
-| 駒の表示とドラッグ（% 座標、pointer events） | 改修 | ドラッグ処理は流用。座標は `scene["token:<boardCharacterId>"]`。`room:patch` は浅いマージなので駒ごとにキーを分ける | revision 競合時の再送（下記） |
+| 「立ち絵を舞台に表示」`c.stage` | 改修 | 立ち絵の表示設定はsceneに入れない | 表示側で管理 |
+| 駒の表示とドラッグ（% 座標、pointer events） | 改修 | ドラッグ処理は流用。座標は契約§7の駒位置専用操作を使う。room:patchの任意キーは拒否される | revision 競合時の再送（下記） |
 | PL が自分の駒を動かす（4-7） | 新規 | 現行にない | KP 限定でない駒用イベント（GPT） |
+
+### 2-4 シーンの接続手順
+
+1. 初期表示はroom:snapshotのsceneから読む。旧形式の場面名は維持し、所有権の検証記録がない旧画像IDは配信しない。再設定時は画像ライブラリから選び直す。
+2. `room:command` に現在のexpectedRevisionを指定する。eventの例は `{"kind":"room:patch","patch":{"backgroundAssetId":"画像ID","mapAssetId":null}}`。変更項目だけ送り、解除にはnullを使う。他の人が設定した画像IDは送り直さない。
+3. 画像は `GET /api/assets/:id/content` から取得する。共有解除後は他に閲覧可能な参照がなければ取得できない。履歴にだけ残る画像は削除保護の対象であり、履歴によって閲覧権限は増えない。
+4. INVALID_SCENEなら入力と画像の所有権を確認する。REVISION_CONFLICTなら最新snapshotから再確認する。変更なしのACKでは再描画不要。
 
 ## 発言者・ログ・ダイス
 
