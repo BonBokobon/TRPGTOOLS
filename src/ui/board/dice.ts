@@ -105,6 +105,24 @@ export function readDiceLog(content: string, payload: Record<string, unknown>): 
   return { command, result, outcome };
 }
 
+/**
+ * ダイスの結果の文から、最終出目（最後に出てくる数）を切り出す（夏目 12-18: 色をつけて強調する）。
+ * 「(1D100<=62) ＞ 40 ＞ 成功」なら 40、「(2D6+3) ＞ 7[3,4]+3 ＞ 10」なら 10。数がなければ final は空。
+ */
+export function splitDiceResult(result: string): { before: string; final: string; after: string } {
+  const parts = result.split(" ＞ ");
+  for (let i = parts.length - 1; i >= 1; i -= 1) {
+    if (/^-?\d+$/.test(parts[i]!.trim())) {
+      return {
+        before: parts.slice(0, i).join(" ＞ ") + " ＞ ",
+        final: parts[i]!.trim(),
+        after: i < parts.length - 1 ? " ＞ " + parts.slice(i + 1).join(" ＞ ") : "",
+      };
+    }
+  }
+  return { before: result, final: "", after: "" };
+}
+
 /** 発言欄の上に並べるダイスの面（2026-12-15 閑要望）。 */
 export const SHORTCUT_SIDES = [3, 4, 6, 8, 10, 12, 20, 100] as const;
 
@@ -113,6 +131,22 @@ export const SHORTCUT_SIDES = [3, 4, 6, 8, 10, 12, 20, 100] as const;
  * 先頭がダイス式（1d6、1d3+2d6+1 など）なら、押した面の個数を1つ増やす（面の小さい順に並べ、足す数などはそのまま後ろに残す）。
  * 先頭がダイス式でなければ、先頭に「1dN 」を足し、元の文字は技能名などのラベルとして後ろに残す。
  */
+/** 発言欄の先頭のダイス式から、面ごとの個数を数える（ダイスのボタンの右上に出す数）。先頭がダイス式でなければ空。 */
+export function shortcutDieCounts(text: string): Map<number, number> {
+  const counts = new Map<number, number>();
+  const match = text.match(/^\s*(\S+)/);
+  if (!match) return counts;
+  const head = toHalfWidth(match[1]!);
+  if (!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/i.test(head)) return counts;
+  for (const term of head.match(/[+-]?(\d*d\d+|\d+)/gi) ?? []) {
+    const dice = term.match(/^\+?(\d*)d(\d+)$/i);
+    if (!dice) continue;
+    const s = Number(dice[2]);
+    counts.set(s, (counts.get(s) ?? 0) + (dice[1] ? Number(dice[1]) : 1));
+  }
+  return counts;
+}
+
 export function addShortcutDie(text: string, sides: number): string {
   const match = text.match(/^\s*(\S+)([\s\S]*)$/);
   if (!match) return `1d${sides}`;

@@ -32,15 +32,20 @@
   <!-- スマホだけ: 盤面とチャットの切り替え（2026-12-18 夏目さん）。発言欄はどちらのタブでも画面のいちばん下に出す。 -->
   <nav class="bd-tabs" role="tablist" aria-label="表示の切り替え">
     <button type="button" role="tab" data-tab="stage">盤面</button>
-    <button type="button" role="tab" data-tab="log">チャット <span id="log-count" class="bd-count"></span></button>
+    <button type="button" role="tab" data-tab="log">チャット <span id="log-count" class="bd-count"></span><span id="log-new" class="bd-new-dot" hidden><span class="ce-visually-hidden">（新しい発言があります）</span></span></button>
   </nav>
   <!-- CCFOLIA に寄せた並び（2026-12-18 夏目さん）: 左が盤面（左上にキャラのステータス、下に立ち絵）、右がチャット（上がログ、下が発言欄）。 -->
   <main class="bd-main">
     <section class="bd-board" aria-label="盤面">
       <!-- 広い盤面。ドラッグで動かし、ピンチ・Ctrl+ホイール・ボタンで拡大と縮小（2026-12-18 夏目さん、Figma のような動き）。 -->
       <div id="canvas" class="bd-canvas" aria-label="盤面（ドラッグで移動、ピンチで拡大・縮小）">
-        <div id="world" class="bd-world"><p class="bd-stage-empty">背景・マップはまだありません</p></div>
+        <div id="world" class="bd-world">
+          <!-- 何もない時: 絵と EMPTY を縦に積み、グレーで不透明度 50%（夏目 12-18）。絵は Figma の素材を受け取ったら入れる。 -->
+          <div class="bd-stage-empty"><img class="bd-stage-empty-art" alt="" hidden><p class="bd-stage-empty-word" lang="en" aria-hidden="true">EMPTY</p><p class="ce-visually-hidden">背景・マップはまだありません</p></div>
+        </div>
       </div>
+      <!-- ダイスロールと結果の吹き出し（盤面の右上、夏目 12-18）。読み上げはチャットのログに任せる。 -->
+      <div id="dice-pops" class="bd-dice-pops" aria-hidden="true"></div>
       <div class="bd-zoom" role="group" aria-label="盤面の拡大・縮小">
         <button type="button" id="zoom-in" class="ce-small" aria-label="拡大">＋</button>
         <button type="button" id="zoom-reset" class="ce-small" aria-label="100%に戻して真ん中を出す">100%</button>
@@ -53,17 +58,44 @@
         </div>
         <ul id="characters" class="bd-statuses"></ul>
       </div>
-      <button type="button" id="portraits-toggle" class="ce-small bd-portraits-toggle" aria-pressed="true">立ち絵</button>
+      <button type="button" id="portraits-toggle" class="ce-small bd-portraits-toggle" aria-pressed="true" aria-label="立ち絵を出す">立ち絵: 表示</button>
       <div id="portraits" class="bd-portraits" aria-label="立ち絵"></div>
+      <!-- 立ち絵を押すと開く身長の選択（夏目 12-19）。 -->
+      <div id="height-menu" class="bd-height-menu" role="group" aria-labelledby="bd-height-title" hidden>
+        <p id="bd-height-title" class="bd-height-title"><span id="height-name"></span><span>身長</span></p>
+        <div class="bd-height-slider">
+          <span aria-hidden="true">高</span>
+          <input id="height-range" type="range" min="75" max="125" step="1" value="100" aria-labelledby="bd-height-title" aria-describedby="height-value">
+          <span aria-hidden="true">低</span>
+        </div>
+        <output id="height-value" class="bd-height-value" for="height-range">100%</output>
+      </div>
     </section>
     <section class="bd-chat" aria-labelledby="bd-log-title">
-      <h2 id="bd-log-title" class="bd-chat-head">チャット</h2>
+      <div class="bd-chat-head">
+        <h2 id="bd-log-title">チャット</h2>
+        <div class="bd-chat-tools">
+          <button type="button" id="dice-sound" class="ce-small" aria-pressed="true" aria-label="ダイスの音を鳴らす">ダイスの音: オン</button>
+          <button type="button" id="growth-open" class="ce-small">成長チェック</button>
+        </div>
+      </div>
       <ol id="log" class="bd-log" aria-live="polite"></ol>
       <form id="composer" class="bd-composer">
         <div class="bd-composer-who">
           <span id="speaker-icon" class="bd-icon" aria-hidden="true"></span>
           <label class="ce-visually-hidden" for="speaker">発言者</label>
           <select id="speaker"></select>
+          <button type="button" id="palette-open" class="ce-small bd-palette-open" aria-expanded="false" aria-controls="palette">パレット</button>
+        </div>
+        <div id="palette" class="bd-palette" role="region" aria-labelledby="bd-palette-title" hidden>
+          <div class="bd-palette-head">
+            <h2 id="bd-palette-title">チャットパレット</h2>
+            <button type="button" id="palette-close" class="ce-small">閉じる</button>
+          </div>
+          <label class="ce-visually-hidden" for="palette-search">技能を絞り込む</label>
+          <input id="palette-search" type="search" autocomplete="off" placeholder="技能を絞り込む（例: 目星）">
+          <ul id="palette-list" class="bd-palette-list"></ul>
+          <p id="palette-empty" class="bd-palette-empty" hidden></p>
         </div>
         <div id="dice-keys" class="bd-dice-keys" role="group" aria-label="ダイスを足す"></div>
         <div class="bd-composer-row">
@@ -91,12 +123,72 @@
 
 <dialog id="remove" class="ce-dialog bd-remove" aria-labelledby="bd-remove-title">
   <h2 id="bd-remove-title"><span id="remove-name"></span> を盤面から外しますか？</h2>
-  <p>もう一度連れてきたときは、キャラ庫の今の値から始まります。外す前の盤面の値は戻りません。</p>
+  <p>もう一度連れてきたときは、キャラクター管理画面の今の値から始まります。外す前の盤面の値は戻りません。</p>
   <div id="remove-warning" class="bd-warning" hidden></div>
   <div class="bd-dialog-actions">
     <button type="button" id="remove-cancel">やめる</button>
     <button type="button" id="remove-ok" class="ce-danger">外す</button>
   </div>
+</dialog>
+<!-- 盤面のキャラ（TASKS 2-5）。アイコンや帯を押すと開く。値を変える・見せ方・詳細・盤面から外すをここにまとめる。盤面の値だけが変わり、キャラ庫は変わらない。 -->
+<dialog id="values" class="ce-dialog bd-values" aria-labelledby="bd-values-title">
+  <div class="ce-dialog-head">
+    <div class="bd-values-heading">
+      <h2 id="bd-values-title"><small class="bd-eyebrow" lang="en">STATES WINDOW</small><span id="values-name"></span></h2>
+      <a id="values-detail" class="bd-link" target="_blank" rel="noopener" hidden>詳細（キャラクター管理画面）</a>
+    </div>
+    <button type="button" id="values-close" class="ce-small">閉じる</button>
+  </div>
+  <p id="values-note" class="bd-st-note" hidden></p>
+  <p id="values-intro" class="bd-muted">ここで変えるのは盤面の値だけです。キャラクター管理画面の値は変わりません（キャラクター管理画面へ持ち帰る「反映」は準備中です）。</p>
+  <div id="values-stale" class="bd-warning" role="alert" hidden>
+    <p>ほかの人がこのキャラの値を変えました。</p>
+    <button type="button" id="values-reload" class="ce-small">今の値で開き直す（入れた変更は消えます）</button>
+  </div>
+  <div id="values-body" class="bd-values-body"></div>
+  <section id="values-summary" class="bd-values-section bd-values-summary" aria-labelledby="bd-values-changes-title">
+    <h3 id="bd-values-changes-title">変えるもの</h3>
+    <ul id="values-changes" class="bd-changes"></ul>
+    <label class="bd-check"><input id="values-log" type="checkbox"> チャットに残す</label>
+    <p id="values-log-note" class="bd-muted"></p>
+  </section>
+  <div id="values-menu" class="bd-values-menu" hidden></div>
+  <div id="values-actions" class="bd-dialog-actions">
+    <button type="button" id="values-cancel">やめる</button>
+    <button type="button" id="values-ok" class="ce-primary" disabled>変える</button>
+  </div>
+</dialog>
+
+<!-- 見せ方の切り替え（TASKS 2-5）。作成者だけ。 -->
+<dialog id="presentation" class="ce-dialog bd-remove" aria-labelledby="bd-presentation-title">
+  <h2 id="bd-presentation-title"><span id="presentation-name"></span> の公開設定</h2>
+  <p id="presentation-now" class="bd-muted"></p>
+  <fieldset class="bd-presentation-choice">
+    <legend class="ce-visually-hidden">公開設定</legend>
+    <label><input type="radio" name="presentation" value="name-and-portrait"> 名前と立ち絵を見せる</label>
+    <label><input type="radio" name="presentation" value="anonymous"> ？？？で出す（ほかの人には名前も立ち絵も隠す）</label>
+  </fieldset>
+  <ul id="presentation-notes" class="bd-warning bd-notes" hidden></ul>
+  <div class="bd-dialog-actions">
+    <button type="button" id="presentation-cancel">やめる</button>
+    <button type="button" id="presentation-ok" class="ce-primary" disabled>切り替える</button>
+  </div>
+</dialog>
+<!-- 成長チェック（6版）: チャットを遡り、成功した技能を発言者ごとに集める。 -->
+<dialog id="growth" class="ce-dialog bd-growth-dialog" aria-labelledby="bd-growth-title">
+  <div class="ce-dialog-head">
+    <h2 id="bd-growth-title">成長チェック（6版）</h2>
+    <button type="button" id="growth-close" class="ce-small">閉じる</button>
+  </div>
+  <p class="bd-muted">チャットを遡って、技能判定（CCB・CC）で成功した技能を発言者ごとに集めます。決定的成功も数えます。</p>
+  <div id="growth-result" class="bd-growth-result" aria-live="polite"></div>
+  <details class="bd-growth-settings">
+    <summary>対象外の技能</summary>
+    <label class="ce-visually-hidden" for="growth-excluded">対象外の技能</label>
+    <textarea id="growth-excluded" rows="3" autocomplete="off"></textarea>
+    <p class="bd-muted">読点かカンマで区切ります。「STR×5」「SANチェック」「正気度ロール」は、STR・SAN・正気度として扱います。</p>
+    <button type="button" id="growth-reset" class="ce-small">はじめの一覧に戻す</button>
+  </details>
 </dialog>
 <script type="module" src="board.js"></script>
 </body>

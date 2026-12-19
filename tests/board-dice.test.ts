@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addShortcutDie, diceContent, dicePayload, parseDice, readDiceLog } from "../src/ui/board/dice";
+import { addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog } from "../src/ui/board/dice";
 
 /** 決めた目を順に出す。face は 1 始まりの目、sides はその式の面数。 */
 const faces = (...values: [number, number][]) => {
@@ -70,5 +70,14 @@ describe("addShortcutDie", () => {
   });
   it("makes something parseDice can roll", () => {
     expect(parseDice(addShortcutDie(addShortcutDie("", 3), 6), () => 0).kind).toBe("roll");
+  });
+});
+
+describe("shortcutDieCounts", () => {
+  it("先頭のダイス式から面ごとの個数を数える", () => {
+    expect([...shortcutDieCounts("1d3+2d6+1 目星")]).toEqual([[3, 1], [6, 2]]);
+    expect([...shortcutDieCounts("２ｄ６")]).toEqual([[6, 2]]);
+    expect(shortcutDieCounts("").size).toBe(0);
+    expect(shortcutDieCounts("こんにちは 1d6").size).toBe(0);
   });
 });

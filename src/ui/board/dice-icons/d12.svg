@@ -1,0 +1,14 @@
+<svg width="80" height="80" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+<mask id="stroke0_188_5237" fill="white">
+<path d="M40 0L63.5114 7.63932L78.0423 27.6393V52.3607L63.5114 72.3607L40 80L16.4886 72.3607L1.95774 52.3607V27.6393L16.4886 7.63932L40 0Z"/>
+</mask>
+<path d="M40 0L63.5114 7.63932L78.0423 27.6393V52.3607L63.5114 72.3607L40 80L16.4886 72.3607L1.95774 52.3607V27.6393L16.4886 7.63932L40 0Z" stroke-width="4" stroke-linejoin="round" stroke="black" mask="url(#stroke0_188_5237)"/>
+<mask id="stroke1_188_5237" maskUnits="userSpaceOnUse" x="17.6666" y="16.667" width="45" height="43" fill="black">
+<rect fill="white" x="17.6666" y="16.667" width="45" height="43"/>
+<path d="M40 18.667L60.2892 33.408L52.5394 57.2594L27.4605 57.2594L19.7108 33.408L40 18.667Z"/>
+</mask>
+<path d="M40 18.667L60.2892 33.408L52.5394 57.2594L27.4605 57.2594L19.7108 33.408L40 18.667Z" stroke-width="4" stroke-linejoin="round" stroke="black" mask="url(#stroke1_188_5237)"/>
+<path d="M63 72L52.5 57.5M17 72L27 57.5M2.66663 28L19.5 33.5" stroke-width="2" stroke-linejoin="round" stroke="black"/>
+<path d="M61 33.5L77.5 28" stroke-width="2" stroke-linejoin="round" stroke="black"/>
+<path d="M40 18.667V0.5" stroke-width="2" stroke-linejoin="round" stroke="black"/>
+</svg>

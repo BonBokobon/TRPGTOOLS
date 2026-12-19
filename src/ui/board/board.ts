@@ -2,22 +2,35 @@
 // 招待リンクで入った部屋をそのまま盤面として出す（当面1部屋。部屋の一覧・作成は 4-1）。
 // 並びは CCFOLIA に寄せる（2026-12-18 夏目さん）。PC は 盤面 | チャット の2列で、盤面の左上にキャラのステータス、下に立ち絵。
 // スマホは上のタブで 盤面 / ログ を切り替え、発言欄はどちらでも画面の下に置く（2026-12-15 閑要望）。
-import type { LibraryCharacter, SessionIdentity } from "../../shared/models";
+// 盤面の値の変更と見せ方の切り替え（TASKS 2-5）は、サーバーのイベントができるまで本番では出さない（boot の valueEvents）。
+import type { BoardCharacter, CharacterStatus, LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { serverMessage } from "../images/logic";
 import { createUrlCache, type UrlCache } from "../images/url-cache";
 import "../characters/characters.css";
 import { h, button } from "../characters/dom";
 import { accentFor } from "../characters/image-color";
+import { parseInteger, STATUS_LABELS } from "../characters/logic";
 import { fetchOtherRooms } from "../other-rooms";
 import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
-import { addShortcutDie, diceContent, dicePayload, parseDice, readDiceLog, SHORTCUT_SIDES } from "./dice";
+import { diceIcon } from "./dice-icons";
+import { addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog, splitDiceResult, SHORTCUT_SIDES } from "./dice";
 import {
   barRatio, bringRows, canWrite, cardView, isHidden, latestSpeakerId, logSpeaker, logView, noOtherRooms, otherRoomsLabel, removalWarning, roomErrorMessage, speakerOptions, upsertEvent,
   type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type Viewer,
 } from "./state";
+import {
+  canEditValues, canLogValues, canSwitchPresentation, diffValues, draftOf, growthRows, maxValues, presentationEvent, presentationNotes, PRESENTATION_LABELS,
+  CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, valuesEvent, type ValuesDraft,
+} from "./values";
+import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
+import { freshDiceLogs } from "./sound";
+import { chatPalette, filterPalette } from "./palette";
+import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
+import diceSoundUrl from "./sounds/dice-roll.mp3";
+import emptyArtUrl from "./empty-nan.png";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -26,6 +39,11 @@ const SESSION_KEY = "trpgtools.images.session";
 const SPEAKER_KEY = "trpgtools.board.speaker";
 /** 立ち絵を出すか（盤面の「立ち絵」ボタン。スマホで盤面を広く見たいとき用、閑要望）。 */
 const PORTRAITS_KEY = "trpgtools.board.portraits";
+const HEIGHTS_KEY = "trpgtools.board.heights";
+/** 立ち絵の身長（盤面のキャラごと。今は自分の画面だけに覚える）。 */
+let heights: Record<string, number> = {};
+const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
+const DICE_SOUND_KEY = "trpgtools.board.diceSound";
 
 interface Session { api: Api; identity: SessionIdentity; urls: UrlCache; base: string }
 let session: Session | null = null;
@@ -36,6 +54,11 @@ let presence: string[] = [];
 let status: ConnectionStatus = "connecting";
 /** 他の部屋にいる数の出どころ。「連れてくる」画面を開いたときに API から取る（確認ページでは boot でモックを入れ、API は呼ばない）。 */
 let otherRooms: OtherRoomsSource = noOtherRooms;
+/**
+ * 盤面の値の変更と見せ方の切り替え（2-5）を出すか。サーバーにイベントができるまでは false（確認ページだけ true）。
+ * サーバーが知らない操作を送ると「送れない内容です」になるので、本番では出さない。
+ */
+let valueEvents = false;
 let otherRoomsInjected = false;
 
 const viewer = (): Viewer => ({ playerId: session!.identity.player.id, role: session!.identity.role });
@@ -112,6 +135,10 @@ function render() {
   renderStage();
   renderLog();
   renderSpeakers();
+  refreshValues();
+  refreshPresentation();
+  if (growthDialog().open) renderGrowth();
+  renderPalette();
 }
 
 /** 立ち絵を出す枠。匿名キャラ（作成者以外）は秘密カードの画像、立ち絵がなければ名前の1文字。 */
@@ -120,6 +147,8 @@ function art(source: { secretArt: boolean; portraitAssetId: string | null }, fal
   if (source.secretArt) { box.classList.add("bd-secret-art"); return box; }
   if (!source.portraitAssetId) { box.appendChild(h("span", { className: "bd-noimage", textContent: fallback })); return box; }
   const img = h("img", { alt: "", decoding: "async" });
+  // 立ち絵は高さをそろえ、幅は絵の縦横比に任せる（夏目 12-19「幅を揃えるのではなく、高さを合わせることを優先して」）。
+  img.onload = () => { if (img.naturalWidth && img.naturalHeight) box.closest<HTMLElement>(".bd-portrait")?.style.setProperty("--bd-art-ratio", String(img.naturalWidth / img.naturalHeight)); };
   box.appendChild(img);
   session!.urls.get(source.portraitAssetId).then((url) => { img.src = url; }).catch(() => { img.remove(); box.appendChild(h("span", { className: "bd-noimage", textContent: "!" })); });
   return box;
@@ -132,50 +161,44 @@ const colorOf = (imageColor: string | null) => imageColor ? accentFor(imageColor
  * 左上のステータス1行。アイコンを押すと、詳細へのリンクと「盤面から外す」が出る。
  * スマホではアイコンだけを並べ、押したときに名前・ステータス・操作を横に出す（CCFOLIA のスマホ表示、2026-12-18 夏目さん）。
  */
-let openStatus: string | null = null;
 function statusRow(c: PresentedCharacter): HTMLElement {
   const view = cardView(c, viewer(), libraryLookup);
-  const open = openStatus === view.id;
-  const root = h("li", { className: "bd-st" + (view.dead ? " bd-st-dead" : "") + (open ? " bd-st-open" : "") });
+  const root = h("li", { className: "bd-st" + (view.dead ? " bd-st-dead" : "") });
   const color = colorOf(view.imageColor);
   if (color) root.style.setProperty("--bd-color", color);
-  const detailId = `bd-detail-${view.id}`;
-  const actions = h("div", { className: "bd-st-actions" });
-  if (view.note) actions.appendChild(h("p", { className: "bd-st-note", textContent: view.note }));
-  if (view.libraryCharacterId && !view.secretArt) {
-    actions.appendChild(h("a", { className: "bd-link", href: `characters.html#/c/${view.libraryCharacterId}`, target: "_blank", rel: "noopener", textContent: "詳細（キャラ庫）" }));
-  }
-  if (view.removable) actions.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
-  const icon = h("button", { type: "button", className: "bd-st-icon", ariaLabel: view.name });
+  const editable = valueEvents && canEditValues(c, viewer());
+  // アイコンや帯を押すと、そのキャラの画面（値・見せ方・詳細・盤面から外す）が一発で開く（夏目 12-18）。
+  // ほかの人には？？？で見えるキャラ（作成者の画面）: 文字の札は出さず、アイコンを暗くして太い「？」をかぶせる（夏目 12-18）。
+  const label = view.note ? `${view.name}（ほかの人には？？？）` : view.name;
+  const icon = h("button", { type: "button", className: "bd-st-icon" + (view.note ? " bd-st-secret" : ""), ariaLabel: `${label}を開く` });
+  icon.title = label;
+  icon.setAttribute("aria-haspopup", "dialog");
   icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
-  icon.setAttribute("aria-controls", detailId);
-  icon.setAttribute("aria-expanded", String(open));
-  icon.onclick = () => { openStatus = openStatus === view.id ? null : view.id; renderCharacters(); };
+  if (view.note) icon.appendChild(h("span", { className: "bd-st-mark", textContent: "？" }));
+  icon.onclick = () => openCharacter(c.id);
   const bars = view.values
     ? h("div", { className: "bd-bars" }, ...view.values.map((v) => {
       const ratio = barRatio(v);
-      const bar = h("div", { className: "bd-bar", dataset: { kind: v.label }, role: "meter", ariaLabel: v.label },
-        h("span", { textContent: v.label }),
-        h("span", { textContent: `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}` }));
+      const text = `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}`;
+      const key = v.label.toLowerCase() as CurrentKey;
+      const bar = h("button", { type: "button", className: "bd-bar bd-bar-edit", dataset: { kind: v.label }, ariaLabel: `${v.label} ${text}（押すと開く）` },
+        h("span", { textContent: v.label }), h("span", { textContent: text }));
+      bar.setAttribute("aria-haspopup", "dialog");
+      bar.onclick = () => openCharacter(c.id, editable ? key : undefined);
       if (ratio !== null) bar.style.setProperty("--bd-ratio", String(ratio));
-      if (v.current !== null) { bar.setAttribute("aria-valuenow", String(v.current)); bar.setAttribute("aria-valuemin", "0"); }
-      if (v.max !== null) bar.setAttribute("aria-valuemax", String(v.max));
       return bar;
     }))
     : h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます" });
   root.appendChild(icon);
-  root.appendChild(h("div", { className: "bd-st-detail", id: detailId },
+  root.appendChild(h("div", { className: "bd-st-detail" },
     h("div", { className: "bd-st-body" },
       h("h3", { className: "bd-name" + (view.dead ? " ce-dead-name" : ""), textContent: view.name }),
-      view.note ? h("span", { className: "bd-st-badge", textContent: "ほかの人には？？？" }) : null,
-      bars),
-    actions.childElementCount ? actions : null));
+      bars)));
   return root;
 }
 
 function renderCharacters() {
   const list = byId("characters");
-  if (openStatus && !state?.characters.some((c) => c.id === openStatus)) openStatus = null;
   list.replaceChildren();
   if (!state) { list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" })); return; }
   if (!state.characters.length) list.appendChild(h("li", { className: "bd-muted", textContent: "盤面にキャラはいません。" }));
@@ -194,15 +217,99 @@ function renderStage() {
     if (view.id === latest) fig.dataset.latest = "";
     const color = colorOf(view.imageColor);
     if (color) fig.style.setProperty("--bd-color", color);
+    const height = heights[c.id] ?? HEIGHT_DEFAULT;
+    fig.dataset.id = c.id;
+    fig.style.setProperty("--bd-height", String(height / 100));
     fig.appendChild(art(view, firstLetter(view.name), "bd-portrait-art"));
     fig.appendChild(h("figcaption", { textContent: view.name }));
+    // 立ち絵を押すと身長をスライダーで変えられる（夏目 12-19）。
+    const hit = h("button", { type: "button", className: "bd-portrait-hit", ariaLabel: `${view.name}の身長を変える（いま${height}%）` });
+    hit.dataset.id = c.id;
+    hit.setAttribute("aria-haspopup", "true");
+    hit.setAttribute("aria-expanded", String(heightMenuFor === c.id));
+    hit.onclick = () => (heightMenuFor === c.id ? closeHeightMenu(true) : openHeightMenu(c.id, view.name));
+    fig.appendChild(hit);
     strip.appendChild(fig);
   }
+}
+
+// ---------- 立ち絵の身長 ----------
+let heightMenuFor: string | null = null;
+const heightHit = (id: string) => byId("portraits").querySelector<HTMLButtonElement>(`button.bd-portrait-hit[data-id="${CSS.escape(id)}"]`);
+function openHeightMenu(id: string, name: string) {
+  heightMenuFor = id;
+  const menu = byId("height-menu");
+  byId("height-name").textContent = name;
+  const range = byId<HTMLInputElement>("height-range");
+  range.value = String(heights[id] ?? HEIGHT_DEFAULT);
+  showHeightValue();
+  menu.hidden = false;
+  const hit = heightHit(id);
+  hit?.setAttribute("aria-expanded", "true");
+  // 押した立ち絵の横あたりに出す。盤面の端からははみ出さない。
+  const host = (menu.offsetParent as HTMLElement | null) ?? menu.parentElement!;
+  const hostBox = host.getBoundingClientRect();
+  const box = (hit ?? host).getBoundingClientRect();
+  const left = box.left - hostBox.left + box.width / 2 - menu.offsetWidth / 2;
+  menu.style.left = `${Math.max(8, Math.min(left, hostBox.width - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(box.top - hostBox.top + 8, hostBox.height - menu.offsetHeight - 8))}px`;
+  range.focus();
+}
+function showHeightValue() {
+  const range = byId<HTMLInputElement>("height-range");
+  const value = `${clampHeight(Number(range.value))}%`;
+  byId("height-value").textContent = value;
+  range.setAttribute("aria-valuetext", value);
+}
+function closeHeightMenu(focusBack: boolean) {
+  if (!heightMenuFor) return;
+  const id = heightMenuFor;
+  heightMenuFor = null;
+  byId("height-menu").hidden = true;
+  const hit = heightHit(id);
+  hit?.setAttribute("aria-expanded", "false");
+  if (focusBack) hit?.focus();
+}
+/** スライダーを動かしている間は立ち絵だけを変え、離したら覚える。 */
+function previewHeight(id: string, value: number) {
+  heights = { ...heights, [id]: value }; // 動かしている途中で盤面が描き直されても戻らないように
+  const fig = byId("portraits").querySelector<HTMLElement>(`figure.bd-portrait[data-id="${CSS.escape(id)}"]`);
+  fig?.style.setProperty("--bd-height", String(value / 100));
+}
+function saveHeight(id: string, value: number) {
+  heights = { ...heights, [id]: value };
+  try { localStorage.setItem(HEIGHTS_KEY, JSON.stringify(heights)); } catch { /* 覚えられなくても今の画面は変える */ }
+  heightHit(id)?.setAttribute("aria-label", `${byId("height-name").textContent ?? ""}の身長を変える（いま${value}%）`);
+}
+function setupHeightMenu() {
+  try { heights = readHeights(localStorage.getItem(HEIGHTS_KEY)); } catch { heights = {}; }
+  const menu = byId("height-menu");
+  const range = byId<HTMLInputElement>("height-range");
+  range.oninput = () => { showHeightValue(); if (heightMenuFor) previewHeight(heightMenuFor, clampHeight(Number(range.value))); };
+  range.onchange = () => { if (heightMenuFor) saveHeight(heightMenuFor, clampHeight(Number(range.value))); };
+  menu.onkeydown = (event) => { if (event.key === "Escape") { event.preventDefault(); closeHeightMenu(true); } };
+  // メニューと立ち絵の外を押したら閉じる。
+  document.addEventListener("pointerdown", (event) => {
+    if (!heightMenuFor) return;
+    const target = event.target as Node;
+    if (menu.contains(target) || (target as Element).closest?.(".bd-portrait-hit")) return;
+    closeHeightMenu(false);
+  });
 }
 
 function logItem(log: BoardState["logs"][number]): HTMLElement {
   const v = logView(log);
   const who = logSpeaker(log, state!, viewer(), libraryLookup);
+  if (v.type === "status") {
+    // ダイス以外のステータス変更（HP・MP・SAN・状態）は、アイコンと吹き出しを出さず1行に詰める（夏目 12-18）。
+    const row = h("li", { className: "bd-log-item bd-log-compact", dataset: { type: v.type } },
+      h("b", { textContent: v.speaker }),
+      h("span", { className: "bd-log-text", textContent: v.content }),
+      h("time", { dateTime: log.createdAt, textContent: v.time }),
+      v.scope ? h("span", { className: "ce-badge", textContent: v.scope }) : null);
+    if (who.color) row.style.setProperty("--bd-name", who.color);
+    return row;
+  }
   const body = v.type === "dice" ? diceBody(log.content, log.payload) : h("div", { className: "bd-log-text", textContent: v.content });
   const icon = h("span", { className: "bd-icon" });
   icon.setAttribute("aria-hidden", "true");
@@ -221,18 +328,84 @@ function logItem(log: BoardState["logs"][number]): HTMLElement {
 }
 function diceBody(content: string, payload: Record<string, unknown>): HTMLElement {
   const d = readDiceLog(content, payload);
+  // 最終出目は色をつけて強調する（夏目 12-18）。
+  const parts = splitDiceResult(d.result);
   return h("div", { className: "bd-dice" },
     h("div", { className: "bd-log-text", textContent: d.command }),
-    d.result ? h("div", { className: "bd-dice-result", dataset: { outcome: d.outcome ?? "none" }, textContent: d.result }) : null);
+    d.result ? h("div", { className: "bd-dice-result", dataset: { outcome: d.outcome ?? "none" } },
+      parts.before, parts.final ? h("b", { className: "bd-dice-final", textContent: parts.final }) : "", parts.after) : null);
+}
+
+// ---------- 盤面の右上のダイスの吹き出し ----------
+// ダイスロールと結果だけは、チャットのログとは別に盤面の右上へ吹き出しで出す（夏目 12-18）。
+// 新しく届いたものだけを出し、少しして消す。重なるのは新しい3つまで。
+const DICE_POP_MS = 6000;
+const DICE_POP_MAX = 3;
+function popDice(log: BoardState["logs"][number]) {
+  const box = document.getElementById("dice-pops");
+  if (!box || !state) return;
+  const v = logView(log);
+  const who = logSpeaker(log, state, viewer(), libraryLookup);
+  // 吹き出しはキャラクター管理画面の吹き出し（ce-toast）と同じ形。縁はキャラの色、未設定ならアクセントカラー（夏目 12-18）。
+  const pop = h("div", { className: "ce-toast bd-dice-pop" },
+    h("b", { className: "bd-dice-pop-name", textContent: v.speaker }),
+    diceBody(log.content, log.payload));
+  if (who.color) { pop.style.setProperty("--bd-name", who.color); pop.style.setProperty("--bd-pop-edge", who.color); }
+  box.insertBefore(pop, box.firstChild);
+  while (box.children.length > DICE_POP_MAX) box.lastElementChild!.remove();
+  setTimeout(() => {
+    pop.classList.add("bd-dice-pop-out");
+    setTimeout(() => pop.remove(), 400);
+  }, DICE_POP_MS);
+}
+
+// ---------- ダイスの音 ----------
+let seenLogs: Set<string> | null = null;
+let diceAudio: HTMLAudioElement | null = null;
+const diceSoundOn = () => { try { return localStorage.getItem(DICE_SOUND_KEY) !== "off"; } catch { return true; } };
+function playDiceSound() {
+  if (!diceSoundOn()) return;
+  diceAudio ??= new Audio(diceSoundUrl);
+  diceAudio.volume = 0.7;
+  diceAudio.currentTime = 0;
+  // 画面をまだ一度も押していないと、ブラウザが鳴らさないことがある。そのときは黙って何もしない。
+  diceAudio.play().catch(() => {});
+}
+function renderDiceSoundToggle() {
+  const on = diceSoundOn();
+  const toggle = byId("dice-sound");
+  toggle.setAttribute("aria-pressed", String(on));
+  toggle.textContent = on ? "ダイスの音: オン" : "ダイスの音: オフ";
 }
 
 function renderLog() {
+  if (state) {
+    const { seen, fresh, ids } = freshDiceLogs(seenLogs, state.logs);
+    seenLogs = seen;
+    if (fresh) playDiceSound();
+    for (const id of ids) { const log = state.logs.find((l) => l.id === id); if (log) popDice(log); }
+  }
   const list = byId("log");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   list.replaceChildren(...(state?.logs ?? []).map(logItem));
   if (!state?.logs.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ発言はありません。" }));
   if (nearBottom) list.scrollTop = list.scrollHeight;
   byId("log-count").textContent = state ? String(state.logs.length) : "";
+  markUnread();
+}
+
+// ---------- チャットの新着 ----------
+// スマホでチャットのタブを開いていない間に発言が増えたら、タブに丸を付ける（夏目 12-18）。開いたら消す。
+let readLogCount: number | null = null;
+function chatVisible(): boolean {
+  const narrow = typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches;
+  return !narrow || document.body.dataset.tab === "log";
+}
+function markUnread() {
+  if (!state) { byId("log-new").hidden = true; return; }
+  const total = state.logs.length;
+  if (readLogCount === null || chatVisible() || total < readLogCount) readLogCount = total;
+  byId("log-new").hidden = total <= readLogCount;
 }
 
 /** 発言欄の左のアイコン（選んでいる発言者）。 */
@@ -312,13 +485,13 @@ function renderBring() {
     .filter((r) => !mineOnly || r.character.creatorPlayerId === viewer().playerId);
   const list = byId("bring-list");
   list.replaceChildren();
-  if (!rows.length) list.appendChild(h("li", { className: "bd-muted", textContent: library.length ? "条件に合うキャラがいません。" : "キャラ庫にキャラがいません。" }));
+  if (!rows.length) list.appendChild(h("li", { className: "bd-muted", textContent: library.length ? "条件に合うキャラがいません。" : "キャラクター管理画面にキャラがいません。" }));
   for (const row of rows) {
     const c = row.character;
     const name = `bring-${c.id}`;
     const presentation = row.canChoosePresentation && !row.onBoard
       ? h("fieldset", { className: "bd-presentation" },
-        h("legend", { textContent: "盤面での見せ方（作成者だけが選べます）" }),
+        h("legend", { textContent: "盤面での公開設定（作成者だけが選べます）" }),
         h("label", {}, h("input", { type: "radio", name, value: "name-and-portrait", checked: true }), " 名前と立ち絵を見せる"),
         h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " ？？？で出す（ほかの人には名前も立ち絵も隠す）"))
       : null;
@@ -348,7 +521,9 @@ async function bring(character: LibraryCharacter, presentation: "name-and-portra
       // 前に盤面へ出して外したキャラは、前の見せ方のまま戻る（見せ方の切り替えは 2-5 の専用操作）。
       if (!(error instanceof RoomCommandError && error.code === "SECRET_PRESENTATION_CONFLICT")) throw error;
       await send(null);
-      notify("前に出したときの見せ方のまま、盤面へ戻しました。");
+      notify(valueEvents
+        ? "前に出したときの公開設定のまま、盤面へ戻しました。公開設定は、アイコンを押して開く画面の「公開設定」から変えられます。"
+        : "前に出したときの公開設定のまま、盤面へ戻しました。");
     }
     renderBring();
   } catch (error) {
@@ -369,11 +544,12 @@ function confirmRemove(c: PresentedCharacter) {
   box.replaceChildren();
   box.hidden = !warning.length;
   if (warning.length) {
-    box.appendChild(h("p", { textContent: "盤面の値がキャラ庫と違います。外すと、盤面の値は消えます（キャラ庫には入りません）。" }));
+    box.appendChild(h("p", { textContent: "盤面の値がキャラクター管理画面と違います。外すと、盤面の値は消えます（キャラクター管理画面には入りません）。" }));
     box.appendChild(h("ul", {}, ...warning.map((line) => h("li", { textContent: line }))));
   }
   byId<HTMLButtonElement>("remove-ok").onclick = async () => {
     dialog.close();
+    if (openCharId === c.id) closeCharacter();
     try {
       await connection?.send({ kind: "board-character:remove", boardCharacterId: c.id });
     } catch (error) {
@@ -383,12 +559,480 @@ function confirmRemove(c: PresentedCharacter) {
   dialog.showModal();
 }
 
+// ---------- 盤面の値（2-5） ----------
+// 値は下書きに入れておき、「変える」で1回にまとめて送る。盤面の値だけが変わり、キャラ庫は変わらない（持ち帰るのは 2-2 の反映）。
+type CurrentKey = "hp" | "mp" | "san";
+interface Editing { id: string; base: BoardCharacter; draft: ValuesDraft; sending: boolean }
+let editing: Editing | null = null;
+/** 開いているキャラ。値を変えられない人のときは editing は null のまま。 */
+let openCharId: string | null = null;
+/** 画面を作ったときのキャラの版（見られるだけの画面を、変わったときだけ作り直すため）。 */
+let shown = "";
+const valuesDialog = () => byId<HTMLDialogElement>("values");
+const findBoardCharacter = (id: string) => state?.characters.find((c) => c.id === id);
+
+/**
+ * PC で欄を選んでいるあいだだけ、マウスホイールで1ずつ増減する（キャラ庫の編集画面と同じ、夏目さんの指定）。
+ * 選んでいない欄の上ではいつも通りスクロールする。
+ */
+function wheelStep(input: HTMLInputElement, step: (delta: 1 | -1) => void) {
+  let pending = 0;
+  input.addEventListener("blur", () => { pending = 0; });
+  input.addEventListener("wheel", (event) => {
+    const e = event as WheelEvent;
+    const fine = typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches;
+    if (document.activeElement !== input || !fine || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    pending += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40;
+    if (Math.abs(pending) < 50) return;
+    step(pending < 0 ? 1 : -1);
+    pending = 0;
+  }, { passive: false });
+}
+
+/** 数の欄（± のボタン付き）。空欄は nullable のとき「—」（値なし）、そうでなければ 0。 */
+function numberField(label: string, get: () => number | null, set: (v: number | null) => void, opts: { nullable: boolean; steps: number[]; max?: number | null; kind?: string; current?: boolean }) {
+  // 現在値（HP・MP・SAN）はマイナスも最大値超えも入れられる。所持品の数・装弾数・耐久は 0 以上。どちらも ±1,000,000,000 まで（13.2）。
+  const step = opts.current ? stepCurrentValue : stepCount;
+  const range = { min: opts.current ? -CURRENT_VALUE_LIMIT : 0, max: CURRENT_VALUE_LIMIT };
+  const input = h("input", { type: "text", inputMode: "numeric", className: "ce-num bd-num", value: get() === null ? "" : String(get()) });
+  input.setAttribute("aria-label", label);
+  const error = h("span", { className: "bd-field-error", role: "alert" });
+  const write = (v: number | null) => { set(v); input.value = v === null ? "" : String(v); input.removeAttribute("aria-invalid"); error.textContent = ""; updateValuesSummary(); };
+  input.oninput = () => {
+    const parsed = parseInteger(input.value, { nullable: opts.nullable, ...range });
+    if (parsed.ok) { set(parsed.value); input.removeAttribute("aria-invalid"); error.textContent = ""; }
+    else { input.setAttribute("aria-invalid", "true"); error.textContent = parsed.message; }
+    updateValuesSummary();
+  };
+  wheelStep(input, (d) => write(step(get(), d)));
+  const stepButton = (n: number) => {
+    const b = h("button", { type: "button", className: "ce-small bd-step", textContent: n > 0 ? `+${n}` : `−${-n}`, ariaLabel: `${label}を${Math.abs(n)}${n > 0 ? "増やす" : "減らす"}` });
+    b.onclick = () => write(step(get(), n));
+    return b;
+  };
+  const minus = opts.steps.filter((n) => n < 0).sort((a, b) => a - b);
+  const plus = opts.steps.filter((n) => n > 0).sort((a, b) => a - b);
+  const row = h("div", { className: "bd-value-row", dataset: opts.kind ? { kind: opts.kind } : {} },
+    h("span", { className: "bd-value-label", textContent: label }),
+    h("div", { className: "bd-value-controls" },
+      ...minus.map(stepButton), input, ...plus.map(stepButton),
+      opts.max !== undefined ? h("span", { className: "bd-value-max", textContent: opts.max === null ? "" : `/ ${opts.max}` }) : null),
+    error);
+  return { row, input };
+}
+
+/**
+ * 盤面のキャラの画面を開く。値を変えられる人には値の欄、見られるだけの人には今の値を出し、
+ * 詳細（キャラ庫）・見せ方を変える・盤面から外すもこの画面にまとめる（夏目 12-18）。
+ */
+function openCharacter(id: string, focus?: CurrentKey, growth: string[] = []) {
+  const c = findBoardCharacter(id);
+  if (!c) return;
+  openCharId = id;
+  editing = !isHidden(c) && valueEvents && canEditValues(c, viewer()) ? { id, base: c, draft: draftOf(c), sending: false } : null;
+  // 成長チェックの集計から開いたときは、集めた技能にチェックを入れた状態で開く（送るのは「変える」を押したとき）。
+  if (editing) for (const skillId of growth) editing.draft.growth[skillId] = true;
+  buildCharacter(c, focus, growth.length > 0);
+  if (!valuesDialog().open) valuesDialog().showModal();
+}
+
+const shownKey = (c: PresentedCharacter) => isHidden(c) ? "hidden" : `${c.boardRevision}|${c.secretPresentation}|${c.libraryVisibility}`;
+
+/** 画面の見出し・操作・本文を作り直す。 */
+function buildCharacter(c: PresentedCharacter, focus?: CurrentKey, openGrowth = false) {
+  shown = shownKey(c);
+  buildCharacterHead(c);
+  const editable = !!editing;
+  byId("values-intro").hidden = !editable;
+  byId("values-summary").hidden = !editable;
+  byId("values-actions").hidden = !editable;
+  byId("values-stale").hidden = true;
+  if (editable) buildValues(focus, openGrowth);
+  else buildReadOnly(c);
+}
+
+/** 見出し（名前）と、詳細・見せ方・盤面から外すの操作。 */
+function buildCharacterHead(c: PresentedCharacter) {
+  const view = cardView(c, viewer(), libraryLookup);
+  const name = byId("values-name");
+  name.textContent = view.name;
+  name.classList.toggle("ce-dead-name", view.dead);
+  const note = byId("values-note");
+  note.textContent = view.note ?? "";
+  note.hidden = !view.note;
+  // 詳細はキャラの名前の右に置く（夏目 12-18）。
+  const detail = byId<HTMLAnchorElement>("values-detail");
+  detail.hidden = !(view.libraryCharacterId && !view.secretArt);
+  if (!detail.hidden) detail.href = `characters.html#/c/${view.libraryCharacterId}`;
+  const menu = byId("values-menu");
+  menu.replaceChildren();
+  if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開設定", () => openPresentation(c.id), "ce-small"));
+  if (view.removable) menu.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
+  menu.hidden = !menu.childElementCount;
+}
+
+/** 値を変えられない人（観戦者、ほかの人のキャラ）には、今の値を見せるだけにする。 */
+function buildReadOnly(c: PresentedCharacter) {
+  const view = cardView(c, viewer(), libraryLookup);
+  const body = byId("values-body");
+  body.replaceChildren();
+  if (isHidden(c) || !view.values) {
+    body.appendChild(h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます。" }));
+    return;
+  }
+  const list = h("dl", { className: "bd-readonly" });
+  for (const v of view.values) {
+    list.appendChild(h("dt", { textContent: v.label }));
+    list.appendChild(h("dd", { textContent: `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}` }));
+  }
+  list.appendChild(h("dt", { textContent: "状態" }));
+  list.appendChild(h("dd", { textContent: STATUS_LABELS[c.snapshot.status] }));
+  body.appendChild(h("section", { className: "bd-values-section" }, h("h3", { textContent: "今の値" }), list));
+}
+
+function buildValues(focus?: CurrentKey, openGrowth = false) {
+  if (!editing) return;
+  const { base: c, draft } = editing;
+  const max = maxValues(c);
+  const body = byId("values-body");
+  body.replaceChildren();
+
+  // 現在値（HP・MP・SAN）
+  const current = h("section", { className: "bd-values-section" }, h("h3", { textContent: "現在値" }));
+  const inputs: Partial<Record<CurrentKey, HTMLInputElement>> = {};
+  for (const [key, label] of [["hp", "HP"], ["mp", "MP"], ["san", "SAN"]] as const) {
+    const field = numberField(label, () => editing!.draft[key], (v) => { editing!.draft[key] = v; }, { nullable: true, steps: [-5, -1, 1, 5], max: max[key], kind: label, current: true });
+    inputs[key] = field.input;
+    current.appendChild(field.row);
+  }
+  body.appendChild(current);
+
+  // 状態
+  const status = h("select", { id: "values-status" }, ...(Object.keys(STATUS_LABELS) as CharacterStatus[])
+    .map((key) => h("option", { value: key, textContent: STATUS_LABELS[key], selected: key === draft.status })));
+  status.onchange = () => { editing!.draft.status = status.value as CharacterStatus; updateValuesSummary(); };
+  body.appendChild(h("section", { className: "bd-values-section" },
+    h("h3", {}, h("label", { htmlFor: "values-status", textContent: "状態" })), status));
+
+  // 技能の成長チェック
+  const skillCount = (c.snapshot.skills ?? []).length;
+  if (skillCount) {
+    const search = h("input", { type: "search", placeholder: "技能を探す", ariaLabel: "技能を探す" });
+    const onlyValued = h("input", { type: "checkbox", checked: true });
+    const list = h("ul", { className: "bd-growth" });
+    const summary = h("summary", {});
+    const renderGrowth = () => {
+      const rows = growthRows(c, editing!.draft, search.value, onlyValued.checked);
+      list.replaceChildren(...rows.map((row) => {
+        const box = h("input", { type: "checkbox", checked: row.checked });
+        box.onchange = () => { editing!.draft.growth[row.id] = box.checked; updateValuesSummary(); updateGrowthSummary(); };
+        return h("li", {}, h("label", {}, box, h("span", { textContent: row.label }), h("span", { className: "bd-growth-value", textContent: String(row.value) })));
+      }));
+      if (!rows.length) list.appendChild(h("li", { className: "bd-muted", textContent: "合う技能がありません。" }));
+    };
+    const updateGrowthSummary = () => {
+      const checked = Object.values(editing!.draft.growth).filter(Boolean).length;
+      summary.textContent = `技能の成長チェック（${checked}件）`;
+    };
+    search.oninput = renderGrowth;
+    onlyValued.onchange = renderGrowth;
+    updateGrowthSummary();
+    renderGrowth();
+    body.appendChild(h("details", { className: "bd-values-section bd-values-more", open: openGrowth }, summary,
+      h("div", { className: "bd-growth-tools" }, search, h("label", { className: "bd-check" }, onlyValued, " 技能値のある技能だけ")),
+      list));
+  }
+
+  // 所持品と武器
+  const items = c.snapshot.inventory ?? [];
+  const weapons = c.snapshot.weapons ?? [];
+  if (items.length || weapons.length) {
+    const box = h("div", { className: "bd-items" });
+    for (const item of items) {
+      box.appendChild(numberField(item.name || "所持品", () => editing!.draft.quantity[item.id] ?? 0, (v) => { editing!.draft.quantity[item.id] = v ?? 0; }, { nullable: false, steps: [-1, 1] }).row);
+    }
+    for (const weapon of weapons) {
+      const name = weapon.name || "武器";
+      if (weapon.ammunition?.max !== null || weapon.ammunition?.current !== null) {
+        box.appendChild(numberField(`${name}の装弾数`, () => editing!.draft.ammunition[weapon.id] ?? null, (v) => { editing!.draft.ammunition[weapon.id] = v; }, { nullable: true, steps: [-1, 1], max: weapon.ammunition?.max ?? null }).row);
+      }
+      if (weapon.durability?.max !== null || weapon.durability?.current !== null) {
+        box.appendChild(numberField(`${name}の耐久`, () => editing!.draft.durability[weapon.id] ?? null, (v) => { editing!.draft.durability[weapon.id] = v; }, { nullable: true, steps: [-1, 1], max: weapon.durability?.max ?? null }).row);
+      }
+    }
+    if (box.childElementCount) {
+      body.appendChild(h("details", { className: "bd-values-section bd-values-more" },
+        h("summary", { textContent: `所持品と武器（${items.length + weapons.length}件）` }), box));
+    }
+  }
+
+  // チャットに残すか
+  const logBox = byId<HTMLInputElement>("values-log");
+  const loggable = canLogValues(c);
+  logBox.disabled = !loggable;
+  logBox.checked = loggable;
+  byId("values-log-note").textContent = loggable
+    ? "HP・MP・SAN・状態の変化を、このキャラの発言として残します。"
+    : c.secretPresentation === "anonymous"
+      ? "？？？で出しているので、値はチャットに残しません。"
+      : "作成者のみ公開のキャラなので、値はチャットに残しません。";
+  updateValuesSummary();
+  if (focus) inputs[focus]?.focus();
+}
+
+/** 変える値の一覧と「変える」ボタン。 */
+function updateValuesSummary() {
+  if (!editing) return;
+  const invalid = !!valuesDialog().querySelector("[aria-invalid=true]");
+  const { changes } = diffValues(editing.base, editing.draft);
+  const list = byId("values-changes");
+  list.replaceChildren(...changes.map((change) => h("li", {},
+    h("span", { textContent: change.label }),
+    h("span", { className: "bd-change-value", textContent: `${change.before} → ${change.after}` }),
+    change.delta ? h("span", { className: "bd-change-delta", dataset: { sign: change.delta > 0 ? "plus" : "minus" }, textContent: `（${change.delta > 0 ? "+" : ""}${change.delta}）` } ) : null)));
+  if (!changes.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ何も変えていません。" }));
+  const ok = byId<HTMLButtonElement>("values-ok");
+  ok.disabled = editing.sending || invalid || !changes.length || status !== "open";
+  ok.textContent = editing.sending ? "変えています…" : "変える";
+}
+
+/** 盤面が変わったとき（ほかの人の操作も）。開いているキャラが外されたら閉じ、ほかの人が値を変えたら知らせる。 */
+function refreshValues() {
+  if (!openCharId || !valuesDialog().open) return;
+  const latest = findBoardCharacter(openCharId);
+  if (!latest) {
+    closeCharacter();
+    notify("そのキャラは盤面から外れました。");
+    return;
+  }
+  const nowEditable = !isHidden(latest) && valueEvents && canEditValues(latest, viewer());
+  if (!editing) {
+    if (nowEditable) openCharacter(latest.id);
+    else if (shownKey(latest) !== shown) buildCharacter(latest);
+    return;
+  }
+  if (!nowEditable) {
+    editing = null;
+    buildCharacter(latest);
+    notify("このキャラの値は変えられなくなりました。");
+    return;
+  }
+  // 自分の送った変更が届いたときは閉じる処理（saveValues）に任せる。
+  if (editing.sending || shownKey(latest) === shown) { updateValuesSummary(); return; }
+  if (!diffValues(editing.base, editing.draft).changes.length) {
+    // まだ何も変えていなければ、知らせずに今の値で開き直す（自分で見せ方を切り替えたときも）。
+    editing = { id: latest.id, base: latest, draft: draftOf(latest), sending: false };
+    buildCharacter(latest);
+    return;
+  }
+  shown = shownKey(latest);
+  buildCharacterHead(latest);
+  byId("values-stale").hidden = latest.boardRevision === editing.base.boardRevision;
+  updateValuesSummary();
+}
+
+function closeCharacter() {
+  openCharId = null;
+  editing = null;
+  if (valuesDialog().open) valuesDialog().close();
+}
+
+async function saveValues() {
+  if (!editing || !connection || editing.sending) return;
+  const { base, draft } = editing;
+  const { patch } = diffValues(base, draft);
+  if (!patch) return;
+  // チャットへのログはサーバーが値の変更と同じ処理で書く（秘匿キャラでは書かない）。画面はチェックの状態だけ送る。
+  const logValues = byId<HTMLInputElement>("values-log").checked;
+  editing.sending = true;
+  updateValuesSummary();
+  try {
+    await connection.send(valuesEvent(base, patch, logValues));
+  } catch (error) {
+    if (editing) editing.sending = false;
+    if (error instanceof RoomCommandError && error.code === "BOARD_REVISION_CONFLICT") byId("values-stale").hidden = false;
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "値を変えられませんでした。");
+    updateValuesSummary();
+    return;
+  }
+  closeCharacter();
+}
+
+// ---------- 見せ方の切り替え（2-5、作成者だけ） ----------
+let switching: { id: string; sending: boolean } | null = null;
+const presentationDialog = () => byId<HTMLDialogElement>("presentation");
+type Presentation = BoardCharacter["secretPresentation"];
+const pickedPresentation = () =>
+  (presentationDialog().querySelector<HTMLInputElement>("input[name=presentation]:checked")?.value ?? null) as Presentation | null;
+
+function openPresentation(id: string) {
+  const c = findBoardCharacter(id);
+  if (!c || !canSwitchPresentation(c, viewer())) return;
+  switching = { id, sending: false };
+  byId("presentation-name").textContent = cardView(c, viewer(), libraryLookup).name;
+  byId("presentation-now").textContent = `今の公開設定: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  for (const input of Array.from(presentationDialog().querySelectorAll<HTMLInputElement>("input[name=presentation]"))) {
+    input.checked = input.value === c.secretPresentation;
+    input.onchange = updatePresentation;
+  }
+  updatePresentation();
+  presentationDialog().showModal();
+}
+function updatePresentation() {
+  const c = switching && findBoardCharacter(switching.id);
+  if (!c || isHidden(c)) return;
+  const to = pickedPresentation() ?? c.secretPresentation;
+  const notes = presentationNotes(c, to);
+  const box = byId("presentation-notes");
+  box.replaceChildren(...notes.map((text) => h("li", { textContent: text })));
+  box.hidden = !notes.length;
+  const ok = byId<HTMLButtonElement>("presentation-ok");
+  ok.disabled = !notes.length || switching!.sending || status !== "open";
+  ok.textContent = switching!.sending ? "切り替えています…" : to === "anonymous" ? "？？？にする" : "名前と立ち絵を見せる";
+}
+function refreshPresentation() {
+  if (!switching || !presentationDialog().open) return;
+  const c = findBoardCharacter(switching.id);
+  if (!c || !canSwitchPresentation(c, viewer())) { presentationDialog().close(); switching = null; return; }
+  byId("presentation-now").textContent = `今の公開設定: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  updatePresentation();
+}
+async function savePresentation() {
+  const c = switching && findBoardCharacter(switching.id);
+  const to = pickedPresentation();
+  if (!c || isHidden(c) || !connection || !to || to === c.secretPresentation || switching!.sending) return;
+  switching!.sending = true;
+  updatePresentation();
+  try {
+    await connection.send(presentationEvent(c, to));
+    presentationDialog().close();
+    switching = null;
+  } catch (error) {
+    if (switching) switching.sending = false;
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "公開設定を変えられませんでした。");
+    updatePresentation();
+  }
+}
+
+// ---------- 成長チェック（チャットを遡って成功した技能を集める） ----------
+const growthDialog = () => byId<HTMLDialogElement>("growth");
+function growthExcludedText(): string {
+  try { return localStorage.getItem(GROWTH_EXCLUDED_KEY) ?? DEFAULT_GROWTH_EXCLUDED; } catch { return DEFAULT_GROWTH_EXCLUDED; }
+}
+function openGrowth() {
+  byId<HTMLTextAreaElement>("growth-excluded").value = growthExcludedText();
+  renderGrowth();
+  if (!growthDialog().open) growthDialog().showModal();
+}
+function renderGrowth() {
+  const box = byId("growth-result");
+  box.replaceChildren();
+  if (!state) return;
+  const groups = collectGrowth(state.logs, parseExcluded(byId<HTMLTextAreaElement>("growth-excluded").value));
+  if (!groups.length) { box.appendChild(h("p", { className: "bd-muted", textContent: "成功した技能判定はまだありません。" })); return; }
+  for (const group of groups) {
+    const character = group.boardCharacterId ? state.characters.find((c) => c.id === group.boardCharacterId) : undefined;
+    const section = h("section", { className: "bd-growth-group" });
+    const color = character ? colorOf(cardView(character, viewer(), libraryLookup).imageColor) : null;
+    if (color) section.style.setProperty("--bd-color", color);
+    section.appendChild(h("h3", { textContent: group.name }));
+    section.appendChild(h("ul", { className: "bd-growth-skills" }, ...group.skills.map((skill) =>
+      h("li", {}, skill.name, skill.count > 1 ? h("small", { textContent: `×${skill.count}` }) : null))));
+    // 値を変えられるキャラなら、集めた技能を盤面の成長チェックにつけられる（値の画面を、チェックを入れた状態で開く）。
+    if (valueEvents && character && canEditValues(character, viewer())) {
+      const { ids, unmatched } = matchGrowthSkills(character, group.skills.map((skill) => skill.name));
+      if (unmatched.length) section.appendChild(h("p", { className: "bd-growth-unmatched", textContent: `キャラの技能に無いもの: ${unmatched.join("、")}` }));
+      const checked = new Set((character.snapshot.skills ?? []).filter((skill) => skill.growthChecked).map((skill) => skill.id));
+      const fresh = ids.filter((id) => !checked.has(id));
+      if (fresh.length) {
+        section.appendChild(button(`盤面の成長チェックにつける（${fresh.length}件）`, () => { growthDialog().close(); openCharacter(character.id, undefined, fresh); }, "ce-small bd-growth-apply"));
+      } else if (ids.length) {
+        section.appendChild(h("p", { className: "bd-growth-unmatched", textContent: "どれも盤面の成長チェックがついています。" }));
+      }
+    }
+    box.appendChild(section);
+  }
+}
+
 // ---------- 発言欄 ----------
+/** ダイスのボタンの右上に、発言欄の式で振る個数を出す。 */
+function updateDiceCounts() {
+  const counts = shortcutDieCounts(byId<HTMLTextAreaElement>("text").value);
+  for (const key of Array.from(byId("dice-keys").querySelectorAll<HTMLButtonElement>("button[data-sides]"))) {
+    const sides = Number(key.dataset.sides);
+    const n = counts.get(sides) ?? 0;
+    const badge = key.querySelector<HTMLElement>(".bd-dice-count")!;
+    badge.textContent = n ? String(n) : "";
+    key.setAttribute("aria-label", `${sides}面ダイスを1つ足す${n ? `（いま${n}個）` : ""}`);
+  }
+}
+
+// ---------- チャットパレット ----------
+// 夏目 12-19「キャラクターが持っている技能を参照し、チャットパレットで入力できるようにして」（ココフォリアのチャットパレットが手本）。
+// 発言者に選んだキャラの技能・正気度・幸運・能力値×5 などを並べ、押すとその1行が発言欄に入る（送るのは自分で）。
+const paletteOpen = () => !byId("palette").hidden;
+function setPalette(open: boolean) {
+  byId("palette").hidden = !open;
+  byId("palette-open").setAttribute("aria-expanded", String(open));
+  if (open) { renderPalette(); byId<HTMLInputElement>("palette-search").focus(); }
+}
+function renderPalette() {
+  if (!state || !paletteOpen()) return;
+  const id = byId<HTMLSelectElement>("speaker").value;
+  const found = id ? state.characters.find((x) => x.id === id) : undefined;
+  const c = found && !isHidden(found) ? found : undefined;
+  const lc = c ? libraryLookup(c.libraryCharacterId) : undefined;
+  const list = byId("palette-list");
+  const empty = byId("palette-empty");
+  if (!c || !lc) {
+    list.replaceChildren();
+    empty.hidden = false;
+    empty.textContent = found ? "このキャラの技能は読めません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
+    return;
+  }
+  const lines = filterPalette(chatPalette(lc, c.snapshot), byId<HTMLInputElement>("palette-search").value);
+  empty.hidden = lines.length > 0;
+  empty.textContent = "当てはまる技能はありません。";
+  list.replaceChildren(...lines.map((line) => {
+    const target = line.command.split(" ")[0]!.replace(/^CCB?<=/i, "");
+    const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
+      h("b", { textContent: line.label }), h("span", { textContent: target }));
+    row.onclick = () => usePaletteLine(line.command);
+    return h("li", {}, row);
+  }));
+}
+function usePaletteLine(command: string) {
+  const input = byId<HTMLTextAreaElement>("text");
+  input.value = command;
+  fitText();
+  input.focus();
+}
+function setupPalette() {
+  byId("palette-open").onclick = () => setPalette(!paletteOpen());
+  byId("palette-close").onclick = () => { setPalette(false); byId("palette-open").focus(); };
+  const search = byId<HTMLInputElement>("palette-search");
+  search.oninput = renderPalette;
+  // 絞り込み欄で Enter を押すと、いちばん上の行を発言欄に入れる。
+  search.onkeydown = (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    byId("palette-list").querySelector<HTMLButtonElement>("button")?.click();
+  };
+  byId("palette").onkeydown = (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    setPalette(false);
+    byId("palette-open").focus();
+  };
+}
+
 /** 入力に合わせて発言欄の高さを伸ばす（上限は CSS の max-height）。 */
 function fitText() {
   const input = byId<HTMLTextAreaElement>("text");
   input.style.height = "";
   if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`;
+  updateDiceCounts();
 }
 function setupComposer() {
   const input = byId<HTMLTextAreaElement>("text");
@@ -400,11 +1044,16 @@ function setupComposer() {
   };
   input.oninput = fitText;
   // ダイスのボタン: 押すたびに個数を足す（1d3+2d6 のように混ぜられる。閑要望 2026-12-15）。
+  // 振る個数をボタンの右上に小さく出す（夏目 12-18）。発言欄の先頭のダイス式から数えるので、手で書き換えても合う。
   byId("dice-keys").replaceChildren(...SHORTCUT_SIDES.map((sides) => {
-    const key = h("button", { type: "button", textContent: `d${sides}`, ariaLabel: `${sides}面ダイスを1つ足す` });
+    const key = h("button", { type: "button", className: "bd-dice-key", ariaLabel: `${sides}面ダイスを1つ足す` }, h("span", { className: "bd-dice-count" }));
+    // ボタンの絵は Figma の COMMANDS を参考にした多面体の線画（夏目 12-18）。
+    key.insertBefore(diceIcon(sides), key.firstChild);
+    key.dataset.sides = String(sides);
     key.onclick = () => { input.value = addShortcutDie(input.value, sides); fitText(); input.focus(); };
     return key;
   }));
+  updateDiceCounts();
 }
 
 // ---------- 盤面の移動と拡大・縮小 ----------
@@ -470,10 +1119,28 @@ function setupViewport() {
 }
 
 // ---------- 立ち絵の表示 ----------
+/** ダイアログの枠の外を押したら閉じる。枠の中から押し始めて外で離したとき（文字を選ぶときなど）は閉じない。 */
+function closeOnBackdrop(dialog: HTMLDialogElement) {
+  const outside = (e: MouseEvent) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let downOutside = false;
+  dialog.addEventListener("pointerdown", (e) => { downOutside = e.target === dialog && outside(e); });
+  dialog.addEventListener("click", (e) => {
+    if (downOutside && e.target === dialog && outside(e)) dialog.close();
+    downOutside = false;
+  });
+}
+
+/** 盤面の立ち絵の表示・非表示（夏目 12-18: 切り替えられるように。ボタンに今の状態を出す）。 */
 function setPortraits(show: boolean) {
   byId("portraits").hidden = !show;
-  byId("portraits-toggle").setAttribute("aria-pressed", String(show));
-  localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide");
+  if (!show) closeHeightMenu(false);
+  const toggle = byId("portraits-toggle");
+  toggle.setAttribute("aria-pressed", String(show));
+  toggle.textContent = show ? "立ち絵: 表示" : "立ち絵: 非表示";
+  try { localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide"); } catch { /* 覚えられなくても切り替えはする */ }
 }
 
 // ---------- スマホのタブ ----------
@@ -481,16 +1148,26 @@ function selectTab(tab: string) {
   document.body.dataset.tab = tab;
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>(".bd-tabs button"))) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   if (tab === "log") { const list = byId("log"); list.scrollTop = list.scrollHeight; }
+  markUnread();
 }
 
 // ---------- 起動 ----------
-export interface BoardBoot { otherRooms?: OtherRoomsSource }
+export interface BoardBoot {
+  otherRooms?: OtherRoomsSource;
+  /** 盤面の値の変更と見せ方の切り替え（2-5）を出す。サーバーにイベントができたら本番でも true にする。 */
+  valueEvents?: boolean;
+}
 export function boot(options: BoardBoot = {}) {
   if (options.otherRooms) { otherRooms = options.otherRooms; otherRoomsInjected = true; }
+  valueEvents = options.valueEvents ?? false;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
-  byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); };
+  byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
   setupComposer();
+  setupPalette();
+  setupHeightMenu();
   setupViewport();
+  const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");
+  if (emptyArt) { emptyArt.src = emptyArtUrl; emptyArt.hidden = false; }
   setPortraits(localStorage.getItem(PORTRAITS_KEY) !== "hide");
   byId("portraits-toggle").onclick = () => setPortraits(byId("portraits").hidden);
   byId("bring-open").onclick = openBring;
@@ -498,6 +1175,32 @@ export function boot(options: BoardBoot = {}) {
   byId("bring-search").oninput = renderBring;
   byId("bring-mine").onchange = renderBring;
   byId("remove-cancel").onclick = () => byId<HTMLDialogElement>("remove").close();
+  byId("values-cancel").onclick = () => valuesDialog().close();
+  byId("values-close").onclick = () => valuesDialog().close();
+  byId("values-ok").onclick = () => void saveValues();
+  byId("values-reload").onclick = () => { if (openCharId) openCharacter(openCharId); };
+  // 枠の外（暗くなったところ）を押しても閉じる（夏目 12-18）。Esc と同じく、送っていない変更は消える。
+  closeOnBackdrop(valuesDialog());
+  valuesDialog().addEventListener("close", () => { if (!editing?.sending) { editing = null; openCharId = null; } });
+  byId("growth-open").onclick = openGrowth;
+  renderDiceSoundToggle();
+  byId("dice-sound").onclick = () => {
+    try { localStorage.setItem(DICE_SOUND_KEY, diceSoundOn() ? "off" : "on"); } catch { /* 覚えられなくても切り替えはする */ }
+    renderDiceSoundToggle();
+  };
+  byId("growth-close").onclick = () => growthDialog().close();
+  byId("growth-excluded").oninput = () => {
+    try { localStorage.setItem(GROWTH_EXCLUDED_KEY, byId<HTMLTextAreaElement>("growth-excluded").value); } catch { /* 保存できなくても集計はできる */ }
+    renderGrowth();
+  };
+  byId("growth-reset").onclick = () => {
+    byId<HTMLTextAreaElement>("growth-excluded").value = DEFAULT_GROWTH_EXCLUDED;
+    try { localStorage.removeItem(GROWTH_EXCLUDED_KEY); } catch { /* 同上 */ }
+    renderGrowth();
+  };
+  byId("presentation-cancel").onclick = () => presentationDialog().close();
+  byId("presentation-ok").onclick = () => void savePresentation();
+  presentationDialog().addEventListener("close", () => { if (switching && !switching.sending) switching = null; });
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>(".bd-tabs button"))) b.onclick = () => selectTab(b.dataset.tab!);
   selectTab("stage");
   byId("logout").onclick = () => showLogin("退出しました。");

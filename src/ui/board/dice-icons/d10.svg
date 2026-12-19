@@ -1,0 +1,7 @@
+<svg width="79" height="80" viewBox="0 0 79 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+<mask id="stroke0_188_5252" fill="white">
+<path d="M39 0L78.75 25V50L39 80L0 50V25L39 0Z"/>
+</mask>
+<path d="M39 0L78.75 25V50L39 80L0 50V25L39 0Z" stroke-width="4" stroke-linejoin="round" stroke="black" mask="url(#stroke0_188_5252)"/>
+<path d="M20 53.7505L39 2L56.875 53.7505M20 53.7505L39 71M20 53.7505L0.5 49.5M39 71L56.875 53.7505M39 71V79M56.875 53.7505L78 49.5" stroke-width="2" stroke-linejoin="round" stroke="black"/>
+</svg>

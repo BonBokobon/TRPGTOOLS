@@ -2,6 +2,7 @@
 // 1. socket-ticket を取る → 2. ticket 付きで接続 → 3. room:snapshot を受ける → 4. room:command を送る（expectedRevision 付き）。
 // 送る操作は1つずつ順番に送り、ほかの人の操作と重なった（REVISION_CONFLICT）ときは、最新のスナップショットを受けてから送り直す。
 import type { ClientRoomEvent } from "../../worker/room-protocol";
+import type { BoardValuesEvent } from "./values";
 import { applyRoomEvent, fromSnapshot, type BoardState, type SnapshotMessage } from "./state";
 
 export type ConnectionStatus = "connecting" | "open" | "reconnecting" | "closed";
@@ -15,12 +16,14 @@ export interface ConnectionHandlers {
   /** 招待が無効になった・ログインが切れたなど、もう入れないとき。 */
   onRevoked(message: string): void;
 }
+/** 送れる操作。2-5 の値の変更・見せ方の切り替えはサーバー側がまだ無い仮の形（values.ts）。 */
+export type OutgoingEvent = ClientRoomEvent | BoardValuesEvent;
 export interface Connection {
-  send(event: ClientRoomEvent): Promise<void>;
+  send(event: OutgoingEvent): Promise<void>;
   close(): void;
 }
 
-interface Pending { commandId: string; event: ClientRoomEvent; attempts: number; resolve(): void; reject(error: Error): void }
+interface Pending { commandId: string; event: OutgoingEvent; attempts: number; resolve(): void; reject(error: Error): void }
 const MAX_ATTEMPTS = 3;
 const RECONNECT_DELAYS = [1000, 2000, 5000, 10000];
 
@@ -90,7 +93,9 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
           break;
         case "room:error": {
           const code = String(data.code ?? "UNKNOWN");
-          if (!inFlight || data.commandId !== inFlight.commandId) return;
+          // 読めない操作（サーバーが知らない種類など）への返事には commandId が付かない。送っているのは1つずつなので、送り中の操作への返事として扱う
+          // （扱わないと、その操作の返事を待ち続けて、あとの発言も送れなくなる）。
+          if (!inFlight || (data.commandId !== undefined && data.commandId !== inFlight.commandId)) return;
           if (code === "REVISION_CONFLICT" && inFlight.attempts < MAX_ATTEMPTS) {
             // サーバーは続けて最新のスナップショットを送ってくる。受けたら pump で送り直す。
             queue.unshift(inFlight);

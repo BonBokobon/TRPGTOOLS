@@ -1,0 +1,6 @@
+<svg width="80" height="80" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+<mask id="stroke0_188_5221" fill="white">
+<path d="M80 80L-7.62939e-06 80L-6.35573e-07 6.35572e-07L80 7.62939e-06L80 80Z"/>
+</mask>
+<rect x="-7.62939e-06" y="6.35572e-07" width="80" height="80" stroke-width="4" stroke-linejoin="round" stroke="black" mask="url(#stroke0_188_5221)"/>
+</svg>

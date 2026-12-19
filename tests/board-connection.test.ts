@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { connectRoom, RoomCommandError } from "../src/ui/board/connection";
+
+class FakeSocket {
+  static OPEN = 1;
+  static last: FakeSocket | null = null;
+  readyState = 0;
+  sent: string[] = [];
+  onmessage: ((m: { data: string }) => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
+  constructor(readonly url: string) { FakeSocket.last = this; }
+  send(data: string) { this.sent.push(data); }
+  close() { /* テストでは閉じない */ }
+  receive(data: unknown) { this.onmessage?.({ data: JSON.stringify(data) }); }
+}
+
+afterEach(() => { vi.unstubAllGlobals(); FakeSocket.last = null; });
+
+const open = async () => {
+  vi.stubGlobal("WebSocket", FakeSocket);
+  const connection = connectRoom("https://api.example", "room-1", async () => "ticket", { onState() {}, onStatus() {}, onPresence() {}, onRevoked() {} });
+  await vi.waitFor(() => expect(FakeSocket.last).not.toBeNull());
+  const socket = FakeSocket.last!;
+  socket.readyState = FakeSocket.OPEN;
+  socket.receive({ type: "room:snapshot", revision: 1, state: { roomId: "room-1", revision: 1, scene: {}, boardCharacters: {}, variables: {}, logs: [] } });
+  return { connection, socket };
+};
+
+describe("room connection", () => {
+  it("fails the command in flight when the server cannot read it (an error with no commandId), and keeps sending the next one", async () => {
+    const { connection, socket } = await open();
+    const first = connection.send({ kind: "board-character:set-presentation", boardCharacterId: "bc-1", expectedBoardRevision: 1, secretPresentation: "anonymous" });
+    const second = connection.send({ kind: "board-character:remove", boardCharacterId: "bc-1" });
+    expect(socket.sent).toHaveLength(1);
+    socket.receive({ type: "room:error", code: "INVALID_MESSAGE", message: "Malformed or unsupported room command." });
+    await expect(first).rejects.toEqual(new RoomCommandError("INVALID_MESSAGE", "Malformed or unsupported room command."));
+    expect(socket.sent).toHaveLength(2);
+    const { commandId } = JSON.parse(socket.sent[1]!) as { commandId: string };
+    socket.receive({ type: "room:ack", commandId, revision: 2 });
+    await expect(second).resolves.toBeUndefined();
+  });
+  it("finishes a value change on the ack (changed or noop), then reconnects on room.sync-required without sending it again (API_CONTRACT_M2 13.5)", async () => {
+    const { connection, socket } = await open();
+    const changed = connection.send({ kind: "board-character:update-values", boardCharacterId: "bc-1", expectedBoardRevision: 1, patch: { currentValues: { hp: -2 } }, logValues: true });
+    const { commandId } = JSON.parse(socket.sent[0]!) as { commandId: string };
+    socket.receive({ type: "room:ack", commandId, revision: 2, result: "changed" });
+    await expect(changed).resolves.toBeUndefined();
+    socket.receive({ type: "room:event", revision: 2, commandId, event: { kind: "room.sync-required", eventId: "ev-2", type: "room.sync-required", roomId: "room-1", roomRevision: 2 } });
+    await vi.waitFor(() => expect(FakeSocket.last).not.toBe(socket));
+    expect(socket.sent).toHaveLength(1);
+    expect(FakeSocket.last!.sent).toHaveLength(0);
+    const next = FakeSocket.last!;
+    next.readyState = FakeSocket.OPEN;
+    next.receive({ type: "room:snapshot", revision: 2, state: { roomId: "room-1", revision: 2, scene: {}, boardCharacters: {}, variables: {}, logs: [] } });
+    const noop = connection.send({ kind: "board-character:set-presentation", boardCharacterId: "bc-1", expectedBoardRevision: 2, secretPresentation: "name-and-portrait" });
+    const second = JSON.parse(next.sent[0]!) as { commandId: string };
+    next.receive({ type: "room:ack", commandId: second.commandId, revision: 2, result: "noop" });
+    await expect(noop).resolves.toBeUndefined();
+  });
+  it("ignores an error that names another command", async () => {
+    const { connection, socket } = await open();
+    const pending = connection.send({ kind: "board-character:remove", boardCharacterId: "bc-1" });
+    socket.receive({ type: "room:error", code: "FORBIDDEN", message: "", commandId: "someone-else" });
+    const { commandId } = JSON.parse(socket.sent[0]!) as { commandId: string };
+    socket.receive({ type: "room:ack", commandId, revision: 2 });
+    await expect(pending).resolves.toBeUndefined();
+  });
+});
