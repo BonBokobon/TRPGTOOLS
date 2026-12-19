@@ -125,10 +125,10 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-plate-secret{background:#000 url("./images/secret-card.webp") center/cover no-repeat}
 .cl-art img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform .3s}
 .cl-art-empty{font-size:clamp(10px,8cqi,13px);color:#B7B5AC;margin-bottom:40%}
-/* 立ち絵がないカード: 盤面の空き表示と同じ Nan の絵を、灰色・半透明で出す（夏目さんの指定 2026-12-19）。 */
-.cl-art-none{display:grid;place-items:center;margin-bottom:45%}
-.cl-art .cl-art-nan{width:62cqi;height:auto;object-fit:contain;filter:grayscale(1);opacity:.5;transition:none;user-select:none;-webkit-user-drag:none}
-.cl-card:hover .cl-art .cl-art-nan{transform:none}
+/* 立ち絵がないカード: 夏目さんにもらった「Character Card」の絵（2026-12-19）をカード全面に敷く。 */
+.cl-art.cl-art-card{background:#000 url("./images/no-portrait-card.webp") center/cover no-repeat}
+/* 絵の中の「CHEESE NAN CHARACTERS CARD」の字を暗くしないよう、下へ溶かす影はかけない（年齢の字のための上の影だけ残す）。 */
+.cl-art.cl-art-card::after{background:linear-gradient(to bottom,rgb(16 15 15 / .7) 0,rgb(16 15 15 / 0) 14%)}
 /* 上は字が立ち絵に負けないよう薄く、下は文字の範囲を黒まで落とす */
 .cl-art::after{content:"";position:absolute;inset:0;background:linear-gradient(to bottom,rgb(16 15 15 / .7) 0,rgb(16 15 15 / 0) 14%,rgb(16 15 15 / 0) 55%,rgb(16 15 15 / .85) 72%,#100F0F 82%)}
 .cl-card:hover .cl-art img{transform:scale(1.03)}
@@ -149,7 +149,10 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-tags{justify-content:center;align-content:flex-start;gap:3px;width:100%;min-height:calc(clamp(9px,7cqi,12px) * 1.5 + 2px);height:calc(clamp(9px,7cqi,12px) * 1.5 + 2px);flex-wrap:wrap;overflow:hidden}
 .cl-tags .ce-badge{background-color:transparent;color:#CECDC3;border-color:#575653;flex:0 0 auto;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cl-updated{font-size:clamp(8px,6.5cqi,11px);color:#B7B5AC}
-@media (prefers-reduced-motion:reduce){.cl-art img{transition:none}}
+/* 一覧に入ったとき、カードを左上から順に、少し上から下りながらフェードインさせる（夏目さんの指定 2026-12-19。見本の GIF: 1枚 約0.5秒、次のカードまで 0.13秒）。 */
+.cl-grid[data-intro]>li{animation:cl-card-in .52s cubic-bezier(.2,.7,.3,1) calc(var(--cl-i,0) * 130ms) both}
+@keyframes cl-card-in{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.cl-art img{transition:none}.cl-grid[data-intro]>li{animation:none}}
 .ce-empty{color:var(--ce-sub);list-style:none}
 
 /* 編集 */

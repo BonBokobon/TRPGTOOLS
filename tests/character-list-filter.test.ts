@@ -185,12 +185,18 @@ describe("一覧画面の作り（list.ts）", () => {
     expect(app).toMatch(/if \(r\.kind === "edit" && view && !editor\) listScroll = window\.scrollY;\s*view\?\.destroy\(\); editor = null;/);
     expect(app).toContain("restoreScroll: listScroll");
   });
-  it("立ち絵がないカードは、盤面の空き表示と同じ Nan の絵を薄く出す（夏目さんの指定 2026-12-19）", () => {
-    expect(source).toContain('import emptyArtUrl from "../board/empty-nan.png"');
-    expect(source).not.toContain('className: "cl-art-empty", textContent: "立ち絵なし"');
-    expect(source).toMatch(/if \(!id\) \{ slot.replaceChildren\(noPortrait\(\)\);/);
+  it("一覧に入ったときだけ、カードを順にフェードインさせる（夏目さんの指定 2026-12-19）", () => {
+    expect(source).toMatch(/if \(intro\) \{[\s\S]*?grid\.dataset\.intro = "";\s*intro = false;\s*\} else delete grid\.dataset\.intro;/);
     const css = readFileSync("src/ui/characters/characters.css", "utf8");
-    expect(css).toMatch(/\.cl-art \.cl-art-nan\{[^}]*filter:grayscale\(1\);opacity:\.5/);
+    expect(css).toContain(".cl-grid[data-intro]>li{animation:cl-card-in .52s");
+    expect(css).toContain("calc(var(--cl-i,0) * 130ms) both");
+    expect(css).toMatch(/prefers-reduced-motion:reduce\)\{[^}]*\}\.cl-grid\[data-intro\]>li\{animation:none\}/);
+  });
+  it("立ち絵がないカードは、Figma の Character Card の絵に差し替える（夏目さんの指定 2026-12-19）", () => {
+    expect(source).not.toContain('className: "cl-art-empty", textContent: "立ち絵なし"');
+    expect(source).toMatch(/if \(!id\) return h\("span", \{ className: "cl-art cl-art-card" \}, h\("span", \{ className: "ce-visually-hidden", textContent: "立ち絵なし" \}\)\);/);
+    const css = readFileSync("src/ui/characters/characters.css", "utf8");
+    expect(css).toContain('.cl-art.cl-art-card{background:#000 url("./images/no-portrait-card.webp") center/cover no-repeat}');
   });
 });
 

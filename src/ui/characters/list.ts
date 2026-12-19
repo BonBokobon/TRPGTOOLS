@@ -7,7 +7,6 @@ import type { CharacterTemplate } from "../../shared/models";
 import { TOSUZU_CLASSES, TOSUZU_GRADES } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
 import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
-import emptyArtUrl from "../board/empty-nan.png";
 import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, filterToggleLabel, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter, type ListFilter } from "./filter";
 
 export interface ListDeps {
@@ -20,6 +19,8 @@ export interface ListDeps {
 }
 
 type Kind = "general" | "tosuzu";
+/** フェードインの遅れは、13枚目以降は12枚目と同じにする（キャラが多くても待たせない）。 */
+const INTRO_MAX_STEP = 12;
 
 export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void } {
   const { api, identity, urls } = deps;
@@ -27,6 +28,8 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   let characters: LibraryCharacter[] = [];
   let destroyed = false;
   let loaded = false;
+  /** 一覧に入って最初に並べるときだけ true（カードのフェードイン）。 */
+  let intro = true;
 
   const status = h("p", { className: "ce-status", role: "status", textContent: deps.notice ?? "" });
   if (deps.notice) status.dataset.kind = "ok";
@@ -170,17 +173,14 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     orb.setAttribute("aria-hidden", "true");
     // 明るさ+20（上限100）の色を乗算・不透明度80%で重ねる（夏目さんの指定）。
     if (tint) orb.style.setProperty("--cl-tint", cardTintFor(tint));
-    const frame = h("span", { className: "cl-art" }, orb, slot);
     const id = character.data.portraitAssetId;
-    // 立ち絵がないときは、盤面の空き表示と同じ Nan の絵を薄く出す（夏目さんの指定 2026-12-19）。
-    if (!id) { slot.replaceChildren(noPortrait()); return frame; }
+    // 立ち絵がないときは、マーブルと立ち絵の代わりに Figma の「Character Card」（CHEESE NAN CHARACTERS CARD）の絵を敷く
+    // （夏目さんの指定 2026-12-19。images/no-portrait-card.webp）。イメージカラーは重ねない。
+    if (!id) return h("span", { className: "cl-art cl-art-card" }, h("span", { className: "ce-visually-hidden", textContent: "立ち絵なし" }));
+    const frame = h("span", { className: "cl-art" }, orb, slot);
     urls.get(id).then((url) => { if (!destroyed) slot.replaceChildren(h("img", { src: url, alt: "", loading: "lazy" })); },
       () => { if (!destroyed) slot.replaceChildren(h("span", { className: "cl-art-empty", textContent: "表示できません" })); });
     return frame;
-  }
-  function noPortrait(): HTMLElement {
-    const art = h("img", { className: "cl-art-nan", src: emptyArtUrl, alt: "", draggable: false });
-    return h("span", { className: "cl-art-none" }, art, h("span", { className: "ce-visually-hidden", textContent: "立ち絵なし" }));
   }
   /** 見た目だけの飾り（読み上げは別に置いた「34歳」で行う）。 */
   function hidden<T extends HTMLElement>(element: T): T { element.setAttribute("aria-hidden", "true"); return element; }
@@ -231,6 +231,13 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
     if (!loaded) return;
     const empty = shown.length ? null : emptyListMessage(characters.length);
     grid.replaceChildren(...(shown.length ? shown.map(card) : empty ? [h("li", { className: "ce-empty", textContent: empty })] : []));
+    // 一覧に入ったときだけ、カードを左上から順にフェードインさせる（夏目さんの指定 2026-12-19、見本の GIF に合わせる）。
+    // 検索や絞り込みで並べ直すときは動かさない。
+    if (intro) {
+      grid.querySelectorAll<HTMLElement>(":scope > li:not(.ce-empty)").forEach((li, i) => li.style.setProperty("--cl-i", String(Math.min(i, INTRO_MAX_STEP))));
+      grid.dataset.intro = "";
+      intro = false;
+    } else delete grid.dataset.intro;
   }
   async function load() {
     try {
