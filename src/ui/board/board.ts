@@ -592,9 +592,9 @@ function wheelStep(input: HTMLInputElement, step: (delta: 1 | -1) => void) {
 
 /** 数の欄（± のボタン付き）。空欄は nullable のとき「—」（値なし）、そうでなければ 0。 */
 function numberField(label: string, get: () => number | null, set: (v: number | null) => void, opts: { nullable: boolean; steps: number[]; max?: number | null; kind?: string; current?: boolean }) {
-  // 現在値（HP・MP・SAN）はマイナスも最大値超えも入れられる。所持品の数・装弾数・耐久は 0 以上。
+  // 現在値（HP・MP・SAN）はマイナスも最大値超えも入れられる。所持品の数・装弾数・耐久は 0 以上。どちらも ±1,000,000,000 まで（13.2）。
   const step = opts.current ? stepCurrentValue : stepCount;
-  const range = opts.current ? { min: -CURRENT_VALUE_LIMIT, max: CURRENT_VALUE_LIMIT } : {};
+  const range = { min: opts.current ? -CURRENT_VALUE_LIMIT : 0, max: CURRENT_VALUE_LIMIT };
   const input = h("input", { type: "text", inputMode: "numeric", className: "ce-num bd-num", value: get() === null ? "" : String(get()) });
   input.setAttribute("aria-label", label);
   const error = h("span", { className: "bd-field-error", role: "alert" });

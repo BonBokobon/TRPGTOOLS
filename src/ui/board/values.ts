@@ -55,8 +55,8 @@ export function draftOf(c: BoardCharacter): ValuesDraft {
   };
 }
 
-/** 数を足し引きした後の値。空欄は 0 から数え、0 より下にはしない（契約 3.1: 現在値・個数・装弾数は 0 以上）。 */
 /**
+ * 数を足し引きした後の値。空欄は 0 から数える。
  * 現在値（HP・MP・SAN）が取れる範囲。最大値を超えても、0 を下回ってもよい（閑の決定 2026-12-19、API_CONTRACT_M2 13.2）。
  * 型として安全な範囲だけ決めておく。
  */
@@ -65,9 +65,9 @@ export const CURRENT_VALUE_LIMIT = 1_000_000_000;
 export function stepCurrentValue(value: number | null, step: number): number {
   return Math.max(-CURRENT_VALUE_LIMIT, Math.min(CURRENT_VALUE_LIMIT, (value ?? 0) + step));
 }
-/** 所持品の数・装弾数・耐久を増減する。こちらは 0 より下げない。 */
+/** 所持品の数・装弾数・耐久を増減する。こちらは 0 から 1,000,000,000 まで（API_CONTRACT_M2 13.2）。 */
 export function stepCount(value: number | null, step: number): number {
-  return Math.max(0, (value ?? 0) + step);
+  return Math.max(0, Math.min(CURRENT_VALUE_LIMIT, (value ?? 0) + step));
 }
 
 /** 盤面の値を変えるイベントの中身（仮）。変わった値だけを、変えた後の値で送る。 */

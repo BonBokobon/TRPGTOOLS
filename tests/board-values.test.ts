@@ -100,6 +100,7 @@ describe("value draft and changes", () => {
     expect(stepCount(3, -5)).toBe(0);
     expect(stepCount(null, 1)).toBe(1);
     expect(stepCount(10, 5)).toBe(15);
+    expect(stepCount(CURRENT_VALUE_LIMIT, 1)).toBe(CURRENT_VALUE_LIMIT);
   });
   it("sends a negative current value as is", () => {
     const c = board();
