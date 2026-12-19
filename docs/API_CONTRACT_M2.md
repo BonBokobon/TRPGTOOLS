@@ -609,12 +609,13 @@ interface BoardCharacterUpdateStatusSettingsCommand {
   type: "room:command";
   commandId: Id;
   expectedRevision: number; // envelope必須だが、本commandでは競合判定に使わない
-  command: {
+  event: {
     kind: "board-character:update-statuses";
     boardCharacterId: Id;
     expectedBoardRevision: number;
     logValues: boolean;
     patch: {
+      currentValues?: Partial<Record<BuiltinStatusId, number | null>>;
       maxOverrides?: Partial<Record<BuiltinStatusId, number | null>>;
       additionalStatuses?: Array<
         | { op: "add"; label: string; currentValue: number; maxValue: number | null }
@@ -627,24 +628,26 @@ interface BoardCharacterUpdateStatusSettingsCommand {
 }
 ```
 
+STATES WINDOWの「変える」1回分は既存のroom:commandのeventにまとめる。currentValuesはupdate-valuesと同じ検証・ログ生成・秘匿規則に従い、指定したHP・MP・SANの現在値だけをsnapshotに書く。nullまたは±1,000,000,000以内の整数を許容し、最大値変更で現在値を補正しない。庫と手動反映の基準値は変更しない。
+
 サーバーは認可後にexpectedBoardRevisionを検証する。KP/PLのうち対象キャラクターの現在値編集が許可される参加者は設定を変更でき、creator-only/anonymousはcreatorのみ、spectatorは不可とする。`expectedBoardRevision`競合なら全patchを適用せず、最新snapshotを返す。patchは空でない既知キーのみを許可し、複数変更は全て検証してから原子的に適用する。追加時のIDはサーバー生成。表示IDは存在し、重複がなく、合計8件以内でなければならない。設定の非公開配信範囲は対象キャラクターの現在値と同じとし、閲覧権限のないrecipient向けのredacted BoardCharacterには設定・追加ステータス値を含めない。
 
 追加操作後、追加ステータスは現在表示中の並びの末尾へ自動追加する。ただし表示数が既に8件なら登録だけ行い非表示とする。`displayedStatusIds`を同じpatchに含む場合、そのIDはpatch開始時点で存在する項目だけを指定できるため、新規生成IDは指定できない。削除された追加ステータスIDは表示設定から自動除去する。残る表示対象の順序は維持する。1patch内で同一の既存追加ステータスIDを複数回操作すること（updateの重複、removeとupdateの併記を含む）は拒否する。追加・更新・削除を先に適用し、その後 `displayedStatusIds` を適用する。最終状態で存在しないIDや重複IDを含む表示指定はpatch全体を拒否する。
 
-最大値があるステータスはバーを表示し、塗り割合のみ `clamp(currentValue / maxValue, 0, 1)` とする。数値表示はclamp前の実値を使う。実値が最大値の80%以下ならバーと数値を赤、それ以外は白とする。最大値なし、Library由来の最大値が0/未設定、または現在値未設定の場合はバーと赤表示を出さず、数値（未設定は既存表示の「—」）だけを表示する。最大値overrideがあればLibrary最大値に優先する。
+最大値があるステータスはバーを表示し、塗り割合のみ `clamp(currentValue / maxValue, 0, 1)` とする。数値表示はclamp前の実値を使う。バーは通常白、実値が最大値の80%以下なら赤とする。文字色はUIに従い、白いバー上は黒、赤いバー上は白、赤表示時にバーからはみ出た数字は赤とする。最大値なし、Library由来の最大値が0/未設定、または現在値未設定の場合はバーと赤表示を出さず、数値（未設定は既存表示の「—」）だけを表示する。最大値overrideがあればLibrary最大値に優先する。
 
-このcommandの書き込み権限と閲覧者判定は§13.2/§13.4と同一とする。設定変更でroom revisionと対象boardRevisionを各1増加し、操作者へACK、recipientには秘匿条件を適用したresyncを送る。no-opではrevision、event、receipt上の変更結果を増やさない。room revision更新、設定保存、条件を満たすstatus log、command receiptは一つのtransactionで確定する。no-op receiptもLibrary正本のvisibility/creator/revisionとBoardCharacterのboardRevisionが読み取り時から変わっていないことを同一batch内で確認してから保存する。失敗時は部分適用しない。
+このcommandの書き込み権限と閲覧者判定は§13.2/§13.4と同一とする。設定変更でroom revisionと対象boardRevisionを各1増加し、操作者へACK、recipientには秘匿条件を適用したresyncを送る。no-opではrevision、event、receipt上の変更結果を増やさない。room revisionとboardRevisionの各1回の更新、snapshotと設定の保存、条件を満たすstatus log、command receiptは一つのtransactionで確定する。no-op receiptもLibrary正本のvisibility/creator/revisionとBoardCharacterのboardRevisionが読み取り時から変わっていないことを同一batch内で確認してから保存する。失敗時は部分適用しない。
 
 履歴・ログ規則:
 - 最大値override、表示選択・順序、追加ステータスの作成・削除・名前・最大値変更はログに記録せず、変更履歴undoの対象にも含めない。
-- `logValues=true` の場合、追加ステータスの現在値変更だけは既存status log規則の対象に加える。ログ対象キャラクターは既存条件どおりeveryoneかつname-and-portrait表示の場合に限り、creator-only/anonymousでは作らない。`logValues=false`では作らない。本文・speaker等はサーバーが更新前後から生成する。形式は「ラベル: 変更前 → 変更後」とし、変更した値だけを1件のstatus logにまとめる。追加ステータスの行順はBoardCharacter上の登録順とする。
+- `logValues=true` の場合、HP・MP・SANに続けて既存の追加ステータスの現在値変更も同じログにまとめる。ログ対象キャラクターは既存条件どおりeveryoneかつname-and-portrait表示の場合に限り、creator-only/anonymousでは作らない。`logValues=false`では作らない。本文・speaker等はサーバーが更新前後から生成する。形式は「ラベル: 変更前 → 変更後」とし、変更した値だけを1件のstatus logにまとめる。追加ステータスの行順はBoardCharacter上の登録順とする。
 - `logValues`は必須booleanで、UI既定値は§13.3と同じくONとする。利用者はOFFにできる。
 - 追加ステータス現在値変更は履歴対象外であり、lastMutationIdを進めない。
 - キャラクター削除の履歴beforeにはstatusSettingsを含め、undoによる削除復元では正確に戻す。通常の再投入はLibrary初期値から作り直し、削除前の設定を復元しない。
 
 追加ステータスの値をダイス式から参照し、その値が閲覧者全員に見えない場合、ダイス結果の閲覧範囲は参照値の閲覧可能者集合との積集合とする。公開範囲制限notice、範囲外recipient向け固定 `DICE_ROLL_FAILED`、実行者を含むrecipient選別は `docs/API_CONTRACT_DICE.md` の規則に従う。参照を拒否せず、秘密情報を結果・失敗詳細へ漏らさない。
 
-必須テスト: 8件/追加5件上限、最大値・現在値の境界、最大値なし・0最大値の表示、80%ちょうどの赤表示、過不足値のバーclamp、label trim/重複/予約名/全角半角差、room変数競合警告、参照優先順位、同じ追加ステータスを複数参照した場合の独立ロール、expectedBoardRevision競合時の全体不適用、no-op、権限・recipient redaction、追加値変更ログの条件、設定変更のundo除外、削除undoでの復元、通常再投入時の初期化、秘匿ステータス参照時のダイス閲覧範囲を検証する。
+必須テスト: 現在値と設定の同時変更での単一ログ・単一revision更新、不正項目がある場合の全体不適用、8件/追加5件上限、最大値・現在値の境界、最大値なし・0最大値の表示、80%ちょうどの赤表示、過不足値のバーclamp、label trim/重複/予約名/全角半角差、room変数競合警告、参照優先順位、同じ追加ステータスを複数参照した場合の独立ロール、expectedBoardRevision競合時の全体不適用、no-op、権限・recipient redaction、追加値変更ログの条件、設定変更のundo除外、削除undoでの復元、通常再投入時の初期化、秘匿ステータス参照時のダイス閲覧範囲を検証する。
 
 本章は契約であり、Worker実装・migration・デプロイ・Browser Run実環境確認・リモートD1適用は別作業とする。TASKS 2-5はUIとサーバー実装・統合テストが完了するまで未完了のままとする。
 
