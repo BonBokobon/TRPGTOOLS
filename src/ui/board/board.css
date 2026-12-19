@@ -124,6 +124,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-portrait[data-latest]{filter:none}
 .bd-portrait .bd-portrait-art{flex:1;min-height:0}
 .bd-portrait-art img{width:100%;height:100%;object-fit:contain;object-position:bottom}
+.bd-portrait .bd-secret-art{background-size:contain;background-position:center bottom}
 .bd-portrait figcaption{flex:none;box-sizing:border-box;height:20px;line-height:16px;font-size:12px;font-weight:700;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 4px;
   background:rgb(16 15 15 / .8);border-bottom:2px solid var(--bd-color,var(--ce-line))}
 .bd-portrait .bd-noimage{font-size:28px}

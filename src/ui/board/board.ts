@@ -156,6 +156,8 @@ function art(source: { secretArt: boolean; portraitAssetId: string | null }, fal
   return box;
 }
 const firstLetter = (name: string) => [...name][0] ?? "？";
+/** 「？？？」の絵（characters/images/secret-card.webp、320×960）の幅÷高さ。 */
+const SECRET_ART_RATIO = 320 / 960;
 /** イメージカラーは暗い背景で読める明るさにして、枠・名前の色に使う。 */
 const colorOf = (imageColor: string | null) => imageColor ? accentFor(imageColor).color : null;
 
@@ -237,6 +239,8 @@ function renderStage() {
     const height = heights[c.id] ?? HEIGHT_DEFAULT;
     fig.dataset.id = c.id;
     fig.style.setProperty("--bd-height", String(height / 100));
+    // 「？？？」の絵（320×960）も立ち絵と同じく、縦を全部入れて幅を絵に合わせる（夏目 2026-12-20）。
+    if (view.secretArt) fig.style.setProperty("--bd-art-ratio", String(SECRET_ART_RATIO));
     fig.appendChild(art(view, firstLetter(view.name), "bd-portrait-art"));
     fig.appendChild(h("figcaption", { textContent: view.name }));
     // 立ち絵を押すと身長をスライダーで変えられる（夏目 12-19）。
