@@ -444,7 +444,8 @@ interface BoardHistoryListEntry {
 ### 13.1 共通原則・revision
 
 - 値編集は BoardCharacter.snapshot の許可された値だけを更新する。LibraryCharacter、libraryRevision、2-2で使う同期baseline、LibraryCharacter.lastUsedAt は変更しない。キャラ庫へ値を戻すのは2-2の手動反映だけである。
-- 値編集と見せ方切り替えは、対象BoardCharacterの boardRevision を競合検出に用いる。両commandに expectedBoardRevision を必須とする。成功した実変更では boardRevision を1増加させ updatedAt をサーバー時刻に更新する。room revisionは増加させない（キャラの盤面snapshot内の値・presentation変更は盤面共有オブジェクトのroom revision対象外）。
+- 値編集と見せ方切り替えは、対象BoardCharacterの boardRevision を競合検出に用いる。両commandに expectedBoardRevision を必須とする。room:command envelopeの expectedRevision は形式上必須だが、この2 commandでは通常のroom revision競合検査を適用せず、対象の権限確認後に expectedBoardRevision で競合検査する。これにより無関係なroom更新では編集を止めず、対象キャラの変更だけを競合対象にする。
+- 成功した実変更ではBoardCharacterのboardRevisionを1増加させ、room revisionも1増加させる。updatedAtはサーバー時刻に更新する。値・見せ方変更はroom snapshotに含まれる共有状態の変更であるため、room revisionも進める。no-opではどちらのrevisionも進めない。
 - patchが実際には同値である場合、または見せ方が既に指定値と同じ場合はno-opとして成功扱いにしてよいが、boardRevision / updatedAt / 履歴 / event / log のいずれも変更しない。空patchは不正commandとして拒否する。
 - すべての書き込みcommandは既存 room:command envelope / commandId を使う。重複commandIdの再送は最初の結果を返し、値・revision・履歴・ログを二重適用しない。
 - 操作権限を対象の存在・room所属・removed状態・revisionの検査より先に判定する。権限のないactorには、対象が存在しない・他room所属・removed/tombstone・revision不一致のいずれかを区別できる応答を返さず、同一の FORBIDDEN とする。エラーに対象名、現在値、boardRevision、creatorPlayerId等を含めない。
@@ -493,8 +494,8 @@ interface ClientBoardCharacterUpdateValues {
 | いずれも | いずれも | spectatorは不可 |
 
 - KPに他PLのキャラクターを編集する追加特権はない。creator本人であってもroom roleがspectatorなら書き込み不可。
-- 認可済みの値更新では、サーバーが現在のBoardCharacterを読み、expectedBoardRevisionを比較してからpatch全体を検証・適用する。revision不一致はBOARD_REVISION_CONFLICTとし、部分更新・ログ作成を一切行わない。
-- 値更新、BoardCharacter.snapshot、boardRevision、updatedAt、および条件を満たす値変更ログは同一D1 transactionで確定する。どれか一つでも失敗した場合はすべてrollbackする。
+- 値更新・見せ方変更commandでは、RoomHubはまずcommandIdの重複を確認し、続いて対象BoardCharacterと参加者・所有関係から権限を確認する。権限がない場合はroom revision / boardRevisionを比較せずFORBIDDENを返す。その後、expectedBoardRevisionを比較し、不一致はBOARD_REVISION_CONFLICTとする。room envelopeのexpectedRevisionはこれら2 commandでは競合判定に使わない。
+- 値更新、BoardCharacter.snapshot、boardRevision、room revision、updatedAt、および条件を満たす値変更ログは同一D1 transactionで確定する。どれか一つでも失敗した場合はすべてrollbackする。成功時はrecipientごとの秘匿snapshot再取得を促すresync eventを配信し、event envelopeには新しいroom revisionとcommandIdを付ける。
 - 値編集はSPEC 3.12の盤面変更履歴（undo）対象外とする。値編集でboard-character visibility系列のlastMutationIdを進めない。
 
 ### 13.3 値変更ログ
@@ -523,9 +524,9 @@ interface ClientBoardCharacterSetPresentation {
 - secretPresentationはbooleanではなく既存BoardCharacter型の文字列unionとする。
 - 実行できるのはBoardCharacter.creatorPlayerIdと一致する同室actorのみ。actorのroom roleがspectatorなら不可。KPであってもcreator以外は不可。
 - upsertや値更新patchからsecretPresentationを変更することは禁止する。専用command以外から変更できない。
-- 認可後にexpectedBoardRevisionを比較する。不一致はBOARD_REVISION_CONFLICT。値更新と同じboardRevisionを使うため、同時に開いている値編集は先に確定した変更に対する古いrevisionなら競合停止する。
+- 認可後にexpectedBoardRevisionを比較する。不一致はBOARD_REVISION_CONFLICT。値更新と同じboardRevisionを使うため、同時に開いている値編集は先に確定した変更に対する古いrevisionなら競合停止する。room:command envelopeのexpectedRevisionは形式上必須だが、このcommandではroom revision競合検査に使用しない。
 - 同値切り替えはno-opとし、revision・updatedAt・履歴・配信を発生させない。
-- 実変更ではsecretPresentationとboardRevision / updatedAtを同一transactionで更新する。BoardCharacter.snapshotやLibraryCharacterは変更しない。
+- 実変更ではsecretPresentation、boardRevision、room revision、updatedAtを同一transactionで更新する。BoardCharacter.snapshotやLibraryCharacterは変更しない。成功時はrecipientごとの秘匿snapshot再取得を促すresync eventを配信し、event envelopeには新しいroom revisionとcommandIdを付ける。
 - 見せ方変更はSPEC 3.12のboardCharacterVisibility履歴対象とする。履歴before/afterにはsecretPresentationのみを保持し、他の値・snapshotを含めない。履歴一覧・undoの表示も、その対象を閲覧できる者に限る。
 
 ### 13.5 匿名化・recipient別配信・resync
@@ -537,7 +538,7 @@ interface ClientBoardCharacterSetPresentation {
 - 切り替え確定時、既存接続にはrecipientごとに再計算したsnapshotを取得させるresyncを送る。古い名前・立ち絵・色・値がクライアントに残らないこと。anonymous化で受信者の閲覧可能情報が減る場合、古いBoardCharacter全体を含むupsertを送ってはならない。
 - 配信方式は、受信者ごとの秘匿加工済みBoardCharacter upsert、または対象情報を含まない汎用room.sync-required/resync signalのいずれかとする。いずれの場合も、配信後のsnapshotは必ずrecipient predicateを通し、秘匿情報をクライアント側で隠すだけの方式は禁止する。
 - presentation変更event / resync / errorに操作者ID・actorPlayerIdを含めない。匿名化された対象のログ発言者名は作成者本人を含む全員に「？？？」とする。過去ログは変更せず、切り替え前のログ表示名はその時点の記録を維持する。
-- presentation変更時にroom revisionは変更しない。eventにroom revisionを含める場合は現在値をそのまま使い、boardRevisionを対象の競合検出に用いる。受信側は未知event kindをresyncとして扱える既存connectionの動作を利用してよい。
+- presentation変更時もroom revisionを1増加させる。受信側は新しいroom revisionとcommandIdを持つ汎用resync signalを受け、recipient向けsnapshotを再取得する。boardRevisionは対象キャラ単位の競合検出に用いる。
 
 ### 13.6 エラー・テスト
 
