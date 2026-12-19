@@ -70,6 +70,7 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     },
     remove: (id: string) => json<unknown>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" }),
     character: (id: string) => json<LibraryCharacter>(characterPath(id)),
+    otherRooms: (id: string) => json<{ count: number | null }>(`${characterPath(id)}/other-rooms`),
     characters: () => json<LibraryCharacter[]>("/api/characters"),
     /** template を付けると、その種類で作る（契約 5.1。戸鈴は学年・クラスを付ける。サーバーが職業・タグ・固定の +15 を同時に入れる）。 */
     createCharacter: (name: string, template?: CharacterTemplate) =>

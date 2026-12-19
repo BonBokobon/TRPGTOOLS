@@ -12,7 +12,7 @@ interface BoardRow {
  id:string; room_id:string; library_character_id:string; name:string; snapshot_json:string;
  portrait_asset_id:string|null; display_name_override:string|null; secret_presentation:"name-and-portrait"|"anonymous";
  library_visibility:"everyone"|"creator"; creator_player_id:string; library_revision:number;
- board_revision:number; created_at:string; updated_at:string; is_removed:number;
+ board_revision:number; created_at:string; updated_at:string; is_removed:number; image_color:string|null;
 }
 interface VariableRow { id:string; room_id:string; name:string; expression:string; updated_by_player_id:string; updated_at:string; }
 interface LogRow {
@@ -49,7 +49,7 @@ function boardFromRow(row:BoardRow):BoardCharacter {
  return {
   id:row.id,roomId:row.room_id,libraryCharacterId:row.library_character_id,name:row.name,
   snapshot,
-  portraitAssetId:row.portrait_asset_id,displayNameOverride:row.display_name_override,
+  portraitAssetId:row.portrait_asset_id,imageColor:typeof row.image_color==="string"&&/^#[0-9A-F]{6}$/.test(row.image_color)?row.image_color:null,displayNameOverride:row.display_name_override,
   secretPresentation:row.secret_presentation,libraryVisibility:row.library_visibility,
   creatorPlayerId:row.creator_player_id,libraryRevision:Number(row.library_revision),
   boardRevision:Number(row.board_revision),createdAt:row.created_at,updatedAt:row.updated_at
@@ -255,7 +255,7 @@ export class RoomHub {
      };
      const character:BoardCharacter={
       id:requestedId,roomId,libraryCharacterId:library.id,name:library.name,snapshot,
-      portraitAssetId:preserveExisting?existing!.portrait_asset_id:portraitAssetId,
+      portraitAssetId:preserveExisting?existing!.portrait_asset_id:portraitAssetId,imageColor:typeof data.imageColor==="string"&&/^#[0-9A-F]{6}$/.test(data.imageColor)?data.imageColor:null,
       displayNameOverride:input.character.displayNameOverride,secretPresentation,
       libraryVisibility:library.visibility,creatorPlayerId:library.creator_player_id,
       libraryRevision:preserveExisting?Number(existing!.library_revision):Number(library.revision),
@@ -381,7 +381,7 @@ export class RoomHub {
   const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,logRows,recent]=await Promise.all([
-   this.env.DB.prepare("SELECT * FROM board_characters WHERE room_id=? AND is_removed=0 ORDER BY created_at,id").bind(roomId).all<BoardRow>(),
+   this.env.DB.prepare("SELECT bc.*,json_extract(lc.data_json,'$.imageColor') AS image_color FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
    this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY name").bind(roomId).all<VariableRow>(),
    this.env.DB.prepare("SELECT * FROM (SELECT * FROM logs WHERE room_id=? ORDER BY sequence DESC LIMIT 5000) ORDER BY sequence ASC").bind(roomId).all<LogRow>(),
    this.state.storage.get<string[]>("recentCommandIds")

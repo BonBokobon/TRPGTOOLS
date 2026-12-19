@@ -127,7 +127,8 @@ function presentCharacter(c:BoardCharacter,playerId:string):unknown{
  if(c.creatorPlayerId===playerId)return c;
  // Never send sheet data, the library ID or the portrait of an anonymous character to other players.
  if(c.secretPresentation==="anonymous")return {id:c.id,secret:true,displayName:"？？？"};
- if(c.libraryVisibility==="creator")return {id:c.id,secret:true,displayName:c.displayNameOverride??c.name,portraitAssetId:c.portraitAssetId};
+ // creator-only: other players still see the name and portrait, so they also get the image color (SPEC 3.11). Nothing else.
+ if(c.libraryVisibility==="creator")return {id:c.id,secret:true,displayName:c.displayNameOverride??c.name,portraitAssetId:c.portraitAssetId,imageColor:c.imageColor};
  return c;
 }
 export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"player"|"spectator"):RoomSnapshot{

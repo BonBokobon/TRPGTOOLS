@@ -605,10 +605,12 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   return ok({detached:true});
  }
  const collection=path==="/api/characters";
+ const otherRooms=path.match(/^\/api\/characters\/([^/]+)\/other-rooms$/);
  const item=path.match(/^\/api\/characters\/([^/]+)$/);
- if(!collection&&!item)return null;
+ if(!collection&&!item&&!otherRooms)return null;
  if(collection&&request.method!=="GET"&&request.method!=="POST")return null;
  if(item&&!["GET","PATCH","DELETE"].includes(request.method))return null;
+ if(otherRooms&&request.method!=="GET")return null;
  const auth=await authenticate(request,env);
  if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
  if(auth.claims.role==="spectator"&&request.method!=="GET")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
@@ -663,8 +665,15 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   return row?ok(fromRow(row),201):fail(500,"INTERNAL_ERROR","Character could not be loaded after creation.");
  }
  let characterId:string;
- try{characterId=decodeURIComponent(item![1]);}catch{return fail(400,"INVALID_INPUT","Character ID encoding is invalid.");}
+ try{characterId=decodeURIComponent((otherRooms??item)![1]);}catch{return fail(400,"INVALID_INPUT","Character ID encoding is invalid.");}
  if(!idPattern.test(characterId))return fail(400,"INVALID_INPUT","Character ID is invalid.");
+ if(otherRooms){
+  const library=await env.DB.prepare("SELECT id,visibility,creator_player_id FROM library_characters WHERE id=?").bind(characterId).first<{id:string;visibility:"everyone"|"creator";creator_player_id:string}>();
+  if(!library||library.visibility!=="everyone"&&library.creator_player_id!==auth.player.id)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+  if(library.visibility!=="everyone")return ok({count:null});
+  const result=await env.DB.prepare("SELECT COUNT(DISTINCT room_id) AS count FROM board_characters WHERE library_character_id=? AND room_id<>? AND is_removed=0 AND library_visibility='everyone' AND secret_presentation='name-and-portrait'").bind(characterId,auth.claims.roomId).first<{count:number}>();
+  return ok({count:Number(result?.count??0)});
+ }
  const existing=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
  if(!existing)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
  const visible=existing.visibility==="everyone"||existing.creator_player_id===auth.player.id;
@@ -749,9 +758,15 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
   !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first());
  const visibilityChanged=nextVisibility!==before.visibility;
-  const boardPresentationChanged=visibilityChanged||portraitChanged;
+  const imageColorChanged=next.data.imageColor!==before.data.imageColor;
+  const boardPresentationChanged=visibilityChanged||portraitChanged||imageColorChanged;
+  // A color-only change is a display attribute read from the Library at snapshot time. Tombstones are not in any snapshot and
+  // are re-copied from the Library on restore, so only live board rows (and their rooms) get a revision bump and a resync.
+  // Visibility/portrait changes keep updating tombstone columns as before.
+  const liveRowsOnly=imageColorChanged&&!visibilityChanged&&!portraitChanged;
+  const liveFilter=liveRowsOnly?" AND is_removed=0":"";
   const statements:any[]=[
-   env.DB.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?").bind(characterId),
+   env.DB.prepare(`SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?${liveFilter}`).bind(characterId),
    env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
     .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,timestamp,characterId,Number(body.revision),auth.player.id)
   ];
@@ -762,9 +777,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    if(portraitChanged){assignments.push("portrait_asset_id=?");bindings.push(next.data.portraitAssetId as string|null);}
    assignments.push("board_revision=board_revision+1","updated_at=?");
    bindings.push(timestamp,characterId,characterId,Number(body.revision)+1,timestamp);
-   statements.push(env.DB.prepare(`UPDATE board_characters SET ${assignments.join(",")} WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)`).bind(...bindings));
+   statements.push(env.DB.prepare(`UPDATE board_characters SET ${assignments.join(",")} WHERE library_character_id=?${liveFilter} AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)`).bind(...bindings));
    statements.push(env.DB.prepare(
-    "UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=? AND updated_at=?) AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)"
+    `UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=? AND updated_at=?${liveFilter}) AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)`
    ).bind(timestamp,characterId,timestamp,characterId,Number(body.revision)+1,timestamp));
   }
   // Read affected room IDs inside the same D1 batch as the Library and Board updates.
