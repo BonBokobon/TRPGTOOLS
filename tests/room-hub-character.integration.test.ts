@@ -232,7 +232,9 @@ describe("RoomHub character protocol against D1",()=>{
 
     outsiderSocket.messages.length=0;creatorSocket.messages.length=0;
     await hub.webSocketMessage(outsiderSocket as unknown as WebSocket,JSON.stringify(update));
-    expect(outsiderSocket.messages).toEqual([{type:"room:ack",commandId:"value-change",revision:2,result:"changed"}]);
+    expect(outsiderSocket.messages).toHaveLength(2);
+    expect(outsiderSocket.messages[0]).toEqual({type:"room:ack",commandId:"value-change",revision:2,result:"changed"});
+    expect(outsiderSocket.messages[1].event).toMatchObject({kind:"room.sync-required",roomRevision:2});
     const room=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();
     expect(room?.revision).toBe(2);
     const noop={type:"room:command",commandId:"value-noop",expectedRevision:0,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:2,patch:{currentValues:{hp:-2}},logValues:false}};
@@ -247,6 +249,9 @@ describe("RoomHub character protocol against D1",()=>{
     const forbidden=JSON.stringify({type:"room:command",commandId:"presentation-outsider",expectedRevision:2,event:{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:2,secretPresentation:"anonymous"}});
     await hub.webSocketMessage(outsiderSocket as unknown as WebSocket,forbidden);
     expect(outsiderSocket.messages.at(-1)).toMatchObject({type:"room:error",code:"FORBIDDEN",commandId:"presentation-outsider"});
+    const forbiddenMessage=outsiderSocket.messages.at(-1)!.message;
+    await hub.webSocketMessage(outsiderSocket as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"presentation-missing",expectedRevision:2,event:{kind:"board-character:set-presentation",boardCharacterId:crypto.randomUUID(),expectedBoardRevision:0,secretPresentation:"anonymous"}}));
+    expect(outsiderSocket.messages.at(-1)).toMatchObject({type:"room:error",code:"FORBIDDEN",message:forbiddenMessage});
     const creatorChange=JSON.stringify({type:"room:command",commandId:"presentation-creator",expectedRevision:2,event:{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:2,secretPresentation:"anonymous"}});
     await hub.webSocketMessage(creatorSocket as unknown as WebSocket,creatorChange);
     expect(creatorSocket.messages.at(-2)).toMatchObject({type:"room:ack",commandId:"presentation-creator",revision:3,result:"changed"});
@@ -255,5 +260,131 @@ describe("RoomHub character protocol against D1",()=>{
     expect(outsiderSocket.messages.at(-1)).toMatchObject({type:"room:error",code:"FORBIDDEN",commandId:"anonymous-invalid-values"});
     const history=await env.DB.prepare("SELECT target_type,before_json,after_json FROM room_action_history WHERE room_id=?").bind(roomId).first<{target_type:string;before_json:string;after_json:string}>();
     expect(history).toMatchObject({target_type:"boardCharacterVisibility",before_json:'{"secretPresentation":"name-and-portrait"}',after_json:'{"secretPresentation":"anonymous"}'});
+  });
+
+  it("rejects invalid value patches atomically and accepts both numeric boundaries",async()=>{
+    const library=await createLibraryCharacter();
+    const actor=socket(creatorId,roomId,"kp");
+    const state={storage:{get:async()=>undefined,put:async()=>undefined},getWebSockets:()=>[actor]} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,{DB:env.DB,SESSION_SECRET:env.SESSION_SECRET} as never);
+    const boardId=crypto.randomUUID();
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"validation-upsert",expectedRevision:0,event:{kind:"board-character:upsert",character:{id:boardId,roomId,libraryCharacterId:library.id,secretPresentation:"name-and-portrait",displayNameOverride:null,revision:library.revision}}}));
+    const initial=JSON.stringify({abilities:{},derived:{hp:{current:5,max:{automatic:10,modifier:0,legacyPendingValue:null}},mp:{current:3,max:{automatic:10,modifier:0,legacyPendingValue:null}},san:{current:40,max:{automatic:50,modifier:0,legacyPendingValue:null}}},skills:[],nativeLanguageName:"日本語",inventory:[],weapons:[],scars:[],insanityRecords:[],status:"alive"});
+    await env.DB.prepare("UPDATE board_characters SET snapshot_json=? WHERE id=?").bind(initial,boardId).run();
+    for(const [index,patch] of [
+      {currentValues:{hp:1_000_000_001}},
+      {currentValues:{hp:1.5}},
+      {currentValues:{hp:9},status:"not-a-status"},
+      {skills:[{id:"duplicate",growthChecked:true},{id:"duplicate",growthChecked:false}]},
+      {inventory:[{id:"negative",quantity:-1}]},
+      {unknown:true},
+      {},
+    ].entries()){
+      await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:`invalid-${index}`,expectedRevision:index+1,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:1,patch,logValues:false}}));
+      expect(actor.messages.at(-1)).toMatchObject({type:"room:error",code:"INVALID_BOARD_VALUES_PATCH"});
+    }
+    const unchanged=await env.DB.prepare("SELECT snapshot_json,board_revision FROM board_characters WHERE id=?").bind(boardId).first<{snapshot_json:string;board_revision:number}>();
+    expect(unchanged?.board_revision).toBe(1);
+    expect(JSON.parse(unchanged!.snapshot_json).derived.hp.current).toBe(5);
+    for(const [value,label] of [[-1_000_000_000,"min"],[1_000_000_000,"max"]] as const){
+      const current=await env.DB.prepare("SELECT board_revision FROM board_characters WHERE id=?").bind(boardId).first<{board_revision:number}>();
+      await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:`boundary-${label}`,expectedRevision:1,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:current!.board_revision,patch:{currentValues:{hp:value}},logValues:false}}));
+      expect(actor.messages.at(-2)).toMatchObject({type:"room:ack",result:"changed"});
+    }
+    const latest=await env.DB.prepare("SELECT board_revision,snapshot_json FROM board_characters WHERE id=?").bind(boardId).first<{board_revision:number;snapshot_json:string}>();
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"stale-board-revision",expectedRevision:1,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:1,patch:{currentValues:{hp:0}},logValues:false}}));
+    expect(actor.messages.at(-1)).toMatchObject({type:"room:error",code:"BOARD_REVISION_CONFLICT"});
+    const afterConflict=await env.DB.prepare("SELECT snapshot_json,board_revision FROM board_characters WHERE id=?").bind(boardId).first<{snapshot_json:string;board_revision:number}>();
+    expect(afterConflict?.board_revision).toBe(latest?.board_revision);
+    expect(JSON.parse(afterConflict!.snapshot_json).derived.hp.current).toBe(JSON.parse(latest!.snapshot_json).derived.hp.current);
+  });
+
+  it("enforces the visibility, presentation, and role permission matrix",async()=>{
+    const actors=[
+      {id:creatorId,role:"kp" as const,creator:true},
+      {id:crypto.randomUUID(),role:"player" as const,creator:false},
+      {id:crypto.randomUUID(),role:"kp" as const,creator:false},
+      {id:crypto.randomUUID(),role:"spectator" as const,creator:false},
+    ];
+    for(const actor of actors.slice(1)){
+      await env.DB.prepare("INSERT INTO players(id,display_name,is_kp,created_at,updated_at) VALUES(?,?,?, ?,?)")
+        .bind(actor.id,actor.role,actor.role==="kp"?1:0,new Date().toISOString(),new Date().toISOString()).run();
+      await env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,?,?)")
+        .bind(roomId,actor.id,actor.role,new Date().toISOString()).run();
+    }
+    const sockets=actors.map(actor=>({actor,socket:socket(actor.id,roomId,actor.role)}));
+    const state={storage:{get:async()=>undefined,put:async()=>undefined},getWebSockets:()=>sockets.map(item=>item.socket)} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,{DB:env.DB,SESSION_SECRET:env.SESSION_SECRET} as never);
+    for(const visibility of ["everyone","creator"] as const){
+      for(const presentation of ["name-and-portrait","anonymous"] as const){
+        const library=await createLibraryCharacter();
+        await env.DB.prepare("UPDATE library_characters SET visibility=? WHERE id=?").bind(visibility,library.id).run();
+        const boardId=crypto.randomUUID();
+        const roomRevision=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();
+        await hub.webSocketMessage(sockets[0].socket as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:`matrix-upsert-${visibility}-${presentation}`,expectedRevision:Number(roomRevision?.revision??0),event:{kind:"board-character:upsert",character:{id:boardId,roomId,libraryCharacterId:library.id,secretPresentation:presentation,displayNameOverride:null,revision:library.revision}}}));
+        for(const {actor,socket:actorSocket} of sockets){
+          const allowed=actor.creator||(actor.role!=="spectator"&&visibility==="everyone"&&presentation==="name-and-portrait");
+          const row=await env.DB.prepare("SELECT board_revision,snapshot_json FROM board_characters WHERE id=?").bind(boardId).first<{board_revision:number;snapshot_json:string}>();
+          const previous=JSON.parse(row!.snapshot_json).derived.hp.current;
+          const next=previous===7?8:7;
+          const commandId=`matrix-${visibility}-${presentation}-${actor.role}-${actor.id}`;
+          const start=actorSocket.messages.length;
+          await hub.webSocketMessage(actorSocket as unknown as WebSocket,JSON.stringify({type:"room:command",commandId,expectedRevision:0,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:row!.board_revision,patch:{currentValues:{hp:next}},logValues:false}}));
+          const response=actorSocket.messages.slice(start).find(message=>message.type==="room:ack"||message.type==="room:error");
+          expect(response?.type==="room:ack").toBe(allowed);
+          if(!allowed&&actor.role==="spectator")expect(response).toMatchObject({type:"room:error",code:"FORBIDDEN",message:"Spectators cannot modify the room."});
+          else if(!allowed)expect(response).toMatchObject({type:"room:error",code:"FORBIDDEN",message:"You are not allowed to modify this character."});
+        }
+      }
+    }
+  });
+
+  it("does not log opted-out or secret value changes and guards no-op receipts against Library races",async()=>{
+    const library=await createLibraryCharacter();
+    const actor=socket(creatorId,roomId,"kp");
+    const state={storage:{get:async()=>undefined,put:async()=>undefined},getWebSockets:()=>[actor]} as unknown as DurableObjectState;
+    const boardId=crypto.randomUUID();
+    const hub=new RoomHub(state,{DB:env.DB,SESSION_SECRET:env.SESSION_SECRET} as never);
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"logging-upsert",expectedRevision:0,event:{kind:"board-character:upsert",character:{id:boardId,roomId,libraryCharacterId:library.id,secretPresentation:"name-and-portrait",displayNameOverride:null,revision:library.revision}}}));
+    const countLogs=async()=>Number((await env.DB.prepare("SELECT COUNT(*) AS count FROM logs WHERE room_id=?").bind(roomId).first<{count:number}>())?.count??0);
+    const initialCount=await countLogs();
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"logging-opt-out",expectedRevision:0,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:1,patch:{currentValues:{hp:7}},logValues:false}}));
+    expect(await countLogs()).toBe(initialCount);
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"logging-anonymous",expectedRevision:0,event:{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:2,secretPresentation:"anonymous"}}));
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"logging-secret-value",expectedRevision:0,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:3,patch:{currentValues:{hp:8}},logValues:true}}));
+    expect(await countLogs()).toBe(initialCount);
+
+    await env.DB.prepare("UPDATE library_characters SET visibility='everyone' WHERE id=?").bind(library.id).run();
+    await env.DB.prepare("UPDATE board_characters SET secret_presentation='name-and-portrait' WHERE id=?").bind(boardId).run();
+    const inventorySnapshot=JSON.parse((await env.DB.prepare("SELECT snapshot_json FROM board_characters WHERE id=?").bind(boardId).first<{snapshot_json:string}>())!.snapshot_json);
+    inventorySnapshot.inventory=[{id:"item-a",name:"Potion A",quantity:1},{id:"item-b",name:"Potion B",quantity:2}];
+    await env.DB.prepare("UPDATE board_characters SET snapshot_json=? WHERE id=?").bind(JSON.stringify(inventorySnapshot),boardId).run();
+    const inventoryChange={type:"room:command",commandId:"inventory-only",expectedRevision:0,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:4,patch:{inventory:[{id:"item-a",quantity:3},{id:"item-b",quantity:4}]},logValues:true}};
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify(inventoryChange));
+    expect(await countLogs()).toBe(initialCount);
+    const reordered={...inventoryChange,event:{...inventoryChange.event,patch:{inventory:[{id:"item-b",quantity:4},{id:"item-a",quantity:3}]}}};
+    actor.messages.length=0;
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify(reordered));
+    expect(actor.messages[0]).toMatchObject({type:"room:ack",commandId:"inventory-only",result:"changed"});
+    await env.DB.prepare("UPDATE library_characters SET visibility='creator',revision=revision+1 WHERE id=?").bind(library.id).run();
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"creator-only-value",expectedRevision:0,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:5,patch:{currentValues:{hp:7}},logValues:true}}));
+    expect(await countLogs()).toBe(initialCount);
+
+    const raceDB=new Proxy(env.DB,{get(target,property){
+      if(property==="batch")return async(statements:D1PreparedStatement[])=>{
+        await target.prepare("UPDATE library_characters SET revision=revision+1 WHERE id=?").bind(library.id).run();
+        return target.batch(statements);
+      };
+      const value=Reflect.get(target,property);
+      return typeof value==="function"?value.bind(target):value;
+    }});
+    const raceHub=new RoomHub(state,{DB:raceDB,SESSION_SECRET:env.SESSION_SECRET} as never);
+    actor.messages.length=0;
+    await raceHub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"changed-library-race",expectedRevision:0,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:6,patch:{currentValues:{hp:8}},logValues:false}}));
+    expect(actor.messages[0]).toMatchObject({type:"room:error",code:"LIBRARY_VISIBILITY_CONFLICT"});
+    await raceHub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:"noop-library-race",expectedRevision:0,event:{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:6,patch:{currentValues:{hp:7}},logValues:false}}));
+    expect(actor.messages[2]).toMatchObject({type:"room:error",code:"LIBRARY_VISIBILITY_CONFLICT"});
+    const receipt=await env.DB.prepare("SELECT command_id FROM room_command_receipts WHERE room_id=? AND command_id IN ('changed-library-race','noop-library-race')").bind(roomId).first();
+    expect(receipt).toBeNull();
   });
 });

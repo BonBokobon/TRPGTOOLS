@@ -32,7 +32,12 @@ function uniqueRoomTimestamp():string{
  return `${ms}${suffix}Z`;
 }
 function canonicalJson(value:unknown):string{
- if(Array.isArray(value))return `[${value.map(canonicalJson).join(",")}]`;
+ if(Array.isArray(value)){
+  const entries=value.every(item=>isPlainRecord(item)&&typeof item.id==="string")&&new Set(value.map(item=>(item as Record<string,unknown>).id)).size===value.length
+   ?[...value].sort((a,b)=>String((a as Record<string,unknown>).id).localeCompare(String((b as Record<string,unknown>).id)))
+   :value;
+  return `[${entries.map(canonicalJson).join(",")}]`;
+ }
  if(value&&typeof value==="object")return `{${Object.entries(value as Record<string,unknown>).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
  return JSON.stringify(value)??"null";
 }
@@ -219,7 +224,7 @@ export class RoomHub {
   if(receipt){
    if(receipt.payload_fingerprint!==digest){socket.send(this.error("COMMAND_ID_REUSE","This command ID was already used for a different operation.",commandId));return;}
    socket.send(JSON.stringify({type:"room:ack",commandId,revision:Number(receipt.revision),result:receipt.result}));
-   if(event.kind==="board-character:set-presentation"&&receipt.result==="changed")this.sendSyncRequired([socket],Number(receipt.revision),commandId,roomId);
+   if(receipt.result==="changed")this.sendSyncRequired([socket],Number(receipt.revision),commandId,roomId);
    return;
   }
   // Only the authenticated member and canonical Library record may determine edit permission.
@@ -237,7 +242,7 @@ export class RoomHub {
   const allowedCommandKeys=event.kind==="board-character:update-values"
    ?["kind","boardCharacterId","expectedBoardRevision","patch","logValues"]
    :["kind","boardCharacterId","expectedBoardRevision","secretPresentation"];
-  if(event.kind==="board-character:set-presentation"&&!isCreator){socket.send(this.error("FORBIDDEN","Only the creator can change character presentation.",commandId));return;}
+  if(event.kind==="board-character:set-presentation"&&!isCreator){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
   if(Object.keys(event).some(key=>!allowedCommandKeys.includes(key))||Object.keys(command).some(key=>!["type","commandId","expectedRevision","event"].includes(key))){
    socket.send(this.error(event.kind==="board-character:update-values"?"INVALID_BOARD_VALUES_PATCH":"INVALID_PRESENTATION","The board update payload is invalid.",commandId));return;
   }
@@ -262,11 +267,23 @@ export class RoomHub {
    socket.send(JSON.stringify({type:"room:snapshot",revision:currentRoom.revision,state:snapshotOf(currentRoom,identity.playerId,identity.role)}));return;
   }
   if(!changed){
-   await db.batch([
+   const result=await db.batch([
     db.prepare("DELETE FROM room_command_receipts WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"),
-    db.prepare("INSERT INTO room_command_receipts(room_id,actor_player_id,command_id,payload_fingerprint,result,revision,created_at) VALUES(?,?,?,?, 'noop', ?,?)")
-     .bind(roomId,identity.playerId,commandId,digest,currentRoom.revision,timestamp)
+    db.prepare(`INSERT INTO room_command_receipts(room_id,actor_player_id,command_id,payload_fingerprint,result,revision,created_at)
+     SELECT ?,?,?,?,'noop',?,? WHERE EXISTS(SELECT 1 FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id
+      WHERE bc.id=? AND bc.room_id=? AND bc.board_revision=? AND bc.updated_at=? AND bc.is_removed=0
+       AND lc.visibility=? AND lc.creator_player_id=? AND lc.revision=?)`)
+     .bind(roomId,identity.playerId,commandId,digest,currentRoom.revision,timestamp,row.id,roomId,row.board_revision,row.updated_at,row.library_visibility_current,row.library_creator_player_id,row.library_revision_current)
    ]);
+   if(result[1]?.meta?.changes!==1){
+    const latest=await db.prepare(`SELECT bc.board_revision,lc.visibility,lc.creator_player_id,lc.revision AS library_revision
+      FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id
+      WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0`).bind(row.id,roomId).first<{board_revision:number;visibility:string;creator_player_id:string;library_revision:number}>();
+    const libraryChanged=!!latest&&(latest.visibility!==row.library_visibility_current||latest.creator_player_id!==row.library_creator_player_id||Number(latest.library_revision)!==Number(row.library_revision_current));
+    socket.send(this.error(latest?(libraryChanged?"LIBRARY_VISIBILITY_CONFLICT":"BOARD_REVISION_CONFLICT"):"FORBIDDEN","The character changed; reload and retry.",commandId));
+    const latestRoom=await this.getRoom(roomId);
+    socket.send(JSON.stringify({type:"room:snapshot",revision:latestRoom.revision,state:snapshotOf(latestRoom,identity.playerId,identity.role)}));return;
+   }
    socket.send(JSON.stringify({type:"room:ack",commandId,revision:currentRoom.revision,result:"noop"}));return;
   }
   const nextBoardRevision=Number(row.board_revision)+1,nextRoomRevision=currentRoom.revision+1;
@@ -289,7 +306,7 @@ export class RoomHub {
     .bind(historyId,roomId,identity.playerId,row.id,JSON.stringify({secretPresentation:row.secret_presentation}),JSON.stringify({secretPresentation}),timestamp,historyState?.last_mutation_id??null,row.id,nextBoardRevision,timestamp));
    statements.push(db.prepare("INSERT INTO board_character_mutation_state(room_id,target_type,target_id,last_mutation_id) SELECT ?,'boardCharacterVisibility',?,? WHERE EXISTS(SELECT 1 FROM room_action_history WHERE id=?) ON CONFLICT(room_id,target_type,target_id) DO UPDATE SET last_mutation_id=excluded.last_mutation_id")
     .bind(roomId,row.id,historyId,historyId));
-   statements.push(db.prepare("DELETE FROM room_action_history WHERE room_id=? AND actor_player_id=? AND target_type='boardCharacterVisibility' AND id NOT IN (SELECT id FROM room_action_history WHERE room_id=? AND actor_player_id=? AND target_type='boardCharacterVisibility' ORDER BY created_at DESC,id DESC LIMIT 5)")
+   statements.push(db.prepare("DELETE FROM room_action_history WHERE room_id=? AND actor_player_id=? AND id NOT IN (SELECT id FROM room_action_history WHERE room_id=? AND actor_player_id=? ORDER BY created_at DESC,id DESC LIMIT 5)")
     .bind(roomId,identity.playerId,roomId,identity.playerId));
   }
   if(log)statements.push(db.prepare("INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at,speaker_display_name,is_anonymous) SELECT ?,?,?,'status',?,?,?,'everyone','[]','{}',?,?,0 WHERE EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
