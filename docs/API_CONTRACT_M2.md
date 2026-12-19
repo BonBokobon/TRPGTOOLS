@@ -9,7 +9,7 @@
 
 ## 1. 目的と実装時期
 
-背景・前景・マップ、スクリーンパネル／マーカーパネル相当、BGM、盤面オブジェクトの変更履歴、キャラ駒の位置について、後続実装でデータ構造や権限を作り直さずに済むよう契約を先行予約する。
+背景・前景・マップ、スクリーンパネル／マーカーパネル相当、BGM、盤面オブジェクトの変更履歴、キャラ駒の位置、およびIssue #65で決まった盤面表示ステータス設定について、後続実装でデータ構造や権限を作り直さずに済むよう契約を先行予約する。
 
 - M2契約PR: 型、部分更新規則、権限、イベント形、画像参照・配信、履歴・undo規則を確定する。
 - M2では背景・マップ画像API等、M2の受け入れに必要な範囲のみ別途実装する。前景・パネル・BGM・履歴UI等の実機能は本書だけを理由に前倒ししない。
@@ -20,8 +20,8 @@
 
 - JSONフィールドはcamelCase。時刻はISO-8601 UTC。
 - D1を正本とし、Durable Objectは部屋単位のコマンド直列化・配信を担う。
-- room:command envelopeの `expectedRevision` は盤面共有状態を変更するコマンドで必須とし、room revisionを比較する。room revisionは盤面共有状態の変更が確定した場合に限り1増加させる。対象はシーン（場面名・背景・前景・マップ）、BGM共有状態、パネル、キャラ駒の位置、シーンプリセット切替、セーブ/ロードによる盤面復元等である。チャット、ダイス、個人音量、キャラのHP/MP/SAN等のステータス変更、その他盤面共有状態を変えない操作では増加させない。panel/駒位置など個別revisionを持つ対象は個別revisionも併用し、room revisionと個別revisionの両方が一致した場合だけ適用する。どちらか不一致なら何も変更せず、該当する競合コードと最新snapshotを返す。room revisionは盤面共有状態全体の競合検出、個別revisionは対象エンティティの競合検出に用いる。
-- **例外（M2 2-5の盤面キャラ値・見せ方変更）:** §13の2 commandは対象BoardCharacterの `expectedBoardRevision` のみを競合判定に用い、envelopeの `expectedRevision` は競合判定に使わない。ただし実変更は盤面snapshotに反映される共有状態変更であるため、成功時はroom revisionも1増加させる。従って、値・見せ方変更が先に確定すると、古いroom revisionを持つ他のroom command（scene/panel等）は通常どおり `REVISION_CONFLICT` となり、最新snapshot取得後の再送が必要になる。この副作用は意図した共通room revisionモデルの一部である。値編集と見せ方変更は対象キャラ単位の競合検出を優先し、無関係なroom変更だけでは拒否しない。
+- room:command envelopeの `expectedRevision` は盤面共有状態を変更するコマンドで必須とし、room revisionを比較する。room revisionは盤面共有状態の変更が確定した場合に限り1増加させる。対象はシーン（場面名・背景・前景・マップ）、BGM共有状態、パネル、キャラ駒の位置、シーンプリセット切替、セーブ/ロードによる盤面復元等である。チャット、ダイス、個人音量、値変更など共有状態を変えない操作では増加させない。§13の盤面キャラ値・見せ方・表示ステータス設定は例外規則に従う。panel/駒位置など個別revisionを持つ対象は個別revisionも併用し、room revisionと個別revisionの両方が一致した場合だけ適用する。どちらか不一致なら何も変更せず、該当する競合コードと最新snapshotを返す。room revisionは盤面共有状態全体の競合検出、個別revisionは対象エンティティの競合検出に用いる。
+- **例外（M2 2-5/2-3の盤面キャラ値・見せ方・表示ステータス設定）:** §13のこれらのcommandは対象BoardCharacterの `expectedBoardRevision` のみを競合判定に用い、envelopeの `expectedRevision` は競合判定に使わない。ただし実変更は盤面snapshotに反映される共有状態変更であるため、成功時はroom revisionも1増加させる。値・見せ方・表示ステータス設定が先に確定すると、古いroom revisionを持つ他のroom command（scene/panel等）は通常どおり `REVISION_CONFLICT` となり、最新snapshot取得後の再送が必要になる。対象キャラ単位の競合検出を優先し、無関係なroom変更だけでは拒否しない。no-opではいずれのrevisionも増加させない。
 - actorPlayerId、roomId、createdAt、revision、createdByPlayerIdはサーバーが確定する。クライアント入力を信用しない。
 - spectatorは全ての書き込みを拒否する。KPとPLは本書で定める盤面編集操作を行える。
 - 画像アセットは引き続きプレイヤー所有である。部屋やパネルに設定できる画像は、原則として操作プレイヤー自身が所有するものに限る。他プレイヤーの画像を横取り・再割当できない。
@@ -251,7 +251,7 @@ type ClientBoardCharacterMove = {
 対象:
 - 盤面オブジェクトの移動: キャラ駒、resident/sceneパネル
 - BGMの曲変更（各自の音量設定を除く）
-- 盤面オブジェクトの編集: 背景・前景・マップ変更、パネルの画像面/大きさ/回転/メモ/固定/スコープ等。キャラ駒のステータス変更は除外
+- 盤面オブジェクトの編集: 背景・前景・マップ変更、パネルの画像面/大きさ/回転/メモ/固定/スコープ等。キャラ駒の値・見せ方・表示ステータス設定変更は除外
 - パネル・キャラクターの公開設定変更
 - 作成・削除。削除は削除前の完全な状態を保持し復元可能にする
 
@@ -260,7 +260,7 @@ type ClientBoardCharacterMove = {
 ```ts
 type BoardHistoryTargetType =
   | "scene" | "bgm" | "panel" | "panelPosition" | "panelVisibility"
-  | "boardCharacterPosition" | "boardCharacterVisibility";
+  | "boardCharacterPosition" | "boardCharacterVisibility" | "boardCharacter";
 
 type BoardHistoryAction =
   | "create" | "update" | "move" | "visibility" | "delete";
@@ -283,7 +283,7 @@ interface BoardActionHistory {
 - 履歴はroomId + actorPlayerIdごとに新しい順で最大5件。6件目の確定時に最古を破棄する。履歴保持のために無期限の全操作ログへ拡張しない。
 - 操作者・対象・変更前後の状態・時刻を必ず保持する。サーバーがactor/timeを付与し、クライアントが偽装できない。
 - 履歴一覧は本人の履歴だけを返す。非公開パネル、creator-only/anonymousキャラ等に関する履歴は、本人であっても対象を閲覧できる権限がない場合は対象データを返さない。履歴一覧API/WebSocketとも同じフィルタを適用し、履歴の存在や件数から非公開対象を推測できるメタデータも漏らさない。
-- キャラ駒のステータス変更は既存のプレイ操作であり、本履歴対象外。キャラクター公開設定は対象とする。
+- キャラ駒の値・見せ方・表示ステータス設定変更は本履歴対象外。盤面キャラクターの作成・削除は `boardCharacter` 系列の対象とし、削除履歴のbeforeには盤面キャラクター全体とboard-onlyの表示ステータス設定を保持する。削除をundoした場合は同じIDでその設定も復元する。通常のLibraryからの再投入は新規状態として初期化し、削除前の設定を引き継がない。表示ステータス設定command自体は履歴・lastMutationIdを更新しない。
 
 ### 8.2 undoの条件と探索順
 
@@ -445,7 +445,7 @@ interface BoardHistoryListEntry {
 ### 13.1 共通原則・revision
 
 - 値編集は BoardCharacter.snapshot の許可された値だけを更新する。LibraryCharacter、libraryRevision、2-2で使う同期baseline、LibraryCharacter.lastUsedAt は変更しない。キャラ庫へ値を戻すのは2-2の手動反映だけである。
-- 値編集と見せ方切り替えは、対象BoardCharacterの boardRevision を競合検出に用いる。両commandに expectedBoardRevision を必須とする。room:command envelopeの expectedRevision は形式上必須だが、この2 commandでは通常のroom revision競合検査を適用せず、対象の権限確認後に expectedBoardRevision で競合検査する。これにより無関係なroom更新では編集を止めない。§2に定めるとおり、実変更でroom revisionも進むため、他のroom commandには通常のREVISION_CONFLICTが発生し得る。
+- 値編集・見せ方切り替え・表示ステータス設定は、対象BoardCharacterの boardRevision を競合検出に用いる。各commandに expectedBoardRevision を必須とする。room:command envelopeの expectedRevision は形式上必須だが、これらのcommandでは通常のroom revision競合検査を適用せず、対象の権限確認後に expectedBoardRevision で競合検査する。これにより無関係なroom更新では編集を止めない。§2に定めるとおり、実変更でroom revisionも進むため、他のroom commandには通常のREVISION_CONFLICTが発生し得る。
 - 成功した実変更ではBoardCharacterのboardRevisionを1増加させ、room revisionも1増加させる。updatedAtはサーバー時刻に更新する。値・見せ方変更はroom snapshotに含まれる共有状態の変更であるため、room revisionも進める。no-opではどちらのrevisionも進めない。
 - patchが実際には同値である場合、または見せ方が既に指定値と同じ場合はno-opとして成功扱いにしてよいが、boardRevision / updatedAt / 履歴 / event / log のいずれも変更しない。空patchは不正commandとして拒否する。
 - すべての書き込みcommandは既存 room:command envelope / commandId を使う。commandIdは `(roomId, actorPlayerId)` の範囲で一意とする。payload fingerprintはevent kindと業務payload（boardCharacterId、expectedBoardRevision、patch、logValuesまたはsecretPresentation）を正規化して計算し、envelopeのexpectedRevisionは含めない。同じ範囲で同じcommandId・同じ正規化業務payloadの再送は保存済みの最初の結果（ACKとrevision）を返し、値・revision・履歴・ログを二重適用しない。同じcommandIdでpayload fingerprintが異なる場合は `COMMAND_ID_REUSE` として拒否する。成功・no-opの結果はD1のcommand receiptに保存し、少なくとも30日間保持する。期限内の再送はreceiptにより冪等性を保証する。エラー結果はreceiptに保存せず、再試行時に認可・状態を再評価する。クライアントは30日を超えて古いcommandIdを再送してはならない。receiptの保存・cleanupは値更新等の業務transactionと整合させる。
@@ -497,7 +497,7 @@ interface ClientBoardCharacterUpdateValues {
 | いずれも | いずれも | spectatorは不可 |
 
 - KPに他PLのキャラクターを編集する追加特権はない。creator本人であってもroom roleがspectatorなら書き込み不可。
-- 値更新・見せ方変更commandの処理順序は§13.1に定める。spectator拒否→receipt照合→Library正本による認可→command固有payload検証→expectedBoardRevision比較とする。room envelopeのexpectedRevisionはこれら2 commandでは競合判定に使わない。
+- 値更新・見せ方変更・表示ステータス設定commandの処理順序は§13.1に定める。spectator拒否→receipt照合→Library正本による認可→command固有payload検証→expectedBoardRevision比較とする。room envelopeのexpectedRevisionはこれらcommandでは競合判定に使わない。
 - command receiptは `room_command_receipts` 等のD1永続テーブルで管理し、少なくとも `roomId`、`actorPlayerId`、`commandId`、正規化payload fingerprint、結果種別、確定revision、作成時刻を保持する。UNIQUE(roomId, actorPlayerId, commandId)を設ける。期限切れreceiptのcleanupは30日より古い行に限定する。
 - 値更新、BoardCharacter.snapshot、boardRevision、room revision、updatedAt、条件を満たす値変更ログ、および成功command receiptは同一D1 transactionで確定する。どれか一つでも失敗した場合はすべてrollbackする。見せ方変更では、secretPresentation、boardRevision、room revision、updatedAt、§8形式の履歴行、boardCharacterVisibility系列のlastMutationId、および成功command receiptを同一D1 transactionで確定する。
 - 値編集はSPEC 3.12の盤面変更履歴（undo）対象外とする。値編集でboard-character visibility系列のlastMutationIdを進めない。
@@ -576,4 +576,70 @@ interface ClientBoardCharacterSetPresentation {
 - creator-onlyのname-and-portraitからanonymousへ切り替えた場合も、他参加者に値やsnapshotが露出しないこと。anonymousから戻す場合も、creator-onlyなら値は他参加者へ配信されないこと。
 - FORBIDDEN応答が対象の有無・room所属・removed状態・revisionを区別できないこと。
 
-本節は契約であり、Worker実装・migration・デプロイ・Browser Run実環境確認・リモートD1適用は別作業とする。TASKS 2-5はUIとサーバー実装・統合テストが完了するまで未完了のままとする。
+### 13.7 盤面表示ステータス設定（2-3 / Issue #65）
+
+盤面表示ステータスはBoardCharacterに属する盤面専用設定であり、LibraryCharacter、snapshot、2-2の反映baselineには含めない。Libraryの初期HP/MP/SAN最大値を変更せず、Libraryから新たに盤面へ投入した時は最大値overrideなし・追加ステータスなしの初期状態とする。
+
+```ts
+type BuiltinStatusId = "hp" | "mp" | "san";
+
+interface BoardAdditionalStatus {
+  id: Id;
+  label: string;             // trim後1〜20文字
+  currentValue: number;      // 整数、-1_000_000_000〜1_000_000_000
+  maxValue: number | null;   // nullは最大値なし。数値は正整数、最大1_000_000_000
+}
+
+interface BoardCharacterStatusSettings {
+  maxOverrides: Partial<Record<BuiltinStatusId, number>>;
+  additionalStatuses: BoardAdditionalStatus[]; // 最大5件
+  displayedStatusIds: Array<BuiltinStatusId | Id>; // 最大8件、未設定時はhp, mp, san
+}
+```
+
+この設定はBoardCharacterのboard-only領域（`statusSettings`）に保存する。表示対象はHP/MP/SANを含め合計最大8件、追加ステータスの登録上限は5件。最大値overrideは正整数のみ、最大1,000,000,000とし、null指定でLibrary由来の最大値へ戻す。追加ステータスの最大値は正整数またはnull（最大値なし）。現在値は最大値未満に制限せず、負数・最大値超過も許可する。
+
+追加ステータス名は前後空白を除いた後に1〜20文字でなければならず、同一キャラクター内で重複できず、HP/MP/SANとも一致できない。大文字小文字・全角半角は区別し、追加の正規化はしない。ルーム変数と同名の登録は許可し、UIは競合警告を表示する。ダイス参照の優先順位はルーム変数、HP/MP/SAN・追加ステータス、キャラクターパラメータの順とする。
+
+設定変更は次の専用commandで行う。
+
+```ts
+interface BoardCharacterUpdateStatusSettingsCommand {
+  type: "room:command";
+  commandId: Id;
+  expectedRevision: number; // envelope必須だが、本commandでは競合判定に使わない
+  command: {
+    kind: "board-character:update-statuses";
+    boardCharacterId: Id;
+    expectedBoardRevision: number;
+    logValues: boolean;
+    patch: {
+      maxOverrides?: Partial<Record<BuiltinStatusId, number | null>>;
+      additionalStatuses?: Array<
+        | { op: "add"; label: string; currentValue: number; maxValue: number | null }
+        | { op: "update"; id: Id; label?: string; currentValue?: number; maxValue?: number | null }
+        | { op: "remove"; id: Id }
+      >;
+      displayedStatusIds?: Array<BuiltinStatusId | Id>;
+    };
+  };
+}
+```
+
+サーバーは認可後にexpectedBoardRevisionを検証する。KP/PLのうち対象キャラクターの現在値編集が許可される参加者は設定を変更でき、creator-only/anonymousはcreatorのみ、spectatorは不可とする。`expectedBoardRevision`競合なら全patchを適用せず、最新snapshotを返す。patchは空でない既知キーのみを許可し、複数変更は全て検証してから原子的に適用する。追加時のIDはサーバー生成。表示IDは存在し、重複がなく、合計8件以内でなければならない。設定の非公開配信範囲は対象キャラクターの現在値と同じとし、閲覧権限のないrecipient向けのredacted BoardCharacterには設定・追加ステータス値を含めない。
+
+最大値があるステータスはバーを表示し、塗り割合のみ `clamp(currentValue / maxValue, 0, 1)` とする。数値表示はclamp前の実値を使う。実値が最大値の80%以下ならバーと数値を赤、それ以外は白とする。最大値なし、Library由来の最大値が0/未設定、または現在値未設定の場合はバーと赤表示を出さず、数値（未設定は既存表示の「—」）だけを表示する。最大値overrideがあればLibrary最大値に優先する。
+
+このcommandの書き込み権限と閲覧者判定は§13.2/§13.4と同一とする。設定変更でroom revisionと対象boardRevisionを各1増加し、操作者へACK、recipientには秘匿条件を適用したresyncを送る。no-opではrevision、event、receipt上の変更結果を増やさない。room revision更新、設定保存、command receiptは一つのtransactionで確定する。失敗時は部分適用しない。
+
+履歴・ログ規則:
+- 最大値override、表示選択・順序、追加ステータスの作成・削除・名前・最大値変更はログに記録せず、変更履歴undoの対象にも含めない。
+- `logValues=true` の場合、追加ステータスの現在値変更だけは既存status log規則の対象に加える。ログ対象キャラクターは既存条件どおりeveryoneかつname-and-portrait表示の場合に限り、creator-only/anonymousでは作らない。`logValues=false`では作らない。本文・speaker等はサーバーが更新前後から生成する。形式は「ラベル: 変更前 → 変更後」とし、変更した値だけを1件のstatus logにまとめる。追加ステータスの行順はBoardCharacter上の登録順とする。
+- 追加ステータス現在値変更は履歴対象外であり、lastMutationIdを進めない。
+- キャラクター削除の履歴beforeにはstatusSettingsを含め、undoによる削除復元では正確に戻す。通常の再投入はLibrary初期値から作り直し、削除前の設定を復元しない。
+
+追加ステータスの値をダイス式から参照し、その値が閲覧者全員に見えない場合、ダイス結果の閲覧範囲は参照値の閲覧可能者集合との積集合とする。公開範囲制限notice、範囲外recipient向け固定 `DICE_ROLL_FAILED`、実行者を含むrecipient選別は `docs/API_CONTRACT_DICE.md` の規則に従う。参照を拒否せず、秘密情報を結果・失敗詳細へ漏らさない。
+
+必須テスト: 8件/追加5件上限、最大値・現在値の境界、最大値なし・0最大値の表示、80%ちょうどの赤表示、過不足値のバーclamp、label trim/重複/予約名/全角半角差、room変数競合警告、参照優先順位、同じ追加ステータスを複数参照した場合の独立ロール、expectedBoardRevision競合時の全体不適用、no-op、権限・recipient redaction、追加値変更ログの条件、設定変更のundo除外、削除undoでの復元、通常再投入時の初期化、秘匿ステータス参照時のダイス閲覧範囲を検証する。
+
+本章は契約であり、Worker実装・migration・デプロイ・Browser Run実環境確認・リモートD1適用は別作業とする。TASKS 2-5はUIとサーバー実装・統合テストが完了するまで未完了のままとする。
