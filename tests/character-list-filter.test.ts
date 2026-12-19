@@ -193,6 +193,7 @@ describe("一覧画面の作り（list.ts）", () => {
     expect(css).toContain(".cl-grid>.cl-none{grid-column:1/-1;justify-self:center;width:min(80%,480px)");
     expect(css).toMatch(/\.cl-none-text\{margin:8px 0 0;font-size:14px;[^}]*font-weight:400;[^}]*color:rgb\(255 255 255 \/ \.5\)/);
     expect(css).toMatch(/\.cl-none-art\{[^}]*opacity:\.8/);
+    expect(css).toMatch(/@media \(max-width:720px\)\{[^@]*\.cl-none-text\{font-size:10px\}/);
   });
   it("一覧に入ったときだけ、カードを順にフェードインさせる（夏目さんの指定 2026-12-19）", () => {
     expect(source).toMatch(/if \(intro\) \{[\s\S]*?grid\.dataset\.intro = "";\s*intro = false;\s*\} else delete grid\.dataset\.intro;/);

@@ -99,7 +99,7 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 /* 条件に合うキャラがいないときの知らせは、カードの列ではなく一覧の幅いっぱいに出す。 */
 .cl-grid>.ce-empty{grid-column:1/-1}
 /* 絞り込みで誰も当てはまらないときの絵と一言（夏目さんの指定 2026-12-19）。絵は内容の幅の80%・最大480px・不透明度80%、
-   文は絵の下8pxに、白の50%・14px・細字（夏目さんの指定）。 */
+   文は絵の下8pxに、白の50%・14px（スマホは10px）・細字（夏目さんの指定）。 */
 .cl-grid>.cl-none{grid-column:1/-1;justify-self:center;width:min(80%,480px);container-type:inline-size;display:grid;justify-items:center;padding:8px 0 24px}
 .cl-none-art{display:block;width:100%;height:auto;opacity:.8;user-select:none;-webkit-user-drag:none}
 .cl-none-text{margin:8px 0 0;font-size:14px;line-height:1.5;font-weight:400;color:rgb(255 255 255 / .5);text-align:center}
@@ -498,6 +498,7 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
 @media (max-width:720px){
   .cl-new{position:fixed;right:max(16px,3vw);bottom:calc(16px + env(safe-area-inset-bottom));z-index:6;min-height:48px;padding-inline:20px;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .5))}
   .cl-grid{padding-bottom:80px}
+  .cl-none-text{font-size:10px} /* 絞り込みで誰もいないときの文は、スマホでは10px（夏目さんの指定） */
   .cl-tools input[type=search]{flex-basis:100%;margin-bottom:8px}
   /* スマホ: 絞り込みは1列ずつ縦に並べ、指で押しやすい高さにする。 */
   .cl-filter-row{flex:1 1 100%}
