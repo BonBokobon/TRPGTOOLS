@@ -69,7 +69,9 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-bar{position:relative;display:block;height:19px;background:#282726;font-size:11px;line-height:19px;font-weight:700;overflow:hidden}
 .bd-bar-words{display:flex;justify-content:space-between;gap:4px;padding:0 4px;color:#FFFCF0;white-space:nowrap}
 .bd-bar-words>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
-.bd-bar-value{flex:none}
+.bd-bar-value{flex:none;display:flex;gap:.3em}
+.bd-bar-cur{min-width:3ch;text-align:right}
+.bd-bar-max{min-width:4ch;text-align:left}
 .bd-bar[data-tone=low]>.bd-bar-words .bd-bar-value{color:var(--bd-bar-red-text)}
 .bd-bar-fill{position:absolute;inset:0;background:var(--bd-bar-white);clip-path:inset(0 calc(100% - var(--bd-ratio,0) * 100%) 0 0);pointer-events:none}
 .bd-bar-fill .bd-bar-words{color:#100F0F}

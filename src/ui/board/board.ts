@@ -204,7 +204,12 @@ function statusBar(v: ResourceValue): HTMLButtonElement {
   const ratio = barRatio(v);
   const text = statusText(v);
   const tone = ratio === null ? "none" : isLow(v) ? "low" : "ok";
-  const words = () => h("span", { className: "bd-bar-words" }, h("span", { className: "bd-bar-label", textContent: v.label }), h("span", { className: "bd-bar-value", textContent: text }));
+  // 数字は「今の値」と「/ 最大値」を別の枠にして、どの帯でも今の値の位置をそろえる（夏目 2026-12-20「HPの配置の仕方を基準に他のも揃えて」）。
+  // 最大値なしの帯も「/ 最大値」の枠は空けておく。
+  const words = () => h("span", { className: "bd-bar-words" }, h("span", { className: "bd-bar-label", textContent: v.label }),
+    h("span", { className: "bd-bar-value" },
+      h("span", { className: "bd-bar-cur", textContent: v.current === null ? "—" : String(v.current) }),
+      h("span", { className: "bd-bar-max", textContent: v.max === null ? "" : `/ ${v.max}` })));
   const bar = h("button", { type: "button", className: "bd-bar bd-bar-edit", dataset: { tone }, ariaLabel: `${v.label} ${text}${tone === "low" ? "（5分の4以下）" : ""}（押すと開く）` }, words());
   if (ratio !== null) {
     bar.style.setProperty("--bd-ratio", String(ratio));
