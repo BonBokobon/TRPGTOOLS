@@ -11,6 +11,7 @@ import "../characters/characters.css";
 import { h, button } from "../characters/dom";
 import { accentFor } from "../characters/image-color";
 import { parseInteger, STATUS_LABELS } from "../characters/logic";
+import { fetchOtherRooms } from "../other-rooms";
 import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
@@ -51,13 +52,14 @@ let state: BoardState | null = null;
 let library: LibraryCharacter[] = [];
 let presence: string[] = [];
 let status: ConnectionStatus = "connecting";
-/** 他の部屋にいる数の出どころ。サーバーの API ができたら差し替える（確認ページではモックを入れる）。 */
+/** 他の部屋にいる数の出どころ。「連れてくる」画面を開いたときに API から取る（確認ページでは boot でモックを入れ、API は呼ばない）。 */
 let otherRooms: OtherRoomsSource = noOtherRooms;
 /**
  * 盤面の値の変更と見せ方の切り替え（2-5）を出すか。サーバーにイベントができるまでは false（確認ページだけ true）。
  * サーバーが知らない操作を送ると「送れない内容です」になるので、本番では出さない。
  */
 let valueEvents = false;
+let otherRoomsInjected = false;
 
 const viewer = (): Viewer => ({ playerId: session!.identity.player.id, role: session!.identity.role });
 const libraryLookup = (id: string) => library.find((c) => c.id === id);
@@ -105,6 +107,13 @@ async function loadLibrary() {
     library = [];
   }
   render();
+}
+
+/** 他の部屋にいる数は「連れてくる」画面を開いたときだけ取りに行く（起動時・競合時の再読み込みでは呼ばない）。 */
+async function loadOtherRooms() {
+  if (!session || otherRoomsInjected) return;
+  const api = session.api;
+  otherRooms = await fetchOtherRooms(library, (id) => api.otherRooms(id));
 }
 
 // ---------- 描画 ----------
@@ -463,7 +472,7 @@ function notify(text: string) {
 // ---------- 連れてくる ----------
 const bringDialog = () => byId<HTMLDialogElement>("bring");
 function openBring() {
-  void loadLibrary().then(renderBring);
+  void loadLibrary().then(renderBring).then(loadOtherRooms).then(renderBring);
   renderBring();
   bringDialog().showModal();
 }
@@ -1151,7 +1160,7 @@ export interface BoardBoot {
   valueEvents?: boolean;
 }
 export function boot(options: BoardBoot = {}) {
-  if (options.otherRooms) otherRooms = options.otherRooms;
+  if (options.otherRooms) { otherRooms = options.otherRooms; otherRoomsInjected = true; }
   valueEvents = options.valueEvents ?? false;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };

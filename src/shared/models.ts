@@ -87,7 +87,7 @@ export interface BoardCharacterSnapshot {
 }
 export interface BoardCharacter {
   id: Id; roomId: Id; libraryCharacterId: Id; name: string;
-  snapshot: BoardCharacterSnapshot; portraitAssetId: Id | null; displayNameOverride: string | null;
+  snapshot: BoardCharacterSnapshot; portraitAssetId: Id | null; imageColor: string | null; displayNameOverride: string | null;
   secretPresentation: "name-and-portrait" | "anonymous";
   libraryVisibility: Visibility; creatorPlayerId: Id;
   libraryRevision: number; boardRevision: number; createdAt: ISODateTime; updatedAt: ISODateTime;

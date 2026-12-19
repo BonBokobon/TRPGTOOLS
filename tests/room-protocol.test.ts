@@ -10,7 +10,7 @@ const baseLog=(overrides:Partial<Log>={}):Log=>({
 const character=(overrides:Partial<BoardCharacter>={}):BoardCharacter=>({
  id:"bc-1",roomId:"room-1",libraryCharacterId:"lc-1",name:"探索者",
  snapshot:{} as BoardCharacter["snapshot"],
- portraitAssetId:"asset-1",displayNameOverride:null,secretPresentation:"anonymous",
+ portraitAssetId:"asset-1",imageColor:null,displayNameOverride:null,secretPresentation:"anonymous",
  libraryVisibility:"creator",creatorPlayerId:"creator-1",libraryRevision:1,boardRevision:1,
  createdAt:"2026-12-13T00:00:00.000Z",updatedAt:"2026-12-13T00:00:00.000Z",...overrides
 });
@@ -65,7 +65,7 @@ describe("room protocol",()=>{
   const creatorOnly=character({secretPresentation:"name-and-portrait"});
   state=applyEvent(state,{kind:"board-character:upsert",character:creatorOnly,actorPlayerId:"creator-1"});
   const outsider=snapshotOf(state,"player-2","player").boardCharacters["bc-1"] as Record<string,unknown>;
-  expect(outsider).toEqual({id:"bc-1",secret:true,displayName:"探索者",portraitAssetId:"asset-1"});
+  expect(outsider).toEqual({id:"bc-1",secret:true,displayName:"探索者",portraitAssetId:"asset-1",imageColor:null});
   expect(outsider).not.toHaveProperty("snapshot");
   expect(snapshotOf(state,"creator-1","player").boardCharacters["bc-1"]).toHaveProperty("snapshot");
   const event={kind:"board-character:upsert" as const,character:creatorOnly,actorPlayerId:"creator-1"};
@@ -119,5 +119,25 @@ describe("room protocol",()=>{
   const shown=character({libraryVisibility:"everyone",secretPresentation:"name-and-portrait"});
   const state=applyEvent(initialRoomState("room-1"),{kind:"board-character:upsert",character:shown,actorPlayerId:"creator-1"});
   expect(snapshotOf(state,"other","player").boardCharacters["bc-1"]).toEqual(shown);
+ });
+ it("sends the image color with the name and portrait, and hides it with them (SPEC 3.11, contract 12.1)",()=>{
+  const add=(c:BoardCharacter)=>applyEvent(initialRoomState("room-1"),{kind:"board-character:upsert",character:c,actorPlayerId:"creator-1"});
+  const everyone=character({id:"bc-e",imageColor:"#3AA99F",secretPresentation:"name-and-portrait",libraryVisibility:"everyone"});
+  const creatorOnly=character({id:"bc-c",name:"黒崎",imageColor:"#3AA99F",secretPresentation:"name-and-portrait",libraryVisibility:"creator"});
+  const anonymous=character({id:"bc-a",imageColor:"#3AA99F",secretPresentation:"anonymous",libraryVisibility:"everyone"});
+  for(const viewer of ["creator-1","other-1"]){
+   expect(snapshotOf(add(everyone),viewer,"player").boardCharacters["bc-e"]).toMatchObject({imageColor:"#3AA99F"});
+  }
+  // creator-only: everyone who sees the name and portrait also gets the color, and nothing more.
+  expect(snapshotOf(add(creatorOnly),"creator-1","player").boardCharacters["bc-c"]).toMatchObject({imageColor:"#3AA99F",snapshot:{}});
+  expect(snapshotOf(add(creatorOnly),"other-1","player").boardCharacters["bc-c"])
+   .toEqual({id:"bc-c",secret:true,displayName:"黒崎",portraitAssetId:"asset-1",imageColor:"#3AA99F"});
+  expect(presentEvent({kind:"board-character:upsert",character:creatorOnly,actorPlayerId:"creator-1"},"other-1"))
+   .toEqual({kind:"board-character:upsert",actorPlayerId:"creator-1",character:{id:"bc-c",secret:true,displayName:"黒崎",portraitAssetId:"asset-1",imageColor:"#3AA99F"}});
+  // anonymous: the creator sees everything; others get neither name, portrait nor color.
+  expect(snapshotOf(add(anonymous),"creator-1","player").boardCharacters["bc-a"]).toMatchObject({imageColor:"#3AA99F"});
+  expect(snapshotOf(add(anonymous),"other-1","kp").boardCharacters["bc-a"]).toEqual({id:"bc-a",secret:true,displayName:"？？？"});
+  expect(presentEvent({kind:"board-character:upsert",character:anonymous,actorPlayerId:"creator-1"},"other-1"))
+   .toEqual({kind:"board-character:upsert",character:{id:"bc-a",secret:true,displayName:"？？？"}});
  });
 });

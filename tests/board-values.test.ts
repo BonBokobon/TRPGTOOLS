@@ -20,7 +20,7 @@ const skill = (o: Partial<Skill>): Skill => ({
   occupationPoints: 0, interestPoints: 0, growthPoints: 0, otherPoints: 0, growthChecked: false, isCustom: false, ...o,
 });
 const board = (o: Partial<BoardCharacter> = {}): BoardCharacter => ({
-  id: "bc-1", roomId: "room-1", libraryCharacterId: "lc-1", name: "東雲 晴",
+  id: "bc-1", roomId: "room-1", libraryCharacterId: "lc-1", name: "東雲 晴", imageColor: null,
   snapshot: {
     abilities: abilities({ con: 12, siz: 13, pow: 14 }), derived: derived(11, 14, 70),
     skills: [skill({ id: "s-1", name: "目星", occupationPoints: 40 }), skill({ id: "s-2", key: "nativeLanguage", name: "母国語", baseValue: 0 }), skill({ id: "s-3", name: "製作", specialty: "料理", baseValue: 0, growthChecked: true })],
