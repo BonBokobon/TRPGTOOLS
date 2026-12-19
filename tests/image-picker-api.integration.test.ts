@@ -1,3 +1,4 @@
+import { RoomHub } from "../src/worker/room-hub";
 /** 画面が使う通信・状態のコードを、実際の Worker + D1 + R2（Miniflare）につないで確認する。 */
 import { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,6 +66,49 @@ describe("image picker against the real Worker", () => {
   });
   afterEach(async () => { vi.unstubAllGlobals(); await miniflare.dispose(); });
 
+  it("shares only live scene assets, protects history, and rejects invalid composite patches",async()=>{
+    const owner=setup().api;
+    const bg=await owner.upload(png("bg.png"));
+    const invitee=await invite("PL");
+    const pl=await consumeInvite(BASE,invitee.token);
+    const viewer=setup(pl.sessionToken).api;
+    const map=await viewer.upload(png("map.png"));
+    const spectator=await invite("watch");
+    await env.DB.prepare("UPDATE room_players SET role='spectator' WHERE player_id=?").bind(spectator.playerId).run();
+    const observer=setup((await consumeInvite(BASE,spectator.token)).sessionToken).api;
+    const messages:any[]=[];
+    const socket=(playerId:string,role:string)=>({
+      deserializeAttachment:()=>({v:2,roomId,playerId,role,inviteId:null}),
+      send:(raw:string)=>messages.push(JSON.parse(raw))
+    }) as unknown as WebSocket;
+    const kp=socket(kpId,"kp"),player=socket(invitee.playerId,"player"),watch=socket(spectator.playerId,"spectator");
+    const state={storage:{get:async()=>[],put:async()=>undefined},getWebSockets:()=>[kp]} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    const send=async(actor:WebSocket,expectedRevision:number,patch:object)=>{
+      messages.length=0;
+      await hub.webSocketMessage(actor,JSON.stringify({type:"room:command",commandId:crypto.randomUUID(),expectedRevision,event:{kind:"room:patch",patch}}));
+      return messages[0];
+    };
+    await env.DB.prepare("UPDATE rooms SET scene_json=? WHERE id=?").bind(JSON.stringify({backgroundAssetId:bg.id,secret:"old"}),roomId).run();
+    await expect(viewer.content(bg.id)).rejects.toMatchObject({code:"ASSET_NOT_FOUND"});
+    expect(await send(player,2,{name:"old"})).toMatchObject({code:"REVISION_CONFLICT"});
+    expect(messages[1].state.scene).toEqual({name:"",mapAssetId:null,foregroundAssetId:null,backgroundAssetId:null});
+    expect(await send(watch,0,{name:"test"})).toMatchObject({code:"FORBIDDEN"});
+    for(const invalid of [{},{bgm:"x"},{name:"x".repeat(101)},{name:"bad",mapAssetId:bg.id},{mapAssetId:"missing"}])
+      expect(await send(player,0,invalid)).toMatchObject({code:"INVALID_SCENE"});
+    expect(await send(kp,0,{name:"  夜  ",backgroundAssetId:bg.id})).toMatchObject({revision:1,event:{patch:{name:"夜"}}});
+    expect(await send(player,1,{mapAssetId:map.id})).toMatchObject({revision:2});
+    expect((await owner.content(map.id)).size).toBeGreaterThan(0);
+    expect((await observer.content(bg.id)).size).toBeGreaterThan(0);
+    expect((await viewer.content(bg.id)).size).toBeGreaterThan(0);
+    await expect(owner.remove(bg.id)).rejects.toMatchObject({code:"ASSET_IN_USE"});
+    expect(await send(player,2,{backgroundAssetId:null})).toMatchObject({revision:3});
+    await expect(viewer.content(bg.id)).rejects.toMatchObject({code:"ASSET_NOT_FOUND"});
+    await expect(owner.remove(bg.id)).rejects.toMatchObject({code:"ASSET_IN_USE"});
+    for(let rev=3;rev<8;rev++)expect(await send(player,rev,{name:String(rev)})).toMatchObject({revision:rev+1});
+    for(let rev=8;rev<13;rev++)expect(await send(kp,rev,{name:String(rev)})).toMatchObject({revision:rev+1});
+    await owner.remove(bg.id);
+  });
   it("lists only the player's own images and refuses another player's image", async () => {
     const other = await consumeInvite(BASE, (await invite("PL")).token);
     const mine = await setup().api.upload(png("mine.png"));
