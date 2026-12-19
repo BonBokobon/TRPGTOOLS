@@ -20,7 +20,7 @@
 
 - JSONフィールドはcamelCase。時刻はISO-8601 UTC。
 - D1を正本とし、Durable Objectは部屋単位のコマンド直列化・配信を担う。
-- `expectedRoomRevision` は盤面共有状態を変更するコマンドで必須とし、room revisionを比較する。room revisionは盤面共有状態の変更が確定した場合に限り1増加させる。対象はシーン（場面名・背景・前景・マップ）、BGM共有状態、パネル、キャラ駒の位置、シーンプリセット切替、セーブ/ロードによる盤面復元等である。チャット、ダイス、個人音量、キャラのHP/MP/SAN等のステータス変更、その他盤面共有状態を変えない操作では増加させない。panel/駒位置など個別revisionを持つ対象は個別revisionも併用し、room revisionと個別revisionの両方が一致した場合だけ適用する。どちらか不一致なら何も変更せず、該当する競合コードと最新snapshotを返す。room revisionは盤面共有状態全体の競合検出、個別revisionは対象エンティティの競合検出に用いる。
+- room:command envelopeの `expectedRevision` は盤面共有状態を変更するコマンドで必須とし、room revisionを比較する。room revisionは盤面共有状態の変更が確定した場合に限り1増加させる。対象はシーン（場面名・背景・前景・マップ）、BGM共有状態、パネル、キャラ駒の位置、シーンプリセット切替、セーブ/ロードによる盤面復元等である。チャット、ダイス、個人音量、キャラのHP/MP/SAN等のステータス変更、その他盤面共有状態を変えない操作では増加させない。panel/駒位置など個別revisionを持つ対象は個別revisionも併用し、room revisionと個別revisionの両方が一致した場合だけ適用する。どちらか不一致なら何も変更せず、該当する競合コードと最新snapshotを返す。room revisionは盤面共有状態全体の競合検出、個別revisionは対象エンティティの競合検出に用いる。
 - **例外（M2 2-5の盤面キャラ値・見せ方変更）:** §13の2 commandは対象BoardCharacterの `expectedBoardRevision` のみを競合判定に用い、envelopeの `expectedRevision` は競合判定に使わない。ただし実変更は盤面snapshotに反映される共有状態変更であるため、成功時はroom revisionも1増加させる。従って、値・見せ方変更が先に確定すると、古いroom revisionを持つ他のroom command（scene/panel等）は通常どおり `REVISION_CONFLICT` となり、最新snapshot取得後の再送が必要になる。この副作用は意図した共通room revisionモデルの一部である。値編集と見せ方変更は対象キャラ単位の競合検出を優先し、無関係なroom変更だけでは拒否しない。
 - actorPlayerId、roomId、createdAt、revision、createdByPlayerIdはサーバーが確定する。クライアント入力を信用しない。
 - spectatorは全ての書き込みを拒否する。KPとPLは本書で定める盤面編集操作を行える。
@@ -559,6 +559,11 @@ interface ClientBoardCharacterSetPresentation {
 - 見せ方変更はcreator本人だけで、creatorがspectatorの場合も拒否されること。
 - 値更新patchの全フィールド、null、0、status enum、未知フィールド、負数、小数、safe integer超過、重複ID、他キャラID、存在しないID、空patchを検証し、失敗時に一部も適用されないこと。
 - 値編集でLibraryCharacter、libraryRevision、2-2 baseline、lastUsedAtが変わらないこと。
+- board rowのlibraryVisibilityがLibrary正本と異なる場合、またはLibraryのvisibility/creator/revisionが更新と競合した場合に、古い複製値で認可・ログ作成されないこと。
+- spectator拒否、commandId receiptの(roomId, actorPlayerId)分離、同一ID同一payloadの再送、同一ID異payloadの拒否、成功/no-op receiptの保存、receipt期限内の再送で値・revision・履歴・ログが二重化しないこと。
+- 権限のないactorが不正patch・不正secretPresentation・logValues欠落/型違いを送っても、INVALID_*ではなく同一FORBIDDENとなり対象の存在や値を推測できないこと。
+- 値更新成功/no-opの操作者ACK、他recipientへのresync、status log eventとsnapshot内ログの重複排除を検証すること。
+- 見せ方変更時の履歴行・lastMutationId・boardRevision・room revisionが同一transactionで更新され、transaction失敗時にすべてrollbackされること。undoは本人だけが可能で、undo時もboardRevision/room revisionが単調増加しrecipient別resyncされること。
 - 値編集と見せ方変更のboardRevision競合、同値更新のno-op、commandId再送でrevision/logが二重にならないこと。
 - everyone＋name-and-portraitでlogValues=trueの場合だけ、HP/MP/SAN/状態のstatus logが同一transactionで1件作られること。logValues=false、技能/所持品/武器だけ、creator-only、anonymousでは値変更ログが作成されないこと。
 - 値更新と匿名化が競合した場合、古いrevisionのcommandが拒否され、匿名化後に値入りログが漏れないこと。
