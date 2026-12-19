@@ -1,15 +1,19 @@
-import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
+import type { BoardCharacter, BoardValuesPatch, Log, RoomVariable } from "../shared/models";
 
 export type ClientLogInput = Pick<Log,"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
 export type ClientRoomEvent =
  | { kind:"log:append"; log:ClientLogInput }
  | { kind:"board-character:upsert"; character:{id:string;roomId:string;libraryCharacterId:string;secretPresentation?:"name-and-portrait"|"anonymous";displayNameOverride:string|null;revision:number} }
  | { kind:"board-character:remove"; boardCharacterId:string }
+ | { kind:"board-character:update-values"; boardCharacterId:string; expectedBoardRevision:unknown; patch:unknown; logValues:unknown }
+ | { kind:"board-character:set-presentation"; boardCharacterId:string; expectedBoardRevision:unknown; secretPresentation:unknown }
  | { kind:"room:patch"; patch:Record<string,unknown> }
  | { kind:"room-variable:upsert"; variable:Pick<RoomVariable,"id"|"name"|"expression"> }
  | { kind:"room-variable:remove"; variableId:string };
 
 export type RoomEvent =
+ | { kind:"board-character:values-updated"; character:BoardCharacter; actorPlayerId:string }
+ | { kind:"board-character:presentation-changed"; boardCharacterId:string; secretPresentation:"name-and-portrait"|"anonymous"; actorPlayerId:string }
  | { kind:"log:append"; log:Log; actorPlayerId:string }
  | { kind:"board-character:upsert"; character:BoardCharacter; actorPlayerId:string }
  | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string; secretPresentation:"name-and-portrait"|"anonymous"; libraryVisibility:"everyone"|"creator"; creatorPlayerId:string }
@@ -91,6 +95,9 @@ export function parseCommand(raw:string):ClientCommand|null{
    case "log:append": if(!validLog(e.log))return null;break;
    case "board-character:upsert": if(!validBoardCharacter(e.character))return null;break;
    case "board-character:remove": if(!shortString(e.boardCharacterId,100))return null;break;
+   // Detailed payload checks happen only after RoomHub has authorized the target.
+   case "board-character:update-values": break;
+   case "board-character:set-presentation": break;
    case "room:patch": if(!isRecord(e.patch)||!safeValue(e.patch))return null;break;
    case "room-variable:upsert":
     if(!isRecord(e.variable)||!shortString(e.variable.id,100)||!shortString(e.variable.name,100)||!shortString(e.variable.expression,1000))return null;break;
