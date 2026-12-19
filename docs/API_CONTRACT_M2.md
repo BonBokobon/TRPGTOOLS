@@ -20,7 +20,8 @@
 
 - JSONフィールドはcamelCase。時刻はISO-8601 UTC。
 - D1を正本とし、Durable Objectは部屋単位のコマンド直列化・配信を担う。
-- `expectedRoomRevision` は盤面共有状態を変更するコマンドで必須とし、room revisionを比較する。room revisionは盤面共有状態の変更が確定した場合に限り1増加させる。対象はシーン（場面名・背景・前景・マップ）、BGM共有状態、パネル、キャラ駒の位置、シーンプリセット切替、セーブ/ロードによる盤面復元等である。チャット、ダイス、個人音量、キャラのHP/MP/SAN等のステータス変更、その他盤面共有状態を変えない操作では増加させない。panel/駒位置など個別revisionを持つ対象は個別revisionも併用し、room revisionと個別revisionの両方が一致した場合だけ適用する。どちらか不一致なら何も変更せず、該当する競合コードと最新snapshotを返す。room revisionは盤面共有状態全体の競合検出、個別revisionは対象エンティティの競合検出に用いる。
+- room:command envelopeの `expectedRevision` は盤面共有状態を変更するコマンドで必須とし、room revisionを比較する。room revisionは盤面共有状態の変更が確定した場合に限り1増加させる。対象はシーン（場面名・背景・前景・マップ）、BGM共有状態、パネル、キャラ駒の位置、シーンプリセット切替、セーブ/ロードによる盤面復元等である。チャット、ダイス、個人音量、キャラのHP/MP/SAN等のステータス変更、その他盤面共有状態を変えない操作では増加させない。panel/駒位置など個別revisionを持つ対象は個別revisionも併用し、room revisionと個別revisionの両方が一致した場合だけ適用する。どちらか不一致なら何も変更せず、該当する競合コードと最新snapshotを返す。room revisionは盤面共有状態全体の競合検出、個別revisionは対象エンティティの競合検出に用いる。
+- **例外（M2 2-5の盤面キャラ値・見せ方変更）:** §13の2 commandは対象BoardCharacterの `expectedBoardRevision` のみを競合判定に用い、envelopeの `expectedRevision` は競合判定に使わない。ただし実変更は盤面snapshotに反映される共有状態変更であるため、成功時はroom revisionも1増加させる。従って、値・見せ方変更が先に確定すると、古いroom revisionを持つ他のroom command（scene/panel等）は通常どおり `REVISION_CONFLICT` となり、最新snapshot取得後の再送が必要になる。この副作用は意図した共通room revisionモデルの一部である。値編集と見せ方変更は対象キャラ単位の競合検出を優先し、無関係なroom変更だけでは拒否しない。
 - actorPlayerId、roomId、createdAt、revision、createdByPlayerIdはサーバーが確定する。クライアント入力を信用しない。
 - spectatorは全ての書き込みを拒否する。KPとPLは本書で定める盤面編集操作を行える。
 - 画像アセットは引き続きプレイヤー所有である。部屋やパネルに設定できる画像は、原則として操作プレイヤー自身が所有するものに限る。他プレイヤーの画像を横取り・再割当できない。
@@ -435,3 +436,144 @@ interface BoardHistoryListEntry {
 - UIは `count=null` または取得失敗時には表示しない。creator-onlyキャラについてはAPIを呼ばず、画面にも表示しない。
 - UIは通常のキャラ庫読み込みでは件数を取得せず、「連れてくる」画面を開いたときにだけ、everyoneキャラの件数を取得する（N+1呼び出しを起動時・競合時の再読み込みに広げないため）。一括取得APIは必要になってから検討する。
 - 表示場所のうち、キャラクター管理画面（庫の閲覧画面）側は未接続で残件とする（TASKS.md）。現時点で接続済みなのは「連れてくる」画面だけ。
+
+
+## 13. M2 盤面キャラの値編集・見せ方切り替え（2-5）
+
+本節は SPEC 3.11 / 3.12、TASKS 2-5、PR #60、および閑決定コメント（2026-12-19）を具体化する。値編集・見せ方切り替えは、通常の BoardCharacter upsert から分離した専用commandとする。
+
+### 13.1 共通原則・revision
+
+- 値編集は BoardCharacter.snapshot の許可された値だけを更新する。LibraryCharacter、libraryRevision、2-2で使う同期baseline、LibraryCharacter.lastUsedAt は変更しない。キャラ庫へ値を戻すのは2-2の手動反映だけである。
+- 値編集と見せ方切り替えは、対象BoardCharacterの boardRevision を競合検出に用いる。両commandに expectedBoardRevision を必須とする。room:command envelopeの expectedRevision は形式上必須だが、この2 commandでは通常のroom revision競合検査を適用せず、対象の権限確認後に expectedBoardRevision で競合検査する。これにより無関係なroom更新では編集を止めない。§2に定めるとおり、実変更でroom revisionも進むため、他のroom commandには通常のREVISION_CONFLICTが発生し得る。
+- 成功した実変更ではBoardCharacterのboardRevisionを1増加させ、room revisionも1増加させる。updatedAtはサーバー時刻に更新する。値・見せ方変更はroom snapshotに含まれる共有状態の変更であるため、room revisionも進める。no-opではどちらのrevisionも進めない。
+- patchが実際には同値である場合、または見せ方が既に指定値と同じ場合はno-opとして成功扱いにしてよいが、boardRevision / updatedAt / 履歴 / event / log のいずれも変更しない。空patchは不正commandとして拒否する。
+- すべての書き込みcommandは既存 room:command envelope / commandId を使う。commandIdは `(roomId, actorPlayerId)` の範囲で一意とする。payload fingerprintはevent kindと業務payload（boardCharacterId、expectedBoardRevision、patch、logValuesまたはsecretPresentation）を正規化して計算し、envelopeのexpectedRevisionは含めない。同じ範囲で同じcommandId・同じ正規化業務payloadの再送は保存済みの最初の結果（ACKとrevision）を返し、値・revision・履歴・ログを二重適用しない。同じcommandIdでpayload fingerprintが異なる場合は `COMMAND_ID_REUSE` として拒否する。成功・no-opの結果はD1のcommand receiptに保存し、少なくとも30日間保持する。期限内の再送はreceiptにより冪等性を保証する。エラー結果はreceiptに保存せず、再試行時に認可・状態を再評価する。クライアントは30日を超えて古いcommandIdを再送してはならない。receiptの保存・cleanupは値更新等の業務transactionと整合させる。
+- spectator拒否を最優先とし、その後にcommandId receipt照合を行う。receiptが無い新規commandではLibrary正本による認可、command固有payload検証、expectedBoardRevision比較の順に処理する。receiptが無い新規commandでは、対象IDと同室参加状態を用いてBoardCharacter行およびLibrary正本を取得し、権限を検証する。認可に使うLibrary正本フィールドは `library_characters.visibility`（libraryVisibility）と `library_characters.creator_player_id`（creatorPlayerId）であり、board_charactersの複製値だけで判断せず常に正本の現在値を参照する。Library正本が存在しない、対象IDの対応が異なる、roomとの関連が成立しない場合はFORBIDDENとする。認可後の書き込みSQLは、同じLibrary正本のvisibility・creatorPlayerId・revisionが読み取り時と一致することを `EXISTS` guardで確認し、更新とguardが同一D1 batch/transaction内で成立しなければ全体をrollbackする。Libraryのvisibility/所有者変更が競合した場合、古いboard row情報で許可・ログ作成してはならず、LIBRARY_VISIBILITY_CONFLICTとして拒否する。このエラーはreceiptに保存しないため、最新snapshot取得後に同じcommandId・同じ業務payloadで再送可能とする。
+- 権限のないactorには、patchの内容・型・対象ID・revisionを検証した結果を返さず、常に同一のFORBIDDENとする。認可後にcommand固有payload（`logValues`、`secretPresentation`、patch全体）を検証し、その後にexpectedBoardRevisionを比較する。認可済みcommandのpatch不正はINVALID_BOARD_VALUES_PATCH、見せ方値不正はINVALID_PRESENTATION、revision不一致はBOARD_REVISION_CONFLICTとする。command直下・event直下・patch内の未知フィールドも拒否する。RoomHubのparse段階ではcommand envelopeとevent kindの最小構造のみを読み、対象権限の確認前にpayloadの詳細な型・値検証でエラーを返してはならない。
+- 操作権限を対象の存在・room所属・removed状態・revisionの検査より先に判定する。権限のないactorには、対象が存在しない・他room所属・removed/tombstone・revision不一致のいずれかを区別できる応答を返さず、同一の FORBIDDEN とする。エラーに対象名、現在値、boardRevision、creatorPlayerId等を含めない。
+
+### 13.2 値更新イベント
+
+クライアントcommand:
+
+```ts
+interface BoardValuesPatch {
+  currentValues?: Partial<Record<"hp" | "mp" | "san", number | null>>;
+  status?: CharacterStatus;
+  skills?: { id: Id; growthChecked: boolean }[];
+  inventory?: { id: Id; quantity: number }[];
+  weapons?: {
+    id: Id;
+    ammunitionCurrent?: number | null;
+    durabilityCurrent?: number | null;
+  }[];
+}
+
+interface ClientBoardCharacterUpdateValues {
+  kind: "board-character:update-values";
+  boardCharacterId: Id;
+  expectedBoardRevision: number;
+  patch: BoardValuesPatch;
+  logValues: boolean;
+}
+```
+
+- patchは変更後の値のみを含む。省略フィールドは変更しない。currentValuesの各値と武器のammunitionCurrent / durabilityCurrentはnullを許可し、nullは未設定を意味する。inventory.quantityはnumberでありnull不可とする。HP/MP/SAN現在値は最大値超過・0未満を許容する。現在値は-1,000,000,000以上1,000,000,000以下の整数に限り、範囲外・小数・NaN・Infinityは拒否する。これは型・桁の安全上限であり、ゲーム上の上下限ではない。inventory.quantityは0以上1,000,000,000以下の整数、武器のammunitionCurrent / durabilityCurrentはnullまたは0以上1,000,000,000以下の整数とし、いずれも負数は拒否する。技能成長フラグはbooleanに限る。
+- statusは自由文ではなく既存 CharacterStatus（alive / dead / retired / missing）のみ。
+- skillsはsnapshot.skills内のSkill IDとgrowthCheckedのみを受け付ける。inventoryはsnapshot.inventory内のItem IDとquantityのみ。weaponsはsnapshot.weapons内のWeapon IDとammunitionCurrent / durabilityCurrentのみを受け付ける。
+- 各配列内のID重複、対象snapshotに存在しないID、他キャラ由来のID、空の各entry、未知フィールド、型違い、不正な数値、許可されていないフィールド（secretPresentation、libraryVisibility、name、portraitAssetId、imageColor、abilities、最大値等）はpatch全体を拒否する。部分適用は禁止する。
+- currentValues内でhp/mp/san以外のキー、status以外のstatus値、技能・所持品・武器の許可外フィールドは拒否する。weapons entryはid以外にammunitionCurrent / durabilityCurrentの少なくとも一方を含める。配列フィールドの空配列、`currentValues: {}`、実変更のない同値entryだけのpatchはno-opとして扱い、成功ACKのみ返す。トップレベルの `patch: {}`、空entry、未知フィールド、値の無いentryはINVALID_BOARD_VALUES_PATCHとする。異なるentryに実変更と同値entryが混在する場合は、実変更分だけを一括適用し、同値entryは無視する。
+- 数値の型・桁の制約は本節冒頭の個別フィールド規則を適用する。HP/MP/SAN現在値には負数・最大値超過を許容し、inventory数量と武器の装弾数・耐久値には0以上の範囲を適用する。丸め・切り捨て・自動補正は行わない。
+- 最大値・能力値・技能値そのもの・技能ポイント・所持品名やメモ・武器の最大装弾数/最大耐久・その他snapshot項目は変更対象外。
+- 権限はlibraryVisibilityとsecretPresentationの二軸で判定する。
+
+| libraryVisibility | secretPresentation | 値編集できるactor |
+|---|---|---|
+| everyone | name-and-portrait | 同室のKP/PL（spectatorを除く） |
+| everyone | anonymous | creator本人のみ |
+| creator | name-and-portrait | creator本人のみ |
+| creator | anonymous | creator本人のみ |
+| いずれも | いずれも | spectatorは不可 |
+
+- KPに他PLのキャラクターを編集する追加特権はない。creator本人であってもroom roleがspectatorなら書き込み不可。
+- 値更新・見せ方変更commandの処理順序は§13.1に定める。spectator拒否→receipt照合→Library正本による認可→command固有payload検証→expectedBoardRevision比較とする。room envelopeのexpectedRevisionはこれら2 commandでは競合判定に使わない。
+- command receiptは `room_command_receipts` 等のD1永続テーブルで管理し、少なくとも `roomId`、`actorPlayerId`、`commandId`、正規化payload fingerprint、結果種別、確定revision、作成時刻を保持する。UNIQUE(roomId, actorPlayerId, commandId)を設ける。期限切れreceiptのcleanupは30日より古い行に限定する。
+- 値更新、BoardCharacter.snapshot、boardRevision、room revision、updatedAt、条件を満たす値変更ログ、および成功command receiptは同一D1 transactionで確定する。どれか一つでも失敗した場合はすべてrollbackする。見せ方変更では、secretPresentation、boardRevision、room revision、updatedAt、§8形式の履歴行、boardCharacterVisibility系列のlastMutationId、および成功command receiptを同一D1 transactionで確定する。
+- 値編集はSPEC 3.12の盤面変更履歴（undo）対象外とする。値編集でboard-character visibility系列のlastMutationIdを進めない。
+
+### 13.3 値変更ログ
+
+- UIの「値変更をチャットに残す」チェック状態はlogValuesで送る。UIは既定ONとし、利用者がOFFにできる。
+- ログ作成可否はサーバーが更新前のLibraryVisibility / secretPresentationを使って判定する。logValues=true、libraryVisibility="everyone"、secretPresentation="name-and-portrait" のすべてを満たす場合だけ、値更新と同一transaction内でログを作成する。
+- creator-onlyまたはanonymousでは、logValuesの値にかかわらず値変更ログ自体を作成しない。作成者だけに見える値ログも作らない。ログの存在・件数から秘匿キャラの値編集を推測できないようにする。
+- ログ対象はHP/MP/SAN現在値とCharacterStatusのみ。技能成長チェック、所持品数量、武器装弾数・耐久度の変更はログ対象外。これらだけの変更ではstatus logを作らない。
+- ログ本文はサーバーが更新前後の値から生成する。1回の値更新につき最大1件のstatus logとし、複数項目の変更を1件にまとめる。表示順はHP、MP、SAN、状態の固定順とする。各行は「項目名: 変更前 → 変更後」とし、数値の増減差分は付記しない。nullは「未設定」と表示する。状態は既存CharacterStatusの日本語表示ラベルを使う。値が変わった項目だけを含め、対象項目が1つもなければログを作らない。speaker / player / boardCharacter / visibility / anonymous等のserver-owned fieldsもサーバーが確定する。クライアントにログID、本文、発言者名、公開範囲、playerId等を指定させない。
+- 値変更ログは既存のstatus log形式を使い、通常のeveryone公開とする。UI側のログ本文生成関数 `valuesLogText` とそのdelta付き文面テストは廃止し、サーバー生成本文を正とする。ただし生成条件を満たすキャラに限る。UIから別commandのlog:appendを送る方式は禁止する。
+- 値更新後にpresentationがanonymousへ切り替わる競合はboardRevisionで直列化する。先に値更新が確定した場合、その時点でname-and-portraitかつeveryoneならログも同一transactionで確定し、後続の匿名化はそれ以後のログにだけ影響する。先に匿名化が確定した場合、古いexpectedBoardRevisionの値更新は競合拒否され、ログを作らない。
+
+### 13.4 見せ方切り替えイベント
+
+クライアントcommand:
+
+```ts
+interface ClientBoardCharacterSetPresentation {
+  kind: "board-character:set-presentation";
+  boardCharacterId: Id;
+  expectedBoardRevision: number;
+  secretPresentation: "name-and-portrait" | "anonymous";
+}
+```
+
+- secretPresentationはbooleanではなく既存BoardCharacter型の文字列unionとする。
+- 実行できるのはBoardCharacter.creatorPlayerIdと一致する同室actorのみ。actorのroom roleがspectatorなら不可。KPであってもcreator以外は不可。
+- upsertや値更新patchからsecretPresentationを変更することは禁止する。専用command以外から変更できない。
+- 認可後にexpectedBoardRevisionを比較する。不一致はBOARD_REVISION_CONFLICT。値更新と同じboardRevisionを使うため、同時に開いている値編集は先に確定した変更に対する古いrevisionなら競合停止する。room:command envelopeのexpectedRevisionは形式上必須だが、このcommandではroom revision競合検査に使用しない。
+- 同値切り替えはno-opとし、revision・updatedAt・履歴・配信を発生させない。
+- 実変更ではsecretPresentation、boardRevision、room revision、updatedAt、§8形式のboardCharacterVisibility履歴行、同系列のlastMutationId、成功command receiptを同一transactionで更新する。履歴before/afterにはsecretPresentationだけを含める。BoardCharacter.snapshotやLibraryCharacterは変更しない。
+- 見せ方変更はSPEC 3.12のboardCharacterVisibility履歴対象とする。履歴before/afterにはsecretPresentationのみを保持し、他の値・snapshotを含めない。履歴行は§8.3のtransaction・保持件数・画像参照規則に従い、lastMutationIdを同一transactionで更新する。履歴一覧は§8.1/§8.4どおり操作した本人にだけ返し、creator本人以外は当該キャラの見せ方変更履歴を閲覧・undoできない。undoは§8.2/§8.4に従い、creator本人の権限を再確認したうえでboardRevisionとroom revisionを進め、recipient別resyncを行う。
+
+### 13.5 匿名化・recipient別配信・resync
+
+- 「A案」はステータス一覧の札（roster card）の同一性に関する決定である。匿名化時も札のID・一覧内の位置・並び順を維持し、他参加者には同じ札が「？？？」へ切り替わったことが分かる。これは盤面上のキャラ駒（token）のmap座標・位置・ID・件数を匿名時に配信しない既存の駒位置契約を緩和しない。
+- 作成者本人には、anonymousでも従来どおり名前・立ち絵・imageColor・値を含む本人向けBoardCharacterを配信する。
+- anonymousの他参加者には、rosterの同一性維持に必要な最小秘匿形（既存契約12.1の `{ id, secret: true, displayName: "？？？" }` 相当）のみを配信する。名前、立ち絵asset ID/URL、imageColor、snapshot、値、libraryCharacterId、creatorPlayerId、操作者ID、token位置は含めない。
+- creator-onlyかつname-and-portraitの他参加者向け配信は契約12.1の秘匿形を維持し、名前・立ち絵・imageColorだけを配信する。キャラシートsnapshot、値、libraryCharacterId等は含めない。creator-onlyからanonymousへ切り替えた場合は上記anonymous最小秘匿形へ置換する。
+- 切り替え確定時、既存接続にはrecipientごとに再計算したsnapshotを取得させるresyncを送る。古い名前・立ち絵・色・値がクライアントに残らないこと。anonymous化で受信者の閲覧可能情報が減る場合、古いBoardCharacter全体を含むupsertを送ってはならない。
+- ACKのwire型は `{ type: "room:ack"; commandId: string; revision: number; result: "changed" | "noop" }` とする。既存の `revision` フィールド名を維持し、`result` を追加する。receipt hitで返すACKも同じ型とし、receiptに保存された確定revision/resultを返す。
+- resyncのwire型は既存protocolに合わせ、`{ type: "room:event"; revision: number; commandId: string; event: { kind: "room.sync-required"; eventId: string; type: "room.sync-required"; roomId: string; roomRevision: number } }` とする。操作者を含む全接続recipientへ送る。受信側は既存connection.tsどおりWebSocketを再接続し、recipient向けroom:snapshotを再取得する。新規top-level message typeは追加しない。no-opではresyncを送らない。
+- 実変更時は操作者ACKをresync broadcastより先に送信する。これによりUIのinFlight commandがACKで完了してから再接続に入る。ACK後にsocketが切れ、同じcommandIdが再送された場合、receipt hitでは保存済みACKを返し、元の結果がchangedの場合に限って要求socket向けresyncも返す。元の結果がnoopの場合はACKのみを返す。いずれも値・revision・履歴・ログを再適用しない。
+- 値変更ログが生成された場合は、初回実変更時に全recipientへ `{ type: "room:event"; revision: number; commandId: string; event: { kind: "log:append"; log: Log } }` を1件配信する。event内に `actorPlayerId` を含めない。Logの全フィールドは次のとおり：`id`はサーバー生成一意ID、`roomId`は対象room ID、`sequence`はtransaction内で採番したroom内連番、`type="status"`、`playerId=null`、`boardCharacterId`は対象BoardCharacter ID、`content`は§13.3のサーバー生成本文、`visibility="everyone"`、`visibleToPlayerIds=[]`、`payload={}`、`createdAt`はサーバー時刻、`speakerDisplayName`は更新時点のLibrary正本に基づく対象キャラ表示名とし、BoardCharacter.displayNameOverrideが空でない場合はその値を優先し、未設定・空の場合はLibrary正本のnameを使う、`isAnonymous=false`。receipt hit時はlog eventを再送しない。ログはroom snapshotに含まれるため、再接続したclientはsnapshotから取得でき、eventとsnapshotの重複はlog.idで排除する。
+- presentation変更時も同じACK/resync規則を使う。anonymous化で古い全体upsertを送らない規則を維持する。
+- presentation変更event / resync / errorに操作者ID・actorPlayerIdを含めない。匿名化された対象のログ発言者名は作成者本人を含む全員に「？？？」とする。過去ログは変更せず、切り替え前のログ表示名はその時点の記録を維持する。
+- presentation変更時もroom revisionを1増加させる。操作者にはroom:ack、他参加者には対象情報を含まないroom.sync-requiredを送る。値変更ログは発生しない。resync signalを受けたclientはrecipient向けsnapshotを再取得する。boardRevisionは対象キャラ単位の競合検出に用いる。
+
+### 13.6 エラー・テスト
+
+| code | 条件 | 動作 |
+|---|---|---|
+| FORBIDDEN | spectator、権限なし、他room/不存在/removed/tombstone対象 | 対象の存在・値・revisionを漏らさず拒否 |
+| BOARD_REVISION_CONFLICT | 認可済みactorのexpectedBoardRevisionが現在値と不一致 | 変更・ログ・履歴を一切行わず、最新snapshotへのresyncを促す |
+| INVALID_BOARD_VALUES_PATCH | patchの未知キー、型違い、安全範囲外の値、重複ID、対象外ID、空patch等 | patch全体を拒否し部分適用しない |
+| INVALID_PRESENTATION | 認可済みactorが許可されないsecretPresentation値を指定 | 変更せず拒否 |
+| COMMAND_ID_REUSE | 同一(roomId, actorPlayerId, commandId)で業務payload fingerprintが異なる | 変更せず拒否。receipt内容を漏らさない |
+| LIBRARY_VISIBILITY_CONFLICT | Library正本のvisibility/creatorPlayerId/revisionが認可時点から更新時までに変化 | 変更せず拒否しreceiptに保存しない。最新snapshot取得後、同じcommandId・同じ業務payloadで再送可能 |
+
+必須テスト:
+- everyone/creator × name-and-portrait/anonymous × creator/他PL/KP/spectatorの値編集権限表。creator-onlyではcreatorだけ、anonymousではcreatorだけ、everyone＋name-and-portraitではKP/PLが編集可。KPに他PLキャラの例外権限がないこと。
+- 見せ方変更はcreator本人だけで、creatorがspectatorの場合も拒否されること。
+- 値更新patchの全フィールド、null、HP/MP/SANの負数・最大値超過・±1,000,000,000境界値・範囲外、小数、safe integer超過、inventory/weaponの負数拒否、status enum、未知フィールド、重複ID、他キャラID、存在しないID、空patchを検証し、失敗時に一部も適用されないこと。既存snapshotのHP/MP/SANが最大値超過または負数であっても、別項目だけのpatchは拒否されないこと。
+- 値編集でLibraryCharacter、libraryRevision、2-2 baseline、lastUsedAtが変わらないこと。
+- board rowのlibraryVisibilityがLibrary正本と異なる場合、またはLibraryのvisibility/creator/revisionが更新と競合した場合に、古い複製値で認可・ログ作成されないこと。
+- spectator拒否、commandId receiptの(roomId, actorPlayerId)分離、同一ID同一payloadの再送、同一ID異payloadの拒否、成功/no-op receiptの保存、receipt期限内の再送で値・revision・履歴・ログが二重化しないこと。
+- 権限のないactorが不正patch・不正secretPresentation・logValues欠落/型違いを送っても、INVALID_*ではなく同一FORBIDDENとなり対象の存在や値を推測できないこと。
+- 値更新成功/no-opの操作者ACK、他recipientへのresync、status log eventとsnapshot内ログの重複排除を検証すること。
+- 見せ方変更時の履歴行・lastMutationId・boardRevision・room revisionが同一transactionで更新され、transaction失敗時にすべてrollbackされること。undoは本人だけが可能で、undo時もboardRevision/room revisionが単調増加しrecipient別resyncされること。
+- 値編集と見せ方変更のboardRevision競合、同値更新のno-op、commandId再送でrevision/logが二重にならないこと。
+- everyone＋name-and-portraitでlogValues=trueの場合だけ、HP/MP/SAN/状態のstatus logが同一transactionで1件作られること。logValues=false、技能/所持品/武器だけ、creator-only、anonymousでは値変更ログが作成されないこと。
+- 値更新と匿名化が競合した場合、古いrevisionのcommandが拒否され、匿名化後に値入りログが漏れないこと。
+- anonymous切り替え時に他参加者の既存snapshotから名前・立ち絵・imageColor・値が消え、札ID・一覧位置・並び順は維持されること。token位置・map座標・件数は別契約どおり配信されないこと。
+- creator-onlyのname-and-portraitからanonymousへ切り替えた場合も、他参加者に値やsnapshotが露出しないこと。anonymousから戻す場合も、creator-onlyなら値は他参加者へ配信されないこと。
+- FORBIDDEN応答が対象の有無・room所属・removed状態・revisionを区別できないこと。
+
+本節は契約であり、Worker実装・migration・デプロイ・Browser Run実環境確認・リモートD1適用は別作業とする。TASKS 2-5はUIとサーバー実装・統合テストが完了するまで未完了のままとする。
