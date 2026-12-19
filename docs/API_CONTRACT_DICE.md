@@ -61,7 +61,7 @@ type DiceErrorCode =
 |---|---|
 | `DICE_INVALID_EXPRESSION` | 構文不正 |
 | `DICE_UNSUPPORTED_EXPRESSION` | 構文として認識できるが、初期対応範囲外。入れ子深さ上限超過を含む |
-| `DICE_VARIABLE_REFERENCE_ERROR` | 循環参照、参照深度超過、その他の解決不能な変数参照 |
+| `DICE_VARIABLE_REFERENCE_ERROR` | 循環参照、参照深度超過、不正な変数参照。未定義・削除済み変数は§3.7に従い `0` に置換する |
 | `DICE_COUNT_INVALID` | 個数式全体が正の整数でない、または許容上限外 |
 | `DICE_SIDES_INVALID` | 面数式全体が正の整数でない、または許容上限外 |
 | `DICE_EVALUATION_FAILED` | BCDice評価失敗、または必要な数値合計を取得できない |
