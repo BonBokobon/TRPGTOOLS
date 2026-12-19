@@ -650,15 +650,17 @@ interface BoardCharacterUpdateStatusSettingsCommand {
 
 ## 14. 手動反映（M2 2-2）
 
-盤面キャラの `sync_baseline_json` に反映対象の基準値を保持する。新規投入・再投入時は庫から写した値を初期基準値とする。既存行の移行時は現在の盤面snapshotを基準値にする。過去の基準値は復元できないため、移行直後の差分はこの基準で判定する。
+盤面キャラの `sync_baseline_json` に反映対象の基準値を保持する。新規投入と、盤面から外した後の再投入では庫から写した値を初期基準値とする。盤面に残っているキャラへの再upsertでは、作成者の操作でもsnapshot・立ち絵・libraryRevision・基準値を保持する。既存行の移行時は現在の盤面snapshotを基準値にする。過去の基準値は復元できないため、移行直後の差分はこの基準で判定する。
 
 ### 14.1 プレビュー
 
 `room:command` の event に `{ kind: "board-character:sync-preview", boardCharacterId, direction }` を指定する。direction は `to-board` または `to-library` とする。応答は `room:sync-preview` で、commandId、boardCharacterId、direction、boardRevision、libraryRevision、preview を返す。
 
-preview.categories は currentValues、skills、inventory、status の4分類を持つ。各分類には baseline、board、library、changed、boardChanged、libraryChanged、bothChanged、before、after を含める。before は反映先の値、after は反映元の値であり、両側変更時の上書き内容を表示できる。changed は両側の現在値が異なることを示す。
+preview.categories は currentValues、skills、inventory、status の4分類を持つ。各分類には baseline、board、library、changed、boardChanged、libraryChanged、bothChanged、before、after を含める。before は反映先の値、after は反映元の値であり、両側変更時の上書き内容を表示できる。changed は両側の現在値が異なることを示す。bothChanged は双方が基準値から変化し、かつ両側が異なる場合のみ true とする。
 
-currentValues は HP/MP/SAN 現在値と派生値の修整値、skills は技能と母国語名、inventory は所持品と武器の装弾数・耐久値、status は状態・傷跡・狂気を扱う。武器の識別子に対応する行が反映先にある場合は、その説明項目を維持する。
+currentValues は HP/MP/SAN 現在値と派生値の修整値、skills は技能と母国語名、inventory は所持品と武器の装弾数・耐久値、status は状態・傷跡・狂気を扱う。同じIDの武器は装弾数と耐久値の現在値だけを写し、最大値と説明項目は反映先のまま保持する。inventory.weaponChanges の added と removed には追加・削除される武器の行全体を入れる。UIは名前・メモ・最大値を含む変更内容を確認できるようにする。
+
+派生値の automatic と能力値は反映対象外で、単独の変更ではバッジを出さない。HP・MP・SAN現在値は両側とも null または ±1,000,000,000 以内の整数を受け付ける。最大値の規則は変えない。庫への反映時に旧形式の修整値などを正規化した場合、選択分類の盤面値と基準値にも庫の確定値を使う。
 
 ### 14.2 反映
 

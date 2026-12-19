@@ -29,6 +29,7 @@ function stable(v:unknown):string{
 }
 const equal=(a:unknown,b:unknown)=>stable(a)===stable(b);
 export interface SyncDifference {
+ weaponChanges?:{added:BoardCharacterSnapshot["weapons"];removed:BoardCharacterSnapshot["weapons"]};
  baseline:unknown; board:unknown; library:unknown; changed:boolean;
  boardChanged:boolean; libraryChanged:boolean; bothChanged:boolean;
 }
@@ -42,8 +43,14 @@ export function previewSync(baseline:BoardCharacterSnapshot,board:BoardCharacter
   const base=syncValue(baseline,key),b=syncValue(board,key),l=syncValue(library,key);
   const boardChanged=!equal(base,b),libraryChanged=!equal(base,l);
   categories[key]={baseline:base,board:b,library:l,changed:!equal(b,l),boardChanged,libraryChanged,
-   bothChanged:boardChanged&&libraryChanged,before:direction==="to-board"?b:l,after:direction==="to-board"?l:b};
+   bothChanged:boardChanged&&libraryChanged&&!equal(b,l),before:direction==="to-board"?b:l,after:direction==="to-board"?l:b};
  }
+ const [from,to]=direction==="to-board"?[library,board]:[board,library];
+ const missing=(a:BoardCharacterSnapshot,b:BoardCharacterSnapshot)=>{
+  const ids=new Set(b.weapons.map(w=>w.id));
+  return a.weapons.filter(w=>!ids.has(w.id));
+ };
+ categories.inventory.weaponChanges={added:missing(from,to),removed:missing(to,from)};
  return {sourceRevision:direction==="to-board"?libraryRevision:boardRevision,
   targetRevision:direction==="to-board"?boardRevision:libraryRevision,categories};
 }
@@ -61,7 +68,10 @@ export function copySyncCategories(target:BoardCharacterSnapshot,source:BoardCha
    // Weapon rows retain the destination's descriptive fields where possible.
    out.weapons=source.weapons.map(w=>{
     const existing=out.weapons.find(x=>x.id===w.id);
-    return {...clone(existing??w),ammunition:clone(w.ammunition),durability:clone(w.durability)};
+    if(!existing)return clone(w);
+    existing.ammunition.current=w.ammunition.current;
+    existing.durability.current=w.durability.current;
+    return existing;
    });
   }else{out.status=source.status;out.scars=clone(source.scars);out.insanityRecords=clone(source.insanityRecords);}
  }

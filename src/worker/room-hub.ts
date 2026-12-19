@@ -3,6 +3,7 @@ import {
  type RoomEvent, type StoredRoomState
 } from "./room-protocol";
 import type { BoardCharacter, BoardValuesPatch, CharacterStatus, Log, RoomRole, RoomVariable } from "../shared/models";
+import { validResourceCurrent } from "../shared/resource-current";
 import { normalizeLegacyCharacterData, prepareSyncedCharacterData } from "./characters";
 import { copySyncCategories, isSyncSnapshot, librarySnapshot, previewSync, syncCategories } from "./manual-sync";
 import type { SyncCategory } from "../shared/models";
@@ -279,12 +280,8 @@ export class RoomHub {
    await conflict();return;
   }
   const source=direction==="to-board"?library:board;
-  const nextBoard=direction==="to-board"?copySyncCategories(board,source,keys):board;
   const nextLibrary=direction==="to-library"?copySyncCategories(library,source,keys):library;
-  const nextBaseline=copySyncCategories(baseline,source,keys);
-  const serialized=JSON.stringify(nextBoard),baseJson=JSON.stringify(nextBaseline);
   const libraryChanged=direction==="to-library"&&keys.some(k=>preview.categories[k].changed);
-  const changed=serialized!==JSON.stringify(board)||baseJson!==JSON.stringify(baseline)||libraryChanged;
   let nextData=data;
   if(libraryChanged){
    nextData={...data,derived:nextLibrary.derived,skills:nextLibrary.skills,nativeLanguageName:nextLibrary.nativeLanguageName,
@@ -293,6 +290,12 @@ export class RoomHub {
    if(!prepared){fail("INVALID_SYNC","The synchronized character would be invalid.");return;}
    nextData=prepared;
   }
+  // Use the final Library representation, including any resolved legacy modifiers.
+  const committed=libraryChanged?librarySnapshot(nextData,nextLibrary.status):library;
+  const nextBoard=copySyncCategories(board,committed,keys);
+  const nextBaseline=copySyncCategories(baseline,committed,keys);
+  const serialized=JSON.stringify(nextBoard),baseJson=JSON.stringify(nextBaseline);
+  const changed=serialized!==JSON.stringify(board)||baseJson!==JSON.stringify(baseline)||libraryChanged;
   const timestamp=uniqueRoomTimestamp(),nextBoardRevision=Number(row.board_revision)+1;
   const guard=[row.id,roomId,row.board_revision,row.updated_at,row.library_visibility_current,row.library_creator_player_id,row.library_revision_current];
   const guardSql=`id=? AND room_id=? AND board_revision=? AND updated_at=? AND is_removed=0
@@ -469,7 +472,7 @@ export class RoomHub {
    const values=rawPatch.currentValues;
    if(!isPlainRecord(values)||Object.keys(values).some(key=>!["hp","mp","san"].includes(key)))return null;
    for(const [key,value] of Object.entries(values) as ["hp"|"mp"|"san",unknown][]){
-    if(value!==null&&!validBoundedInteger(value,-1_000_000_000,1_000_000_000))return null;
+    if(!validResourceCurrent(value))return null;
     const resource=next.derived[key];
     if(!resource||!resource.max)return null;
     if(resource.current!==value){resource.current=value as number|null;changed=true;}

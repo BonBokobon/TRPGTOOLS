@@ -1,3 +1,4 @@
+import { resourceCurrentOptions } from "../../shared/resource-current";
 import type {
   AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Skill, SkillCategory, Spell,
 } from "../../shared/models";
@@ -567,7 +568,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const modifier = (get: () => number, set: (v: number) => void, label: string) =>
       integer(get, (v) => set(v ?? 0), { min: -Number.MAX_SAFE_INTEGER, label, wheel: true });
     const current = (key: "hp" | "mp" | "san", label: string) => field("現在値", (() => {
-      const input = integer(() => D().derived[key].current, (v) => { D().derived[key].current = v; }, { nullable: true, label: `${label}の現在値` });
+      const input = integer(() => D().derived[key].current, (v) => { D().derived[key].current = v; }, { ...resourceCurrentOptions, label: `${label}の現在値` });
+      input.inputMode = "text"; // Allow a minus sign on mobile keyboards.
       currentInputs.set(key, input);
       return input;
     })());

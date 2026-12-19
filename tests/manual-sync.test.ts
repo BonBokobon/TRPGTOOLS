@@ -30,3 +30,19 @@ describe("manual synchronization",()=>{
   expect(base.derived.hp.current).toBe(10);
  });
 });
+
+it("keeps weapon maxima local and previews complete added and removed rows",()=>{
+ const base=snapshot(),board=snapshot(),library=snapshot();
+ const gun={id:"a",name:"拳銃",memo:"予備",skill:"",damage:"",range:"",attacksPerRound:"",malfunctionNumber:"",
+  ammunition:{current:4,max:6},durability:{current:3,max:8}};
+ board.weapons=[gun];
+ library.weapons=[{...gun,ammunition:{current:4,max:9},durability:{current:3,max:10}}];
+ const diff=()=>previewSync(base,board,library,1,1,"to-library").categories.inventory;
+ expect(diff()).toMatchObject({changed:false,bothChanged:false});
+ gun.ammunition.current=1;
+ gun.durability.current=2;
+ expect(copySyncCategories(library,board,["inventory"]).weapons[0]).toMatchObject({
+  ammunition:{current:1,max:9},durability:{current:2,max:10}});
+ library.weapons[0].id="b";
+ expect(diff().weaponChanges).toEqual({added:[gun],removed:library.weapons});
+});
