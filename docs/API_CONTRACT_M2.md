@@ -479,7 +479,7 @@ interface ClientBoardCharacterUpdateValues {
 }
 ```
 
-- patchは変更後の値のみを含む。省略フィールドは変更しない。currentValuesの各値と武器のammunitionCurrent / durabilityCurrentはnullを許可し、nullは未設定を意味する。inventory.quantityはnumberでありnull不可とする。HP/MP/SAN現在値は最大値超過・0未満を許容する。現在値は-1,000,000,000以上1,000,000,000以下の整数に限り、範囲外・小数・NaN・Infinityは拒否する。これは型・桁の安全上限であり、ゲーム上の上下限ではない。inventory.quantityおよび武器のammunitionCurrent / durabilityCurrentはnullまたは0以上1,000,000,000以下の整数とし、負数は拒否する。技能成長フラグはbooleanに限る。
+- patchは変更後の値のみを含む。省略フィールドは変更しない。currentValuesの各値と武器のammunitionCurrent / durabilityCurrentはnullを許可し、nullは未設定を意味する。inventory.quantityはnumberでありnull不可とする。HP/MP/SAN現在値は最大値超過・0未満を許容する。現在値は-1,000,000,000以上1,000,000,000以下の整数に限り、範囲外・小数・NaN・Infinityは拒否する。これは型・桁の安全上限であり、ゲーム上の上下限ではない。inventory.quantityは0以上1,000,000,000以下の整数、武器のammunitionCurrent / durabilityCurrentはnullまたは0以上1,000,000,000以下の整数とし、いずれも負数は拒否する。技能成長フラグはbooleanに限る。
 - statusは自由文ではなく既存 CharacterStatus（alive / dead / retired / missing）のみ。
 - skillsはsnapshot.skills内のSkill IDとgrowthCheckedのみを受け付ける。inventoryはsnapshot.inventory内のItem IDとquantityのみ。weaponsはsnapshot.weapons内のWeapon IDとammunitionCurrent / durabilityCurrentのみを受け付ける。
 - 各配列内のID重複、対象snapshotに存在しないID、他キャラ由来のID、空の各entry、未知フィールド、型違い、不正な数値、許可されていないフィールド（secretPresentation、libraryVisibility、name、portraitAssetId、imageColor、abilities、最大値等）はpatch全体を拒否する。部分適用は禁止する。
