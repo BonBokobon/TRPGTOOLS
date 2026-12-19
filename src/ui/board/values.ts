@@ -355,6 +355,22 @@ export function statusesEvent(c: BoardCharacter, settings: StatusSettingsPatch, 
 }
 
 /**
+ * 盤面に出したときの現在値を、盤面での最大値にする（夏目さん 2026-12-20「盤面に出した時の現在値を盤面上での最大値にして」）。
+ * 返すのは update-statuses の maxOverrides。現在値が空・0以下のステータスと、もともとキャラクター管理画面の最大値と同じものは入れない
+ * （最大値は正の整数だけ。13.7）。何もなければ null。
+ */
+export function entryMaxOverrides(c: BoardCharacter): NonNullable<StatusSettingsPatch["maxOverrides"]> | null {
+  const library = libraryMaxes(c);
+  const out: NonNullable<StatusSettingsPatch["maxOverrides"]> = {};
+  for (const { id } of BUILTIN_STATUSES) {
+    const current = c.snapshot.derived?.[id]?.current ?? null;
+    if (current === null || !Number.isSafeInteger(current) || current < 1 || current > CURRENT_VALUE_LIMIT || current === library[id]) continue;
+    out[id] = current;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
  * 「変える」1回で送るイベント。設定（最大値・追加ステータス・帯の表示）が変わったときは update-statuses に現在値もまとめる。
  * 状態・成長チェック・所持品・武器は update-statuses に入らない（13.7）ので、一緒に変えたときはその後に update-values を続けて送る。
  * 2つ目は1つ目で boardRevision が1進んだ前提で送る（13.7: 設定変更で boardRevision は1だけ進む）。

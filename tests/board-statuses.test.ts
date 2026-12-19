@@ -4,7 +4,7 @@ import type { AbilityKey, AbilityScores, BoardCharacter, BoardCharacterStatusSet
 import { allStatuses, barRatio, isLow, removalWarning, resourceValues, statusText } from "../src/ui/board/state";
 import {
   addExtra, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, hasNewExtras, maxValues, moveDisplayed, newExtraProblem, removeExtra,
-  saveEvents, statusRows, toggleDisplayed,
+  entryMaxOverrides, saveEvents, statusRows, toggleDisplayed,
 } from "../src/ui/board/values";
 import { applySettings } from "../src/worker/status-settings";
 
@@ -216,5 +216,17 @@ describe("editing statuses in STATES WINDOW", () => {
     expect(after.maxOverrides).toEqual({ mp: 20, hp: 30 });
     expect(after.additionalStatuses.map((s) => [s.label, s.currentValue])).toEqual([["耐久", 1], ["弾", 0]]);
     expect(after.displayedStatusIds).toEqual(["hp", "x-1", "mp", "san", after.additionalStatuses[1]!.id]);
+  });
+});
+
+describe("board max from the current values at entry (夏目 2026-12-20)", () => {
+  it("uses the current values when the character comes onto the board", () => {
+    const c = board({ snapshot: { ...board().snapshot, derived: derived(10, 14, 61) } });
+    // HP 10（庫の最大 13）、MP 14（庫と同じなので入れない）、SAN 61（庫の最大 99）。
+    expect(entryMaxOverrides(c)).toEqual({ hp: 10, san: 61 });
+  });
+  it("skips empty, zero or negative current values and returns null when nothing changes", () => {
+    expect(entryMaxOverrides(board({ snapshot: { ...board().snapshot, derived: derived(null, 0, -3) } }))).toBeNull();
+    expect(entryMaxOverrides(board({ snapshot: { ...board().snapshot, derived: derived(13, 14, 99) } }))).toBeNull();
   });
 });

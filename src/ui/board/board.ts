@@ -23,7 +23,7 @@ import {
   type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type ResourceValue, type Viewer,
 } from "./state";
 import {
-  addExtra, canEditValues, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
+  addExtra, canEditValues, entryMaxOverrides, statusesEvent, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
   moveDisplayed, newExtraProblem, presentationEvent, presentationNotes, removeExtra, saveEvents, statusRows, toggleDisplayed, PRESENTATION_LABELS,
   CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
@@ -531,6 +531,8 @@ function renderBring() {
 async function bring(character: LibraryCharacter, presentation: "name-and-portrait" | "anonymous" | null) {
   if (!state || !connection) return;
   const send = (p: typeof presentation) => connection!.send(upsertEvent(character, state!.roomId, p, crypto.randomUUID()));
+  // 盤面にいなかったキャラ（はじめて・外したあと）だけ、出したときの現在値を盤面の最大値にする。
+  const wasOnBoard = state.characters.some((c) => !isHidden(c) && c.libraryCharacterId === character.id);
   try {
     try {
       await send(presentation);
@@ -542,11 +544,28 @@ async function bring(character: LibraryCharacter, presentation: "name-and-portra
         ? "前に出したときの公開設定のまま、盤面へ戻しました。公開設定は、アイコンを押して開く画面の「公開設定」から変えられます。"
         : "前に出したときの公開設定のまま、盤面へ戻しました。");
     }
+    if (!wasOnBoard) await setEntryMax(character.id);
     renderBring();
   } catch (error) {
     if (error instanceof RoomCommandError && error.code === "CHARACTER_REVISION_CONFLICT") await loadLibrary();
     notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "連れてこられませんでした。");
     renderBring();
+  }
+}
+
+/**
+ * 盤面に出したときの現在値を、盤面での最大値にする（夏目さん 2026-12-20）。連れてきたあとに update-statuses を1つ送る。
+ * 送れなかったときも盤面には出ているので、知らせるだけにする。
+ */
+async function setEntryMax(libraryCharacterId: string) {
+  const c = state?.characters.find((x): x is BoardCharacter => !isHidden(x) && x.libraryCharacterId === libraryCharacterId);
+  if (!c || !connection || !valueEvents || !canEditValues(c, viewer())) return;
+  const maxOverrides = entryMaxOverrides(c);
+  if (!maxOverrides) return;
+  try {
+    await connection.send(statusesEvent(c, { maxOverrides }, undefined, false));
+  } catch {
+    notify("盤面には出しましたが、最大値を今の値にそろえられませんでした。STATES WINDOW で変えられます。");
   }
 }
 
