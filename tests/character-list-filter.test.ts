@@ -168,7 +168,55 @@ describe("一覧画面の作り（list.ts）", () => {
     expect(source).toMatch(/if \(!tags\.length\) row\.setAttribute\("aria-hidden", "true"\)/);
   });
   it("切れたタグも指を置けば全部読める（title にタグを並べる）", () => {
-    expect(source).toMatch(/row\.title = tags\.slice\(0, 3\)\.join\("・"\)/);
+    expect(source).toMatch(/row\.title = tags\.join\("・"\)/);
+  });
+  it("タグは数で打ち切らず、1行に入るだけ並べる（夏目さんの指定 2026-12-19）", () => {
+    expect(source).not.toMatch(/tags\.slice\(0, 3\)/);
+    expect(source).toMatch(/\.\.\.tags\.map\(\(tag\) => h\("span", \{ className: "ce-badge ce-badge-tag"/);
+  });
+  it("検索の文字はタブを閉じるまで残し、条件を解除すると消す（夏目さんの指定 2026-12-19）", () => {
+    expect(source).toContain('const SEARCH_STORAGE = "trpgtools.characterList.search"');
+    expect(source).toMatch(/value: readSession\(SEARCH_STORAGE\) \?\? ""/);
+    expect(source).toMatch(/search\.value = ""; writeSession\(SEARCH_STORAGE, ""\)/);
+    // 退出したときと新しい招待で入るときは消す（ぼんさんのレビュー #67）
+    expect(source).toContain('export function clearListSearch(): void { writeSession(SEARCH_STORAGE, ""); }');
+    const app = readFileSync("src/ui/characters/characters.ts", "utf8");
+    expect(app).toMatch(/function showLogin[\s\S]*?sessionStorage\.removeItem\(SESSION_KEY\);\s*clearListSearch\(\);/);
+    expect(app).toMatch(/if \(invite\) \{[\s\S]*?sessionStorage\.removeItem\(SESSION_KEY\);\s*clearListSearch\(\);/);
+  });
+  it("編集画面から戻ったら、読み込みのあとで元のスクロール位置へ戻す（夏目さんの指定 2026-12-19）", () => {
+    expect(source).toMatch(/render\(\);\s*if \(deps\.restoreScroll\) window\.scrollTo\(0, deps\.restoreScroll\);/);
+    const app = readFileSync("src/ui/characters/characters.ts", "utf8");
+    expect(app).toMatch(/if \(r\.kind === "edit" && view && !editor\) listScroll = window\.scrollY;\s*view\?\.destroy\(\); editor = null;/);
+    expect(app).toContain("restoreScroll: listScroll");
+  });
+  it("絞り込みで誰も当てはまらないときは、カードの代わりに絵と一言を出す（夏目さんの指定 2026-12-19）", () => {
+    expect(source).toContain('import noMatchArtUrl from "./images/no-match.webp"');
+    // 絵と一言は2組からランダム。誰もいない間は同じ組のまま（夏目さんの指定 2026-12-19）
+    expect(source).toContain('import noMatchMapUrl from "./images/no-match-map.webp"');
+    expect(source).toContain('{ src: noMatchArtUrl, text: "そんな奴はいねーですよ。いまのところは" }');
+    expect(source).toContain('{ src: noMatchMapUrl, text: "ええっと、どなたのことでしょうか……？" }');
+    expect(source).toContain("noMatchPick ??= Math.floor(Math.random() * NO_MATCH_ART.length);");
+    expect(source).toContain("if (shown.length) noMatchPick = null;");
+    expect(source).toMatch(/\[empty \? h\("li", \{ className: "ce-empty", textContent: empty \}\) : noMatch\(\)\]/);
+    const css = readFileSync("src/ui/characters/characters.css", "utf8");
+    expect(css).toContain(".cl-grid>.cl-none{grid-column:1/-1;justify-self:center;width:min(80%,480px)");
+    expect(css).toMatch(/\.cl-none-text\{margin:8px 0 0;font-size:14px;[^}]*font-weight:400;[^}]*color:rgb\(255 255 255 \/ \.5\)/);
+    expect(css).toMatch(/\.cl-none-art\{[^}]*opacity:\.8/);
+    expect(css).toMatch(/@media \(max-width:720px\)\{[^@]*\.cl-none-text\{font-size:10px\}/);
+  });
+  it("一覧に入ったときだけ、カードを順にフェードインさせる（夏目さんの指定 2026-12-19）", () => {
+    expect(source).toMatch(/if \(intro\) \{[\s\S]*?grid\.dataset\.intro = "";\s*intro = false;\s*\} else delete grid\.dataset\.intro;/);
+    const css = readFileSync("src/ui/characters/characters.css", "utf8");
+    expect(css).toContain(".cl-grid[data-intro]>li:not(.cl-none){animation:cl-card-in .52s");
+    expect(css).toContain("calc(var(--cl-i,0) * 130ms) both");
+    expect(css).toMatch(/prefers-reduced-motion:reduce\)\{[^}]*\}\.cl-grid\[data-intro\]>li:not\(\.cl-none\)\{animation:none\}/);
+  });
+  it("立ち絵がないカードは、Figma の Character Card の絵に差し替える（夏目さんの指定 2026-12-19）", () => {
+    expect(source).not.toContain('className: "cl-art-empty", textContent: "立ち絵なし"');
+    expect(source).toMatch(/if \(!id\) return h\("span", \{ className: "cl-art cl-art-card" \}, h\("span", \{ className: "ce-visually-hidden", textContent: "立ち絵なし" \}\)\);/);
+    const css = readFileSync("src/ui/characters/characters.css", "utf8");
+    expect(css).toContain('.cl-art.cl-art-card{background:#000 url("./images/no-portrait-card.webp") center/cover no-repeat}');
   });
 });
 

@@ -38,10 +38,12 @@ input[type=checkbox],input[type=radio]{width:20px;min-height:20px;margin:0;accen
 
 .ce-login{max-width:520px;margin:0 auto;padding:24px 16px;display:grid;gap:10px}
 .ce-login label{display:grid;gap:4px}
-.ce-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px max(16px,3vw);border-bottom:1px solid var(--ce-line)}
-.ce-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;padding:10px 0}
-.ce-nav a[aria-current]{text-decoration:underline;text-underline-offset:6px}
-.ce-who{margin-left:auto;color:var(--ce-sub);overflow-wrap:anywhere}
+/* ログイン画面の見出しも一覧と同じ形（小さい「キャラクター管理画面」＋大きい CHARACTER LIBRARY。夏目さんの指定 2026-12-19） */
+.ce-login .ce-head-title{margin-bottom:8px}
+/* 上の帯は盤面の帯と同じ形にそろえる（夏目さんの指定 2026-12-19）: 小さめの文字を右に寄せ、退出は小さいボタン。 */
+.ce-nav{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px 14px;padding:8px max(16px,3vw);border-bottom:1px solid var(--ce-line)}
+.ce-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;font-size:13px;padding:8px 0}
+.ce-who{color:var(--ce-sub);font-size:13px;overflow-wrap:anywhere}
 main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 
 /* 戻る・保存のボタンは、名前（和文）のベースラインに揃える（夏目さんの指定）。last baseline が使えないブラウザでは下揃え。 */
@@ -96,6 +98,11 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-result-text{overflow-wrap:anywhere}
 /* 条件に合うキャラがいないときの知らせは、カードの列ではなく一覧の幅いっぱいに出す。 */
 .cl-grid>.ce-empty{grid-column:1/-1}
+/* 絞り込みで誰も当てはまらないときの絵と一言（夏目さんの指定 2026-12-19）。絵は内容の幅の80%・最大480px・不透明度80%、
+   文は絵の下8pxに、白の50%・14px（スマホは10px）・細字（夏目さんの指定）。 */
+.cl-grid>.cl-none{grid-column:1/-1;justify-self:center;width:min(80%,480px);container-type:inline-size;display:grid;justify-items:center;padding:8px 0 24px}
+.cl-none-art{display:block;width:100%;height:auto;opacity:.8;user-select:none;-webkit-user-drag:none}
+.cl-none-text{margin:8px 0 0;font-size:14px;line-height:1.5;font-weight:400;color:rgb(255 255 255 / .5);text-align:center}
 /* 並び: PC は6列、スマホは3列（夏目さんの指定）。カードが小さいので、文字や余白はカードの幅（cqi）に合わせて縮める。 */
 .cl-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
 /* カード: Figma のキャラカードを参考に。黒い板の四隅を斜めに落とし、立ち絵を全面に敷いて下を黒へ溶かす。
@@ -123,6 +130,10 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-plate-secret{background:#000 url("./images/secret-card.webp") center/cover no-repeat}
 .cl-art img{width:100%;height:100%;object-fit:cover;object-position:top;transition:transform .3s}
 .cl-art-empty{font-size:clamp(10px,8cqi,13px);color:#B7B5AC;margin-bottom:40%}
+/* 立ち絵がないカード: 夏目さんにもらった「Character Card」の絵（2026-12-19）をカード全面に敷く。 */
+.cl-art.cl-art-card{background:#000 url("./images/no-portrait-card.webp") center/cover no-repeat}
+/* 絵の中の「CHEESE NAN CHARACTERS CARD」の字を暗くしないよう、下へ溶かす影はかけない（年齢の字のための上の影だけ残す）。 */
+.cl-art.cl-art-card::after{background:linear-gradient(to bottom,rgb(16 15 15 / .7) 0,rgb(16 15 15 / 0) 14%)}
 /* 上は字が立ち絵に負けないよう薄く、下は文字の範囲を黒まで落とす */
 .cl-art::after{content:"";position:absolute;inset:0;background:linear-gradient(to bottom,rgb(16 15 15 / .7) 0,rgb(16 15 15 / 0) 14%,rgb(16 15 15 / 0) 55%,rgb(16 15 15 / .85) 72%,#100F0F 82%)}
 .cl-card:hover .cl-art img{transform:scale(1.03)}
@@ -143,7 +154,10 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-tags{justify-content:center;align-content:flex-start;gap:3px;width:100%;min-height:calc(clamp(9px,7cqi,12px) * 1.5 + 2px);height:calc(clamp(9px,7cqi,12px) * 1.5 + 2px);flex-wrap:wrap;overflow:hidden}
 .cl-tags .ce-badge{background-color:transparent;color:#CECDC3;border-color:#575653;flex:0 0 auto;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cl-updated{font-size:clamp(8px,6.5cqi,11px);color:#B7B5AC}
-@media (prefers-reduced-motion:reduce){.cl-art img{transition:none}}
+/* 一覧に入ったとき、カードを左上から順に、少し上から下りながらフェードインさせる（夏目さんの指定 2026-12-19。見本の GIF: 1枚 約0.5秒、次のカードまで 0.13秒）。 */
+.cl-grid[data-intro]>li:not(.cl-none){animation:cl-card-in .52s cubic-bezier(.2,.7,.3,1) calc(var(--cl-i,0) * 130ms) both}
+@keyframes cl-card-in{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.cl-art img{transition:none}.cl-grid[data-intro]>li:not(.cl-none){animation:none}}
 .ce-empty{color:var(--ce-sub);list-style:none}
 
 /* 編集 */
@@ -484,6 +498,7 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
 @media (max-width:720px){
   .cl-new{position:fixed;right:max(16px,3vw);bottom:calc(16px + env(safe-area-inset-bottom));z-index:6;min-height:48px;padding-inline:20px;filter:drop-shadow(0 4px 10px rgb(0 0 0 / .5))}
   .cl-grid{padding-bottom:80px}
+  .cl-none-text{font-size:10px} /* 絞り込みで誰もいないときの文は、スマホでは10px（夏目さんの指定） */
   .cl-tools input[type=search]{flex-basis:100%;margin-bottom:8px}
   /* スマホ: 絞り込みは1列ずつ縦に並べ、指で押しやすい高さにする。 */
   .cl-filter-row{flex:1 1 100%}
