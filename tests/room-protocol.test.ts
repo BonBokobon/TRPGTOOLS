@@ -10,6 +10,7 @@ const baseLog=(overrides:Partial<Log>={}):Log=>({
 const character=(overrides:Partial<BoardCharacter>={}):BoardCharacter=>({
  id:"bc-1",roomId:"room-1",libraryCharacterId:"lc-1",name:"探索者",
  snapshot:{} as BoardCharacter["snapshot"],
+ statusSettings:{maxOverrides:{hp:42},additionalStatuses:[],displayedStatusIds:["hp"]},
  syncSummary:{libraryRevision:2,categories:{currentValues:{changed:true,bothChanged:true},skills:{changed:false,bothChanged:false},
   inventory:{changed:false,bothChanged:false},status:{changed:false,bothChanged:false}}},
  portraitAssetId:"asset-1",imageColor:null,displayNameOverride:null,secretPresentation:"anonymous",

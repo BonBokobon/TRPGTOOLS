@@ -86,6 +86,7 @@ export interface BoardCharacterSnapshot {
   weapons: Weapon[]; scars: ScarRecord[]; insanityRecords: InsanityRecord[]; status: CharacterStatus;
 }
 export interface BoardCharacter {
+  statusSettings?: BoardCharacterStatusSettings;
   id: Id; roomId: Id; libraryCharacterId: Id; name: string;
   snapshot: BoardCharacterSnapshot; portraitAssetId: Id | null; imageColor: string | null; displayNameOverride: string | null;
   secretPresentation: "name-and-portrait" | "anonymous";
@@ -131,4 +132,17 @@ export interface SessionIdentity { player: Player; roomId: Id; role: RoomRole; }
 export interface SyncPreview {
   sourceRevision: number; targetRevision: number;
   categories: Record<SyncCategory, { changed: boolean; before: unknown; after: unknown }>;
+}
+
+export type BuiltinStatusId = "hp" | "mp" | "san";
+export interface BoardAdditionalStatus {
+  id: Id;
+  label: string;
+  currentValue: number;
+  maxValue: number | null;
+}
+export interface BoardCharacterStatusSettings {
+  maxOverrides: Partial<Record<BuiltinStatusId, number>>;
+  additionalStatuses: BoardAdditionalStatus[];
+  displayedStatusIds: Id[];
 }

@@ -7,7 +7,7 @@ export type ClientRoomEvent =
  | { kind:"board-character:remove"; boardCharacterId:string }
  | { kind:"board-character:sync-preview"; boardCharacterId:unknown; direction:unknown }
  | { kind:"board-character:sync"; boardCharacterId:unknown; direction:unknown; categories:unknown; expectedBoardRevision:unknown; expectedLibraryRevision:unknown }
- | { kind:"board-character:update-values"; boardCharacterId:unknown; expectedBoardRevision:unknown; patch:unknown; logValues:unknown }
+ | { kind:"board-character:update-values"|"board-character:update-statuses"; boardCharacterId:unknown; expectedBoardRevision:unknown; patch:unknown; logValues:unknown }
  | { kind:"board-character:set-presentation"; boardCharacterId:unknown; expectedBoardRevision:unknown; secretPresentation:unknown }
  | { kind:"room:patch"; patch:Record<string,unknown> }
  | { kind:"room-variable:upsert"; variable:Pick<RoomVariable,"id"|"name"|"expression"> }
@@ -98,6 +98,7 @@ export function parseCommand(raw:string):ClientCommand|null{
    // Detailed validation follows authorization in RoomHub to avoid exposing target information.
    case "board-character:sync-preview": break;
    case "board-character:sync": break;
+   case "board-character:update-statuses":
    case "board-character:update-values": break;
    case "board-character:set-presentation": break;
    case "room:patch": if(!isRecord(e.patch)||!safeValue(e.patch))return null;break;
