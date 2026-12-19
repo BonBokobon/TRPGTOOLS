@@ -5,6 +5,8 @@ export type ClientRoomEvent =
  | { kind:"log:append"; log:ClientLogInput }
  | { kind:"board-character:upsert"; character:{id:string;roomId:string;libraryCharacterId:string;secretPresentation?:"name-and-portrait"|"anonymous";displayNameOverride:string|null;revision:number} }
  | { kind:"board-character:remove"; boardCharacterId:string }
+ | { kind:"board-character:update-values"; boardCharacterId:unknown; expectedBoardRevision:unknown; patch:unknown; logValues:unknown }
+ | { kind:"board-character:set-presentation"; boardCharacterId:unknown; expectedBoardRevision:unknown; secretPresentation:unknown }
  | { kind:"room:patch"; patch:Record<string,unknown> }
  | { kind:"room-variable:upsert"; variable:Pick<RoomVariable,"id"|"name"|"expression"> }
  | { kind:"room-variable:remove"; variableId:string };
@@ -91,6 +93,9 @@ export function parseCommand(raw:string):ClientCommand|null{
    case "log:append": if(!validLog(e.log))return null;break;
    case "board-character:upsert": if(!validBoardCharacter(e.character))return null;break;
    case "board-character:remove": if(!shortString(e.boardCharacterId,100))return null;break;
+   // Detailed validation follows authorization in RoomHub to avoid exposing target information.
+   case "board-character:update-values": break;
+   case "board-character:set-presentation": break;
    case "room:patch": if(!isRecord(e.patch)||!safeValue(e.patch))return null;break;
    case "room-variable:upsert":
     if(!isRecord(e.variable)||!shortString(e.variable.id,100)||!shortString(e.variable.name,100)||!shortString(e.variable.expression,1000))return null;break;

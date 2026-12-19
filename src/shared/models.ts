@@ -92,6 +92,13 @@ export interface BoardCharacter {
   libraryVisibility: Visibility; creatorPlayerId: Id;
   libraryRevision: number; boardRevision: number; createdAt: ISODateTime; updatedAt: ISODateTime;
 }
+export interface BoardValuesPatch {
+  currentValues?: Partial<Record<"hp" | "mp" | "san", number | null>>;
+  status?: CharacterStatus;
+  skills?: { id: Id; growthChecked: boolean }[];
+  inventory?: { id: Id; quantity: number }[];
+  weapons?: { id: Id; ammunitionCurrent?: number | null; durabilityCurrent?: number | null }[];
+}
 export type SyncCategory = "currentValues" | "skills" | "inventory" | "status";
 export interface Room {
   id: Id; name: string; createdByPlayerId: Id; isArchived: boolean;
