@@ -64,6 +64,13 @@ describe("snapshot and events", () => {
     expect(s.revision).toBe(5);
     expect(applyRoomEvent(s, { kind: "room.sync-required" }, 6).kind).toBe("resync");
   });
+  it("does not show a server-written value log twice when it comes both in the snapshot and as an event (API_CONTRACT_M2 13.5)", () => {
+    const serverLog = log({ id: "log-v1", type: "status", playerId: null, content: "HP : 11 → 9" });
+    let s = state([], [serverLog]);
+    const r = applyRoomEvent(s, { kind: "log:append", log: { ...serverLog } }, 2);
+    if (r.kind === "applied") s = r.state;
+    expect(s.logs.map((l) => l.id)).toEqual(["log-v1"]);
+  });
 });
 
 describe("cardView", () => {

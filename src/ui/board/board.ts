@@ -23,7 +23,7 @@ import {
 } from "./state";
 import {
   canEditValues, canLogValues, canSwitchPresentation, diffValues, draftOf, growthRows, maxValues, presentationEvent, presentationNotes, PRESENTATION_LABELS,
-  stepValue, valuesEvent, valuesLogText, type ValuesDraft,
+  CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, valuesEvent, type ValuesDraft,
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
 import { freshDiceLogs } from "./sound";
@@ -591,21 +591,24 @@ function wheelStep(input: HTMLInputElement, step: (delta: 1 | -1) => void) {
 }
 
 /** 数の欄（± のボタン付き）。空欄は nullable のとき「—」（値なし）、そうでなければ 0。 */
-function numberField(label: string, get: () => number | null, set: (v: number | null) => void, opts: { nullable: boolean; steps: number[]; max?: number | null; kind?: string }) {
+function numberField(label: string, get: () => number | null, set: (v: number | null) => void, opts: { nullable: boolean; steps: number[]; max?: number | null; kind?: string; current?: boolean }) {
+  // 現在値（HP・MP・SAN）はマイナスも最大値超えも入れられる。所持品の数・装弾数・耐久は 0 以上。
+  const step = opts.current ? stepCurrentValue : stepCount;
+  const range = opts.current ? { min: -CURRENT_VALUE_LIMIT, max: CURRENT_VALUE_LIMIT } : {};
   const input = h("input", { type: "text", inputMode: "numeric", className: "ce-num bd-num", value: get() === null ? "" : String(get()) });
   input.setAttribute("aria-label", label);
   const error = h("span", { className: "bd-field-error", role: "alert" });
   const write = (v: number | null) => { set(v); input.value = v === null ? "" : String(v); input.removeAttribute("aria-invalid"); error.textContent = ""; updateValuesSummary(); };
   input.oninput = () => {
-    const parsed = parseInteger(input.value, { nullable: opts.nullable });
+    const parsed = parseInteger(input.value, { nullable: opts.nullable, ...range });
     if (parsed.ok) { set(parsed.value); input.removeAttribute("aria-invalid"); error.textContent = ""; }
     else { input.setAttribute("aria-invalid", "true"); error.textContent = parsed.message; }
     updateValuesSummary();
   };
-  wheelStep(input, (d) => write(stepValue(get(), d)));
+  wheelStep(input, (d) => write(step(get(), d)));
   const stepButton = (n: number) => {
     const b = h("button", { type: "button", className: "ce-small bd-step", textContent: n > 0 ? `+${n}` : `−${-n}`, ariaLabel: `${label}を${Math.abs(n)}${n > 0 ? "増やす" : "減らす"}` });
-    b.onclick = () => write(stepValue(get(), n));
+    b.onclick = () => write(step(get(), n));
     return b;
   };
   const minus = opts.steps.filter((n) => n < 0).sort((a, b) => a - b);
@@ -699,7 +702,7 @@ function buildValues(focus?: CurrentKey, openGrowth = false) {
   const current = h("section", { className: "bd-values-section" }, h("h3", { textContent: "現在値" }));
   const inputs: Partial<Record<CurrentKey, HTMLInputElement>> = {};
   for (const [key, label] of [["hp", "HP"], ["mp", "MP"], ["san", "SAN"]] as const) {
-    const field = numberField(label, () => editing!.draft[key], (v) => { editing!.draft[key] = v; }, { nullable: true, steps: [-5, -1, 1, 5], max: max[key], kind: label });
+    const field = numberField(label, () => editing!.draft[key], (v) => { editing!.draft[key] = v; }, { nullable: true, steps: [-5, -1, 1, 5], max: max[key], kind: label, current: true });
     inputs[key] = field.input;
     current.appendChild(field.row);
   }
@@ -838,13 +841,14 @@ function closeCharacter() {
 async function saveValues() {
   if (!editing || !connection || editing.sending) return;
   const { base, draft } = editing;
-  const { changes, patch } = diffValues(base, draft);
+  const { patch } = diffValues(base, draft);
   if (!patch) return;
-  const logText = byId<HTMLInputElement>("values-log").checked && canLogValues(base) ? valuesLogText(changes) : null;
+  // チャットへのログはサーバーが値の変更と同じ処理で書く（秘匿キャラでは書かない）。画面はチェックの状態だけ送る。
+  const logValues = byId<HTMLInputElement>("values-log").checked;
   editing.sending = true;
   updateValuesSummary();
   try {
-    await connection.send(valuesEvent(base, patch));
+    await connection.send(valuesEvent(base, patch, logValues));
   } catch (error) {
     if (editing) editing.sending = false;
     if (error instanceof RoomCommandError && error.code === "BOARD_REVISION_CONFLICT") byId("values-stale").hidden = false;
@@ -853,12 +857,6 @@ async function saveValues() {
     return;
   }
   closeCharacter();
-  if (!logText) return;
-  try {
-    await connection.send({ kind: "log:append", log: { id: crypto.randomUUID(), boardCharacterId: base.id, visibility: "everyone", visibleToPlayerIds: [], type: "status", content: logText, payload: {} } });
-  } catch {
-    notify("値は変えました。チャットには残せませんでした。");
-  }
 }
 
 // ---------- 見せ方の切り替え（2-5、作成者だけ） ----------

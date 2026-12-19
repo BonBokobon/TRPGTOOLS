@@ -56,7 +56,17 @@ export function draftOf(c: BoardCharacter): ValuesDraft {
 }
 
 /** 数を足し引きした後の値。空欄は 0 から数え、0 より下にはしない（契約 3.1: 現在値・個数・装弾数は 0 以上）。 */
-export function stepValue(value: number | null, step: number): number {
+/**
+ * 現在値（HP・MP・SAN）が取れる範囲。最大値を超えても、0 を下回ってもよい（閑の決定 2026-12-19、API_CONTRACT_M2 13.2）。
+ * 型として安全な範囲だけ決めておく。
+ */
+export const CURRENT_VALUE_LIMIT = 1_000_000_000;
+/** 現在値（HP・MP・SAN）を増減する。マイナスも最大値超えも許す。 */
+export function stepCurrentValue(value: number | null, step: number): number {
+  return Math.max(-CURRENT_VALUE_LIMIT, Math.min(CURRENT_VALUE_LIMIT, (value ?? 0) + step));
+}
+/** 所持品の数・装弾数・耐久を増減する。こちらは 0 より下げない。 */
+export function stepCount(value: number | null, step: number): number {
   return Math.max(0, (value ?? 0) + step);
 }
 
@@ -152,32 +162,23 @@ export function maxValues(c: BoardCharacter): Record<"hp" | "mp" | "san", number
  * 盤面の値を変えるイベント（仮の名前と形）。値は変えた後の値で送り、開いたときの盤面キャラの revision を添える。
  * ほかの人が先に同じキャラの値を変えていたら、サーバーが断る想定（契約 4.3 の競合）。
  */
-export function valuesEvent(c: BoardCharacter, patch: BoardValuesPatch) {
-  return { kind: "board-character:update-values" as const, boardCharacterId: c.id, expectedBoardRevision: c.boardRevision, patch };
+export function valuesEvent(c: BoardCharacter, patch: BoardValuesPatch, logValues: boolean) {
+  // ログはサーバーが値の変更と同じ処理で書く（API_CONTRACT_M2 13.3）。画面は「チャットに残す」の状態だけを送る。
+  return { kind: "board-character:update-values" as const, boardCharacterId: c.id, expectedBoardRevision: c.boardRevision, patch, logValues };
 }
 
 /** 見せ方を切り替えるイベント（仮の名前と形）。upsert では変えられない専用の操作（契約 1-1 の 4.1・4.4）。 */
 export function presentationEvent(c: BoardCharacter, secretPresentation: Presentation) {
-  return { kind: "board-character:set-presentation" as const, boardCharacterId: c.id, secretPresentation };
+  return { kind: "board-character:set-presentation" as const, boardCharacterId: c.id, expectedBoardRevision: c.boardRevision, secretPresentation };
 }
 export type BoardValuesEvent = ReturnType<typeof valuesEvent> | ReturnType<typeof presentationEvent>;
 
 // ---------- ログ ----------
 
 /**
- * 値を変えたことをチャットに残す文。CCFOLIA の「[ 名前 ] HP : 11 → 9」に寄せる。
- * 現在値と状態だけを書く（成長チェックや所持品は長くなるので書かない）。書くことがなければ null。
- */
-export function valuesLogText(changes: ValueChange[]): string | null {
-  const lines = changes
-    .filter((c) => c.label === "HP" || c.label === "MP" || c.label === "SAN" || c.label === "状態")
-    .map((c) => `${c.label} : ${c.before} → ${c.after}${c.delta ? `（${c.delta > 0 ? "+" : ""}${c.delta}）` : ""}`);
-  return lines.length ? lines.join("\n") : null;
-}
-
-/**
- * 値の変更をログに残してよいか。ほかの人にも名前と値が見えているキャラだけ（全員に公開、かつ名前と立ち絵で出している）。
- * 作成者のみ公開・匿名のキャラは、ログに値を書くとほかの人に値が見えてしまうので残さない。
+ * 値の変更がログに残るキャラか。ほかの人にも名前と値が見えているキャラだけ（全員に公開、かつ名前と立ち絵で出している）。
+ * 作成者のみ公開・匿名のキャラはサーバーがログを書かない（閑の決定 2026-12-19、API_CONTRACT_M2 13.3）。
+ * 画面ではチェックを押せるかどうかと説明に使う。ログの本文はサーバーが作る。
  */
 export const canLogValues = (c: BoardCharacter) => c.libraryVisibility === "everyone" && c.secretPresentation === "name-and-portrait";
 
@@ -188,7 +189,7 @@ export function presentationNotes(c: BoardCharacter, to: Presentation): string[]
   if (to === c.secretPresentation) return [];
   if (to === "anonymous") return [
     "ほかの人の画面では、名前・立ち絵・イメージカラー・値が「？？？」で隠れます。",
-    "カードはその場で「？？？」に変わるので、ほかの人にもどのキャラが「？？？」になったかは分かります。",
+    "カードは位置も並び順もそのままで「？？？」に変わるので、ほかの人にもどのキャラが「？？？」になったかは分かります。",
     "これからの発言のログは、あなたの画面でも「？？？」になります。前の発言のログは名前のまま残ります。",
   ];
   return [

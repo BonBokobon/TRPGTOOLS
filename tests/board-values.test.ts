@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AbilityKey, AbilityScores, BoardCharacter, CoC6Derived, Skill } from "../src/shared/models";
 import type { HiddenBoardCharacter, Viewer } from "../src/ui/board/state";
 import {
-  canEditValues, canLogValues, canSwitchPresentation, diffValues, draftOf, growthRows, maxValues, presentationEvent, presentationNotes, skillName, stepValue,
-  valuesEvent, valuesLogText,
+  canEditValues, canLogValues, canSwitchPresentation, diffValues, draftOf, growthRows, maxValues, presentationEvent, presentationNotes, skillName, stepCount, stepCurrentValue,
+  valuesEvent, CURRENT_VALUE_LIMIT,
 } from "../src/ui/board/values";
 
 const abilities = (values: Partial<Record<AbilityKey, number>>): AbilityScores => {
@@ -89,10 +89,23 @@ describe("value draft and changes", () => {
     expect(diffValues(c, draft).patch).toEqual({ currentValues: { hp: null } });
     expect(diffValues(c, draft).changes[0]).toMatchObject({ before: "11", after: "—", delta: null });
   });
-  it("never steps below zero", () => {
-    expect(stepValue(3, -5)).toBe(0);
-    expect(stepValue(null, 1)).toBe(1);
-    expect(stepValue(10, 5)).toBe(15);
+  it("lets HP/MP/SAN go below zero and above the max, within the safe range", () => {
+    expect(stepCurrentValue(3, -5)).toBe(-2);
+    expect(stepCurrentValue(null, 1)).toBe(1);
+    expect(stepCurrentValue(13, 5)).toBe(18);
+    expect(stepCurrentValue(-CURRENT_VALUE_LIMIT, -1)).toBe(-CURRENT_VALUE_LIMIT);
+    expect(stepCurrentValue(CURRENT_VALUE_LIMIT, 5)).toBe(CURRENT_VALUE_LIMIT);
+  });
+  it("never steps item counts, ammunition or durability below zero", () => {
+    expect(stepCount(3, -5)).toBe(0);
+    expect(stepCount(null, 1)).toBe(1);
+    expect(stepCount(10, 5)).toBe(15);
+  });
+  it("sends a negative current value as is", () => {
+    const c = board();
+    const draft = draftOf(c);
+    draft.hp = -3;
+    expect(diffValues(c, draft).patch).toEqual({ currentValues: { hp: -3 } });
   });
   it("shows the max next to current values without changing it", () => {
     expect(maxValues(board())).toEqual({ hp: 13, mp: 14, san: 99 });
@@ -116,21 +129,13 @@ describe("growth check list", () => {
 
 describe("events (provisional until the server has them)", () => {
   it("sends the board revision it started from", () => {
-    expect(valuesEvent(board(), { status: "dead" })).toEqual({ kind: "board-character:update-values", boardCharacterId: "bc-1", expectedBoardRevision: 4, patch: { status: "dead" } });
-    expect(presentationEvent(board(), "anonymous")).toEqual({ kind: "board-character:set-presentation", boardCharacterId: "bc-1", secretPresentation: "anonymous" });
+    expect(valuesEvent(board(), { status: "dead" }, true)).toEqual({ kind: "board-character:update-values", boardCharacterId: "bc-1", expectedBoardRevision: 4, patch: { status: "dead" }, logValues: true });
+    expect(valuesEvent(board(), { status: "dead" }, false).logValues).toBe(false);
+    expect(presentationEvent(board(), "anonymous")).toEqual({ kind: "board-character:set-presentation", boardCharacterId: "bc-1", expectedBoardRevision: 4, secretPresentation: "anonymous" });
   });
 });
 
 describe("chat log of changed values", () => {
-  it("writes current values and status like CCFOLIA, and skips the rest", () => {
-    const c = board();
-    const draft = draftOf(c);
-    draft.hp = 9; draft.status = "dead"; draft.growth["s-1"] = true;
-    expect(valuesLogText(diffValues(c, draft).changes)).toBe("HP : 11 → 9（-2）\n状態 : 生存 → 死亡");
-    const onlyGrowth = draftOf(c);
-    onlyGrowth.growth["s-1"] = true;
-    expect(valuesLogText(diffValues(c, onlyGrowth).changes)).toBeNull();
-  });
   it("logs only characters whose values everyone can already see", () => {
     expect(canLogValues(board())).toBe(true);
     expect(canLogValues(board({ libraryVisibility: "creator" }))).toBe(false);

@@ -29,7 +29,7 @@ const open = async () => {
 describe("room connection", () => {
   it("fails the command in flight when the server cannot read it (an error with no commandId), and keeps sending the next one", async () => {
     const { connection, socket } = await open();
-    const first = connection.send({ kind: "board-character:set-presentation", boardCharacterId: "bc-1", secretPresentation: "anonymous" });
+    const first = connection.send({ kind: "board-character:set-presentation", boardCharacterId: "bc-1", expectedBoardRevision: 1, secretPresentation: "anonymous" });
     const second = connection.send({ kind: "board-character:remove", boardCharacterId: "bc-1" });
     expect(socket.sent).toHaveLength(1);
     socket.receive({ type: "room:error", code: "INVALID_MESSAGE", message: "Malformed or unsupported room command." });
@@ -38,6 +38,24 @@ describe("room connection", () => {
     const { commandId } = JSON.parse(socket.sent[1]!) as { commandId: string };
     socket.receive({ type: "room:ack", commandId, revision: 2 });
     await expect(second).resolves.toBeUndefined();
+  });
+  it("finishes a value change on the ack (changed or noop), then reconnects on room.sync-required without sending it again (API_CONTRACT_M2 13.5)", async () => {
+    const { connection, socket } = await open();
+    const changed = connection.send({ kind: "board-character:update-values", boardCharacterId: "bc-1", expectedBoardRevision: 1, patch: { currentValues: { hp: -2 } }, logValues: true });
+    const { commandId } = JSON.parse(socket.sent[0]!) as { commandId: string };
+    socket.receive({ type: "room:ack", commandId, revision: 2, result: "changed" });
+    await expect(changed).resolves.toBeUndefined();
+    socket.receive({ type: "room:event", revision: 2, commandId, event: { kind: "room.sync-required", eventId: "ev-2", type: "room.sync-required", roomId: "room-1", roomRevision: 2 } });
+    await vi.waitFor(() => expect(FakeSocket.last).not.toBe(socket));
+    expect(socket.sent).toHaveLength(1);
+    expect(FakeSocket.last!.sent).toHaveLength(0);
+    const next = FakeSocket.last!;
+    next.readyState = FakeSocket.OPEN;
+    next.receive({ type: "room:snapshot", revision: 2, state: { roomId: "room-1", revision: 2, scene: {}, boardCharacters: {}, variables: {}, logs: [] } });
+    const noop = connection.send({ kind: "board-character:set-presentation", boardCharacterId: "bc-1", expectedBoardRevision: 2, secretPresentation: "name-and-portrait" });
+    const second = JSON.parse(next.sent[0]!) as { commandId: string };
+    next.receive({ type: "room:ack", commandId: second.commandId, revision: 2, result: "noop" });
+    await expect(noop).resolves.toBeUndefined();
   });
   it("ignores an error that names another command", async () => {
     const { connection, socket } = await open();
