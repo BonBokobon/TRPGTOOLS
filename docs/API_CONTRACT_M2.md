@@ -484,7 +484,7 @@ interface ClientBoardCharacterUpdateValues {
 - skillsはsnapshot.skills内のSkill IDとgrowthCheckedのみを受け付ける。inventoryはsnapshot.inventory内のItem IDとquantityのみ。weaponsはsnapshot.weapons内のWeapon IDとammunitionCurrent / durabilityCurrentのみを受け付ける。
 - 各配列内のID重複、対象snapshotに存在しないID、他キャラ由来のID、空の各entry、未知フィールド、型違い、不正な数値、許可されていないフィールド（secretPresentation、libraryVisibility、name、portraitAssetId、imageColor、abilities、最大値等）はpatch全体を拒否する。部分適用は禁止する。
 - currentValues内でhp/mp/san以外のキー、status以外のstatus値、技能・所持品・武器の許可外フィールドは拒否する。weapons entryはid以外にammunitionCurrent / durabilityCurrentの少なくとも一方を含める。配列フィールドの空配列、`currentValues: {}`、実変更のない同値entryだけのpatchはno-opとして扱い、成功ACKのみ返す。トップレベルの `patch: {}`、空entry、未知フィールド、値の無いentryはINVALID_BOARD_VALUES_PATCHとする。異なるentryに実変更と同値entryが混在する場合は、実変更分だけを一括適用し、同値entryは無視する。
-- 数値は0以上のJavaScript safe integerとし、既存ドメインの保存可能範囲を超える値も拒否する。丸め・切り捨て・自動補正は行わない。HP/MP/SAN現在値は最大値超過・0未満を許容し、§13.2の安全範囲だけを適用する。最大値がnull/未設定ならsafe integer上限まで許容する。
+- 数値の型・桁の制約は本節冒頭の個別フィールド規則を適用する。HP/MP/SAN現在値には負数・最大値超過を許容し、inventory数量と武器の装弾数・耐久値には0以上の範囲を適用する。丸め・切り捨て・自動補正は行わない。
 - 最大値・能力値・技能値そのもの・技能ポイント・所持品名やメモ・武器の最大装弾数/最大耐久・その他snapshot項目は変更対象外。
 - 権限はlibraryVisibilityとsecretPresentationの二軸で判定する。
 
@@ -497,7 +497,7 @@ interface ClientBoardCharacterUpdateValues {
 | いずれも | いずれも | spectatorは不可 |
 
 - KPに他PLのキャラクターを編集する追加特権はない。creator本人であってもroom roleがspectatorなら書き込み不可。
-- 値更新・見せ方変更commandでは、RoomHubはまずcommandIdの重複を確認し、続いて対象BoardCharacterと参加者・所有関係から権限を確認する。権限がない場合はroom revision / boardRevisionを比較せずFORBIDDENを返す。その後、expectedBoardRevisionを比較し、不一致はBOARD_REVISION_CONFLICTとする。room envelopeのexpectedRevisionはこれら2 commandでは競合判定に使わない。
+- 値更新・見せ方変更commandの処理順序は§13.1に定める。spectator拒否→receipt照合→Library正本による認可→command固有payload検証→expectedBoardRevision比較とする。room envelopeのexpectedRevisionはこれら2 commandでは競合判定に使わない。
 - command receiptは `room_command_receipts` 等のD1永続テーブルで管理し、少なくとも `roomId`、`actorPlayerId`、`commandId`、正規化payload fingerprint、結果種別、確定revision、作成時刻を保持する。UNIQUE(roomId, actorPlayerId, commandId)を設ける。期限切れreceiptのcleanupは30日より古い行に限定する。
 - 値更新、BoardCharacter.snapshot、boardRevision、room revision、updatedAt、条件を満たす値変更ログ、および成功command receiptは同一D1 transactionで確定する。どれか一つでも失敗した場合はすべてrollbackする。見せ方変更では、secretPresentation、boardRevision、room revision、updatedAt、§8形式の履歴行、boardCharacterVisibility系列のlastMutationId、および成功command receiptを同一D1 transactionで確定する。
 - 値編集はSPEC 3.12の盤面変更履歴（undo）対象外とする。値編集でboard-character visibility系列のlastMutationIdを進めない。
@@ -562,7 +562,7 @@ interface ClientBoardCharacterSetPresentation {
 必須テスト:
 - everyone/creator × name-and-portrait/anonymous × creator/他PL/KP/spectatorの値編集権限表。creator-onlyではcreatorだけ、anonymousではcreatorだけ、everyone＋name-and-portraitではKP/PLが編集可。KPに他PLキャラの例外権限がないこと。
 - 見せ方変更はcreator本人だけで、creatorがspectatorの場合も拒否されること。
-- 値更新patchの全フィールド、null、0、status enum、未知フィールド、負数、小数、safe integer超過、重複ID、他キャラID、存在しないID、空patchを検証し、失敗時に一部も適用されないこと。
+- 値更新patchの全フィールド、null、HP/MP/SANの負数・最大値超過・±1,000,000,000境界値・範囲外、小数、safe integer超過、inventory/weaponの負数拒否、status enum、未知フィールド、重複ID、他キャラID、存在しないID、空patchを検証し、失敗時に一部も適用されないこと。既存snapshotのHP/MP/SANが最大値超過または負数であっても、別項目だけのpatchは拒否されないこと。
 - 値編集でLibraryCharacter、libraryRevision、2-2 baseline、lastUsedAtが変わらないこと。
 - board rowのlibraryVisibilityがLibrary正本と異なる場合、またはLibraryのvisibility/creator/revisionが更新と競合した場合に、古い複製値で認可・ログ作成されないこと。
 - spectator拒否、commandId receiptの(roomId, actorPlayerId)分離、同一ID同一payloadの再送、同一ID異payloadの拒否、成功/no-op receiptの保存、receipt期限内の再送で値・revision・履歴・ログが二重化しないこと。
