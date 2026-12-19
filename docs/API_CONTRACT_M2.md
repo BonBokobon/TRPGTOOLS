@@ -449,7 +449,8 @@ interface BoardHistoryListEntry {
 - 成功した実変更ではBoardCharacterのboardRevisionを1増加させ、room revisionも1増加させる。updatedAtはサーバー時刻に更新する。値・見せ方変更はroom snapshotに含まれる共有状態の変更であるため、room revisionも進める。no-opではどちらのrevisionも進めない。
 - patchが実際には同値である場合、または見せ方が既に指定値と同じ場合はno-opとして成功扱いにしてよいが、boardRevision / updatedAt / 履歴 / event / log のいずれも変更しない。空patchは不正commandとして拒否する。
 - すべての書き込みcommandは既存 room:command envelope / commandId を使う。commandIdは `(roomId, actorPlayerId)` の範囲で一意とする。同じ範囲で同じcommandId・同じ正規化payloadの再送は保存済みの最初の結果（ACKとrevision）を返し、値・revision・履歴・ログを二重適用しない。同じcommandIdでpayload fingerprintが異なる場合は `COMMAND_ID_REUSE` として拒否する。成功・no-opの結果はD1のcommand receiptに保存し、少なくとも30日間保持する。期限内の再送はreceiptにより冪等性を保証する。エラー結果はreceiptに保存せず、再試行時に認可・状態を再評価する。クライアントは30日を超えて古いcommandIdを再送してはならない。receiptの保存・cleanupは値更新等の業務transactionと整合させる。
-- spectator拒否を最優先とし、その後にcommandId receipt照合を行う。新規commandでは対象IDと同室参加状態を用いてLibrary正本を取得し、権限を検証する。権限のないactorには、patchの内容・型・対象ID・revisionを検証した結果を返さず、常に同一のFORBIDDENとする。認可後にcommand固有payload（`logValues`、`secretPresentation`、patch全体）を検証し、その後にexpectedBoardRevisionを比較する。認可済みcommandのpatch不正はINVALID_BOARD_VALUES_PATCH、見せ方値不正はINVALID_PRESENTATION、revision不一致はBOARD_REVISION_CONFLICTとする。command直下・event直下・patch内の未知フィールドも拒否する。
+- spectator拒否を最優先とし、その後にcommandId receipt照合を行う。receiptが無い新規commandでは、対象IDと同室参加状態を用いてBoardCharacter行およびLibrary正本を取得し、権限を検証する。認可に使う `libraryVisibility` と `creatorPlayerId` はboard_charactersの複製値だけで判断せず、常に `library_characters` 正本の現在値を参照する。Library正本が存在しない、対象IDの対応が異なる、roomとの関連が成立しない場合はFORBIDDENとする。認可後の書き込みSQLは、同じLibrary正本のvisibility・creatorPlayerId・revisionが読み取り時と一致することを `EXISTS` guardで確認し、更新とguardが同一D1 batch/transaction内で成立しなければ全体をrollbackする。Libraryのvisibility/所有者変更が競合した場合、古いboard row情報で許可・ログ作成してはならず、FORBIDDENまたはLIBRARY_VISIBILITY_CONFLICTとして拒否する。
+- 権限のないactorには、patchの内容・型・対象ID・revisionを検証した結果を返さず、常に同一のFORBIDDENとする。認可後にcommand固有payload（`logValues`、`secretPresentation`、patch全体）を検証し、その後にexpectedBoardRevisionを比較する。認可済みcommandのpatch不正はINVALID_BOARD_VALUES_PATCH、見せ方値不正はINVALID_PRESENTATION、revision不一致はBOARD_REVISION_CONFLICTとする。command直下・event直下・patch内の未知フィールドも拒否する。RoomHubのparse段階ではcommand envelopeとevent kindの最小構造のみを読み、対象権限の確認前にpayloadの詳細な型・値検証でエラーを返してはならない。
 - 操作権限を対象の存在・room所属・removed状態・revisionの検査より先に判定する。権限のないactorには、対象が存在しない・他room所属・removed/tombstone・revision不一致のいずれかを区別できる応答を返さず、同一の FORBIDDEN とする。エラーに対象名、現在値、boardRevision、creatorPlayerId等を含めない。
 
 ### 13.2 値更新イベント
@@ -497,6 +498,7 @@ interface ClientBoardCharacterUpdateValues {
 
 - KPに他PLのキャラクターを編集する追加特権はない。creator本人であってもroom roleがspectatorなら書き込み不可。
 - 値更新・見せ方変更commandでは、RoomHubはまずcommandIdの重複を確認し、続いて対象BoardCharacterと参加者・所有関係から権限を確認する。権限がない場合はroom revision / boardRevisionを比較せずFORBIDDENを返す。その後、expectedBoardRevisionを比較し、不一致はBOARD_REVISION_CONFLICTとする。room envelopeのexpectedRevisionはこれら2 commandでは競合判定に使わない。
+- command receiptは `room_command_receipts` 等のD1永続テーブルで管理し、少なくとも `roomId`、`actorPlayerId`、`commandId`、正規化payload fingerprint、結果種別、確定revision、作成時刻を保持する。UNIQUE(roomId, actorPlayerId, commandId)を設ける。期限切れreceiptのcleanupは30日より古い行に限定する。
 - 値更新、BoardCharacter.snapshot、boardRevision、room revision、updatedAt、条件を満たす値変更ログ、および成功command receiptは同一D1 transactionで確定する。どれか一つでも失敗した場合はすべてrollbackする。見せ方変更では、secretPresentation、boardRevision、room revision、updatedAt、§8形式の履歴行、boardCharacterVisibility系列のlastMutationId、および成功command receiptを同一D1 transactionで確定する。
 - 値編集はSPEC 3.12の盤面変更履歴（undo）対象外とする。値編集でboard-character visibility系列のlastMutationIdを進めない。
 
