@@ -82,6 +82,17 @@ describe("cardView", () => {
     const v = cardView(hidden, other, () => undefined);
     expect(v).toMatchObject({ name: "黒崎", secretArt: false, portraitAssetId: "asset-2", values: null, removable: false, libraryCharacterId: null });
   });
+  it("shows the image color of others' creator-only characters, like their name and portrait (SPEC 3.11)", () => {
+    const hidden: HiddenBoardCharacter = { id: "bc-2", secret: true, displayName: "黒崎", portraitAssetId: "asset-2", imageColor: "#3AA99F" };
+    expect(cardView(hidden, other, () => undefined)).toMatchObject({ name: "黒崎", portraitAssetId: "asset-2", imageColor: "#3AA99F", values: null });
+    expect(cardView({ ...hidden, imageColor: null }, other, () => undefined).imageColor).toBeNull();
+    expect(cardView({ ...hidden, imageColor: "red" }, other, () => undefined).imageColor).toBeNull();
+  });
+  it("never shows a color for an anonymous character sent to others, even if one slipped in", () => {
+    // 匿名の秘匿形には portraitAssetId が無い。サーバーは色を送らないが、混じっていても画面では出さない。
+    const hidden = { id: "bc-3", secret: true, displayName: ANONYMOUS_NAME, imageColor: "#3AA99F" } as HiddenBoardCharacter;
+    expect(cardView(hidden, other, () => undefined)).toMatchObject({ name: ANONYMOUS_NAME, secretArt: true, portraitAssetId: null, imageColor: null });
+  });
   it("shows anonymous characters as ？？？ with the secret art to everyone but their creator", () => {
     const hidden: HiddenBoardCharacter = { id: "bc-3", secret: true, displayName: ANONYMOUS_NAME };
     expect(cardView(hidden, other, () => undefined)).toMatchObject({ name: ANONYMOUS_NAME, secretArt: true, portraitAssetId: null, values: null });

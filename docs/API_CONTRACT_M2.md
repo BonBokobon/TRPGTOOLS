@@ -413,8 +413,16 @@ interface BoardHistoryListEntry {
 - `BoardCharacter` は `imageColor: string | null` を正式フィールドとして持つ。
 - 値はLibraryCharacter.data.imageColorの現在値を参照する。形式は既存キャラ契約に従い `#RRGGBB`（大文字）または `null`。
 - 盤面値・キャラシートsnapshotとは独立した表示属性であり、キャラ庫の色変更を盤面へ自動反映する。
-- Workerはキャラ庫の色変更時に、当該キャラが盤面に存在する各roomのroom revisionとboard revisionを進め、各RoomHubへ汎用resync通知を送る。色変更だけでキャラシートsnapshotを更新しない。
-- RoomHubは盤面snapshot生成時にLibraryの現在色を読み込み、BoardCharacter.imageColorへ設定する。recipient向け秘匿処理の後にのみ配信する。anonymousキャラは作成者以外へ、creator-onlyキャラは作成者以外へimageColorを配信しない。
+- Workerはキャラ庫の色変更時に、当該キャラが盤面に現存する（`is_removed=0`）各roomのroom revisionとboard revisionを進め、各RoomHubへ汎用resync通知を送る。盤面から外したtombstone行とその部屋のrevisionは色変更だけでは進めない（tombstoneはsnapshotに含まれず、復帰時は庫の現行値から写し直すため）。色変更だけでキャラシートsnapshot・盤面値を更新しない。
+- RoomHubは盤面snapshot生成時にLibraryの現在色を読み込み、BoardCharacter.imageColorへ設定する。recipient向け秘匿処理の後にのみ配信する。配信の可否は名前・立ち絵と揃える（SPEC 3.11）。
+
+| キャラの公開設定・見せ方 | 作成者 | 他の参加者 |
+|---|---|---|
+| everyone・名前と立ち絵 | 名前・立ち絵・色を配信 | 名前・立ち絵・色を配信 |
+| creator-only・名前と立ち絵 | 名前・立ち絵・色を配信 | 秘匿形 `{id, secret:true, displayName, portraitAssetId, imageColor}` で名前・立ち絵・色だけを配信（キャラシート・ライブラリID等は送らない） |
+| anonymous | 名前・立ち絵・色を配信 | 秘匿形 `{id, secret:true, displayName:"？？？"}`。名前・立ち絵・色を配信しない |
+
+- anonymousキャラのログ発言者名は、作成者本人を含め全員に「？？？」とする既存仕様を変えない。creator-onlyキャラの操作権限（作成者以外は触れない）も変えない。
 - 色の参照元をLibraryに一本化するため、board_charactersへimage_color列を追加しない。色変更時に各部屋の複製値を更新する方式も採らない。
 
 ### 12.2 他の部屋にいる数
@@ -425,3 +433,5 @@ interface BoardHistoryListEntry {
 - `visibility="everyone"` のキャラについて、現在のセッションのroomを除外し、他roomの `board_characters` のうち `is_removed=0`、 `library_visibility="everyone"`、 `secret_presentation="name-and-portrait"` を満たすroomのdistinct件数だけを返す。
 - anonymous presentation、creator-only presentation、removed/tombstoneは件数に含めない。room名・room IDを返さず、個々の部屋の存在を特定できない形にする。
 - UIは `count=null` または取得失敗時には表示しない。creator-onlyキャラについてはAPIを呼ばず、画面にも表示しない。
+- UIは通常のキャラ庫読み込みでは件数を取得せず、「連れてくる」画面を開いたときにだけ、everyoneキャラの件数を取得する（N+1呼び出しを起動時・競合時の再読み込みに広げないため）。一括取得APIは必要になってから検討する。
+- 表示場所のうち、キャラクター管理画面（庫の閲覧画面）側は未接続で残件とする（TASKS.md）。現時点で接続済みなのは「連れてくる」画面だけ。

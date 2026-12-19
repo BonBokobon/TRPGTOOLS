@@ -9,6 +9,7 @@ import { createUrlCache, type UrlCache } from "../images/url-cache";
 import "../characters/characters.css";
 import { h, button } from "../characters/dom";
 import { accentFor } from "../characters/image-color";
+import { fetchOtherRooms } from "../other-rooms";
 import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
@@ -33,8 +34,9 @@ let state: BoardState | null = null;
 let library: LibraryCharacter[] = [];
 let presence: string[] = [];
 let status: ConnectionStatus = "connecting";
-/** 他の部屋にいる数の出どころ。サーバーの API ができたら差し替える（確認ページではモックを入れる）。 */
+/** 他の部屋にいる数の出どころ。「連れてくる」画面を開いたときに API から取る（確認ページでは boot でモックを入れ、API は呼ばない）。 */
 let otherRooms: OtherRoomsSource = noOtherRooms;
+let otherRoomsInjected = false;
 
 const viewer = (): Viewer => ({ playerId: session!.identity.player.id, role: session!.identity.role });
 const libraryLookup = (id: string) => library.find((c) => c.id === id);
@@ -78,16 +80,17 @@ async function loadLibrary() {
   if (!session) return;
   try {
     library = await session.api.characters();
-    const counts = await Promise.all(library.filter((c) => c.visibility === "everyone").map(async (c) => {
-      try { return [c.id, (await session!.api.otherRooms(c.id)).count] as const; } catch { return [c.id, null] as const; }
-    }));
-    const byId = new Map(counts);
-    otherRooms = (id) => byId.get(id) ?? null;
   } catch {
     library = [];
-    otherRooms = noOtherRooms;
   }
   render();
+}
+
+/** 他の部屋にいる数は「連れてくる」画面を開いたときだけ取りに行く（起動時・競合時の再読み込みでは呼ばない）。 */
+async function loadOtherRooms() {
+  if (!session || otherRoomsInjected) return;
+  const api = session.api;
+  otherRooms = await fetchOtherRooms(library, (id) => api.otherRooms(id));
 }
 
 // ---------- 描画 ----------
@@ -296,7 +299,7 @@ function notify(text: string) {
 // ---------- 連れてくる ----------
 const bringDialog = () => byId<HTMLDialogElement>("bring");
 function openBring() {
-  void loadLibrary().then(renderBring);
+  void loadLibrary().then(renderBring).then(loadOtherRooms).then(renderBring);
   renderBring();
   bringDialog().showModal();
 }
@@ -483,7 +486,7 @@ function selectTab(tab: string) {
 // ---------- 起動 ----------
 export interface BoardBoot { otherRooms?: OtherRoomsSource }
 export function boot(options: BoardBoot = {}) {
-  if (options.otherRooms) otherRooms = options.otherRooms;
+  if (options.otherRooms) { otherRooms = options.otherRooms; otherRoomsInjected = true; }
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); };
   setupComposer();

@@ -760,8 +760,13 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const visibilityChanged=nextVisibility!==before.visibility;
   const imageColorChanged=next.data.imageColor!==before.data.imageColor;
   const boardPresentationChanged=visibilityChanged||portraitChanged||imageColorChanged;
+  // A color-only change is a display attribute read from the Library at snapshot time. Tombstones are not in any snapshot and
+  // are re-copied from the Library on restore, so only live board rows (and their rooms) get a revision bump and a resync.
+  // Visibility/portrait changes keep updating tombstone columns as before.
+  const liveRowsOnly=imageColorChanged&&!visibilityChanged&&!portraitChanged;
+  const liveFilter=liveRowsOnly?" AND is_removed=0":"";
   const statements:any[]=[
-   env.DB.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?").bind(characterId),
+   env.DB.prepare(`SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?${liveFilter}`).bind(characterId),
    env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
     .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,timestamp,characterId,Number(body.revision),auth.player.id)
   ];
@@ -772,9 +777,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    if(portraitChanged){assignments.push("portrait_asset_id=?");bindings.push(next.data.portraitAssetId as string|null);}
    assignments.push("board_revision=board_revision+1","updated_at=?");
    bindings.push(timestamp,characterId,characterId,Number(body.revision)+1,timestamp);
-   statements.push(env.DB.prepare(`UPDATE board_characters SET ${assignments.join(",")} WHERE library_character_id=? AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)`).bind(...bindings));
+   statements.push(env.DB.prepare(`UPDATE board_characters SET ${assignments.join(",")} WHERE library_character_id=?${liveFilter} AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)`).bind(...bindings));
    statements.push(env.DB.prepare(
-    "UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=? AND updated_at=?) AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)"
+    `UPDATE rooms SET revision=revision+1,updated_at=? WHERE id IN (SELECT room_id FROM board_characters WHERE library_character_id=? AND updated_at=?${liveFilter}) AND EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=? AND updated_at=?)`
    ).bind(timestamp,characterId,timestamp,characterId,Number(body.revision)+1,timestamp));
   }
   // Read affected room IDs inside the same D1 batch as the Library and Board updates.

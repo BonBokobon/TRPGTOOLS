@@ -7,8 +7,11 @@ import { accentFor } from "../characters/image-color";
 import { otherRoomsCount, type OtherRoomsSource } from "../other-rooms";
 export { noOtherRooms, otherRoomsLabel, type OtherRoomsSource } from "../other-rooms";
 
-/** 作成者以外に送られる、中身を隠した盤面キャラ（presentCharacter の戻り値）。 */
-export interface HiddenBoardCharacter { id: string; secret: true; displayName: string; portraitAssetId?: string | null }
+/**
+ * 作成者以外に送られる、中身を隠した盤面キャラ（presentCharacter の戻り値）。
+ * creator-only キャラは名前・立ち絵・イメージカラーが届く（SPEC 3.11）。匿名キャラは displayName（「？？？」）だけ。
+ */
+export interface HiddenBoardCharacter { id: string; secret: true; displayName: string; portraitAssetId?: string | null; imageColor?: string | null }
 export type PresentedCharacter = BoardCharacter | HiddenBoardCharacter;
 export const isHidden = (c: PresentedCharacter): c is HiddenBoardCharacter => "secret" in c && c.secret === true;
 
@@ -139,12 +142,15 @@ export function displayNameOf(c: PresentedCharacter, viewer?: Viewer): string {
   return c.displayNameOverride?.trim() || c.name;
 }
 
+const validColor = (value: unknown): string | null => typeof value === "string" && /^#[0-9A-F]{6}$/.test(value) ? value : null;
+
 export function cardView(c: PresentedCharacter, viewer: Viewer, library: LibraryLookup): CardView {
   if (isHidden(c)) {
     const anonymous = !("portraitAssetId" in c);
     return {
       id: c.id, name: displayNameOf(c, viewer), secretArt: anonymous, portraitAssetId: anonymous ? null : c.portraitAssetId ?? null,
-      values: null, imageColor: null, dead: false, mine: false, removable: false, libraryCharacterId: null, note: null,
+      // creator-only（名前・立ち絵が見える形）では色も出す（SPEC 3.11）。匿名は色も隠す。
+      values: null, imageColor: anonymous ? null : validColor(c.imageColor), dead: false, mine: false, removable: false, libraryCharacterId: null, note: null,
     };
   }
   const mine = c.creatorPlayerId === viewer.playerId;
