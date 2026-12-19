@@ -3,16 +3,18 @@ import {
  type RoomEvent, type StoredRoomState
 } from "./room-protocol";
 import type { BoardCharacter, BoardValuesPatch, CharacterStatus, Log, RoomRole, RoomVariable } from "../shared/models";
-import { normalizeLegacyCharacterData } from "./characters";
+import { normalizeLegacyCharacterData, prepareSyncedCharacterData } from "./characters";
+import { copySyncCategories, isSyncSnapshot, librarySnapshot, previewSync, syncCategories } from "./manual-sync";
+import type { SyncCategory } from "../shared/models";
 
 interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; inviteId:string|null; }
-interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; }
+interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; ROOM_HUB?:DurableObjectNamespace; }
 interface RoomRow { id:string; revision:number; scene_json:string|null; }
 interface BoardRow {
  id:string; room_id:string; library_character_id:string; name:string; snapshot_json:string;
  portrait_asset_id:string|null; display_name_override:string|null; secret_presentation:"name-and-portrait"|"anonymous";
  library_visibility:"everyone"|"creator"; creator_player_id:string; library_revision:number;
- board_revision:number; created_at:string; updated_at:string; is_removed:number; image_color:string|null;
+ board_revision:number; created_at:string; updated_at:string; is_removed:number; image_color:string|null; sync_baseline_json?:string|null; library_data_json?:string; library_status?:CharacterStatus; library_revision_current?:number;
 }
 interface VariableRow { id:string; room_id:string; name:string; expression:string; updated_by_player_id:string; updated_at:string; }
 interface LogRow {
@@ -158,6 +160,11 @@ export class RoomHub {
   const command=parseCommand(message);
   if(!command){socket.send(this.error("INVALID_MESSAGE","Malformed or unsupported room command."));return;}
   if(identity.role==="spectator"){socket.send(this.error("FORBIDDEN","Spectators cannot modify the room.",command.commandId));return;}
+  if(command.event.kind==="board-character:sync-preview"||command.event.kind==="board-character:sync"){
+   try{await this.processManualSync(socket,command,identity);}
+   catch{socket.send(this.error("PERSISTENCE_ERROR","The synchronization could not be saved.",command.commandId));}
+   return;
+  }
   if(command.event.kind==="board-character:update-values"||command.event.kind==="board-character:set-presentation"){
    await this.processBoardMutation(socket,command,identity);
    return;
@@ -209,6 +216,126 @@ export class RoomHub {
   for(const peer of this.state.getWebSockets()){
    const recipient=this.identity(peer);if(!recipient||!eventVisibleTo(event,recipient.playerId,recipient.role))continue;
    try{peer.send(JSON.stringify({type:"room:event",revision:next.revision,commandId:command.commandId,event:presentEvent(event,recipient.playerId,{eventId,roomId:next.roomId,roomRevision:next.revision})}));}catch{}
+  }
+ }
+
+ private async processManualSync(socket:WebSocket,command:NonNullable<ReturnType<typeof parseCommand>>,identity:SocketIdentity):Promise<void>{
+  const event=command.event;
+  if(event.kind!=="board-character:sync-preview"&&event.kind!=="board-character:sync")return;
+  const db=this.env.DB,roomId=identity.roomId,commandId=command.commandId;
+  const fail=(code:string,message:string)=>socket.send(this.error(code,message,commandId));
+  if(typeof event.boardCharacterId!=="string"||!event.boardCharacterId||!["to-board","to-library"].includes(String(event.direction))){
+   fail("INVALID_SYNC","Invalid synchronization request.");return;
+  }
+  const direction=event.direction as "to-board"|"to-library";
+  const row=await db.prepare(`SELECT bc.*,lc.visibility AS library_visibility_current,lc.creator_player_id AS library_creator_player_id,
+   lc.revision AS library_revision_current,lc.name AS library_name,lc.status AS library_status,lc.data_json AS library_data_json
+   FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id
+   JOIN room_players rp ON rp.room_id=bc.room_id AND rp.player_id=? AND rp.role=?
+   WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0`)
+   .bind(identity.playerId,identity.role,event.boardCharacterId,roomId).first<EditableBoardRow>();
+  const creator=row?.library_creator_player_id===identity.playerId;
+  if(!row||identity.role==="spectator"||(!creator&&(row.library_visibility_current!=="everyone"||row.secret_presentation!=="name-and-portrait"))){
+   fail("FORBIDDEN","You are not allowed to synchronize this character.");return;
+  }
+  const allowed=event.kind==="board-character:sync-preview"?["kind","boardCharacterId","direction"]:
+   ["kind","boardCharacterId","direction","categories","expectedBoardRevision","expectedLibraryRevision"];
+  if(Object.keys(event).some(k=>!allowed.includes(k))||Object.keys(command).some(k=>!["type","commandId","expectedRevision","event"].includes(k))){
+   fail("INVALID_SYNC","Invalid synchronization request.");return;
+  }
+  const data=normalizeLegacyCharacterData(parseJson(row.library_data_json,{}),row.library_character_id);
+  const board=parseJson<BoardCharacter["snapshot"]>(row.snapshot_json,{} as BoardCharacter["snapshot"]);
+  const baseline=parseJson<BoardCharacter["snapshot"]>(row.sync_baseline_json,board);
+  if(!isSyncSnapshot(board)||!isSyncSnapshot(baseline)){fail("INVALID_SYNC","Stored synchronization data is invalid.");return;}
+  const library=librarySnapshot(data,row.library_status);
+  const preview=previewSync(baseline,board,library,Number(row.board_revision),Number(row.library_revision_current),direction);
+  if(event.kind==="board-character:sync-preview"){
+   socket.send(JSON.stringify({type:"room:sync-preview",commandId,direction,boardCharacterId:row.id,
+    boardRevision:Number(row.board_revision),libraryRevision:Number(row.library_revision_current),preview}));return;
+  }
+  const categories=event.categories===undefined?syncCategories:event.categories;
+  if(!Array.isArray(categories)||!categories.length||new Set(categories).size!==categories.length||
+   categories.some(k=>!syncCategories.includes(k as SyncCategory))||
+   !validBoundedInteger(event.expectedBoardRevision,0,Number.MAX_SAFE_INTEGER)||
+   !validBoundedInteger(event.expectedLibraryRevision,0,Number.MAX_SAFE_INTEGER)){
+   fail("INVALID_SYNC","Invalid synchronization request.");return;
+  }
+  const keys=categories as SyncCategory[];
+  const digest=await fingerprint({event});
+  const receipt=await db.prepare("SELECT payload_fingerprint,result,revision FROM room_command_receipts WHERE room_id=? AND actor_player_id=? AND command_id=?")
+   .bind(roomId,identity.playerId,commandId).first<ReceiptRow>();
+  if(receipt){
+   if(receipt.payload_fingerprint!==digest){fail("COMMAND_ID_REUSE","This command ID was already used for a different operation.");return;}
+   socket.send(JSON.stringify({type:"room:ack",commandId,revision:Number(receipt.revision),result:receipt.result}));
+   if(receipt.result==="changed")this.sendSyncRequired([socket],Number(receipt.revision),commandId,roomId);
+   return;
+  }
+  const conflict=async()=>{
+   fail("SYNC_REVISION_CONFLICT","The Library or board changed. Request a new preview.");
+   const room=await this.getRoom(roomId);
+   socket.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,identity.playerId,identity.role)}));
+  };
+  if(Number(event.expectedBoardRevision)!==Number(row.board_revision)||Number(event.expectedLibraryRevision)!==Number(row.library_revision_current)){
+   await conflict();return;
+  }
+  const source=direction==="to-board"?library:board;
+  const nextBoard=direction==="to-board"?copySyncCategories(board,source,keys):board;
+  const nextLibrary=direction==="to-library"?copySyncCategories(library,source,keys):library;
+  const nextBaseline=copySyncCategories(baseline,source,keys);
+  const serialized=JSON.stringify(nextBoard),baseJson=JSON.stringify(nextBaseline);
+  const libraryChanged=direction==="to-library"&&keys.some(k=>preview.categories[k].changed);
+  const changed=serialized!==JSON.stringify(board)||baseJson!==JSON.stringify(baseline)||libraryChanged;
+  let nextData=data;
+  if(libraryChanged){
+   nextData={...data,derived:nextLibrary.derived,skills:nextLibrary.skills,nativeLanguageName:nextLibrary.nativeLanguageName,
+    inventory:nextLibrary.inventory,weapons:nextLibrary.weapons,scars:nextLibrary.scars,insanityRecords:nextLibrary.insanityRecords};
+   const prepared=prepareSyncedCharacterData(nextData,data);
+   if(!prepared){fail("INVALID_SYNC","The synchronized character would be invalid.");return;}
+   nextData=prepared;
+  }
+  const timestamp=uniqueRoomTimestamp(),nextBoardRevision=Number(row.board_revision)+1;
+  const guard=[row.id,roomId,row.board_revision,row.updated_at,row.library_visibility_current,row.library_creator_player_id,row.library_revision_current];
+  const guardSql=`id=? AND room_id=? AND board_revision=? AND updated_at=? AND is_removed=0
+   AND EXISTS(SELECT 1 FROM library_characters lc WHERE lc.id=board_characters.library_character_id
+    AND lc.visibility=? AND lc.creator_player_id=? AND lc.revision=?)`;
+  const statements:D1PreparedStatement[]=[];
+  if(changed){
+   statements.push(db.prepare(`UPDATE board_characters SET snapshot_json=?,sync_baseline_json=?,library_revision=?,board_revision=?,updated_at=? WHERE ${guardSql}`)
+    .bind(serialized,baseJson,Number(row.library_revision_current)+(libraryChanged?1:0),nextBoardRevision,timestamp,...guard));
+   if(libraryChanged)statements.push(db.prepare(`UPDATE library_characters SET data_json=?,status=?,revision=revision+1,updated_at=?
+    WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=?)`)
+    .bind(JSON.stringify(nextData),nextLibrary.status,timestamp,row.library_character_id,row.library_revision_current,row.id,nextBoardRevision,timestamp));
+   statements.push(db.prepare(`UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?
+    AND EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=?)`)
+    .bind(timestamp,roomId,row.id,nextBoardRevision,timestamp));
+   statements.push(db.prepare(`INSERT INTO room_command_receipts(room_id,actor_player_id,command_id,payload_fingerprint,result,revision,created_at)
+    SELECT ?,?,?,?,'changed',revision,? FROM rooms WHERE id=?
+    AND EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=?)`)
+    .bind(roomId,identity.playerId,commandId,digest,timestamp,roomId,row.id,nextBoardRevision,timestamp));
+  }else{
+   statements.push(db.prepare(`INSERT INTO room_command_receipts(room_id,actor_player_id,command_id,payload_fingerprint,result,revision,created_at)
+    SELECT ?,?,?,?,'noop',revision,? FROM rooms WHERE id=?
+    AND EXISTS(SELECT 1 FROM board_characters WHERE ${guardSql})`)
+    .bind(roomId,identity.playerId,commandId,digest,timestamp,roomId,...guard));
+  }
+  const results=await db.batch(statements);
+  if(results[0]?.meta?.changes!==1){await conflict();return;}
+  const saved=await db.prepare("SELECT revision FROM room_command_receipts WHERE room_id=? AND actor_player_id=? AND command_id=?")
+   .bind(roomId,identity.playerId,commandId).first<{revision:number}>();
+  const revision=Number(saved?.revision);
+  socket.send(JSON.stringify({type:"room:ack",commandId,revision,result:changed?"changed":"noop"}));
+  if(changed)this.sendSyncRequired(this.state.getWebSockets(),revision,commandId,roomId);
+  if(libraryChanged&&this.env.ROOM_HUB&&typeof this.state.waitUntil==="function"){
+   const notify=async()=>{
+    const rows=await db.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=? AND is_removed=0 AND room_id<>?")
+     .bind(row.library_character_id,roomId).all<{room_id:string}>();
+    await Promise.all((rows.results??[]).map(async other=>{
+     try{await this.env.ROOM_HUB!.get(this.env.ROOM_HUB!.idFromName(other.room_id)).fetch("https://internal/character-change",{
+      method:"POST",headers:{"x-internal-secret":this.env.SESSION_SECRET,"content-type":"application/json"},
+      body:JSON.stringify({roomId:other.room_id,type:"character.updated"})});}catch{}
+    }));
+   };
+   this.state.waitUntil(notify().catch(()=>undefined));
   }
  }
 
@@ -473,7 +600,7 @@ export class RoomHub {
       if(!asset)throw new Error("ROOMHUB:ASSET_NOT_FOUND");
      }
      const secretPresentation=existing?.secret_presentation??input.character.secretPresentation??"name-and-portrait";
-     const preserveExisting=!isCreator&&!!existing&&!isTombstone;
+     const preserveExisting=!!existing&&!isTombstone;
      const snapshot=preserveExisting?parseJson<BoardCharacter["snapshot"]>(existing!.snapshot_json as string,{} as BoardCharacter["snapshot"]):{
       abilities:data.abilities,derived:data.derived,skills:data.skills,nativeLanguageName:data.nativeLanguageName,inventory:data.inventory,weapons:data.weapons,
       scars:data.scars,insanityRecords:data.insanityRecords,status:library.status
@@ -540,6 +667,8 @@ export class RoomHub {
      const expectedBoardRevision=character.boardRevision;
      const batchResults=await db.batch([
       db.prepare(upsertSql).bind(...bindings),
+      db.prepare("UPDATE board_characters SET sync_baseline_json=? WHERE id=? AND board_revision=? AND updated_at=? AND (sync_baseline_json IS NULL OR ?=1)")
+       .bind(JSON.stringify(snapshot),character.id,expectedBoardRevision,timestamp,isTombstone?1:0),
       db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM board_characters WHERE room_id=? AND library_character_id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
        .bind(timestamp,roomId,roomId,library.id,expectedBoardRevision,timestamp)
      ]);
@@ -607,7 +736,7 @@ export class RoomHub {
   const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,logRows,recent]=await Promise.all([
-   this.env.DB.prepare("SELECT bc.*,json_extract(lc.data_json,'$.imageColor') AS image_color FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
+   this.env.DB.prepare("SELECT bc.*,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
    this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY name").bind(roomId).all<VariableRow>(),
    this.env.DB.prepare("SELECT * FROM (SELECT * FROM logs WHERE room_id=? ORDER BY sequence DESC LIMIT 5000) ORDER BY sequence ASC").bind(roomId).all<LogRow>(),
    this.state.storage.get<string[]>("recentCommandIds")
@@ -615,7 +744,18 @@ export class RoomHub {
   const state=initialRoomState(roomId);
   state.revision=Number(roomRow.revision);
   state.scene=parseJson(roomRow.scene_json,{});
-  for(const row of boardRows.results??[]){const character=boardFromRow(row);state.boardCharacters[character.id]=character;}
+  for(const row of boardRows.results??[]){
+   const character=boardFromRow(row);
+   if(row.library_data_json&&row.library_status&&row.library_revision_current!==undefined){
+    const data=normalizeLegacyCharacterData(parseJson(row.library_data_json,{}),row.library_character_id);
+    const baseline=parseJson<BoardCharacter["snapshot"]>(row.sync_baseline_json,character.snapshot);
+    if(!isSyncSnapshot(character.snapshot)||!isSyncSnapshot(baseline)){state.boardCharacters[character.id]=character;continue;}
+    const preview=previewSync(baseline,character.snapshot,librarySnapshot(data,row.library_status),character.boardRevision,Number(row.library_revision_current),"to-board");
+    character.syncSummary={libraryRevision:Number(row.library_revision_current),categories:Object.fromEntries(syncCategories.map(key=>
+     [key,{changed:preview.categories[key].changed,bothChanged:preview.categories[key].bothChanged}])) as NonNullable<BoardCharacter["syncSummary"]>["categories"]};
+   }
+   state.boardCharacters[character.id]=character;
+  }
   for(const row of variableRows.results??[]){const variable=variableFromRow(row);state.variables[variable.id]=variable;}
   state.logs=(logRows.results??[]).map(logFromRow);
   state.recentCommandIds=recent??[];

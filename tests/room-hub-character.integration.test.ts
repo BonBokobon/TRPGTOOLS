@@ -387,4 +387,41 @@ describe("RoomHub character protocol against D1",()=>{
     const receipt=await env.DB.prepare("SELECT command_id FROM room_command_receipts WHERE room_id=? AND command_id IN ('changed-library-race','noop-library-race')").bind(roomId).first();
     expect(receipt).toBeNull();
   });
+  it("previews and applies selected categories with revision guards and idempotent receipts",async()=>{
+    const library=await createLibraryCharacter(),boardId=crypto.randomUUID();
+    const actor=socket(creatorId,roomId,"kp"),outsider=socket("unknown",roomId,"player");
+    const state={getWebSockets:()=>[actor,outsider],storage:{get:async()=>[],put:async()=>undefined}} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,{DB:env.DB,SESSION_SECRET:env.SESSION_SECRET} as never);
+    const send=async(id:string,event:Record<string,unknown>,who=actor)=>{
+      who.messages.length=0;
+      await hub.webSocketMessage(who as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:id,expectedRevision:0,event}));
+      return who.messages[0];
+    };
+    await send("sync-upsert",{kind:"board-character:upsert",character:{id:boardId,roomId,libraryCharacterId:library.id,
+      secretPresentation:"name-and-portrait",displayNameOverride:null,revision:library.revision}});
+    await send("sync-edit",{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:1,
+      patch:{currentValues:{hp:7},status:"dead"},logValues:false});
+    await env.DB.prepare("UPDATE library_characters SET status='missing',revision=revision+1 WHERE id=?").bind(library.id).run();
+    const preview=await send("sync-preview",{kind:"board-character:sync-preview",boardCharacterId:boardId,direction:"to-library"});
+    expect(preview).toMatchObject({type:"room:sync-preview",boardRevision:2,libraryRevision:library.revision+1,
+      preview:{categories:{currentValues:{changed:true},status:{bothChanged:true,before:{status:"missing"},after:{status:"dead"}}}}});
+    const event={kind:"board-character:sync",boardCharacterId:boardId,direction:"to-library",categories:["currentValues"],
+      expectedBoardRevision:2,expectedLibraryRevision:library.revision+1};
+    expect(await send("sync-apply",event)).toMatchObject({type:"room:ack",result:"changed"});
+    expect(await send("sync-apply",event)).toMatchObject({type:"room:ack",result:"changed"});
+    const stored=await env.DB.prepare("SELECT status,revision,data_json FROM library_characters WHERE id=?").bind(library.id).first<{status:string;revision:number;data_json:string}>();
+    expect(stored?.status).toBe("missing");
+    expect(JSON.parse(stored!.data_json).derived.hp.current).toBe(7);
+    const next=await send("sync-preview-2",{kind:"board-character:sync-preview",boardCharacterId:boardId,direction:"to-board"});
+    expect(next).toMatchObject({boardRevision:3,libraryRevision:library.revision+2,
+      preview:{categories:{currentValues:{changed:false},status:{bothChanged:true}}}});
+    expect(await send("sync-stale",event)).toMatchObject({type:"room:error",code:"SYNC_REVISION_CONFLICT"});
+    expect(await send("sync-forbidden",{kind:"board-character:sync-preview",boardCharacterId:boardId,direction:"to-board"},outsider))
+      .toMatchObject({type:"room:error",code:"FORBIDDEN"});
+    expect(await send("sync-back",{...event,direction:"to-board",categories:["status"],expectedBoardRevision:3,
+      expectedLibraryRevision:library.revision+2})).toMatchObject({type:"room:ack",result:"changed"});
+    const final=await env.DB.prepare("SELECT snapshot_json FROM board_characters WHERE id=?").bind(boardId).first<{snapshot_json:string}>();
+    expect(JSON.parse(final!.snapshot_json).status).toBe("missing");
+  });
+
 });

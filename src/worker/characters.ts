@@ -1,3 +1,4 @@
+import { librarySnapshot, syncCategories, syncValue } from "./manual-sync";
 import type {
   AbilityKey, AbilityScores, CharacterFieldKey, CharacterStatus, CharacterTemplate, CoC6Derived, LibraryCharacter,
   LibraryCharacterData, OccupationPointsFormula, Skill, SkillCategory
@@ -790,8 +791,19 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const rooms=[...new Set(roomRows.map(row=>row.room_id))];
   const revisions:Record<string,number>={};
   if(boardPresentationChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
-  if(boardPresentationChanged)await publishCharacterChange(env,rooms,{type:visibilityChanged?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
+  // Library edits can change the manual-sync preview even when the board snapshot stays unchanged.
+  const beforeSync=librarySnapshot(before.data,before.status),afterSync=librarySnapshot(next.data,next.status);
+  const syncChanged=syncCategories.some(key=>JSON.stringify(syncValue(beforeSync,key))!==JSON.stringify(syncValue(afterSync,key)));
+  if(rooms.length&&(boardPresentationChanged||syncChanged))await publishCharacterChange(env,rooms,{type:visibilityChanged?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
  const meta=visibilityChanged&&nextVisibility==="creator"?{visibilityUpdate:{visibility:"creator",...(foreignPortrait?{warning:"FOREIGN_ASSET_WILL_BE_HIDDEN"}:{})}}:undefined;
  if(visibilityChanged&&nextVisibility==="creator"&&auth.player.id!==existing.creator_player_id)return ok({id:characterId,visibility:"creator"},200,meta);
  return ok(fromRow(update),200,meta);
+}
+
+// Validate a manual synchronization through the same derived-value rules as Library edits.
+export function prepareSyncedCharacterData(data:LibraryCharacterData,previous:LibraryCharacterData):LibraryCharacterData|null{
+ try{
+  recompute(data,previous);
+  return validateData(data)===null?data:null;
+ }catch{return null;}
 }
