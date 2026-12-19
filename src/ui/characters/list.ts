@@ -185,7 +185,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   }
   /**
    * 絞り込み・検索で誰も当てはまらないときは、カードの代わりに絵と一言を出す（夏目さんの指定 2026-12-19）。
-   * 絵は内容の幅の80%（最大600px）、文は白の半透明で絵の幅より少し狭く。条件の行の「条件を解除」で戻せる。
+   * 絵は内容の幅の80%（最大480px）、文は白の半透明で絵の幅より少し狭く。条件の行の「条件を解除」で戻せる。
    */
   function noMatch(): HTMLElement {
     return h("li", { className: "cl-none" },
