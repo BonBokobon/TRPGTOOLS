@@ -647,3 +647,27 @@ interface BoardCharacterUpdateStatusSettingsCommand {
 必須テスト: 8件/追加5件上限、最大値・現在値の境界、最大値なし・0最大値の表示、80%ちょうどの赤表示、過不足値のバーclamp、label trim/重複/予約名/全角半角差、room変数競合警告、参照優先順位、同じ追加ステータスを複数参照した場合の独立ロール、expectedBoardRevision競合時の全体不適用、no-op、権限・recipient redaction、追加値変更ログの条件、設定変更のundo除外、削除undoでの復元、通常再投入時の初期化、秘匿ステータス参照時のダイス閲覧範囲を検証する。
 
 本章は契約であり、Worker実装・migration・デプロイ・Browser Run実環境確認・リモートD1適用は別作業とする。TASKS 2-5はUIとサーバー実装・統合テストが完了するまで未完了のままとする。
+
+## 14. 手動反映（M2 2-2）
+
+盤面キャラの `sync_baseline_json` に反映対象の基準値を保持する。新規投入と、盤面から外した後の再投入では庫から写した値を初期基準値とする。盤面に残っているキャラへの再upsertでは、作成者の操作でもsnapshot・立ち絵・libraryRevision・基準値を保持する。既存行の移行時は現在の盤面snapshotを基準値にする。過去の基準値は復元できないため、移行直後の差分はこの基準で判定する。
+
+### 14.1 プレビュー
+
+`room:command` の event に `{ kind: "board-character:sync-preview", boardCharacterId, direction }` を指定する。direction は `to-board` または `to-library` とする。応答は `room:sync-preview` で、commandId、boardCharacterId、direction、boardRevision、libraryRevision、preview を返す。
+
+preview.categories は currentValues、skills、inventory、status の4分類を持つ。各分類には baseline、board、library、changed、boardChanged、libraryChanged、bothChanged、before、after を含める。before は反映先の値、after は反映元の値であり、両側変更時の上書き内容を表示できる。changed は両側の現在値が異なることを示す。bothChanged は双方が基準値から変化し、かつ両側が異なる場合のみ true とする。
+
+currentValues は HP/MP/SAN 現在値と派生値の修整値、skills は技能と母国語名、inventory は所持品と武器の装弾数・耐久値、status は状態・傷跡・狂気を扱う。同じIDの武器は装弾数と耐久値の現在値だけを写し、最大値と説明項目は反映先のまま保持する。inventory.weaponChanges の added と removed には追加・削除される武器の行全体を入れる。UIは名前・メモ・最大値を含む変更内容を確認できるようにする。
+
+派生値の automatic と能力値は反映対象外で、単独の変更ではバッジを出さない。HP・MP・SAN現在値は両側とも null または ±1,000,000,000 以内の整数を受け付ける。最大値の規則は変えない。庫への反映時に旧形式の修整値などを正規化した場合、選択分類の盤面値と基準値にも庫の確定値を使う。
+
+### 14.2 反映
+
+event に `{ kind: "board-character:sync", boardCharacterId, direction, categories?, expectedBoardRevision, expectedLibraryRevision }` を指定する。categories 省略時は全分類を反映する。指定時は重複のない空でない分類配列とする。個別項目の選択は受け付けない。
+
+両revisionを検査し、不一致では `SYNC_REVISION_CONFLICT` と最新snapshotを返す。認可は庫の現行visibilityとcreator、盤面の見せ方、部屋の参加権限を用いる。観戦者は書き込めず、秘匿対象はcreatorのみ操作できる。選択した分類だけ反映後の値へ基準値を進める。反映しない分類は保持する。表示ステータス設定は対象外である。
+
+盤面、必要な庫の更新、基準値、room revision、command receipt は同じD1 batchで確定する。変更がない場合はno-opとする。成功時はACKを先に送り、変更がある場合のみ受信者別snapshot再取得を通知する。同じcommandIdの再送はreceiptにより再適用を防ぐ。
+
+room:snapshot の閲覧可能な BoardCharacter には `syncSummary` を含める。各分類の changed / bothChanged を未反映バッジに使う。秘匿対象を閲覧できない受信者にはこの情報を配信しない。庫の変更時は関係する部屋へ汎用resyncを通知する。

@@ -1,3 +1,5 @@
+import { validResourceCurrent } from "../shared/resource-current";
+import { librarySnapshot, syncCategories, syncValue } from "./manual-sync";
 import type {
   AbilityKey, AbilityScores, CharacterFieldKey, CharacterStatus, CharacterTemplate, CoC6Derived, LibraryCharacter,
   LibraryCharacterData, OccupationPointsFormula, Skill, SkillCategory
@@ -178,7 +180,7 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  };
  const normalizePair=(v:any)=>{
   const rawMax=isObject(v?.max)?v.max:typeof v?.max==="number"?{automatic:v.max}:{};
-  return {current:nullableNum(v?.current),max:normalizeDerivedNumber(rawMax)};
+  return {current:validResourceCurrent(v?.current)?v.current:null,max:normalizeDerivedNumber(rawMax)};
  };
  const oldAbilities=isObject(legacy.abilities)?legacy.abilities:{};
  for(const key of abilityKeys){
@@ -445,6 +447,9 @@ function normalizeSkillData(data:LibraryCharacterData,previousSkills:Skill[]=[])
  data.skills=normalized;
  return null;
 }
+function validCurrents(data:LibraryCharacterData):boolean{
+ return (["hp","mp","san"] as const).every(key=>validResourceCurrent(data.derived[key].current));
+}
 function validateData(data:LibraryCharacterData):string|null{
  const nullableNumber=(v:unknown,min=0)=>v===null||numeric(v,min);
  const validDerivedNumber=(v:unknown)=>isObject(v)&&nullableNumber(v.automatic)&&
@@ -472,7 +477,7 @@ function validateData(data:LibraryCharacterData):string|null{
  if(normalizedNativeLanguageName(data.nativeLanguageName)!==data.nativeLanguageName)return "nativeLanguageName";
  for(const key of ["hp","mp","san"] as const){
   const resource=data.derived[key];
-  if(!isObject(resource)||!nullableNumber(resource.current)||!validDerivedNumber(resource.max))return `derived.${key}`;
+  if(!isObject(resource)||!validResourceCurrent(resource.current)||!validDerivedNumber(resource.max))return `derived.${key}`;
   if(key==="san"&&(resource.max.modifier!==0||resource.max.legacyPendingValue!==null))return "derived.san.max";
  }
  for(const key of ["idea","luck","knowledge"] as const){
@@ -649,6 +654,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE")return fail(422,"VALIDATION_ERROR","A calculated value exceeds the supported numeric range.");
    throw error;
   }
+  if(!validCurrents(data))return fail(422,"VALIDATION_ERROR","Invalid resource current value.");
   if(template.type==="tosuzu"){
    data.occupation="学生";
    if(!ensureTosuzuSkills(data))return fail(422,"TOSUZU_TEMPLATE_CONSTRAINT","戸鈴高校の探索者は、職業「学生」と固定技能のその他 +15 が必要です。");
@@ -740,6 +746,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   if(error instanceof Error&&error.message==="CALCULATED_VALUE_RANGE")return fail(422,"VALIDATION_ERROR","A calculated value exceeds the supported numeric range.");
   throw error;
  }
+ if(!validCurrents(next.data))return fail(422,"VALIDATION_ERROR","Invalid resource current value.");
  const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
  if(before.data.skills.some(skill=>skill.key==="cthulhuMythos")&&!next.data.skills.some(skill=>skill.key==="cthulhuMythos"))
   return fail(422,"VALIDATION_ERROR","The Cthulhu Mythos skill cannot be removed.",[{path:"data.skills",code:"REQUIRED_SKILL",message:"cthulhuMythos must be retained."}]);
@@ -790,8 +797,19 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const rooms=[...new Set(roomRows.map(row=>row.room_id))];
   const revisions:Record<string,number>={};
   if(boardPresentationChanged)for(const roomId of rooms){const r=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first<{revision:number}>();if(r)revisions[roomId]=r.revision;}
-  if(boardPresentationChanged)await publishCharacterChange(env,rooms,{type:visibilityChanged?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
+  // Library edits can change the manual-sync preview even when the board snapshot stays unchanged.
+  const beforeSync=librarySnapshot(before.data,before.status),afterSync=librarySnapshot(next.data,next.status);
+  const syncChanged=syncCategories.some(key=>JSON.stringify(syncValue(beforeSync,key))!==JSON.stringify(syncValue(afterSync,key)));
+  if(rooms.length&&(boardPresentationChanged||syncChanged))await publishCharacterChange(env,rooms,{type:visibilityChanged?"character.visibility-changed":"character.updated",characterId,roomRevisions:revisions});
  const meta=visibilityChanged&&nextVisibility==="creator"?{visibilityUpdate:{visibility:"creator",...(foreignPortrait?{warning:"FOREIGN_ASSET_WILL_BE_HIDDEN"}:{})}}:undefined;
  if(visibilityChanged&&nextVisibility==="creator"&&auth.player.id!==existing.creator_player_id)return ok({id:characterId,visibility:"creator"},200,meta);
  return ok(fromRow(update),200,meta);
+}
+
+// Validate a manual synchronization through the same derived-value rules as Library edits.
+export function prepareSyncedCharacterData(data:LibraryCharacterData,previous:LibraryCharacterData):LibraryCharacterData|null{
+ try{
+  recompute(data,previous);
+  return validateData(data)===null?data:null;
+ }catch{return null;}
 }

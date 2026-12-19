@@ -91,6 +91,7 @@ export interface BoardCharacter {
   secretPresentation: "name-and-portrait" | "anonymous";
   libraryVisibility: Visibility; creatorPlayerId: Id;
   libraryRevision: number; boardRevision: number; createdAt: ISODateTime; updatedAt: ISODateTime;
+  syncSummary?: { libraryRevision:number; categories:Record<SyncCategory,{changed:boolean;bothChanged:boolean}> };
 }
 export interface BoardValuesPatch {
   currentValues?: Partial<Record<"hp" | "mp" | "san", number | null>>;

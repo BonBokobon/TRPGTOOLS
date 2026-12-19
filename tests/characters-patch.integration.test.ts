@@ -20,6 +20,18 @@ describe("Library character contract API",()=>{
   token=boot.body.data.sessionToken;playerId=boot.body.data.identity.player.id;roomId=boot.body.data.identity.roomId;
  });
  afterEach(async()=>{await miniflare.dispose();});
+ it("round trips signed current values and rejects fractional or out-of-range edits",async()=>{
+  const headers={"content-type":"application/json"};
+  const derived={hp:{current:-1_000_000_000},mp:{current:-2},san:{current:1_000_000_000}};
+  const created=await call("/api/characters",{method:"POST",headers,body:JSON.stringify({name:"負数",data:{derived}})});
+  expect(created.status).toBe(201);
+  const path="/api/characters/"+created.body.data.id;
+  expect((await call(path)).body.data.data.derived).toMatchObject(derived);
+  const patch=(current:number)=>call(path,{method:"PATCH",headers,body:JSON.stringify({revision:1,patch:{data:{derived:{san:{current}}}}})});
+  for(const n of [-1_000_000_001,1_000_000_001,-0.5])expect((await patch(n)).status).toBe(422);
+  expect((await patch(-3)).status).toBe(200);
+  expect((await call(path)).body.data.data.derived).toMatchObject({...derived,san:{current:-3}});
+ });
  it("creates the complete normalized character from the minimal payload",async()=>{
   const created=await call("/api/characters",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:"探索者"})});
   expect(created.status).toBe(201);

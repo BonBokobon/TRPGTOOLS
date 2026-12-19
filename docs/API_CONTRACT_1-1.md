@@ -73,7 +73,7 @@ type AbilityScores = Record<AbilityKey, AbilityValue>;
 
 有効能力値は `base + increase + sum(temporaryChanges.amount)`。baseがnullの場合は未入力であり、派生値計算は未算出（null）とする。temporaryChangesは能力値ごとの配列で対象能力値を暗黙に決定する。期限・自動失効は設けず、項目は後から編集・削除できる。一時変更はLibraryへ持ち帰り、恒久増加分へ統合しない。
 
-数値フィールドはJSON numberとして有限であり、絶対値は `Number.MAX_SAFE_INTEGER` 以下とする。能力値base/increase、派生値current/automatic/legacyPendingValue、技能ポイント各項目、所持品quantity、武器のdurability/ammunition各値、手動職業ポイントは0以上とする。派生値modifierと `temporaryChanges[].amount` は負数を許容し、範囲は `-Number.MAX_SAFE_INTEGER` 以上 `Number.MAX_SAFE_INTEGER` 以下とする。999等のゲーム上の上限は設けない。計算結果が有限値の範囲を超える入力は422とする。
+数値フィールドはJSON numberとして有限であり、絶対値は `Number.MAX_SAFE_INTEGER` 以下とする。能力値base/increase、派生値automatic/legacyPendingValue、技能ポイント各項目、所持品quantity、武器のdurability/ammunition各値、手動職業ポイントは0以上とする。HP・MP・SANのcurrentは未設定のnullまたは -1,000,000,000〜1,000,000,000 の整数とし、負数と最大値超過を許容する。派生値modifierと `temporaryChanges[].amount` は負数を許容し、範囲は `-Number.MAX_SAFE_INTEGER` 以上 `Number.MAX_SAFE_INTEGER` 以下とする。999等のゲーム上の上限は設けない。計算結果が有限値の範囲を超える入力は422とする。
 
 ### 3.2 派生値
 

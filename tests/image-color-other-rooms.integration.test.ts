@@ -183,6 +183,18 @@ describe("board image color and other-room count (contract 12)", () => {
       }
     });
 
+    it("requests resync on Library resource changes without overwriting the board",async()=>{
+      const c=await createCharacter(kpToken,"同期");
+      const id=await putOnBoard(roomId,c.id);
+      const before=await boardRow(id);
+      notified=[];
+      const result=await call("/api/characters/"+c.id,kpToken,{method:"PATCH",headers:json,
+        body:JSON.stringify({revision:c.revision,patch:{data:{derived:{hp:{current:-4}}}}})});
+      expect(result.status).toBe(200);
+      expect(notified).toMatchObject([{roomId,type:"character.updated"}]);
+      expect(await boardRow(id)).toEqual(before);
+    });
+
     it("does nothing to rooms when the color stays the same", async () => {
       const character = await createCharacter(kpToken, "色の探索者");
       const live = await putOnBoard(roomId, character.id);

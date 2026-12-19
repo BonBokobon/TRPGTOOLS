@@ -1,3 +1,5 @@
+import { resourceCurrentOptions } from "../src/shared/resource-current";
+import { parseInteger } from "../src/ui/characters/logic";
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, LibraryCharacter, LibraryCharacterData } from "../src/shared/models";
 import { ABILITY_LABELS } from "../src/ui/characters/logic";
@@ -79,4 +81,15 @@ describe("ほかの人からの見え方のプレビュー", () => {
     expect(skills?.table).toBeUndefined();
     expect(skills?.rows).toEqual([{ label: "取得技能", value: "なし" }]);
   });
+});
+
+it("accepts signed resource inputs and displays them unchanged",()=>{
+ const d=data();
+ for(const key of ["hp","mp","san"] as const){
+  const parsed=parseInteger("－１２",resourceCurrentOptions);
+  expect(parsed).toEqual({ok:true,value:-12});
+  if(parsed.ok)d.derived[key].current=parsed.value;
+ }
+ for(const label of ["HP","MP","SAN"])expect(rows(character(d))[label]).toMatch(/^-12 \//);
+ for(const invalid of ["-1000000001","1000000001","-1.5"])expect(parseInteger(invalid,resourceCurrentOptions).ok).toBe(false);
 });
