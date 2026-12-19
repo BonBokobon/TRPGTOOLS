@@ -300,6 +300,47 @@ describe("RoomHub character protocol against D1",()=>{
     expect(JSON.parse(afterConflict!.snapshot_json).derived.hp.current).toBe(JSON.parse(latest!.snapshot_json).derived.hp.current);
   });
 
+  it("commits statuses and values once, protects private edits and resets on re-entry",async()=>{
+    const library=await createLibraryCharacter(),boardCharacterId=crypto.randomUUID();
+    const actor=socket(creatorId,roomId,"kp");
+    const state={getWebSockets:()=>[actor],storage:{get:async()=>[],put:async()=>undefined}} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    const send=async(event:object,expectedRevision=0,commandId:string=crypto.randomUUID())=>{
+      actor.messages.length=0;
+      await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId,expectedRevision,event}));
+      return actor.messages[0];
+    };
+    const upsert={kind:"board-character:upsert",character:{id:boardCharacterId,roomId,libraryCharacterId:library.id,displayNameOverride:null,revision:1}};
+    await send(upsert);
+    const read=()=>env.DB.prepare("SELECT * FROM board_characters WHERE id=?").bind(boardCharacterId).first<any>();
+    const patch=(expectedBoardRevision:number,patch:object,logValues=true)=>({kind:"board-character:update-statuses",boardCharacterId,expectedBoardRevision,patch,logValues});
+    const add=patch(1,{maxOverrides:{hp:10},additionalStatuses:[{op:"add",label:"気力",currentValue:3,maxValue:null}]});
+    expect(await send(add,0,"add")).toMatchObject({result:"changed",revision:2});
+    expect(await send(add,0,"add")).toMatchObject({result:"changed",revision:2});
+    const before=await read();
+    const id=JSON.parse(before.status_settings_json).additionalStatuses[0].id;
+    const change={currentValues:{hp:-2},maxOverrides:{hp:15},additionalStatuses:[{op:"update",id,currentValue:9}]};
+    expect(await send(patch(2,{...change,maxOverrides:{hp:0}}))).toMatchObject({code:"INVALID_BOARD_VALUES_PATCH"});
+    expect(await send(patch(1,change))).toMatchObject({code:"BOARD_REVISION_CONFLICT"});
+    expect(actor.messages[1].state.boardCharacters[boardCharacterId].statusSettings.maxOverrides.hp).toBe(10);
+    expect(await read()).toEqual(before);
+    expect(await send(patch(2,change))).toMatchObject({result:"changed",revision:3});
+    const after=await read();
+    expect(after.board_revision).toBe(3);
+    expect(JSON.parse(after.snapshot_json).derived.hp.current).toBe(-2);
+    expect(after.sync_baseline_json).toBe(before.sync_baseline_json);
+    expect(JSON.parse(after.status_settings_json).maxOverrides.hp).toBe(15);
+    expect(await send(patch(3,change))).toMatchObject({result:"noop",revision:3});
+    expect(await send(patch(3,{currentValues:{hp:2}},false))).toMatchObject({revision:4});
+    await send({kind:"board-character:set-presentation",boardCharacterId,expectedBoardRevision:4,secretPresentation:"anonymous"});
+    expect(await send(patch(5,{additionalStatuses:[{op:"update",id,currentValue:10}]}))).toMatchObject({revision:6});
+    const logs=await env.DB.prepare("SELECT content FROM logs WHERE room_id=?").bind(roomId).all();
+    expect(logs.results).toEqual([{content:"HP: 未設定 → -2\n気力: 3 → 9"}]);
+    await send({kind:"board-character:remove",boardCharacterId},6);
+    expect(JSON.parse((await read()).status_settings_json).additionalStatuses[0].currentValue).toBe(10);
+    await send(upsert,7);
+    expect(JSON.parse((await read()).status_settings_json)).toEqual({maxOverrides:{},additionalStatuses:[],displayedStatusIds:["hp","mp","san"]});
+  });
   it("enforces the visibility, presentation, and role permission matrix",async()=>{
     const actors=[
       {id:creatorId,role:"kp" as const,creator:true},
@@ -326,6 +367,9 @@ describe("RoomHub character protocol against D1",()=>{
         for(const {actor,socket:actorSocket} of sockets){
           const allowed=actor.creator||(actor.role!=="spectator"&&visibility==="everyone"&&presentation==="name-and-portrait");
           const row=await env.DB.prepare("SELECT board_revision,snapshot_json FROM board_characters WHERE id=?").bind(boardId).first<{board_revision:number;snapshot_json:string}>();
+          await hub.webSocketMessage(actorSocket as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:crypto.randomUUID(),expectedRevision:0,
+            event:{kind:"board-character:update-statuses",boardCharacterId:boardId,expectedBoardRevision:row!.board_revision,patch:{maxOverrides:{hp:null}},logValues:true}}));
+          expect(actorSocket.messages.at(-1)).toMatchObject(allowed?{result:"noop"}:{code:"FORBIDDEN"});
           const previous=JSON.parse(row!.snapshot_json).derived.hp.current;
           const next=previous===7?8:7;
           const commandId=`matrix-${visibility}-${presentation}-${actor.role}-${actor.id}`;

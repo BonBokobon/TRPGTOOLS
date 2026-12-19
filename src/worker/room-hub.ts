@@ -1,3 +1,5 @@
+import { applySettings, defaultSettings } from "./status-settings";
+import type { BoardCharacterStatusSettings } from "../shared/models";
 import {
  eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
  type RoomEvent, type StoredRoomState
@@ -12,6 +14,7 @@ interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; invite
 interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; ROOM_HUB?:DurableObjectNamespace; }
 interface RoomRow { id:string; revision:number; scene_json:string|null; }
 interface BoardRow {
+ status_settings_json:string;
  id:string; room_id:string; library_character_id:string; name:string; snapshot_json:string;
  portrait_asset_id:string|null; display_name_override:string|null; secret_presentation:"name-and-portrait"|"anonymous";
  library_visibility:"everyone"|"creator"; creator_player_id:string; library_revision:number;
@@ -73,7 +76,7 @@ function boardFromRow(row:BoardRow):BoardCharacter {
  snapshot.skills=snapshot.skills.map(skill=>skill.key==="nativeLanguage"||skill.name==="母国語"||/^母国語[（(].+[）)]$/u.test(skill.name)?{...skill,key:"nativeLanguage",name:"母国語",category:"social",specialty:null,isCustom:false}:skill);
  return {
   id:row.id,roomId:row.room_id,libraryCharacterId:row.library_character_id,name:row.name,
-  snapshot,
+  snapshot,statusSettings:parseJson(row.status_settings_json,defaultSettings()),
   portraitAssetId:row.portrait_asset_id,imageColor:typeof row.image_color==="string"&&/^#[0-9A-F]{6}$/.test(row.image_color)?row.image_color:null,displayNameOverride:row.display_name_override,
   secretPresentation:row.secret_presentation,libraryVisibility:row.library_visibility,
   creatorPlayerId:row.creator_player_id,libraryRevision:Number(row.library_revision),
@@ -166,7 +169,7 @@ export class RoomHub {
    catch{socket.send(this.error("PERSISTENCE_ERROR","The synchronization could not be saved.",command.commandId));}
    return;
   }
-  if(command.event.kind==="board-character:update-values"||command.event.kind==="board-character:set-presentation"){
+  if(command.event.kind==="board-character:update-statuses"||command.event.kind==="board-character:update-values"||command.event.kind==="board-character:set-presentation"){
    await this.processBoardMutation(socket,command,identity);
    return;
   }
@@ -344,7 +347,7 @@ export class RoomHub {
 
  private async processBoardMutation(socket:WebSocket,command:NonNullable<ReturnType<typeof parseCommand>>,identity:SocketIdentity):Promise<void>{
   const event=command.event;
-  if(event.kind!=="board-character:update-values"&&event.kind!=="board-character:set-presentation")return;
+  if(event.kind!=="board-character:update-statuses"&&event.kind!=="board-character:update-values"&&event.kind!=="board-character:set-presentation")return;
   const db=this.env.DB,roomId=identity.roomId,commandId=command.commandId;
   const extraCommandFields=Object.fromEntries(Object.entries(command).filter(([key])=>!["type","commandId","expectedRevision","event"].includes(key)));
   const businessPayload={event,extraCommandFields};
@@ -369,32 +372,54 @@ export class RoomHub {
   const isCreator=row.library_creator_player_id===identity.playerId;
   const canEditValues=isCreator||(row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait"&&identity.role!=="spectator");
   if(!canEditValues){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
-  const allowedCommandKeys=event.kind==="board-character:update-values"
+  const allowedCommandKeys=event.kind!=="board-character:set-presentation"
    ?["kind","boardCharacterId","expectedBoardRevision","patch","logValues"]
    :["kind","boardCharacterId","expectedBoardRevision","secretPresentation"];
   if(event.kind==="board-character:set-presentation"&&!isCreator){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
   if(Object.keys(event).some(key=>!allowedCommandKeys.includes(key))||Object.keys(command).some(key=>!["type","commandId","expectedRevision","event"].includes(key))){
-   socket.send(this.error(event.kind==="board-character:update-values"?"INVALID_BOARD_VALUES_PATCH":"INVALID_PRESENTATION","The board update payload is invalid.",commandId));return;
+   socket.send(this.error(event.kind!=="board-character:set-presentation"?"INVALID_BOARD_VALUES_PATCH":"INVALID_PRESENTATION","The board update payload is invalid.",commandId));return;
   }
   const snapshot=parseJson<BoardCharacter["snapshot"]>(row.snapshot_json,{} as BoardCharacter["snapshot"]);
   const timestamp=uniqueRoomTimestamp(),currentRoom=await this.getRoom(roomId);
+  if(!Number.isSafeInteger(event.expectedBoardRevision)||Number(event.expectedBoardRevision)<0){
+   socket.send(this.error(event.kind!=="board-character:set-presentation"?"INVALID_BOARD_VALUES_PATCH":"INVALID_PRESENTATION","The board revision is invalid.",commandId));return;
+  }
+  if(Number(event.expectedBoardRevision)!==Number(row.board_revision)){
+   socket.send(this.error("BOARD_REVISION_CONFLICT","The character changed; reload and retry.",commandId));
+   socket.send(JSON.stringify({type:"room:snapshot",revision:currentRoom.revision,state:snapshotOf(currentRoom,identity.playerId,identity.role)}));return;
+  }
   let nextSnapshot=snapshot,changed=false,log:Log|null=null,secretPresentation=row.secret_presentation;
-  if(event.kind==="board-character:update-values"){
-   const result=this.applyBoardValuesPatch(snapshot,event.patch,event.logValues,row);
-   if(!result){socket.send(this.error("INVALID_BOARD_VALUES_PATCH","The board update payload is invalid.",commandId));return;}
-   nextSnapshot=result.snapshot;changed=result.changed;log=result.logRequested?await this.buildValuesLog(row,snapshot,nextSnapshot,roomId,identity.playerId,timestamp):null;
+  const settings=parseJson<BoardCharacterStatusSettings>(row.status_settings_json,defaultSettings());
+  let nextSettings=settings;
+  if(event.kind!=="board-character:set-presentation"){
+   let patch=event.patch;
+   const extraLines:string[]=[];
+   if(event.kind==="board-character:update-statuses"){
+    const updated=applySettings(settings,patch);
+    if(!updated||!isPlainRecord(patch)||typeof event.logValues!=="boolean"){
+     socket.send(this.error("INVALID_BOARD_VALUES_PATCH","Invalid status settings.",commandId));return;
+    }
+    nextSettings=updated;
+    changed=canonicalJson(settings)!==canonicalJson(updated);
+    for(const item of updated.additionalStatuses){
+     const old=settings.additionalStatuses.find(s=>s.id===item.id);
+     if(old&&old.currentValue!==item.currentValue)extraLines.push(`${item.label}: ${old.currentValue} → ${item.currentValue}`);
+    }
+    patch="currentValues" in patch?{currentValues:patch.currentValues}:undefined;
+   }
+   if(patch!==undefined||event.kind==="board-character:update-values"){
+    const result=this.applyBoardValuesPatch(snapshot,patch,event.logValues);
+    if(!result){socket.send(this.error("INVALID_BOARD_VALUES_PATCH","The board update payload is invalid.",commandId));return;}
+    nextSnapshot=result.snapshot;
+    changed=changed||result.changed;
+   }
+   if(event.logValues&&row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait")
+    log=await this.buildValuesLog(row,snapshot,nextSnapshot,roomId,identity.playerId,timestamp,extraLines);
   }else{
    if(event.secretPresentation!=="name-and-portrait"&&event.secretPresentation!=="anonymous"){
     socket.send(this.error("INVALID_PRESENTATION","The presentation value is invalid.",commandId));return;
    }
    secretPresentation=event.secretPresentation;changed=secretPresentation!==row.secret_presentation;
-  }
-  if(!Number.isSafeInteger(event.expectedBoardRevision)||Number(event.expectedBoardRevision)<0){
-   socket.send(this.error(event.kind==="board-character:update-values"?"INVALID_BOARD_VALUES_PATCH":"INVALID_PRESENTATION","The board revision is invalid.",commandId));return;
-  }
-  if(Number(event.expectedBoardRevision)!==Number(row.board_revision)){
-   socket.send(this.error("BOARD_REVISION_CONFLICT","The character changed; reload and retry.",commandId));
-   socket.send(JSON.stringify({type:"room:snapshot",revision:currentRoom.revision,state:snapshotOf(currentRoom,identity.playerId,identity.role)}));return;
   }
   if(!changed){
    const result=await db.batch([
@@ -421,12 +446,12 @@ export class RoomHub {
   const historyState=event.kind==="board-character:set-presentation"
    ?await db.prepare("SELECT last_mutation_id FROM board_character_mutation_state WHERE room_id=? AND target_type='boardCharacterVisibility' AND target_id=?").bind(roomId,row.id).first<{last_mutation_id:string}>():null;
   const statements=[
-   db.prepare(event.kind==="board-character:update-values"
-    ?`UPDATE board_characters SET snapshot_json=?,board_revision=?,updated_at=? WHERE id=? AND room_id=? AND board_revision=? AND is_removed=0
+   db.prepare(event.kind!=="board-character:set-presentation"
+    ?`UPDATE board_characters SET snapshot_json=?,status_settings_json=?,board_revision=?,updated_at=? WHERE id=? AND room_id=? AND board_revision=? AND is_removed=0
     AND EXISTS(SELECT 1 FROM library_characters WHERE id=board_characters.library_character_id AND visibility=? AND creator_player_id=? AND revision=?)`
     :`UPDATE board_characters SET secret_presentation=?,board_revision=?,updated_at=? WHERE id=? AND room_id=? AND board_revision=? AND is_removed=0
       AND EXISTS(SELECT 1 FROM library_characters WHERE id=board_characters.library_character_id AND visibility=? AND creator_player_id=? AND revision=?)`)
-    .bind(...(event.kind==="board-character:update-values"?[JSON.stringify(nextSnapshot),nextBoardRevision,timestamp,row.id,roomId,row.board_revision,row.library_visibility_current,row.library_creator_player_id,row.library_revision_current]:[secretPresentation,nextBoardRevision,timestamp,row.id,roomId,row.board_revision,row.library_visibility_current,row.library_creator_player_id,row.library_revision_current])),
+    .bind(...(event.kind!=="board-character:set-presentation"?[JSON.stringify(nextSnapshot),JSON.stringify(nextSettings),nextBoardRevision,timestamp,row.id,roomId,row.board_revision,row.library_visibility_current,row.library_creator_player_id,row.library_revision_current]:[secretPresentation,nextBoardRevision,timestamp,row.id,roomId,row.board_revision,row.library_visibility_current,row.library_creator_player_id,row.library_revision_current])),
    db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
     .bind(timestamp,roomId,row.id,nextBoardRevision,timestamp),
    db.prepare("DELETE FROM room_command_receipts WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"),
@@ -462,7 +487,7 @@ export class RoomHub {
   this.sendSyncRequired(this.state.getWebSockets(),nextRoomRevision,commandId,roomId);
  }
 
- private applyBoardValuesPatch(snapshot:BoardCharacter["snapshot"],rawPatch:unknown,rawLogValues:unknown,row:EditableBoardRow):{snapshot:BoardCharacter["snapshot"];changed:boolean;logRequested:boolean}|null{
+ private applyBoardValuesPatch(snapshot:BoardCharacter["snapshot"],rawPatch:unknown,rawLogValues:unknown):{snapshot:BoardCharacter["snapshot"];changed:boolean}|null{
   if(!isPlainRecord(rawPatch)||Object.keys(rawPatch).length===0||typeof rawLogValues!=="boolean")return null;
   const allowed=new Set(["currentValues","status","skills","inventory","weapons"]);
   if(Object.keys(rawPatch).some(key=>!allowed.has(key)))return null;
@@ -515,20 +540,21 @@ export class RoomHub {
     }
    }
   }
-  return {snapshot:next,changed,logRequested:rawLogValues&&row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait"};
+  return {snapshot:next,changed};
  }
 
- private async buildValuesLog(row:EditableBoardRow,before:BoardCharacter["snapshot"],after:BoardCharacter["snapshot"],roomId:string,playerId:string,createdAt:string):Promise<Log|null>{
+ private async buildValuesLog(row:EditableBoardRow,before:BoardCharacter["snapshot"],after:BoardCharacter["snapshot"],roomId:string,playerId:string,createdAt:string,extraLines:string[]=[]):Promise<Log|null>{
   const labels:[string,number|null,number|null][]=[];
   for(const [key,label] of [["hp","HP"],["mp","MP"],["san","SAN"]] as const){
    const oldValue=before.derived[key]?.current??null,newValue=after.derived[key]?.current??null;
    if(oldValue!==newValue)labels.push([label,oldValue,newValue]);
   }
   if(before.status!==after.status)labels.push(["状態",null,null]);
-  if(!labels.length)return null;
+  if(!labels.length&&!extraLines.length)return null;
   const lines=labels.map(([label,oldValue,newValue])=>label==="状態"
    ?`状態: ${STATUS_LABEL[before.status]} → ${STATUS_LABEL[after.status]}`
    :`${label}: ${oldValue===null?"未設定":oldValue} → ${newValue===null?"未設定":newValue}`);
+  lines.push(...extraLines);
   const sequenceRow=await this.env.DB.prepare("SELECT COALESCE(MAX(sequence),0)+1 AS next_sequence FROM logs WHERE room_id=?").bind(roomId).first<{next_sequence:number}>();
   return {id:crypto.randomUUID(),roomId,sequence:Number(sequenceRow?.next_sequence??1),type:"status",playerId:null,boardCharacterId:row.id,content:lines.join("\n"),visibility:"everyone",visibleToPlayerIds:[],payload:{},createdAt,speakerDisplayName:row.display_name_override?.trim()||row.library_name,isAnonymous:false};
  }
@@ -610,6 +636,7 @@ export class RoomHub {
      };
      const character:BoardCharacter={
       id:requestedId,roomId,libraryCharacterId:library.id,name:library.name,snapshot,
+      statusSettings:preserveExisting?parseJson(existing!.status_settings_json,defaultSettings()):defaultSettings(),
       portraitAssetId:preserveExisting?existing!.portrait_asset_id:portraitAssetId,imageColor:typeof data.imageColor==="string"&&/^#[0-9A-F]{6}$/.test(data.imageColor)?data.imageColor:null,
       displayNameOverride:input.character.displayNameOverride,secretPresentation,
       libraryVisibility:library.visibility,creatorPlayerId:library.creator_player_id,
@@ -641,6 +668,7 @@ export class RoomHub {
        AND guard.portrait_asset_id IS ?
        AND EXISTS(SELECT 1 FROM library_characters WHERE id=? AND revision=? AND visibility=? AND creator_player_id=?)
        ON CONFLICT DO UPDATE SET
+       status_settings_json=CASE WHEN board_characters.is_removed=1 THEN excluded.status_settings_json ELSE board_characters.status_settings_json END,
        name=excluded.name,snapshot_json=excluded.snapshot_json,portrait_asset_id=excluded.portrait_asset_id,
        display_name_override=excluded.display_name_override,secret_presentation=excluded.secret_presentation,
        library_visibility=excluded.library_visibility,creator_player_id=excluded.creator_player_id,
