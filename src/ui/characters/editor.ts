@@ -1356,6 +1356,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       conflict = false;
       conflictBox.hidden = true;
       renderAll();
+      // 作成者のみ → 全体公開に変えて保存したときも、その場で件数を取りに行く（一度だけ。ぼんさんのレビュー #67）。
+      loadOtherRooms(data);
       setStatus(`保存しました。${data.isDraft ? "" : "「作成中」は外れています。"}${warning}`, "ok");
       showToast(h("span", { className: "ce-toast-text", textContent: "保存しました" })); // 保存成功の吹き出し（夏目さんの指定）
       return true;

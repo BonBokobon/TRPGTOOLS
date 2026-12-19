@@ -178,6 +178,11 @@ describe("一覧画面の作り（list.ts）", () => {
     expect(source).toContain('const SEARCH_STORAGE = "trpgtools.characterList.search"');
     expect(source).toMatch(/value: readSession\(SEARCH_STORAGE\) \?\? ""/);
     expect(source).toMatch(/search\.value = ""; writeSession\(SEARCH_STORAGE, ""\)/);
+    // 退出したときと新しい招待で入るときは消す（ぼんさんのレビュー #67）
+    expect(source).toContain('export function clearListSearch(): void { writeSession(SEARCH_STORAGE, ""); }');
+    const app = readFileSync("src/ui/characters/characters.ts", "utf8");
+    expect(app).toMatch(/function showLogin[\s\S]*?sessionStorage\.removeItem\(SESSION_KEY\);\s*clearListSearch\(\);/);
+    expect(app).toMatch(/if \(invite\) \{[\s\S]*?sessionStorage\.removeItem\(SESSION_KEY\);\s*clearListSearch\(\);/);
   });
   it("編集画面から戻ったら、読み込みのあとで元のスクロール位置へ戻す（夏目さんの指定 2026-12-19）", () => {
     expect(source).toMatch(/render\(\);\s*if \(deps\.restoreScroll\) window\.scrollTo\(0, deps\.restoreScroll\);/);
@@ -198,9 +203,9 @@ describe("一覧画面の作り（list.ts）", () => {
   it("一覧に入ったときだけ、カードを順にフェードインさせる（夏目さんの指定 2026-12-19）", () => {
     expect(source).toMatch(/if \(intro\) \{[\s\S]*?grid\.dataset\.intro = "";\s*intro = false;\s*\} else delete grid\.dataset\.intro;/);
     const css = readFileSync("src/ui/characters/characters.css", "utf8");
-    expect(css).toContain(".cl-grid[data-intro]>li{animation:cl-card-in .52s");
+    expect(css).toContain(".cl-grid[data-intro]>li:not(.cl-none){animation:cl-card-in .52s");
     expect(css).toContain("calc(var(--cl-i,0) * 130ms) both");
-    expect(css).toMatch(/prefers-reduced-motion:reduce\)\{[^}]*\}\.cl-grid\[data-intro\]>li\{animation:none\}/);
+    expect(css).toMatch(/prefers-reduced-motion:reduce\)\{[^}]*\}\.cl-grid\[data-intro\]>li:not\(\.cl-none\)\{animation:none\}/);
   });
   it("立ち絵がないカードは、Figma の Character Card の絵に差し替える（夏目さんの指定 2026-12-19）", () => {
     expect(source).not.toContain('className: "cl-art-empty", textContent: "立ち絵なし"');

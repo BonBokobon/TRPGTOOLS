@@ -155,9 +155,9 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .cl-tags .ce-badge{background-color:transparent;color:#CECDC3;border-color:#575653;flex:0 0 auto;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cl-updated{font-size:clamp(8px,6.5cqi,11px);color:#B7B5AC}
 /* 一覧に入ったとき、カードを左上から順に、少し上から下りながらフェードインさせる（夏目さんの指定 2026-12-19。見本の GIF: 1枚 約0.5秒、次のカードまで 0.13秒）。 */
-.cl-grid[data-intro]>li{animation:cl-card-in .52s cubic-bezier(.2,.7,.3,1) calc(var(--cl-i,0) * 130ms) both}
+.cl-grid[data-intro]>li:not(.cl-none){animation:cl-card-in .52s cubic-bezier(.2,.7,.3,1) calc(var(--cl-i,0) * 130ms) both}
 @keyframes cl-card-in{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.cl-art img{transition:none}.cl-grid[data-intro]>li{animation:none}}
+@media (prefers-reduced-motion:reduce){.cl-art img{transition:none}.cl-grid[data-intro]>li:not(.cl-none){animation:none}}
 .ce-empty{color:var(--ce-sub);list-style:none}
 
 /* 編集 */

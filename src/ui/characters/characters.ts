@@ -6,7 +6,7 @@ import "../images/picker.css";
 import { createUrlCache, type UrlCache } from "../images/url-cache";
 import "./characters.css";
 import { openEditor, type Editor } from "./editor";
-import { openList } from "./list";
+import { clearListSearch, openList } from "./list";
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
 /** 画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。タブを閉じると消える。 */
@@ -26,6 +26,7 @@ function showLogin(text: string) {
   view?.destroy(); view = null; editor = null;
   session?.urls.clear(); session = null;
   sessionStorage.removeItem(SESSION_KEY);
+  clearListSearch();
   byId("app").hidden = true;
   byId("login").hidden = false;
   byId("message").textContent = text;
@@ -121,8 +122,9 @@ byId<HTMLButtonElement>("logout").onclick = () => {
 };
 
 if (invite) {
-  // 新しい招待を開いたときは、前のログインを引き継がない。
+  // 新しい招待を開いたときは、前のログインと検索の文字を引き継がない。
   sessionStorage.removeItem(SESSION_KEY);
+  clearListSearch();
   byId("token").value = invite;
 }
 try {

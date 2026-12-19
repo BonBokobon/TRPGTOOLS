@@ -20,6 +20,10 @@ export interface ListDeps {
 }
 
 type Kind = "general" | "tosuzu";
+/** 検索の文字の保存先（タブを閉じるまで）。退出したときと新しい招待で入るときは clearListSearch で消す。 */
+const SEARCH_STORAGE = "trpgtools.characterList.search";
+/** 同じタブで別の人が入ったときに、前の人の検索の文字を残さない（ぼんさんのレビュー #67）。 */
+export function clearListSearch(): void { writeSession(SEARCH_STORAGE, ""); }
 /** フェードインの遅れは、13枚目以降は12枚目と同じにする（キャラが多くても待たせない）。 */
 const INTRO_MAX_STEP = 12;
 
@@ -37,7 +41,6 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   const grid = h("ul", { className: "cl-grid" });
   const searchId = uid("search");
   // 検索の文字は一覧に戻っても残す（タブを閉じるまで。夏目さんの指定 2026-12-19）。絞り込みと並び順は次に開いたときも残る。
-  const SEARCH_STORAGE = "trpgtools.characterList.search";
   const search = h("input", { type: "search", id: searchId, placeholder: "名前・職業・タグで探す", value: readSession(SEARCH_STORAGE) ?? "" });
   search.oninput = () => { writeSession(SEARCH_STORAGE, search.value); render(); };
   // 絞り込みは「分類」と「状態」の2列。両方に合うキャラだけを出し、片方を変えてももう片方は残す（Issue #48）。
