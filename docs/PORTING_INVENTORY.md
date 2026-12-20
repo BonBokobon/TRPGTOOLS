@@ -55,7 +55,7 @@
 |---|---|---|---|
 | チェックリストの追加・完了・削除のUI | 流用 | | |
 | シナリオメモ欄、入力後 800ms の遅延保存、離脱時の保存 | 流用 | | |
-| 保存先 `data/users/<uid>/kp/main` | 作り直し | **新DBに置き場がない。** `scene` は全員に配信されるので使わない | 本人だけが読める保存先とAPI（GPT が用意すると決定。main 未実装） |
+| 保存先 `data/users/<uid>/kp/main` | 作り直し | `GET/PATCH /api/rooms/:roomId/private-notes`。KP・PLとも本人専用。旧形式のmemo、stepsを維持 | 契約§15に従い競合時は入力を保持し、別端末の編集を上書きしない |
 
 ## 探索者カードと編集
 
@@ -85,7 +85,7 @@
 1. 盤面の現在値だけを更新するイベント（2-5）
 2. `sync-preview` / `sync`（2-2。`docs/API_CONTRACT.md` にあるが main に実装がない）。盤面への投入は WebSocket の `board-character:upsert` で実装済みなので、REST の `POST /api/rooms/:roomId/board-characters` を作るかは要確認
 3. 参加者一覧、ルーム一覧（契約の `GET /api/rooms` も未実装）
-4. KPメモの保存先
+4. 個人メモの保存先は契約§15。画面接続と離脱時の保存確認が残る
 5. 背景・マップ用の画像
 
 ### 2026-12-13 の決定のその後

@@ -674,3 +674,18 @@ event に `{ kind: "board-character:sync", boardCharacterId, direction, categori
 盤面、必要な庫の更新、基準値、room revision、command receipt は同じD1 batchで確定する。変更がない場合はno-opとする。成功時はACKを先に送り、変更がある場合のみ受信者別snapshot再取得を通知する。同じcommandIdの再送はreceiptにより再適用を防ぐ。
 
 room:snapshot の閲覧可能な BoardCharacter には `syncSummary` を含める。各分類の changed / bothChanged を未反映バッジに使う。秘匿対象を閲覧できない受信者にはこの情報を配信しない。庫の変更時は関係する部屋へ汎用resyncを通知する。
+
+## 15. 個人メモと進行管理（M2 2-4）
+
+KPとPLは部屋ごとに自分専用のメモとチェックリストを持つ。KPにも他人のメモを閲覧・変更する権限はない。観戦者は利用できない。対象の部屋と本人は認証済みセッションで決める。プレイヤーIDの指定は受け付けない。
+
+- `GET /api/rooms/:roomId/private-notes` で取得する。未保存時は `{ "revision": 0, "memo": "", "steps": [] }` を返す。
+- `PATCH /api/rooms/:roomId/private-notes` で最新のrevisionとメモ・チェックリスト全体を送る。旧画面と同じく、stepsの各行は空白だけではない文字列sと完了フラグdを持つ。表示順は配列順とする。本文例を以下に示す。
+
+```json
+{"revision":0,"memo":"第二幕","steps":[{"s":"扉を調べる","d":false}]}
+```
+
+成功時は両方とも `{ok:true,data:PrivateRoomNotes}` で返す。保存ごとに個人メモのrevisionが1進む。全消去も空のmemoとstepsを保存し、revisionを戻さない。未認証は401、別室・観戦者は403、未知キーや型違いは400、UTF-8のJSON本文が512 KiBを超えれば413とする。
+
+編集時は800msの遅延保存とチェック変更を同じ送信待ち行列に入れ、前回応答のrevisionで次の保存を行う。409 `NOTES_REVISION_CONFLICT` では自動上書きを止め、手元の編集を残して再取得する。部屋のrevisionは変えない。scene、共有ログ、履歴、WebSocket配信には含めない。応答は `private, no-store` とし、部屋やアカウント切替前に未保存の編集を確認する。切替後は旧セッションの内容を表示せず、保存待ちの内容を新しいセッションで送信しない。
