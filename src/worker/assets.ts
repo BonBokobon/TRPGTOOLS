@@ -215,6 +215,14 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
        WHERE pa.id=? AND (
          pa.owner_player_id=?
          OR EXISTS (
+           SELECT 1 FROM rooms r JOIN room_players rp ON rp.room_id=r.id
+           JOIN asset_references ar ON ar.target_type='room' AND ar.target_id=r.id
+           WHERE r.id=? AND rp.player_id=? AND r.scene_validated=1
+             AND ar.asset_id=pa.id AND ar.owner_player_id=pa.owner_player_id
+             AND pa.id IN (json_extract(r.scene_json,'$.backgroundAssetId'),
+               json_extract(r.scene_json,'$.foregroundAssetId'),json_extract(r.scene_json,'$.mapAssetId'))
+         )
+         OR EXISTS (
            SELECT 1 FROM board_characters bc
            JOIN room_players rp ON rp.room_id=bc.room_id
            WHERE bc.room_id=? AND rp.player_id=? AND bc.is_removed=0
@@ -231,7 +239,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
              AND (lc.visibility='everyone' OR lc.creator_player_id=?)
          )
        )`
-    ).bind(assetId, auth.player.id, auth.claims.roomId, auth.player.id, auth.player.id, auth.player.id)
+    ).bind(assetId, auth.player.id, auth.claims.roomId, auth.player.id, auth.claims.roomId, auth.player.id, auth.player.id, auth.player.id)
       .first<{ object_key: string; filename: string; content_type: AssetType; size_bytes: number }>();
     if (!row) return fail(404, "ASSET_NOT_FOUND", "Image not found.");
     const object = await env.ASSETS.get(row.object_key);
