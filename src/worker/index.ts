@@ -1,3 +1,4 @@
+import { handlePrivateNotes } from "./private-notes";
 import { handleAuth, type Env } from "./auth";
 import { handleAssets } from "./assets";
 import { handleCharacters } from "./characters";
@@ -29,6 +30,8 @@ export default {
   }
   const authResponse=await handleAuth(request,env);
   if(authResponse)return cors(authResponse,request,env);
+  const notesResponse=await handlePrivateNotes(request,env);
+  if(notesResponse)return cors(notesResponse,request,env);
   const assetResponse=await handleAssets(request,env);
   if(assetResponse)return cors(assetResponse,request,env);
   const iacharaResponse=await handleIacharaPreview(request,env);
