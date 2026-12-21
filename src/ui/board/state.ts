@@ -1,7 +1,7 @@
 // 盤面の状態と、画面に出す形への変換（Issue #55 の初回実装）。DOM を使わない部分だけをここに置き、テストする。
 // サーバーは受け取る人ごとにキャラを隠して送る（room-protocol の presentCharacter・presentEvent）。この画面はその結果をそのまま使い、
 // 隠された情報を推測で埋めない。
-import type { BoardCharacter, LibraryCharacter, Log, RoomRole, RoomVariable } from "../../shared/models";
+import type { BoardAdditionalStatus, BoardCharacter, BoardCharacterStatusSettings, BuiltinStatusId, LibraryCharacter, Log, RoomRole, RoomVariable } from "../../shared/models";
 import { previewEffective } from "../characters/logic";
 import { accentFor } from "../characters/image-color";
 import { otherRoomsCount, type OtherRoomsSource } from "../other-rooms";
@@ -91,7 +91,11 @@ export function applyRoomEvent(state: BoardState, event: unknown, revision: numb
 export interface Viewer { playerId: string; role: RoomRole }
 export const canWrite = (viewer: Viewer) => viewer.role !== "spectator";
 
-export interface ResourceValue { label: "HP" | "MP" | "SAN"; current: number | null; max: number | null }
+/**
+ * 盤面のステータス1つ（HP・MP・SAN と、盤面で足した追加ステータス）。
+ * id は HP・MP・SAN なら "hp" | "mp" | "san"、追加ステータスならサーバーが付けた ID（API_CONTRACT_M2 13.7）。
+ */
+export interface ResourceValue { id: string; label: string; current: number | null; max: number | null }
 /** 盤面カードに出す内容。everyone キャラでも、ここに出すのは名前・立ち絵・現在値・イメージカラーだけ（SPEC 3.11）。 */
 export interface CardView {
   id: string;
@@ -116,20 +120,50 @@ export interface CardView {
 /** キャラ庫で今見られるキャラ（イメージカラーの手元の出どころ）。 */
 export type LibraryLookup = (libraryCharacterId: string) => LibraryCharacter | undefined;
 
-export function resourceValues(c: BoardCharacter): ResourceValue[] {
-  const snapshot = c.snapshot;
+export const BUILTIN_STATUSES: readonly { id: BuiltinStatusId; label: "HP" | "MP" | "SAN" }[] = [
+  { id: "hp", label: "HP" }, { id: "mp", label: "MP" }, { id: "san", label: "SAN" },
+];
+export const isBuiltinStatus = (id: string): id is BuiltinStatusId => id === "hp" || id === "mp" || id === "san";
+/** 盤面に出せるステータスの数（HP・MP・SAN を含む）と、足せる追加ステータスの数（API_CONTRACT_M2 13.7）。 */
+export const MAX_DISPLAYED_STATUSES = 8;
+export const MAX_ADDITIONAL_STATUSES = 5;
+
+/** 盤面だけのステータス設定。届いていない（古いサーバー・設定なし）ときは初期状態（HP・MP・SAN を出す）。 */
+export function statusSettingsOf(c: BoardCharacter): BoardCharacterStatusSettings {
+  const s = c.statusSettings;
+  return {
+    maxOverrides: { ...(s?.maxOverrides ?? {}) },
+    additionalStatuses: (s?.additionalStatuses ?? []).map((item: BoardAdditionalStatus) => ({ ...item })),
+    displayedStatusIds: [...(s?.displayedStatusIds ?? BUILTIN_STATUSES.map((b) => b.id))],
+  };
+}
+
+/** キャラクター管理画面の値から計算した HP・MP・SAN の最大値（盤面で変えた最大値は入れない）。 */
+export function libraryMaxes(c: BoardCharacter): Record<BuiltinStatusId, number | null> {
   let max: ReturnType<typeof previewEffective> | null = null;
   try {
-    max = previewEffective(snapshot as unknown as Parameters<typeof previewEffective>[0]);
+    max = previewEffective(c.snapshot as unknown as Parameters<typeof previewEffective>[0]);
   } catch {
     max = null; // 古い snapshot で能力値や技能が欠けている。現在値だけ出す。
   }
-  const d = snapshot.derived;
+  return { hp: max?.hpMax ?? null, mp: max?.mpMax ?? null, san: max?.sanMax ?? null };
+}
+
+/** HP・MP・SAN（盤面で変えた最大値を優先）と追加ステータス（登録順）。帯に出さないものも含む。 */
+export function allStatuses(c: BoardCharacter): ResourceValue[] {
+  const settings = statusSettingsOf(c);
+  const library = libraryMaxes(c);
+  const d = c.snapshot.derived;
   return [
-    { label: "HP", current: d?.hp?.current ?? null, max: max?.hpMax ?? null },
-    { label: "MP", current: d?.mp?.current ?? null, max: max?.mpMax ?? null },
-    { label: "SAN", current: d?.san?.current ?? null, max: max?.sanMax ?? null },
+    ...BUILTIN_STATUSES.map(({ id, label }) => ({ id, label, current: d?.[id]?.current ?? null, max: settings.maxOverrides[id] ?? library[id] })),
+    ...settings.additionalStatuses.map((item) => ({ id: item.id, label: item.label, current: item.currentValue, max: item.maxValue })),
   ];
+}
+
+/** 盤面の帯に出すステータス。displayedStatusIds の順に、8件まで。 */
+export function resourceValues(c: BoardCharacter): ResourceValue[] {
+  const all = new Map(allStatuses(c).map((v) => [v.id, v]));
+  return statusSettingsOf(c).displayedStatusIds.flatMap((id) => all.get(id) ?? []).slice(0, MAX_DISPLAYED_STATUSES);
 }
 
 /**
@@ -210,6 +244,17 @@ export function removalWarning(c: PresentedCharacter, library: LibraryLookup): s
     if ((onBoard ?? null) !== (inLibrary ?? null)) lines.push(`${label}: キャラクター管理画面 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
   }
   if (c.snapshot.status !== lib.status) lines.push("状態がキャラクター管理画面と違います");
+  // 盤面で変えた最大値と追加ステータスは、外すと消える（連れてき直すと初期状態。閑の決定、13.7）。
+  const settings = statusSettingsOf(c);
+  const maxed = BUILTIN_STATUSES.filter((b) => settings.maxOverrides[b.id] !== undefined).map((b) => b.label);
+  const extras = settings.additionalStatuses.map((item) => item.label);
+  if (maxed.length || extras.length) {
+    const parts = [
+      maxed.length ? `盤面で変えた最大値（${maxed.join("・")}）` : "",
+      extras.length ? `追加ステータス${extras.length}件（${extras.join("・")}）` : "",
+    ].filter(Boolean);
+    lines.push(`${parts.join("と")}も消えます`);
+  }
   return lines;
 }
 
@@ -257,8 +302,12 @@ export const ROOM_ERROR_MESSAGES: Record<string, string> = {
   SECRET_PRESENTATION_CONFLICT: "公開設定は、前に盤面へ出したときのまま変えられません。",
   ASSET_NOT_FOUND: "立ち絵の画像が見つかりません。",
   INVALID_MESSAGE: "送れない内容です。",
-  // 2-5 の値の変更（仮）。ほかの人が先に同じキャラの値を変えていたとき。
+  // 2-5・2-3 の値の変更（API_CONTRACT_M2 13.6）。
   BOARD_REVISION_CONFLICT: "ほかの人が先にこのキャラの値を変えました。今の値を見てから、もう一度変えてください。",
+  INVALID_BOARD_VALUES_PATCH: "入れた値を受け付けられませんでした。数や名前を見直してください。",
+  INVALID_PRESENTATION: "公開設定を変えられませんでした。",
+  LIBRARY_VISIBILITY_CONFLICT: "キャラクター管理画面でこのキャラの公開設定が変わりました。今の状態を見てから、もう一度変えてください。",
+  COMMAND_ID_REUSE: "送り直しがうまくいきませんでした。画面を読み込み直してください。",
   REVISION_CONFLICT: "ほかの人の操作と重なりました。",
   PERSISTENCE_ERROR: "保存できませんでした。もう一度お試しください。",
 };
@@ -279,11 +328,20 @@ export function logView(log: Log, timeZone?: string): LogView {
   };
 }
 
-/** ステータス帯の長さ（0〜1）。最大値が分からないときは null（帯を出さず数字だけ）。 */
-export function barRatio(value: ResourceValue): number | null {
+/** ステータス帯の長さ（0〜1）。最大値がない・0以下、現在値が空のときは null（帯を出さず数字だけ）。数字は実値のまま出す。 */
+export function barRatio(value: Pick<ResourceValue, "current" | "max">): number | null {
   if (value.current === null || value.max === null || value.max <= 0) return null;
   return Math.min(1, Math.max(0, value.current / value.max));
 }
+/**
+ * 帯を赤にするか。現在値が最大値の5分の4以下（ちょうど80%も赤）。帯を出さないときは赤にしない（閑の決定、API_CONTRACT_M2 13.7）。
+ * 小数の誤差を避けるため、整数のまま 現在値×5 ≤ 最大値×4 で比べる。
+ */
+export function isLow(value: Pick<ResourceValue, "current" | "max">): boolean {
+  return barRatio(value) !== null && value.current! * 5 <= value.max! * 4;
+}
+/** 帯の右側の文字（「10 / 13」、最大値なしは「3200」、空は「—」）。 */
+export const statusText = (value: Pick<ResourceValue, "current" | "max">) => `${value.current ?? "—"}${value.max !== null ? ` / ${value.max}` : ""}`;
 
 /** ログの発言者のアイコンと名前の色。 */
 export interface LogSpeaker {

@@ -380,6 +380,25 @@ describe("RoomHub character protocol against D1",()=>{
     await send(upsert,7);
     expect(JSON.parse((await read()).status_settings_json)).toEqual({maxOverrides:{},additionalStatuses:[],displayedStatusIds:["hp","mp","san"]});
   });
+  it("logs a renamed status under its new label in the same log as HP (#77 Minor)",async()=>{
+    const library=await createLibraryCharacter(),boardCharacterId=crypto.randomUUID();
+    const actor=socket(creatorId,roomId,"kp");
+    const state={getWebSockets:()=>[actor],storage:{get:async()=>[],put:async()=>undefined}} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    const send=async(event:object,expectedRevision=0)=>{
+      actor.messages.length=0;
+      await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:crypto.randomUUID(),expectedRevision,event}));
+      return actor.messages[0];
+    };
+    await send({kind:"board-character:upsert",character:{id:boardCharacterId,roomId,libraryCharacterId:library.id,displayNameOverride:null,revision:1}});
+    const statuses=(expectedBoardRevision:number,patch:object)=>({kind:"board-character:update-statuses",boardCharacterId,expectedBoardRevision,patch,logValues:true});
+    expect(await send(statuses(1,{additionalStatuses:[{op:"add",label:"気力",currentValue:3,maxValue:5}]}))).toMatchObject({result:"changed"});
+    const row=await env.DB.prepare("SELECT status_settings_json FROM board_characters WHERE id=?").bind(boardCharacterId).first<{status_settings_json:string}>();
+    const id=JSON.parse(row!.status_settings_json).additionalStatuses[0].id;
+    expect(await send(statuses(2,{currentValues:{hp:4},additionalStatuses:[{op:"update",id,label:"精神力",currentValue:1}]}))).toMatchObject({result:"changed"});
+    const logs=await env.DB.prepare("SELECT content FROM logs WHERE room_id=? AND board_character_id=?").bind(roomId,boardCharacterId).all();
+    expect(logs.results).toEqual([{content:"HP: 未設定 → 4\n精神力: 3 → 1"}]);
+  });
   it("enforces the visibility, presentation, and role permission matrix",async()=>{
     const actors=[
       {id:creatorId,role:"kp" as const,creator:true},

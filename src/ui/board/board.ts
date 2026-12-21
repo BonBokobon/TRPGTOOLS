@@ -2,7 +2,7 @@
 // 招待リンクで入った部屋をそのまま盤面として出す（当面1部屋。部屋の一覧・作成は 4-1）。
 // 並びは CCFOLIA に寄せる（2026-12-18 夏目さん）。PC は 盤面 | チャット の2列で、盤面の左上にキャラのステータス、下に立ち絵。
 // スマホは上のタブで 盤面 / ログ を切り替え、発言欄はどちらでも画面の下に置く（2026-12-15 閑要望）。
-// 盤面の値の変更と見せ方の切り替え（TASKS 2-5）は、サーバーのイベントができるまで本番では出さない（boot の valueEvents）。
+// 盤面の値の変更と見せ方の切り替え（TASKS 2-5）と盤面表示ステータス（2-3）。サーバー側（#72・#77）ができたので本番でも出す（boot の valueEvents）。
 import type { BoardCharacter, CharacterStatus, LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { serverMessage } from "../images/logic";
@@ -18,12 +18,14 @@ import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } fr
 import { diceIcon } from "./dice-icons";
 import { addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog, splitDiceResult, SHORTCUT_SIDES } from "./dice";
 import {
-  barRatio, bringRows, canWrite, cardView, isHidden, latestSpeakerId, logSpeaker, logView, noOtherRooms, otherRoomsLabel, removalWarning, roomErrorMessage, speakerOptions, upsertEvent,
-  type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type Viewer,
+  allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
+  removalWarning, roomErrorMessage, speakerOptions, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
+  type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type ResourceValue, type Viewer,
 } from "./state";
 import {
-  canEditValues, canLogValues, canSwitchPresentation, diffValues, draftOf, growthRows, maxValues, presentationEvent, presentationNotes, PRESENTATION_LABELS,
-  CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, valuesEvent, type ValuesDraft,
+  addExtra, canEditValues, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
+  moveDisplayed, newExtraProblem, presentationEvent, presentationNotes, removeExtra, saveEvents, statusRows, toggleDisplayed, PRESENTATION_LABELS,
+  CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
 import { freshDiceLogs } from "./sound";
@@ -154,6 +156,8 @@ function art(source: { secretArt: boolean; portraitAssetId: string | null }, fal
   return box;
 }
 const firstLetter = (name: string) => [...name][0] ?? "？";
+/** 「？？？」の絵（characters/images/secret-card.webp、320×960）の幅÷高さ。 */
+const SECRET_ART_RATIO = 320 / 960;
 /** イメージカラーは暗い背景で読める明るさにして、枠・名前の色に使う。 */
 const colorOf = (imageColor: string | null) => imageColor ? accentFor(imageColor).color : null;
 
@@ -178,14 +182,8 @@ function statusRow(c: PresentedCharacter): HTMLElement {
   icon.onclick = () => openCharacter(c.id);
   const bars = view.values
     ? h("div", { className: "bd-bars" }, ...view.values.map((v) => {
-      const ratio = barRatio(v);
-      const text = `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}`;
-      const key = v.label.toLowerCase() as CurrentKey;
-      const bar = h("button", { type: "button", className: "bd-bar bd-bar-edit", dataset: { kind: v.label }, ariaLabel: `${v.label} ${text}（押すと開く）` },
-        h("span", { textContent: v.label }), h("span", { textContent: text }));
-      bar.setAttribute("aria-haspopup", "dialog");
-      bar.onclick = () => openCharacter(c.id, editable ? key : undefined);
-      if (ratio !== null) bar.style.setProperty("--bd-ratio", String(ratio));
+      const bar = statusBar(v);
+      bar.onclick = () => openCharacter(c.id, editable ? v.id : undefined);
       return bar;
     }))
     : h("p", { className: "bd-muted", textContent: "ステータスは作成者だけが見られます" });
@@ -195,6 +193,32 @@ function statusRow(c: PresentedCharacter): HTMLElement {
       h("h3", { className: "bd-name" + (view.dead ? " ce-dead-name" : ""), textContent: view.name }),
       bars)));
   return root;
+}
+
+/**
+ * ステータスの帯1本（Issue #65、閑・夏目さんの決定）。帯は白（#FFFFFF）、最大値の5分の4以下で赤。
+ * 文字は2枚重ね: 下の段（暗い地の上）は明るい文字（赤のときの数字は赤）、上の段は塗った幅だけ切り抜き、白い帯の上は黒・赤い帯の上は白。
+ * 最大値なし・最大値0以下・現在値が空のときは帯を出さず数字だけ。
+ */
+function statusBar(v: ResourceValue): HTMLButtonElement {
+  const ratio = barRatio(v);
+  const text = statusText(v);
+  const tone = ratio === null ? "none" : isLow(v) ? "low" : "ok";
+  // 数字は「今の値」と「/ 最大値」を別の枠にして、どの帯でも今の値の位置をそろえる（夏目 2026-12-20「HPの配置の仕方を基準に他のも揃えて」）。
+  // 最大値なしの帯も「/ 最大値」の枠は空けておく。
+  const words = () => h("span", { className: "bd-bar-words" }, h("span", { className: "bd-bar-label", textContent: v.label }),
+    h("span", { className: "bd-bar-value" },
+      h("span", { className: "bd-bar-cur", textContent: v.current === null ? "—" : String(v.current) }),
+      h("span", { className: "bd-bar-max", textContent: v.max === null ? "" : `/ ${v.max}` })));
+  const bar = h("button", { type: "button", className: "bd-bar bd-bar-edit", dataset: { tone }, ariaLabel: `${v.label} ${text}${tone === "low" ? "（5分の4以下）" : ""}（押すと開く）` }, words());
+  if (ratio !== null) {
+    bar.style.setProperty("--bd-ratio", String(ratio));
+    const fill = h("span", { className: "bd-bar-fill" }, words());
+    fill.setAttribute("aria-hidden", "true");
+    bar.appendChild(fill);
+  }
+  bar.setAttribute("aria-haspopup", "dialog");
+  return bar;
 }
 
 function renderCharacters() {
@@ -220,6 +244,8 @@ function renderStage() {
     const height = heights[c.id] ?? HEIGHT_DEFAULT;
     fig.dataset.id = c.id;
     fig.style.setProperty("--bd-height", String(height / 100));
+    // 「？？？」の絵（320×960）も立ち絵と同じく、縦を全部入れて幅を絵に合わせる（夏目 2026-12-20）。
+    if (view.secretArt) fig.style.setProperty("--bd-art-ratio", String(SECRET_ART_RATIO));
     fig.appendChild(art(view, firstLetter(view.name), "bd-portrait-art"));
     fig.appendChild(h("figcaption", { textContent: view.name }));
     // 立ち絵を押すと身長をスライダーで変えられる（夏目 12-19）。
@@ -514,6 +540,7 @@ function renderBring() {
 async function bring(character: LibraryCharacter, presentation: "name-and-portrait" | "anonymous" | null) {
   if (!state || !connection) return;
   const send = (p: typeof presentation) => connection!.send(upsertEvent(character, state!.roomId, p, crypto.randomUUID()));
+  // 初回と通常再投入の最大値はサーバーが upsert と同時に確定する（契約§13.7）。
   try {
     try {
       await send(presentation);
@@ -561,7 +588,8 @@ function confirmRemove(c: PresentedCharacter) {
 
 // ---------- 盤面の値（2-5） ----------
 // 値は下書きに入れておき、「変える」で1回にまとめて送る。盤面の値だけが変わり、キャラ庫は変わらない（持ち帰るのは 2-2 の反映）。
-type CurrentKey = "hp" | "mp" | "san";
+/** 開いたときに選んでおく欄（押した帯のステータスの id）。 */
+type CurrentKey = string;
 interface Editing { id: string; base: BoardCharacter; draft: ValuesDraft; sending: boolean }
 let editing: Editing | null = null;
 /** 開いているキャラ。値を変えられない人のときは editing は null のまま。 */
@@ -591,7 +619,7 @@ function wheelStep(input: HTMLInputElement, step: (delta: 1 | -1) => void) {
 }
 
 /** 数の欄（± のボタン付き）。空欄は nullable のとき「—」（値なし）、そうでなければ 0。 */
-function numberField(label: string, get: () => number | null, set: (v: number | null) => void, opts: { nullable: boolean; steps: number[]; max?: number | null; kind?: string; current?: boolean }) {
+function numberField(label: string, get: () => number | null, set: (v: number | null) => void, opts: { nullable: boolean; steps: number[]; max?: number | null; kind?: string; current?: boolean; /** 名前を出さない（ステータスの欄では1行目に名前がある）。 */ hideLabel?: boolean }) {
   // 現在値（HP・MP・SAN）はマイナスも最大値超えも入れられる。所持品の数・装弾数・耐久は 0 以上。どちらも ±1,000,000,000 まで（13.2）。
   const step = opts.current ? stepCurrentValue : stepCount;
   const range = { min: opts.current ? -CURRENT_VALUE_LIMIT : 0, max: CURRENT_VALUE_LIMIT };
@@ -614,7 +642,7 @@ function numberField(label: string, get: () => number | null, set: (v: number | 
   const minus = opts.steps.filter((n) => n < 0).sort((a, b) => a - b);
   const plus = opts.steps.filter((n) => n > 0).sort((a, b) => a - b);
   const row = h("div", { className: "bd-value-row", dataset: opts.kind ? { kind: opts.kind } : {} },
-    h("span", { className: "bd-value-label", textContent: label }),
+    opts.hideLabel ? null : h("span", { className: "bd-value-label", textContent: label }),
     h("div", { className: "bd-value-controls" },
       ...minus.map(stepButton), input, ...plus.map(stepButton),
       opts.max !== undefined ? h("span", { className: "bd-value-max", textContent: opts.max === null ? "" : `/ ${opts.max}` }) : null),
@@ -682,9 +710,10 @@ function buildReadOnly(c: PresentedCharacter) {
     return;
   }
   const list = h("dl", { className: "bd-readonly" });
-  for (const v of view.values) {
+  // 帯に出していない追加ステータスも、ここでは全部見せる。
+  for (const v of allStatuses(c)) {
     list.appendChild(h("dt", { textContent: v.label }));
-    list.appendChild(h("dd", { textContent: `${v.current ?? "—"}${v.max !== null ? ` / ${v.max}` : ""}` }));
+    list.appendChild(h("dd", { className: isLow(v) ? "bd-low" : "", textContent: statusText(v) }));
   }
   list.appendChild(h("dt", { textContent: "状態" }));
   list.appendChild(h("dd", { textContent: STATUS_LABELS[c.snapshot.status] }));
@@ -694,19 +723,13 @@ function buildReadOnly(c: PresentedCharacter) {
 function buildValues(focus?: CurrentKey, openGrowth = false) {
   if (!editing) return;
   const { base: c, draft } = editing;
-  const max = maxValues(c);
   const body = byId("values-body");
   body.replaceChildren();
 
-  // 現在値（HP・MP・SAN）
-  const current = h("section", { className: "bd-values-section" }, h("h3", { textContent: "現在値" }));
-  const inputs: Partial<Record<CurrentKey, HTMLInputElement>> = {};
-  for (const [key, label] of [["hp", "HP"], ["mp", "MP"], ["san", "SAN"]] as const) {
-    const field = numberField(label, () => editing!.draft[key], (v) => { editing!.draft[key] = v; }, { nullable: true, steps: [-5, -1, 1, 5], max: max[key], kind: label, current: true });
-    inputs[key] = field.input;
-    current.appendChild(field.row);
-  }
-  body.appendChild(current);
+  // ステータス（HP・MP・SAN と追加ステータス。現在値・最大値・帯に出すか・並び）
+  const statusSection = h("section", { className: "bd-values-section bd-status-edit" });
+  body.appendChild(statusSection);
+  const inputs = buildStatusEditor(statusSection);
 
   // 状態
   const status = h("select", { id: "values-status" }, ...(Object.keys(STATUS_LABELS) as CharacterStatus[])
@@ -773,12 +796,180 @@ function buildValues(focus?: CurrentKey, openGrowth = false) {
   logBox.disabled = !loggable;
   logBox.checked = loggable;
   byId("values-log-note").textContent = loggable
-    ? "HP・MP・SAN・状態の変化を、このキャラの発言として残します。"
+    ? "HP・MP・SAN・追加ステータスの今の値と、状態の変化を、このキャラの発言として残します。最大値・ステータスの追加や名前・帯の表示は残りません。"
     : c.secretPresentation === "anonymous"
       ? "？？？で出しているので、値はチャットに残しません。"
       : "作成者のみ公開のキャラなので、値はチャットに残しません。";
   updateValuesSummary();
-  if (focus) inputs[focus]?.focus();
+  if (focus) inputs.get(focus)?.focus();
+}
+
+/**
+ * STATES WINDOW のステータスの欄（Issue #65、API_CONTRACT_M2 13.7）。
+ * 帯に出すものを出す順に並べ、出さないものはその後ろ。HP・MP・SAN は最大値を盤面だけで変えられ、追加ステータスは5件まで足せる。
+ * 足す・消す・出す・並べ替えると欄を作り直す。数や名前を打っているあいだは作り直さない（打っている欄が消えないように）。
+ * 返すのは「押した帯のステータス → 現在値の欄」（開いたときにそこを選ぶため）。
+ */
+function buildStatusEditor(section: HTMLElement): Map<string, HTMLInputElement> {
+  const inputs = new Map<string, HTMLInputElement>();
+  const { base: c, draft } = editing!;
+  const library = libraryMaxes(c);
+  const variables = state ? Object.values(state.variables) : [];
+  const rebuild = () => {
+    const keep = section.querySelector<HTMLElement>(":focus")?.dataset.focusKey;
+    section.replaceChildren();
+    const next = buildStatusEditor(section);
+    if (keep) section.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(keep)}"]`)?.focus();
+    void next;
+    updateValuesSummary();
+  };
+  const lockDisplay = hasNewExtras(draft);
+  const lockAdd = displayEdited(c, draft);
+  section.appendChild(h("div", { className: "bd-status-head" },
+    h("h3", { textContent: "ステータス" }),
+    h("span", { className: "bd-muted", textContent: `帯に出すもの ${draft.displayed.length} / ${MAX_DISPLAYED_STATUSES}` })));
+
+  const labelChecks: (() => void)[] = [];
+  for (const row of statusRows(draft)) {
+    const box = h("div", { className: "bd-status-row" + (row.displayed ? "" : " bd-status-hidden"), dataset: { key: row.key } });
+    // 1行目: 並べ替え・名前・帯に出す・消す
+    const head = h("div", { className: "bd-status-row-head" });
+    if (row.displayed) {
+      const at = draft.displayed.indexOf(row.key);
+      const up = button("▲", () => { moveDisplayed(editing!.draft, row.key, -1); rebuild(); }, "ce-small bd-move");
+      const down = button("▼", () => { moveDisplayed(editing!.draft, row.key, 1); rebuild(); }, "ce-small bd-move");
+      up.setAttribute("aria-label", `${row.label}を帯の上へ`); down.setAttribute("aria-label", `${row.label}を帯の下へ`);
+      up.dataset.focusKey = `${row.key}:up`; down.dataset.focusKey = `${row.key}:down`;
+      up.disabled = lockDisplay || at === 0; down.disabled = lockDisplay || at === draft.displayed.length - 1;
+      head.appendChild(up); head.appendChild(down);
+    }
+    if (row.builtin) {
+      head.appendChild(h("span", { className: "bd-value-label", textContent: row.label }));
+    } else {
+      const extra = draft.extras.find((e) => e.key === row.key)!;
+      const name = h("input", { type: "text", className: "bd-status-name", value: extra.label, maxLength: 40 });
+      name.setAttribute("aria-label", "ステータスの名前");
+      name.dataset.focusKey = `${row.key}:name`;
+      const error = h("span", { className: "bd-field-error", role: "alert" });
+      const warn = h("span", { className: "bd-field-warn" });
+      const check = () => {
+        const problem = extraLabelProblem(editing!.draft, row.key);
+        if (problem) name.setAttribute("aria-invalid", "true"); else name.removeAttribute("aria-invalid");
+        error.textContent = problem ?? "";
+        warn.textContent = problem ? "" : extraLabelWarning(extra.label, variables) ?? "";
+      };
+      labelChecks.push(check);
+      name.oninput = () => { extra.label = name.value; for (const f of labelChecks) f(); updateValuesSummary(); };
+      head.appendChild(name);
+      box.dataset.extra = "";
+      queueMicrotask(check);
+      box.appendChild(error); box.appendChild(warn);
+    }
+    const shownBox = h("input", { type: "checkbox", checked: row.displayed });
+    shownBox.dataset.focusKey = `${row.key}:shown`;
+    shownBox.disabled = lockDisplay || (!row.displayed && draft.displayed.length >= MAX_DISPLAYED_STATUSES);
+    shownBox.onchange = () => { toggleDisplayed(editing!.draft, row.key, shownBox.checked); rebuild(); };
+    head.appendChild(h("label", { className: "bd-check bd-status-shown" }, shownBox, " 帯に出す"));
+    if (!row.builtin) {
+      const remove = button("消す", () => { removeExtra(editing!.draft, row.key); rebuild(); }, "ce-small ce-danger");
+      remove.setAttribute("aria-label", `${row.label}を消す`);
+      head.appendChild(remove);
+    }
+    box.insertBefore(head, box.firstChild);
+
+    // 2行目: 現在値と最大値
+    if (row.builtin && isBuiltinStatus(row.key)) {
+      const key = row.key;
+      const field = numberField(row.label, () => editing!.draft[key], (v) => { editing!.draft[key] = v; },
+        { nullable: true, steps: [-5, -1, 1, 5], current: true, kind: row.label, hideLabel: true });
+      inputs.set(key, field.input);
+      field.input.dataset.focusKey = `${key}:current`;
+      box.appendChild(field.row);
+      box.appendChild(builtinMaxField(key, row.label, library[key], rebuild));
+    } else {
+      const extra = draft.extras.find((e) => e.key === row.key)!;
+      const field = numberField(row.label, () => extra.current, (v) => { extra.current = v ?? 0; },
+        { nullable: false, steps: [-5, -1, 1, 5], current: true, hideLabel: true });
+      if (extra.id) inputs.set(extra.id, field.input);
+      field.input.dataset.focusKey = `${row.key}:current`;
+      box.appendChild(field.row);
+      box.appendChild(extraMaxField(extra, rebuild));
+    }
+    section.appendChild(box);
+  }
+  if (lockDisplay) section.appendChild(h("p", { className: "bd-muted bd-status-note", textContent: "足したステータスを「変える」で保存してから、帯の表示と並びを変えられます。" }));
+
+  // 足す
+  const name = h("input", { type: "text", placeholder: "足すステータスの名前（例: 耐久）", maxLength: 40 });
+  name.setAttribute("aria-label", "足すステータスの名前");
+  name.dataset.focusKey = "add:name";
+  const add = button("ステータスを足す", () => {
+    const problem = newExtraProblem(editing!.draft, name.value);
+    if (problem) { addError.textContent = problem; return; }
+    addExtra(editing!.draft, name.value);
+    rebuild();
+  }, "ce-small");
+  add.dataset.focusKey = "add:button";
+  const addError = h("span", { className: "bd-field-error", role: "alert" });
+  name.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add.click(); } };
+  name.oninput = () => { addError.textContent = ""; };
+  const full = draft.extras.length >= MAX_ADDITIONAL_STATUSES;
+  add.disabled = full || lockAdd; name.disabled = full || lockAdd;
+  const addNote = full ? `追加ステータスは${MAX_ADDITIONAL_STATUSES}件までです。`
+    : lockAdd ? "帯の表示と並びの変更を「変える」で保存してから足せます。"
+      : draft.displayed.length >= MAX_DISPLAYED_STATUSES ? `帯には${MAX_DISPLAYED_STATUSES}件まで出せるので、いま足すと帯には出ません。` : `あと${MAX_ADDITIONAL_STATUSES - draft.extras.length}件足せます。`;
+  section.appendChild(h("div", { className: "bd-status-add" }, name, add, h("span", { className: "bd-muted", textContent: addNote }), addError));
+  return inputs;
+}
+
+/** HP・MP・SAN の最大値の欄。空にするか、キャラクター管理画面と同じ値にすると、盤面だけの最大値をやめる（null を送る）。 */
+function builtinMaxField(key: "hp" | "mp" | "san", label: string, library: number | null, rebuild: () => void): HTMLElement {
+  const draft = editing!.draft;
+  const shown = draft.maxOverrides[key] ?? library;
+  const input = h("input", { type: "text", inputMode: "numeric", className: "ce-num bd-num", value: shown === null ? "" : String(shown), placeholder: library === null ? "なし" : String(library) });
+  input.setAttribute("aria-label", `${label}の最大値`);
+  input.dataset.focusKey = `${key}:max`;
+  const error = h("span", { className: "bd-field-error", role: "alert" });
+  const note = h("span", { className: "bd-max-note" });
+  const back = button("キャラクター管理画面の値に戻す", () => { editing!.draft.maxOverrides[key] = null; rebuild(); }, "ce-small");
+  const show = () => {
+    const override = editing!.draft.maxOverrides[key];
+    note.textContent = library === null ? "キャラクター管理画面では最大値なし" : `キャラクター管理画面では ${library}`;
+    back.hidden = override === null;
+  };
+  input.oninput = () => {
+    const parsed = parseInteger(input.value, { nullable: true, min: 1, max: CURRENT_VALUE_LIMIT });
+    if (!parsed.ok) { input.setAttribute("aria-invalid", "true"); error.textContent = parsed.message; updateValuesSummary(); return; }
+    input.removeAttribute("aria-invalid"); error.textContent = "";
+    editing!.draft.maxOverrides[key] = parsed.value === null || parsed.value === library ? null : parsed.value;
+    show();
+    updateValuesSummary();
+  };
+  show();
+  return h("div", { className: "bd-max-row" }, h("span", { className: "bd-max-slash", textContent: "最大値" }), input, note, back, error);
+}
+
+/** 追加ステータスの最大値の欄。「最大値なし」なら帯を出さず数字だけ。 */
+function extraMaxField(extra: ValuesDraft["extras"][number], rebuild: () => void): HTMLElement {
+  if (extra.max === null) {
+    const on = button("最大値をつける", () => { extra.max = Math.max(1, extra.current); rebuild(); }, "ce-small");
+    on.dataset.focusKey = `${extra.key}:max`;
+    return h("div", { className: "bd-max-row" }, h("span", { className: "bd-max-slash", textContent: "最大値なし" }), on);
+  }
+  const input = h("input", { type: "text", inputMode: "numeric", className: "ce-num bd-num", value: String(extra.max) });
+  input.setAttribute("aria-label", `${extra.label.trim() || "ステータス"}の最大値`);
+  input.dataset.focusKey = `${extra.key}:max`;
+  const error = h("span", { className: "bd-field-error", role: "alert" });
+  input.oninput = () => {
+    const parsed = parseInteger(input.value, { nullable: false, min: 1, max: CURRENT_VALUE_LIMIT });
+    if (!parsed.ok || parsed.value === null) { input.setAttribute("aria-invalid", "true"); error.textContent = parsed.ok ? "1以上を入れてください。" : parsed.message; updateValuesSummary(); return; }
+    input.removeAttribute("aria-invalid"); error.textContent = "";
+    extra.max = parsed.value;
+    updateValuesSummary();
+  };
+  const off = button("最大値なしにする", () => { extra.max = null; rebuild(); }, "ce-small");
+  off.dataset.focusKey = `${extra.key}:max`;
+  return h("div", { className: "bd-max-row" }, h("span", { className: "bd-max-slash", textContent: "最大値" }), input, off, error);
 }
 
 /** 変える値の一覧と「変える」ボタン。 */
@@ -786,11 +977,14 @@ function updateValuesSummary() {
   if (!editing) return;
   const invalid = !!valuesDialog().querySelector("[aria-invalid=true]");
   const { changes } = diffValues(editing.base, editing.draft);
+  const logBox = byId<HTMLInputElement>("values-log");
+  const logOn = logBox.checked && !logBox.disabled;
   const list = byId("values-changes");
   list.replaceChildren(...changes.map((change) => h("li", {},
     h("span", { textContent: change.label }),
     h("span", { className: "bd-change-value", textContent: `${change.before} → ${change.after}` }),
-    change.delta ? h("span", { className: "bd-change-delta", dataset: { sign: change.delta > 0 ? "plus" : "minus" }, textContent: `（${change.delta > 0 ? "+" : ""}${change.delta}）` } ) : null)));
+    change.delta ? h("span", { className: "bd-change-delta", dataset: { sign: change.delta > 0 ? "plus" : "minus" }, textContent: `（${change.delta > 0 ? "+" : ""}${change.delta}）` } ) : null,
+    change.quiet && logOn ? h("span", { className: "bd-change-quiet", textContent: "チャットには残りません" }) : null)));
   if (!changes.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ何も変えていません。" }));
   const ok = byId<HTMLButtonElement>("values-ok");
   ok.disabled = editing.sending || invalid || !changes.length || status !== "open";
@@ -841,15 +1035,25 @@ function closeCharacter() {
 async function saveValues() {
   if (!editing || !connection || editing.sending) return;
   const { base, draft } = editing;
-  const { patch } = diffValues(base, draft);
-  if (!patch) return;
   // チャットへのログはサーバーが値の変更と同じ処理で書く（秘匿キャラでは書かない）。画面はチェックの状態だけ送る。
   const logValues = byId<HTMLInputElement>("values-log").checked;
+  // ステータス（現在値・最大値・追加ステータス・帯）は update-statuses 1つで一度に当たる（13.7）。
+  // 状態・成長チェック・所持品・武器も一緒に変えたときだけ、2つ目に update-values を送る。
+  const events = saveEvents(base, draft, logValues);
+  if (!events.length) return;
   editing.sending = true;
   updateValuesSummary();
+  let sent = 0;
   try {
-    await connection.send(valuesEvent(base, patch, logValues));
+    for (const event of events) { await connection.send(event); sent += 1; }
   } catch (error) {
+    if (sent > 0) {
+      // 1つ目（ステータス）は変わった。2つ目だけ止まったので、開き直してもらう。
+      closeCharacter();
+      const reason = (error instanceof RoomCommandError ? roomErrorMessage(error.code) : "もう一度お試しください。").replace(/。$/, "");
+      notify(`ステータスは変えました。状態・成長チェック・所持品と武器は変えられませんでした（${reason}）。開き直して、もう一度変えてください。`);
+      return;
+    }
     if (editing) editing.sending = false;
     if (error instanceof RoomCommandError && error.code === "BOARD_REVISION_CONFLICT") byId("values-stale").hidden = false;
     notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "値を変えられませんでした。");
@@ -1154,12 +1358,12 @@ function selectTab(tab: string) {
 // ---------- 起動 ----------
 export interface BoardBoot {
   otherRooms?: OtherRoomsSource;
-  /** 盤面の値の変更と見せ方の切り替え（2-5）を出す。サーバーにイベントができたら本番でも true にする。 */
+  /** 盤面の値の変更と見せ方の切り替え（2-5）、盤面表示ステータス（2-3）を出す。サーバー側（#72・#77）ができたので、既定で出す。 */
   valueEvents?: boolean;
 }
 export function boot(options: BoardBoot = {}) {
   if (options.otherRooms) { otherRooms = options.otherRooms; otherRoomsInjected = true; }
-  valueEvents = options.valueEvents ?? false;
+  valueEvents = options.valueEvents ?? true;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
   setupComposer();
@@ -1178,6 +1382,7 @@ export function boot(options: BoardBoot = {}) {
   byId("values-cancel").onclick = () => valuesDialog().close();
   byId("values-close").onclick = () => valuesDialog().close();
   byId("values-ok").onclick = () => void saveValues();
+  byId<HTMLInputElement>("values-log").onchange = updateValuesSummary;
   byId("values-reload").onclick = () => { if (openCharId) openCharacter(openCharId); };
   // 枠の外（暗くなったところ）を押しても閉じる（夏目 12-18）。Esc と同じく、送っていない変更は消える。
   closeOnBackdrop(valuesDialog());

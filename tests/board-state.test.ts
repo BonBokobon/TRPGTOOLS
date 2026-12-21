@@ -79,7 +79,7 @@ describe("cardView", () => {
     expect(v.name).toBe("東雲 晴");
     expect(v.portraitAssetId).toBe("asset-1");
     expect(v.values).toEqual([
-      { label: "HP", current: 11, max: 13 }, { label: "MP", current: 14, max: 14 }, { label: "SAN", current: 70, max: 99 },
+      { id: "hp", label: "HP", current: 11, max: 13 }, { id: "mp", label: "MP", current: 14, max: 14 }, { id: "san", label: "SAN", current: 70, max: 99 },
     ]);
     expect(v.imageColor).toBe("#3AA99F");
     expect(v.removable).toBe(true); // everyone キャラは編集できる人なら外せる
@@ -178,10 +178,10 @@ describe("logView", () => {
 
 describe("status bars", () => {
   it("gives the bar length, clamped, and none when the max is unknown", () => {
-    expect(barRatio({ label: "HP", current: 6, max: 12 })).toBe(0.5);
-    expect(barRatio({ label: "SAN", current: 120, max: 99 })).toBe(1);
-    expect(barRatio({ label: "MP", current: -2, max: 10 })).toBe(0);
-    expect(barRatio({ label: "HP", current: 6, max: null })).toBeNull();
+    expect(barRatio({ current: 6, max: 12 })).toBe(0.5);
+    expect(barRatio({ current: 120, max: 99 })).toBe(1);
+    expect(barRatio({ current: -2, max: 10 })).toBe(0);
+    expect(barRatio({ current: 6, max: null })).toBeNull();
   });
 });
 
