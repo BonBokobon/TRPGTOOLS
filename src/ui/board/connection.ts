@@ -1,6 +1,7 @@
 // 部屋への WebSocket 接続（docs/REALTIME.md の手順どおり）。
 // 1. socket-ticket を取る → 2. ticket 付きで接続 → 3. room:snapshot を受ける → 4. room:command を送る（expectedRevision 付き）。
 // 送る操作は1つずつ順番に送り、ほかの人の操作と重なった（REVISION_CONFLICT）ときは、最新のスナップショットを受けてから送り直す。
+import { diceNoticeText } from "./dice-notices";
 import type { ClientRoomEvent } from "../../worker/room-protocol";
 import type { BoardValuesEvent } from "./values";
 import { applyRoomEvent, fromSnapshot, type BoardState, type SnapshotMessage } from "./state";
@@ -10,6 +11,7 @@ export class RoomCommandError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 export interface ConnectionHandlers {
+  onDiceNotice?(commandId: string, text: string): void;
   onState(state: BoardState): void;
   onStatus(status: ConnectionStatus, detail?: string): void;
   onPresence(playerIds: string[]): void;
@@ -67,6 +69,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
     const ws = new WebSocket(wsUrl(t));
     socket = ws;
     ws.onmessage = (message) => {
+      if (closed || socket !== ws) return;
       let data: { type?: string } & Record<string, unknown>;
       try { data = JSON.parse(String(message.data)); } catch { return; }
       switch (data.type) {
@@ -80,6 +83,12 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
           break;
         case "room:event": {
           if (!state) return;
+          // Notices neither acknowledge a command nor advance the snapshot revision.
+          const notice = diceNoticeText(data.event);
+          if (notice !== null) {
+            if (typeof data.commandId === "string" && data.commandId) handlers.onDiceNotice?.(data.commandId, notice);
+            return;
+          }
           const result = applyRoomEvent(state, data.event, Number(data.revision));
           if (result.kind === "resync") { reconnectNow(); return; }
           state = result.state;
