@@ -22,7 +22,7 @@ function setup() {
   const sender = add("kp"), otherTab = add("kp"), player = add("pl"), spectator = add("watch");
   const outsider = add("former"), otherRoom = add("pl", "other");
   const members = new Set(["kp", "pl", "watch", "offline"]);
-  const ctx = { roomId, commandId, revision, sender, sockets, members, references: [visible], secret: false, notifySoloSecret: false };
+  const ctx = { roomId, commandId, revision, sender, sockets, members, references: [visible], secret: false };
   return { ctx, sender, otherTab, player, spectator, outsider, otherRoom };
 }
 
@@ -102,12 +102,12 @@ describe("dice notice delivery (Issue #69)", () => {
   });
 });
 
-it.each([true, false])("isolates the one-member S notice policy (%s) from roll visibility", notifySoloSecret => {
+it.each([true, false])("in a one-member room, only an S roll notifies the sending tab (secret=%s)", secret => {
   const { ctx, sender, otherTab } = setup();
   const members = new Set(["kp"]);
-  const result = evaluateForAudience({ ...ctx, members, secret: true, notifySoloSecret }, fail);
+  const result = evaluateForAudience({ ...ctx, members, secret }, fail);
   expect(result).toMatchObject({ kind: "failure", viewers: members });
   const detail = error("DICE_SIDES_INVALID");
-  expect(sender.messages).toEqual(notifySoloSecret ? [restriction, detail] : [detail]);
+  expect(sender.messages).toEqual(secret ? [restriction, detail] : [detail]);
   expect(otherTab.messages).toEqual([detail]);
 });

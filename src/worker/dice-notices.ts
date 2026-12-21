@@ -12,8 +12,6 @@ interface DiceContext {
   sockets: ReadonlyMap<Socket, { roomId: string; playerId: string }>;
   sender: Socket;
   secret: boolean;
-  // §3 overlaps for a one-member room. Require an explicit policy at integration.
-  notifySoloSecret: boolean;
   // Include all characters whose values are read, including indirect references.
   // Public room variables do not narrow the audience.
   references: readonly Reference[];
@@ -46,7 +44,7 @@ export function evaluateForAudience<T>(ctx: DiceContext, evaluate: () => Evaluat
       viewers.add(id);
     }
   }
-  if (viewers.size < members.size || (secret && members.size === 1 && ctx.notifySoloSecret)) {
+  if (secret || viewers.size < members.size) {
     send(sender, ctx, { kind: "dice:visibility-restricted" });
   }
   if (!viewers.size) return { kind: "skipped" } as const;
