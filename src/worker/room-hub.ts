@@ -1,5 +1,5 @@
 import { readScene, saveScene } from "./scene";
-import { applySettings, defaultSettings } from "./status-settings";
+import { applySettings, defaultSettings, entrySettings } from "./status-settings";
 import type { BoardCharacterStatusSettings } from "../shared/models";
 import {
  eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
@@ -639,7 +639,7 @@ export class RoomHub {
      };
      const character:BoardCharacter={
       id:requestedId,roomId,libraryCharacterId:library.id,name:library.name,snapshot,
-      statusSettings:preserveExisting?parseJson(existing!.status_settings_json,defaultSettings()):defaultSettings(),
+      statusSettings:preserveExisting?parseJson(existing!.status_settings_json,defaultSettings()):entrySettings(data.derived),
       portraitAssetId:preserveExisting?existing!.portrait_asset_id:portraitAssetId,imageColor:typeof data.imageColor==="string"&&/^#[0-9A-F]{6}$/.test(data.imageColor)?data.imageColor:null,
       displayNameOverride:input.character.displayNameOverride,secretPresentation,
       libraryVisibility:library.visibility,creatorPlayerId:library.creator_player_id,
@@ -657,9 +657,9 @@ export class RoomHub {
        Number(existing.library_revision)===character.libraryRevision;
       if(unchanged)return null;
      }
-     const insertSql="INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,is_removed)";
-     const insertValues="SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,0";
-     const values:any[]=[character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,character.libraryVisibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt];
+     const insertSql="INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,status_settings_json,is_removed)";
+     const insertValues="SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0";
+     const values:any[]=[character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,character.libraryVisibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt,JSON.stringify(character.statusSettings)];
      let upsertSql:string;
      let bindings:any[];
      if(existing){

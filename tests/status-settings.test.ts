@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applySettings,defaultSettings } from "../src/worker/status-settings";
+import { applySettings,defaultSettings,entrySettings } from "../src/worker/status-settings";
 
 const add=(label:string)=>({op:"add",label,currentValue:-1_000_000_000,maxValue:null});
 it("validates final labels, bounds, count and display order",()=>{
@@ -24,4 +24,14 @@ it("validates final labels, bounds, count and display order",()=>{
  expect(reset.maxOverrides).toEqual({mp:1e9});
  expect(reset.displayedStatusIds).toEqual(["san","mp"]);
  expect(applySettings(next,{additionalStatuses:[remove]})!.displayedStatusIds).not.toContain(id);
+});
+
+it("uses only valid positive entry currents that differ from effective maxima",()=>{
+  const resource=(current:number|null)=>({current,max:{automatic:10,modifier:2,legacyPendingValue:null}});
+  const settings=(hp:number|null,mp:number|null,san:number|null)=>entrySettings({
+    hp:resource(hp),mp:resource(mp),san:resource(san),
+  });
+  expect(settings(null,0,-1)).toEqual(defaultSettings());
+  expect(settings(12,1.5,1_000_000_001)).toEqual(defaultSettings());
+  expect(settings(1,1_000_000_000,10).maxOverrides).toEqual({hp:1,mp:1_000_000_000,san:10});
 });

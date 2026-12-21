@@ -300,6 +300,45 @@ describe("RoomHub character protocol against D1",()=>{
     expect(JSON.parse(afterConflict!.snapshot_json).derived.hp.current).toBe(JSON.parse(latest!.snapshot_json).derived.hp.current);
   });
 
+  it("initializes maxima in the entry write, preserves edits and recalculates only on re-entry",async()=>{
+    const library=await createLibraryCharacter(), id=crypto.randomUUID();
+    await env.DB.prepare(`UPDATE library_characters SET data_json=json_set(data_json,
+      '$.abilities.con.base',10,'$.abilities.siz.base',10,'$.derived.hp.max.modifier',2,
+      '$.derived.hp.current',12,'$.derived.mp.current',7,'$.derived.san.current',65) WHERE id=?`)
+      .bind(library.id).run();
+    const actor=socket(creatorId,roomId,"kp");
+    const state={getWebSockets:()=>[actor],storage:{get:async()=>[],put:async()=>undefined}} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    const send=async(event:object,expectedRevision:number)=>{
+      actor.messages.length=0;
+      await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({
+        type:"room:command",commandId:crypto.randomUUID(),expectedRevision,event
+      }));
+      return actor.messages[0];
+    };
+    const upsert={kind:"board-character:upsert",character:{id,roomId,libraryCharacterId:library.id,displayNameOverride:null,revision:1}};
+    const read=()=>env.DB.prepare("SELECT * FROM board_characters WHERE id=?").bind(id).first<any>();
+    const entry=await send(upsert,0);
+    expect(entry.event.character.boardRevision).toBe(1);
+    expect(entry.event.character.statusSettings.maxOverrides).toEqual({mp:7,san:65});
+    const before=await read();
+    expect(JSON.parse(before.status_settings_json)).toEqual(entry.event.character.statusSettings);
+    expect(JSON.parse(before.sync_baseline_json)).toEqual(JSON.parse(before.snapshot_json));
+    expect(JSON.parse(before.snapshot_json).derived.san.max.automatic).toBe(99);
+    await send({kind:"board-character:update-statuses",boardCharacterId:id,expectedBoardRevision:1,
+      patch:{maxOverrides:{mp:null,san:80}},logValues:true},1);
+    await send({...upsert,character:{...upsert.character,displayNameOverride:"別名"}},2);
+    const edited=await read();
+    expect(edited.board_revision).toBe(3);
+    expect(JSON.parse(edited.status_settings_json).maxOverrides).toEqual({san:80});
+    await send({kind:"board-character:remove",boardCharacterId:id},3);
+    expect((await read()).status_settings_json).toBe(edited.status_settings_json);
+    await env.DB.prepare("UPDATE library_characters SET data_json=json_set(data_json,'$.derived.san.current',55),revision=2 WHERE id=?").bind(library.id).run();
+    await send({...upsert,character:{...upsert.character,revision:2}},4);
+    expect(JSON.parse((await read()).status_settings_json).maxOverrides).toEqual({mp:7,san:55});
+    expect(await env.DB.prepare("SELECT COUNT(*) FROM logs WHERE room_id=?").bind(roomId).first("COUNT(*)")).toBe(0);
+  });
+
   it("commits statuses and values once, protects private edits and resets on re-entry",async()=>{
     const library=await createLibraryCharacter(),boardCharacterId=crypto.randomUUID();
     const actor=socket(creatorId,roomId,"kp");
