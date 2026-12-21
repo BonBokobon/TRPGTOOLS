@@ -70,6 +70,9 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 function showLogin(text: string) {
   connection?.close(); connection = null; state = null;
   session?.urls.clear(); session = null;
+  noticeCommandId = undefined;
+  byId("notice").hidden = true;
+  byId("notice").textContent = "";
   sessionStorage.removeItem(SESSION_KEY);
   byId("app").hidden = true;
   byId("login").hidden = false;
@@ -93,6 +96,7 @@ async function open(base: string, token: string) {
   document.body.classList.toggle("bd-spectator", identity.role === "spectator");
   void loadLibrary();
   connection = connectRoom(base, identity.roomId, async () => (await api.socketTicket(identity.roomId)).ticket, {
+    onDiceNotice: (id, text) => notify(text, id),
     onState: (next) => { state = next; render(); },
     onStatus: (next, detail) => { status = next; renderStatus(detail); },
     onPresence: (ids) => { presence = ids; renderStatus(); },
@@ -487,9 +491,13 @@ async function sendMessage(event: Event) {
 }
 
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
-function notify(text: string) {
+let noticeCommandId: string | undefined;
+function notify(text: string, commandId?: string) {
   const box = byId("notice");
-  box.textContent = text;
+  // Preserve the preceding restriction notice when the same roll fails.
+  const append = commandId && commandId === noticeCommandId && !box.hidden;
+  box.textContent = append ? [box.textContent, text].join(" ") : text;
+  noticeCommandId = commandId;
   box.hidden = false;
   if (noticeTimer) clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { box.hidden = true; }, 6000);

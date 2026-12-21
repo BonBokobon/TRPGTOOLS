@@ -16,9 +16,9 @@ class FakeSocket {
 
 afterEach(() => { vi.unstubAllGlobals(); FakeSocket.last = null; });
 
-const open = async () => {
+const open = async (onDiceNotice = vi.fn(), onState = vi.fn()) => {
   vi.stubGlobal("WebSocket", FakeSocket);
-  const connection = connectRoom("https://api.example", "room-1", async () => "ticket", { onState() {}, onStatus() {}, onPresence() {}, onRevoked() {} });
+  const connection = connectRoom("https://api.example", "room-1", async () => "ticket", { onDiceNotice, onState, onStatus() {}, onPresence() {}, onRevoked() {} });
   await vi.waitFor(() => expect(FakeSocket.last).not.toBeNull());
   const socket = FakeSocket.last!;
   socket.readyState = FakeSocket.OPEN;
@@ -65,4 +65,34 @@ describe("room connection", () => {
     socket.receive({ type: "room:ack", commandId, revision: 2 });
     await expect(pending).resolves.toBeUndefined();
   });
+});
+
+it("shows only local dice messages without acknowledging, resyncing or advancing the revision", async () => {
+  const notice = vi.fn(), onState = vi.fn();
+  const { connection, socket } = await open(notice, onState);
+  const event = { kind: "room:patch" as const, patch: { name: "scene" } };
+  const first = connection.send(event), second = connection.send(event);
+  const { commandId } = JSON.parse(socket.sent[0]!);
+  const receive = (event: unknown) => socket.receive({ type: "room:event", revision: 99, commandId, event });
+  receive({ kind: "dice:visibility-restricted" });
+  receive({ kind: "dice:error", code: "DICE_COUNT_INVALID" });
+  receive({ kind: "dice:error", code: "DICE_ROLL_FAILED" });
+  receive({ kind: "dice:error", code: "private", message: "secret" });
+  expect(notice.mock.calls).toEqual([
+    [commandId, "ダイスロールの公開範囲が制限されました。"],
+    [commandId, "ダイスの個数が範囲外です。"],
+    [commandId, "ダイスロールに失敗しました。"],
+    [commandId, "ダイスロールに失敗しました。"],
+  ]);
+  expect(socket.sent).toHaveLength(1);
+  expect(onState).toHaveBeenCalledTimes(1);
+  socket.receive({ type: "room:ack", commandId });
+  await first;
+  const next = JSON.parse(socket.sent[1]!);
+  expect(next.expectedRevision).toBe(1);
+  socket.receive({ type: "room:ack", commandId: next.commandId, revision: 2 });
+  await second;
+  connection.close();
+  receive({ kind: "dice:error", code: "DICE_COUNT_INVALID" });
+  expect(notice).toHaveBeenCalledTimes(4);
 });
