@@ -146,3 +146,9 @@ export interface BoardCharacterStatusSettings {
   additionalStatuses: BoardAdditionalStatus[];
   displayedStatusIds: Id[];
 }
+
+export interface PrivateRoomNotes {
+  revision: number;
+  memo: string;
+  steps: { s: string; d: boolean }[];
+}

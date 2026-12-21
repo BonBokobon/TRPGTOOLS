@@ -61,9 +61,10 @@ function splitSqlStatements(sql: string): string[] {
   return statements;
 }
 
-export async function applyMigrations(db: D1Database): Promise<void> {
+export async function applyMigrations(db: D1Database, include: (name: string) => boolean = () => true): Promise<void> {
   const directory = resolve(process.cwd(), "migrations");
   for (const filename of readdirSync(directory).filter((name) => /^\d+.*\.sql$/.test(name)).sort()) {
+    if (!include(filename)) continue;
     for (const statement of splitSqlStatements(readFileSync(resolve(directory, filename), "utf8"))) {
       if (!/^PRAGMA\s+foreign_keys\s*=\s*ON\s*$/i.test(statement.trim())) await db.prepare(statement).run();
     }
