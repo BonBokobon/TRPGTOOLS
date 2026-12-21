@@ -2,6 +2,7 @@
    並びは CCFOLIA に寄せる（2026-12-18 夏目さん）: PC は 盤面 | チャット の2列。盤面の左上にキャラごとのステータス、下に立ち絵。
    チャットは上がログ、下が発言欄（話す人・ダイスのボタン・複数行の入力）。
    スマホは上のタブで 盤面 / チャット を切り替える。盤面ではステータスを省いてアイコンだけ、押すと横に出す（2026-12-18 夏目さん）。 */
+/* 暗い盤面にはみ出す数値は、帯の赤より明るい赤にして背景とのコントラストを確保する。 */
 body{--bd-chat:minmax(320px,380px);--bd-bar-white:#FFFFFF;--bd-bar-red:#D14D41;--bd-bar-red-text:#E8705F}
 .bd-app{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
 .bd-app[hidden]{display:none}
