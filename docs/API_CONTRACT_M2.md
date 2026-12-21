@@ -579,7 +579,11 @@ interface ClientBoardCharacterSetPresentation {
 
 ### 13.7 盤面表示ステータス設定（2-3 / Issue #65）
 
-盤面表示ステータスはBoardCharacterに属する盤面専用設定であり、LibraryCharacter、snapshot、2-2の反映baselineには含めない。Libraryの初期HP/MP/SAN最大値を変更せず、Libraryから新たに盤面へ投入した時は最大値overrideなし・追加ステータスなしの初期状態とする。
+盤面表示ステータスはBoardCharacterに属する盤面専用設定であり、LibraryCharacter、snapshot、2-2の反映baselineには含めない。LibraryのHP/MP/SAN最大値は変更しない。
+
+- 新規投入と削除後の通常再投入では、サーバーが `board-character:upsert` の保存と同時に最大値を初期化する。正規化したLibraryのHP・MP・SANごとに、現在値が1〜1,000,000,000の整数で、修整込みのLibrary最大値と異なる場合だけ、その現在値を `maxOverrides` に保存する。Library最大値が未設定でも有効な現在値を使う。現在値が空・0以下・範囲外またはLibrary最大値と同じなら該当キーを持たせない。
+- 追加ステータスなし、HP・MP・SANの既定表示で開始する。初期化は投入のrevision更新に含め、値変更ログを作らない。UIから初期化用の `update-statuses` は送らない。
+- 既存の盤面キャラに対するupsertでは再計算しない。削除のundoは削除前の設定を復元する。
 
 ```ts
 type BuiltinStatusId = "hp" | "mp" | "san";
