@@ -579,7 +579,11 @@ interface ClientBoardCharacterSetPresentation {
 
 ### 13.7 盤面表示ステータス設定（2-3 / Issue #65）
 
-盤面表示ステータスはBoardCharacterに属する盤面専用設定であり、LibraryCharacter、snapshot、2-2の反映baselineには含めない。Libraryの初期HP/MP/SAN最大値を変更せず、Libraryから新たに盤面へ投入した時は最大値overrideなし・追加ステータスなしの初期状態とする。
+盤面表示ステータスはBoardCharacterに属する盤面専用設定であり、LibraryCharacter、snapshot、2-2の反映baselineには含めない。LibraryのHP/MP/SAN最大値は変更しない。
+
+- 新規投入と削除後の通常再投入では、サーバーが `board-character:upsert` の保存と同時に最大値を初期化する。正規化したLibraryのHP・MP・SANごとに、現在値が1〜1,000,000,000の整数で、修整込みのLibrary最大値と異なる場合だけ、その現在値を `maxOverrides` に保存する。Library最大値が未設定でも有効な現在値を使う。現在値が空・0以下・範囲外またはLibrary最大値と同じなら該当キーを持たせない。
+- 追加ステータスなし、HP・MP・SANの既定表示で開始する。初期化は投入のrevision更新に含め、値変更ログを作らない。UIから初期化用の `update-statuses` は送らない。
+- 既存の盤面キャラに対するupsertでは再計算しない。削除のundoは削除前の設定を復元する。
 
 ```ts
 type BuiltinStatusId = "hp" | "mp" | "san";
@@ -634,7 +638,7 @@ STATES WINDOWの「変える」1回分は既存のroom:commandのeventにまと�
 
 追加操作後、追加ステータスは現在表示中の並びの末尾へ自動追加する。ただし表示数が既に8件なら登録だけ行い非表示とする。`displayedStatusIds`を同じpatchに含む場合、そのIDはpatch開始時点で存在する項目だけを指定できるため、新規生成IDは指定できない。削除された追加ステータスIDは表示設定から自動除去する。残る表示対象の順序は維持する。1patch内で同一の既存追加ステータスIDを複数回操作すること（updateの重複、removeとupdateの併記を含む）は拒否する。追加・更新・削除を先に適用し、その後 `displayedStatusIds` を適用する。最終状態で存在しないIDや重複IDを含む表示指定はpatch全体を拒否する。
 
-最大値があるステータスはバーを表示し、塗り割合のみ `clamp(currentValue / maxValue, 0, 1)` とする。数値表示はclamp前の実値を使う。バーは通常白、実値が最大値の80%以下なら赤とする。文字色はUIに従い、白いバー上は黒、赤いバー上は白、赤表示時にバーからはみ出た数字は赤とする。最大値なし、Library由来の最大値が0/未設定、または現在値未設定の場合はバーと赤表示を出さず、数値（未設定は既存表示の「—」）だけを表示する。最大値overrideがあればLibrary最大値に優先する。
+最大値があるステータスはバーを表示し、塗り割合のみ `clamp(currentValue / maxValue, 0, 1)` とする。数値表示はclamp前の実値を使う。バーは通常白、実値が最大値の80%以下なら赤とする。文字色はUIに従い、白いバー上は黒、赤いバー上は白、赤表示時にバーからはみ出た数字は赤とする。最大値overrideを優先した結果、最大値なし・0・未設定のいずれかになる場合、または現在値未設定の場合はバーと赤表示を出さず、数値（未設定は既存表示の「—」）だけを表示する。最大値overrideがあればLibrary最大値に優先する。
 
 このcommandの書き込み権限と閲覧者判定は§13.2/§13.4と同一とする。設定変更でroom revisionと対象boardRevisionを各1増加し、操作者へACK、recipientには秘匿条件を適用したresyncを送る。no-opではrevision、event、receipt上の変更結果を増やさない。room revisionとboardRevisionの各1回の更新、snapshotと設定の保存、条件を満たすstatus log、command receiptは一つのtransactionで確定する。no-op receiptもLibrary正本のvisibility/creator/revisionとBoardCharacterのboardRevisionが読み取り時から変わっていないことを同一batch内で確認してから保存する。失敗時は部分適用しない。
 
