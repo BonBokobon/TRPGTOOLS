@@ -638,7 +638,7 @@ STATES WINDOWの「変える」1回分は既存のroom:commandのeventにまと�
 
 追加操作後、追加ステータスは現在表示中の並びの末尾へ自動追加する。ただし表示数が既に8件なら登録だけ行い非表示とする。`displayedStatusIds`を同じpatchに含む場合、そのIDはpatch開始時点で存在する項目だけを指定できるため、新規生成IDは指定できない。削除された追加ステータスIDは表示設定から自動除去する。残る表示対象の順序は維持する。1patch内で同一の既存追加ステータスIDを複数回操作すること（updateの重複、removeとupdateの併記を含む）は拒否する。追加・更新・削除を先に適用し、その後 `displayedStatusIds` を適用する。最終状態で存在しないIDや重複IDを含む表示指定はpatch全体を拒否する。
 
-最大値があるステータスはバーを表示し、塗り割合のみ `clamp(currentValue / maxValue, 0, 1)` とする。数値表示はclamp前の実値を使う。バーは通常白、実値が最大値の80%以下なら赤とする。文字色はUIに従い、白いバー上は黒、赤いバー上は白、赤表示時にバーからはみ出た数字は赤とする。最大値なし、Library由来の最大値が0/未設定、または現在値未設定の場合はバーと赤表示を出さず、数値（未設定は既存表示の「—」）だけを表示する。最大値overrideがあればLibrary最大値に優先する。
+最大値があるステータスはバーを表示し、塗り割合のみ `clamp(currentValue / maxValue, 0, 1)` とする。数値表示はclamp前の実値を使う。バーは通常白、実値が最大値の80%以下なら赤とする。文字色はUIに従い、白いバー上は黒、赤いバー上は白、赤表示時にバーからはみ出た数字は赤とする。最大値overrideを優先した結果、最大値なし・0・未設定のいずれかになる場合、または現在値未設定の場合はバーと赤表示を出さず、数値（未設定は既存表示の「—」）だけを表示する。最大値overrideがあればLibrary最大値に優先する。
 
 このcommandの書き込み権限と閲覧者判定は§13.2/§13.4と同一とする。設定変更でroom revisionと対象boardRevisionを各1増加し、操作者へACK、recipientには秘匿条件を適用したresyncを送る。no-opではrevision、event、receipt上の変更結果を増やさない。room revisionとboardRevisionの各1回の更新、snapshotと設定の保存、条件を満たすstatus log、command receiptは一つのtransactionで確定する。no-op receiptもLibrary正本のvisibility/creator/revisionとBoardCharacterのboardRevisionが読み取り時から変わっていないことを同一batch内で確認してから保存する。失敗時は部分適用しない。
 

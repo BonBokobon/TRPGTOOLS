@@ -1,4 +1,5 @@
-import type { BoardCharacterStatusSettings as Settings, BuiltinStatusId } from "../shared/models";
+import type { BoardCharacterStatusSettings as Settings, BuiltinStatusId, CoC6Derived } from "../shared/models";
+import { calculateDerivedEffective } from "../shared/derived-values";
 import { validResourceCurrent } from "../shared/resource-current";
 import { isRecord } from "./room-protocol";
 
@@ -6,6 +7,20 @@ const builtin: BuiltinStatusId[] = ["hp","mp","san"];
 export function defaultSettings(): Settings {
   return {maxOverrides:{},additionalStatuses:[],displayedStatusIds:[...builtin]};
 }
+
+// Use normalized Library values only on first entry or ordinary re-entry.
+export function entrySettings(derived: Pick<CoC6Derived, BuiltinStatusId>): Settings {
+  const settings = defaultSettings();
+  for (const key of builtin) {
+    const { current, max } = derived[key];
+    if (current === null || !validResourceCurrent(current) || current <= 0) continue;
+    if (current !== calculateDerivedEffective(max.automatic, max.modifier)) {
+      settings.maxOverrides[key] = current;
+    }
+  }
+  return settings;
+}
+
 const only = (value:Record<string,unknown>, keys:string[]) =>
   Object.keys(value).length > 0 && Object.keys(value).every(k=>keys.includes(k));
 const validMax = (v:unknown):v is number|null => v===null || (validResourceCurrent(v) && v>0);
