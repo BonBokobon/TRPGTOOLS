@@ -49,8 +49,26 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 
 /* 左上のステータス（CCFOLIA のキャラ一覧に寄せる）: アイコンと、HP・MP・SAN の帯。 */
 .bd-roster{position:absolute;z-index:2;left:12px;top:12px;width:min(264px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:8px}
-.bd-roster-head{display:flex}
+.bd-roster-head{display:flex;gap:6px;flex-wrap:wrap}
+.bd-order{width:min(480px,calc(100vw - 24px))}
+.bd-order ol{padding:0;list-style:none;max-height:52dvh;overflow-y:auto}
+.bd-roster-head #order-reset-icon{min-width:32px;padding:0 5px;font-size:20px;line-height:1}
+.bd-order-grip{width:26px;min-height:42px;display:grid;place-items:center;touch-action:none;cursor:grab;user-select:none;color:var(--ce-sub)}
+.bd-order-grip::before{content:"";width:13px;height:2px;border-radius:1px;background:currentColor;box-shadow:0 -5px,0 5px}
+.bd-order-grip:hover,.bd-dragging .bd-order-grip{color:var(--ce-accent)}
+.bd-dragging .bd-order-grip{cursor:grabbing}
+.bd-dragging{opacity:.65}
+.bd-drop-before,.bd-drop-after{position:relative}
+.bd-drop-before::after,.bd-drop-after::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--ce-accent);pointer-events:none;z-index:1}
+.bd-drop-before::after{top:0}
+.bd-drop-after::after{bottom:0}
+.bd-order li:has(.bd-order-grip){grid-template-columns:26px auto minmax(0,1fr) auto auto}
+.bd-order li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--ce-line);overflow-wrap:anywhere}
+.bd-order li button{min-width:40px;min-height:40px}
+.bd-order li small{display:block;color:var(--ce-sub);font-variant-numeric:tabular-nums}
 .bd-statuses{list-style:none;margin:0;padding:0 2px 0 0;display:grid;gap:6px;overflow-y:auto;align-content:start}
+.bd-roster:has(.bd-order-grip){width:min(294px,calc(100% - 24px))}
+.bd-statuses .bd-st:has(.bd-order-grip){grid-template-columns:26px 42px minmax(0,1fr)}
 /* 盤面のキャラ: 枠と名前は出さず、アイコンと HP・MP・SAN の帯だけを詰めて並べる（夏目 12-18）。名前はアイコンの読み上げとツールチップに残す。 */
 .bd-st{position:relative;display:grid;grid-template-columns:42px minmax(0,1fr);gap:4px 6px;align-items:start}
 .bd-st-dead .bd-st-icon{--bd-color:#FF0000}
@@ -323,7 +341,10 @@ button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
   .bd-spectator[data-tab=stage] .bd-chat{display:none}
   .bd-zoom{top:auto;bottom:calc(clamp(140px,45%,320px) + 8px)}
   /* アイコンを縦に並べる。押すと盤面のキャラの画面（値・操作）が開く。 */
-  .bd-roster{width:auto;max-width:calc(100% - 24px)}
+  .bd-roster,.bd-roster:has(.bd-order-grip){width:auto;max-width:calc(100% - 24px)}
+  .bd-roster-head{max-width:calc(100vw - 150px)}
+  .bd-st:has(.bd-order-grip){display:flex}
+  .bd-roster .bd-statuses{overflow-y:auto;width:fit-content}
   .bd-statuses{overflow:visible;gap:6px;justify-items:start}
   .bd-st{display:block;padding:0;background:none;border:0;clip-path:none}
   .bd-st-icon{width:42px;height:42px;border-width:2px}

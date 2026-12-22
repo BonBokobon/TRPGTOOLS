@@ -55,6 +55,8 @@
         <div class="bd-roster-head">
           <h2 id="bd-roster-title" class="ce-visually-hidden">盤面のキャラ</h2>
           <button type="button" id="bring-open" class="ce-small">＋ 連れてくる</button>
+          <button type="button" id="order-open" class="ce-small" aria-haspopup="dialog" hidden>並び順</button>
+          <button type="button" id="order-reset-icon" class="ce-small" aria-label="DEX順に戻す" title="DEX順に戻す" hidden>↺</button>
         </div>
         <ul id="characters" class="bd-statuses"></ul>
       </div>
@@ -110,6 +112,18 @@
     </section>
   </main>
 </div>
+
+<dialog id="order" class="ce-dialog bd-order" aria-labelledby="order-title">
+  <div class="ce-dialog-head">
+    <h2 id="order-title">キャラの並び順</h2>
+    <button type="button" id="order-close" class="ce-small">閉じる</button>
+  </div>
+  <p id="order-description" class="bd-muted"></p>
+  <ol id="order-list"></ol>
+  <div class="bd-dialog-actions">
+    <button type="button" id="order-reset">DEX順に戻す</button>
+  </div>
+</dialog>
 
 <dialog id="bring" class="ce-dialog bd-bring" aria-labelledby="bd-bring-title">
   <div class="ce-dialog-head">

@@ -30,6 +30,8 @@ import {
   CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
+import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./initiative";
+import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { freshDiceLogs } from "./sound";
 import { chatPalette, filterPalette } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
@@ -70,6 +72,12 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 
 // ---------- ログイン ----------
 function showLogin(text: string) {
+  orderDialog().close();
+  byId("order-list").replaceChildren();
+  byId("characters").replaceChildren();
+  orderStorageKey = "";
+  manualOrder = null;
+  previousOrder = [];
   manualSync.close();
   closeCharacter();
   document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
@@ -94,6 +102,11 @@ async function open(base: string, token: string) {
     if (!expired) byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
     return;
   }
+  orderStorageKey = orderKey(identity.roomId, identity.player.id);
+  orderStorageError = false;
+  try { manualOrder = readOrder(localStorage.getItem(orderStorageKey)); }
+  catch { manualOrder = null; orderStorageError = true; }
+  previousOrder = [];
   session = { api, identity, urls: createUrlCache(api.content), base };
   byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : identity.role === "kp" ? "（KP）" : ""}`;
   byId("login").hidden = true;
@@ -264,12 +277,61 @@ function statusBar(v: ResourceValue): HTMLButtonElement {
   return bar;
 }
 
+const orderDialog = () => byId<HTMLDialogElement>("order");
+let orderStorageKey = "";
+let orderStorageError = false;
+let manualOrder: string[] | null = null;
+let previousOrder: string[] = [];
+
+function saveOrder(ids: string[] | null) {
+  manualOrder = ids?.length ? ids : null;
+  try {
+    if (manualOrder) localStorage.setItem(orderStorageKey, JSON.stringify(manualOrder));
+    else localStorage.removeItem(orderStorageKey);
+    orderStorageError = false;
+  } catch { orderStorageError = true; }
+}
+
+function changeOrder(ids: string[] | null) {
+  saveOrder(ids);
+  previousOrder = [];
+  renderCharacters();
+}
+
+function renderOrder(rows: PresentedCharacter[]) {
+  const mode = "新しいキャラは末尾に加わります。↺ で今のDEXが高い順に並べ直します。";
+  byId("order-description").textContent = mode + (orderStorageError
+    ? " 端末の設定を読み書きできません。変更はこの画面だけに反映します。"
+    : "");
+  byId<HTMLButtonElement>("order-reset").disabled = !rows.length;
+  const ids = rows.map(c => c.id);
+  const list = byId("order-list");
+  renderOrderList(list, rows, viewer(), (id, delta) => changeOrder(moveCharacter(ids, id, delta)));
+  addOrderHandles(list, ids, changeOrder);
+}
+
 function renderCharacters() {
   const list = byId("characters");
   list.replaceChildren();
-  if (!state) { list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" })); return; }
+  if (!state) {
+    byId("order-open").hidden = byId("order-reset-icon").hidden = true;
+    list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" }));
+    return;
+  }
   if (!state.characters.length) list.appendChild(h("li", { className: "bd-muted", textContent: "盤面にキャラはいません。" }));
-  for (const c of state.characters) list.appendChild(statusRow(c));
+  // 現在の列は札IDだけで保つ。DEX変更・匿名化・再同期では並べ直さない。
+  const saved = manualOrder;
+  const order = saved ?? previousOrder;
+  const rows = order.length ? manualRows(state.characters, order) : dexOrder(state.characters, viewer());
+  previousOrder = rows.map(c => c.id);
+  if (saved && (saved.length !== rows.length || saved.some((id, i) => id !== previousOrder[i]))) {
+    saveOrder(previousOrder);
+  }
+  for (const c of rows) list.appendChild(statusRow(c));
+  addOrderHandles(list, rows.map(c => c.id), changeOrder);
+  byId("order-open").hidden = !rows.length;
+  byId("order-reset-icon").hidden = !rows.length;
+  if (orderDialog().open) renderOrder(rows);
   byId("bring-open").hidden = !canWrite(viewer());
 }
 
@@ -1550,6 +1612,16 @@ export function boot(options: BoardBoot = {}) {
   if (emptyArt) { emptyArt.src = emptyArtUrl; emptyArt.hidden = false; }
   setPortraits(localStorage.getItem(PORTRAITS_KEY) !== "hide");
   byId("portraits-toggle").onclick = () => setPortraits(byId("portraits").hidden);
+  byId("order-open").onclick = () => {
+    orderDialog().showModal();
+    renderCharacters();
+  };
+  byId("order-close").onclick = () => orderDialog().close();
+  orderDialog().addEventListener("close", () => {
+    if (!orderDialog().open) byId("order-list").replaceChildren();
+  });
+  byId("order-reset-icon").onclick = byId("order-reset").onclick = () => changeOrder(null);
+  closeOnBackdrop(orderDialog());
   byId("bring-open").onclick = openBring;
   byId("bring-close").onclick = () => bringDialog().close();
   byId("bring-search").oninput = renderBring;
