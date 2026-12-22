@@ -158,6 +158,30 @@ describe("RoomHub character protocol against D1",()=>{
     expect(JSON.stringify(newcomer.messages.at(-1))).not.toMatch(/猫|犬|鳥/);
   });
 
+  it("keeps the original expression, inner draw and multiplied result once across retries (#86)",async()=>{
+    const creator=socket(creatorId,roomId,"kp");
+    const state={storage:{get:async()=>undefined,put:async()=>{},getAlarm:async()=>null,setAlarm:async()=>{}},
+      getWebSockets:()=>[creator]} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    const expression="((1D1)×3)D1*2";
+    const command=JSON.stringify({type:"room:command",commandId:"multiply",expectedRevision:0,
+      event:{kind:"dice:roll",expression,boardCharacterId:null}});
+    for(let i=0;i<2;i++) await hub.webSocketMessage(creator as unknown as WebSocket,command);
+    const logs=(await hub["snapshot"](await hub["getRoom"](roomId),creatorId,"kp")).logs;
+    expect(logs).toHaveLength(1);
+    expect(logs[0].content).toContain(expression);
+    expect(logs[0].content).toMatch(/＞ 6$/);
+    const response=await worker.fetch(new Request("https://api.example.test/api/rooms/"+roomId+"/dice/history",
+      {headers:{authorization:"Bearer "+creatorToken}}),env,{} as ExecutionContext);
+    const {data}=await response.json() as SocketMessage;
+    expect(data.items).toHaveLength(1);
+    expect(data.items[0]).toMatchObject({state:"success",dice:[1,1,1],detail:{
+      original:expression,outerExpression:"(3D1*2)",steps:[
+        {expression:"1D1",dice:[1],total:1},{expression:"(3D1*2)",dice:[1,1,1]},
+      ],finalText:expect.stringMatching(/＞ 6$/),
+    }});
+  });
+
   it("executes nested rolls once, projects secret snapshots and publishes the same log",async()=>{
     const creator=socket(creatorId,roomId,"kp");
     const other=socket("other",roomId,"player");

@@ -93,3 +93,7 @@ describe("chat and server roll routing",()=>{
     expect(diceInput(input)).toEqual({expression:input});
   });
 });
+
+it.each(["((1D6)×3)D3","(6÷2)D6","(2×{値})D3","S(6÷2)D6","1D(3×3)"])("元の式を保ってダイスとして送る %s",input=>{
+  expect(diceInput(input)).toEqual({expression:input});
+});
