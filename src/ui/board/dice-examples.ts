@@ -16,12 +16,12 @@ export const DICE_EXAMPLES: DiceExampleGroup[] = [
     { command: "2D6+6", note: "足し算・引き算もできる" },
     { command: "1D6×2", note: "掛け算。× は * でも書ける" },
     { command: "1D10÷2", note: "割り算は端数を切り捨て。÷ は / でも書ける" },
-    { command: "(1D6)D6", note: "出た目の数だけ振る（2段まで）" },
-    { command: "x3 3D6", note: "同じロールを3回" },
+    { command: "(1D6)D6", note: "入れ子処理　二段階まで" },
+    { command: "x3 3D6", note: "繰り返し処理" },
     { command: "choice[右,左,まっすぐ]", note: "中から1つを選ぶ" },
   ] },
   { title: "秘匿ダイス", items: [
     { command: "S1D100" }, // 説明は省く（夏目 12-22「トル」）
-    { command: "SCCB<=50 聞き耳", note: "先頭に S を付けると結果は自分だけに見える。公開するときは自分の秘匿ログを選ぶ" },
+    { command: "SCCB<=50 聞き耳", note: "公開するときは自分の秘匿ログを選ぶ" },
   ] },
 ];
