@@ -110,7 +110,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-portrait-icon{width:20px;height:26px;display:block}
 .bd-portrait-frame{stroke:#FFFFFF}
 .bd-portrait-cut{fill:var(--ce-bg)}
-.bd-portrait-slash{fill:var(--ce-bg)} /* 素材どおり、背面の色で人の形を切る斜線 */
+.bd-portrait-slash{fill:var(--ce-bg);stroke:var(--ce-bg)} /* 素材どおり、背面の色で人の形を切る斜線 */
 .bd-portrait-figure{fill:#D9D9D9}
 .bd-portrait-on .bd-portrait-figure{fill:var(--ce-accent)}
 .bd-sound-icon{width:29px;height:28px;display:block} /* 枠を広げた分だけ大きくして、サイコロは前と同じ大きさ（26×25 相当） */
