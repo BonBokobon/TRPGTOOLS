@@ -7,7 +7,7 @@ export interface DiceExampleGroup { title: string; items: DiceExample[] }
 export const DICE_EXAMPLES: DiceExampleGroup[] = [
   { title: "技能判定", items: [
     { command: "CCB<=65 目星", note: "1〜5 は決定的成功、96〜100 は致命的失敗" },
-    { command: "CCB<={SAN} SANチェック", note: "{ } で話す人のステータスや能力値を使う" },
+    { command: "CCB<={SAN} SANチェック", note: "{変数}を使用可能" },
     { command: "RESB(12-10)", note: "対抗ロール" },
     { command: "CBR(50,70)", note: "組み合わせロール" },
   ] },
