@@ -33,6 +33,7 @@
   <nav class="bd-tabs" role="tablist" aria-label="表示の切り替え">
     <button type="button" role="tab" data-tab="stage">盤面</button>
     <button type="button" role="tab" data-tab="log">チャット <span id="log-count" class="bd-count"></span><span id="log-new" class="bd-new-dot" hidden><span class="ce-visually-hidden">（新しい発言があります）</span></span></button>
+    <button type="button" role="tab" data-tab="memo" class="bd-memo-tab">メモ</button>
   </nav>
   <!-- CCFOLIA に寄せた並び（2026-12-18 夏目さん）: 左が盤面（左上にキャラのステータス、下に立ち絵）、右がチャット（上がログ、下が発言欄）。 -->
   <main class="bd-main">
@@ -71,6 +72,31 @@
         <output id="height-value" class="bd-height-value" for="height-range">100%</output>
       </div>
     </section>
+    <!-- 自分だけのメモとチェックリスト（TASKS 2-4、契約 M2 §15）。PC は盤面とチャットの間に列として開く。スマホは「メモ」タブ。観戦者には出さない。 -->
+    <section id="memo" class="bd-memo" aria-labelledby="bd-memo-title">
+      <div class="bd-memo-head">
+        <h2 id="bd-memo-title"><small class="bd-eyebrow" lang="en">NOTES</small><span>自分だけのメモ</span></h2>
+        <button type="button" id="memo-close" class="ce-small bd-memo-close">閉じる</button>
+      </div>
+      <p class="bd-muted">この部屋で、あなただけが読めます。KP もほかの人のメモは読めません。</p>
+      <p id="memo-state" class="bd-memo-state" role="status"></p>
+      <div id="memo-problem" class="bd-warning" role="alert" hidden></div>
+      <div id="memo-body" class="bd-memo-body">
+        <section class="bd-memo-section" aria-labelledby="bd-memo-steps-title">
+          <h3 id="bd-memo-steps-title">チェックリスト <span id="memo-steps-count" class="bd-memo-count"></span></h3>
+          <ul id="memo-steps" class="bd-memo-steps"></ul>
+          <form id="memo-add" class="bd-memo-add">
+            <label class="ce-visually-hidden" for="memo-step">チェックリストに足す</label>
+            <input id="memo-step" type="text" autocomplete="off" enterkeyhint="done" placeholder="イベントや情報を足す（例: 書斎の鍵）">
+            <button id="memo-step-add" class="ce-small">足す</button>
+          </form>
+        </section>
+        <section class="bd-memo-section bd-memo-text-section">
+          <h3><label for="memo-text">メモ</label></h3>
+          <textarea id="memo-text" rows="8" autocomplete="off" placeholder="シナリオのメモ、気づいたことなど"></textarea>
+        </section>
+      </div>
+    </section>
     <section class="bd-chat" aria-labelledby="bd-log-title">
       <div class="bd-chat-head">
         <h2 id="bd-log-title">チャット</h2>
@@ -78,6 +104,7 @@
           <button type="button" id="dice-history" class="ce-small">ダイス履歴</button>
           <button type="button" id="dice-sound" class="ce-small" aria-pressed="true" aria-label="ダイスの音を鳴らす">ダイスの音: オン</button>
           <button type="button" id="growth-open" class="ce-small">成長チェック</button>
+          <button type="button" id="memo-toggle" class="ce-small bd-memo-toggle" aria-pressed="false" aria-controls="memo">メモ</button>
         </div>
       </div>
       <ol id="log" class="bd-log" aria-live="polite"></ol>
@@ -174,6 +201,15 @@
   <div class="bd-dialog-actions">
     <button type="button" id="presentation-cancel">やめる</button>
     <button type="button" id="presentation-ok" class="ce-primary" disabled>切り替える</button>
+  </div>
+</dialog>
+<!-- 退出の前に、保存できていないメモを確かめる（契約 M2 §15）。 -->
+<dialog id="memo-leave" class="ce-dialog bd-remove" aria-labelledby="bd-memo-leave-title">
+  <h2 id="bd-memo-leave-title">保存できていないメモがあります</h2>
+  <p id="memo-leave-text"></p>
+  <div class="bd-dialog-actions">
+    <button type="button" id="memo-leave-cancel">やめる</button>
+    <button type="button" id="memo-leave-ok" class="ce-danger">保存せずに退出</button>
   </div>
 </dialog>
 <!-- 成長チェック（6版）: チャットを遡り、成功した技能を発言者ごとに集める。 -->

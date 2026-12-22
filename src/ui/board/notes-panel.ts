@@ -1,0 +1,128 @@
+// 盤面の「自分だけのメモ」パネル（notes.ts の保存の決まりを画面につなぐ）。
+// 見た目の決まり: ダークモードのみ・Flexoki、入力とボタンは面取り（characters.css）、英字の見出し NOTES だけ Blanka。
+import { button, h } from "../characters/dom";
+import { createNotesSync, notesErrorText, notesStateText, type NotesSync, type NotesView } from "./notes";
+import type { PrivateRoomNotes } from "../../shared/models";
+
+const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
+
+export interface NotesPanelDeps {
+  load: () => Promise<PrivateRoomNotes>;
+  save: (notes: PrivateRoomNotes, keepalive: boolean) => Promise<PrivateRoomNotes>;
+  /** テストで待ち時間を短くする。 */
+  delay?: number;
+}
+
+/** 部屋に入ったときに作る。退出・部屋の切り替えでは dispose() してから clearNotesPanel()。 */
+export function mountNotesPanel(deps: NotesPanelDeps): NotesSync {
+  let sync: NotesSync;
+  const render = (v: NotesView) => renderPanel(v, sync);
+  sync = createNotesSync({
+    load: deps.load,
+    save: (notes, options) => deps.save(notes, options.keepalive),
+    onChange: render,
+    delay: deps.delay,
+  });
+  const text = byId<HTMLTextAreaElement>("memo-text");
+  text.oninput = () => sync.setMemo(text.value);
+  byId<HTMLFormElement>("memo-add").onsubmit = (event) => {
+    event.preventDefault();
+    const input = byId<HTMLInputElement>("memo-step");
+    if (sync.addStep(input.value)) input.value = "";
+    else input.focus();
+  };
+  render(sync.view());
+  void sync.start();
+  return sync;
+}
+
+/** 前のセッションの内容を画面に残さない（契約 §15）。 */
+export function clearNotesPanel() {
+  byId("memo-steps").replaceChildren();
+  byId("memo-steps-count").textContent = "";
+  byId<HTMLTextAreaElement>("memo-text").value = "";
+  byId<HTMLInputElement>("memo-step").value = "";
+  byId("memo-state").textContent = "";
+  byId("memo-problem").hidden = true;
+  byId("memo-problem").replaceChildren();
+}
+
+function renderPanel(v: NotesView, sync: NotesSync) {
+  const state = byId("memo-state");
+  state.textContent = notesStateText(v);
+  state.dataset.phase = v.phase;
+  const locked = v.phase === "loading" || v.phase === "load-failed";
+  byId("memo-body").toggleAttribute("aria-busy", v.phase === "loading");
+  for (const el of [byId<HTMLTextAreaElement>("memo-text"), byId<HTMLInputElement>("memo-step"), byId<HTMLButtonElement>("memo-step-add")]) el.disabled = locked;
+
+  // メモ: 打っている最中は手元の値と同じなので触らない。最新に切り替えたときだけ入れ替わる。
+  const text = byId<HTMLTextAreaElement>("memo-text");
+  if (text.value !== v.content.memo) text.value = v.content.memo;
+
+  const steps = v.content.steps;
+  const done = steps.filter((s) => s.d).length;
+  byId("memo-steps-count").textContent = steps.length ? `${done}/${steps.length}` : "";
+  byId("memo-steps").replaceChildren(...(steps.length ? steps.map((step, i) => {
+    const check = h("input", { type: "checkbox", checked: step.d, disabled: locked }) as HTMLInputElement;
+    check.onchange = () => sync.toggleStep(i, check.checked);
+    const remove = button("消す", () => {
+      sync.removeStep(i);
+      // 消したあとは次の行（なければ足す欄）にフォーカスを移す。
+      requestAnimationFrame(() => {
+        const rows = byId("memo-steps").querySelectorAll<HTMLButtonElement>(".bd-memo-remove");
+        (rows[i] ?? rows[i - 1] ?? byId("memo-step")).focus();
+      });
+    }, "ce-small bd-memo-remove");
+    remove.disabled = locked;
+    remove.setAttribute("aria-label", `「${step.s}」を消す`);
+    return h("li", { className: step.d ? "bd-memo-step bd-memo-done" : "bd-memo-step" },
+      h("label", { className: "bd-memo-check" }, check, h("span", { className: "bd-memo-step-text", textContent: step.s })),
+      remove);
+  }) : [h("li", { className: "bd-memo-empty", textContent: locked ? "" : "まだありません。下の欄から足せます。" })]));
+
+  renderProblem(v, sync);
+}
+
+function renderProblem(v: NotesView, sync: NotesSync) {
+  const box = byId("memo-problem");
+  const parts: Node[] = [];
+  if (v.phase === "load-failed") {
+    parts.push(h("p", { textContent: notesErrorText(v.errorCode, true) }), button("読み込み直す", () => sync.retry(), "ce-small"));
+  } else if (v.phase === "failed") {
+    parts.push(h("p", { textContent: notesErrorText(v.errorCode) }));
+    if (v.errorCode !== "NOTES_TOO_LARGE" && v.errorCode !== "INVALID_INPUT" && v.errorCode !== "FORBIDDEN") parts.push(button("もう一度保存する", () => sync.retry(), "ce-small"));
+  } else if (v.phase === "conflict") {
+    parts.push(h("p", { textContent: "別の画面（ほかのタブや端末）で、このメモが先に保存されました。" }),
+      h("div", { className: "bd-muted", textContent: "手元の編集は消さずに残しています。まだ保存していません。どちらにするか選んでください。" }));
+    if (v.latest) {
+      const latest = v.latest;
+      parts.push(
+        h("details", { className: "bd-memo-latest" },
+          h("summary", { textContent: "先に保存された内容を見る" }),
+          latest.steps.length
+            ? h("ul", {}, ...latest.steps.map((s) => h("li", { textContent: `${s.d ? "☑" : "☐"} ${s.s}` })))
+            : h("p", { className: "bd-muted", textContent: "チェックリストは空です。" }),
+          h("p", { className: "bd-memo-latest-text", textContent: latest.memo || "（メモは空です）" })),
+        h("div", { className: "bd-memo-choices" },
+          button("手元の内容で上書きする", () => sync.keepMine(), "ce-small ce-primary-soft"),
+          button("先に保存された内容にする（手元の編集は消えます）", () => sync.takeLatest(), "ce-small")));
+    } else if (v.errorCode) {
+      parts.push(h("div", { className: "bd-muted", textContent: notesErrorText(v.errorCode, true) }), button("もう一度読み込む", () => sync.retry(), "ce-small"));
+    } else {
+      parts.push(h("div", { className: "bd-muted", textContent: "先に保存された内容を読み込んでいます…" }));
+    }
+  }
+  box.hidden = parts.length === 0;
+  // 開いている「見る」を保ったまま描き直すと閉じてしまうので、中身が同じなら入れ替えない。
+  const key = JSON.stringify([v.phase, v.errorCode, v.latest]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.replaceChildren(...parts);
+}
+
+/** 退出の確認に出す説明。 */
+export function leaveText(v: NotesView): string {
+  if (v.phase === "conflict") return "別の画面で先に保存された内容とぶつかっていて、手元の編集を保存できていません。退出すると手元の編集は消えます。";
+  if (v.phase === "failed") return `${notesErrorText(v.errorCode)}退出すると、保存できていない編集は消えます。`;
+  return "まだ保存できていない編集があります。退出すると消えます。";
+}

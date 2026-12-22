@@ -1,4 +1,4 @@
-import type { ApiFieldError, ApiResponse, LibraryCharacter, SessionIdentity } from "../../shared/models";
+import type { ApiFieldError, ApiResponse, LibraryCharacter, PrivateRoomNotes, SessionIdentity } from "../../shared/models";
 import type { IacharaSheet } from "../characters/iachara";
 import type { CharacterTemplate } from "../../shared/models";
 
@@ -97,6 +97,11 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     dicePreview: (roomId: string, id: string) =>
       json<{previewId:string; speaker:string; dice:number[]; outcome:string}>(
         `/api/rooms/${encodeURIComponent(roomId)}/dice/preview?id=${encodeURIComponent(id)}`, {method:"POST"}),
+    /** 自分だけのメモとチェックリスト（契約 M2 §15）。部屋と本人は認証済みセッションで決まる。 */
+    privateNotes: (roomId: string) => json<PrivateRoomNotes>(`/api/rooms/${encodeURIComponent(roomId)}/private-notes`),
+    /** keepalive はページを離れるときだけ（本文 64 KiB まで。超えると送れない）。 */
+    savePrivateNotes: (roomId: string, notes: PrivateRoomNotes, keepalive = false) =>
+      json<PrivateRoomNotes>(`/api/rooms/${encodeURIComponent(roomId)}/private-notes`, { ...sendJson("PATCH", notes), keepalive }),
     socketTicket: (roomId: string) =>
       json<{ ticket: string; expiresAt: string }>(`/api/rooms/${encodeURIComponent(roomId)}/socket-ticket`, { method: "POST" }),
   };

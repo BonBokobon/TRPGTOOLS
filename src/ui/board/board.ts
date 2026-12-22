@@ -35,6 +35,8 @@ import { chatPalette, filterPalette } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
+import { clearNotesPanel, leaveText, mountNotesPanel } from "./notes-panel";
+import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -48,6 +50,8 @@ const HEIGHTS_KEY = "trpgtools.board.heights";
 let heights: Record<string, number> = {};
 const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
 const DICE_SOUND_KEY = "trpgtools.board.diceSound";
+/** PC でメモの列を開いているか（自分の画面だけに覚える）。 */
+const MEMO_OPEN_KEY = "trpgtools.board.memoOpen";
 
 interface Session { api: Api; identity: SessionIdentity; urls: UrlCache; base: string }
 let session: Session | null = null;
@@ -64,6 +68,9 @@ let otherRooms: OtherRoomsSource = noOtherRooms;
  */
 let valueEvents = false;
 let otherRoomsInjected = false;
+/** 自分だけのメモ（契約 M2 §15）。観戦者は null。 */
+let notes: NotesSync | null = null;
+let notesDelay: number | undefined;
 
 const viewer = (): Viewer => ({ playerId: session!.identity.player.id, role: session!.identity.role });
 const libraryLookup = (id: string) => library.find((c) => c.id === id);
@@ -75,6 +82,12 @@ function showLogin(text: string) {
   document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
   connection?.close(); connection = null; state = null;
   session?.urls.clear(); session = null;
+  // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
+  notes?.dispose(); notes = null;
+  clearNotesPanel();
+  byId<HTMLDialogElement>("memo-leave").close();
+  document.body.classList.remove("bd-has-memo");
+  if (document.body.dataset.tab === "memo") selectTab("stage");
   noticeCommandId = undefined;
   byId("notice").hidden = true;
   byId("notice").textContent = "";
@@ -99,6 +112,15 @@ async function open(base: string, token: string) {
   byId("login").hidden = true;
   byId("app").hidden = false;
   document.body.classList.toggle("bd-spectator", identity.role === "spectator");
+  if (identity.role !== "spectator") {
+    const roomId = identity.roomId;
+    notes = mountNotesPanel({
+      load: () => api.privateNotes(roomId),
+      save: (body, keepalive) => api.savePrivateNotes(roomId, body, keepalive),
+      delay: notesDelay,
+    });
+    document.body.classList.add("bd-has-memo");
+  }
   void loadLibrary();
   connection = connectRoom(base, identity.roomId, async () => (await api.socketTicket(identity.roomId)).ticket, {
     onDiceUnconfirmed: retry=>{
@@ -1523,6 +1545,31 @@ function setPortraits(show: boolean) {
   try { localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide"); } catch { /* 覚えられなくても切り替えはする */ }
 }
 
+// ---------- 自分だけのメモ ----------
+/** PC: 盤面とチャットの間にメモの列を開く・閉じる。 */
+function setMemoOpen(open: boolean, focus = true) {
+  document.body.classList.toggle("bd-memo-open", open);
+  byId("memo-toggle").setAttribute("aria-pressed", String(open));
+  try { localStorage.setItem(MEMO_OPEN_KEY, open ? "open" : "closed"); } catch { /* 覚えられなくても切り替えはする */ }
+  if (open && focus && typeof matchMedia === "function" && !matchMedia("(max-width:760px)").matches) byId<HTMLTextAreaElement>("memo-text").focus({ preventScroll: true });
+}
+
+/** 退出する前に、保存できていないメモを送る。送れなければ確かめる（契約 §15）。 */
+async function leave() {
+  const current = notes;
+  if (current?.hasUnsaved()) {
+    const logout = byId<HTMLButtonElement>("logout");
+    logout.disabled = true;
+    const saved = await current.flush().finally(() => { logout.disabled = false; });
+    if (!saved && notes === current) {
+      byId("memo-leave-text").textContent = leaveText(current.view());
+      byId<HTMLDialogElement>("memo-leave").showModal();
+      return;
+    }
+  }
+  showLogin("退出しました。");
+}
+
 // ---------- スマホのタブ ----------
 function selectTab(tab: string) {
   document.body.dataset.tab = tab;
@@ -1534,12 +1581,15 @@ function selectTab(tab: string) {
 // ---------- 起動 ----------
 export interface BoardBoot {
   otherRooms?: OtherRoomsSource;
+  /** メモの保存を待つ時間（確認ページ・テスト用。既定は契約の 800ms）。 */
+  notesDelay?: number;
   /** 盤面の値の変更と見せ方の切り替え（2-5）、盤面表示ステータス（2-3）を出す。サーバー側（#72・#77）ができたので、既定で出す。 */
   valueEvents?: boolean;
 }
 export function boot(options: BoardBoot = {}) {
   if (options.otherRooms) { otherRooms = options.otherRooms; otherRoomsInjected = true; }
   valueEvents = options.valueEvents ?? true;
+  notesDelay = options.notesDelay;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
   setupComposer();
@@ -1585,7 +1635,16 @@ export function boot(options: BoardBoot = {}) {
   presentationDialog().addEventListener("close", () => { if (switching && !switching.sending) switching = null; });
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>(".bd-tabs button"))) b.onclick = () => selectTab(b.dataset.tab!);
   selectTab("stage");
-  byId("logout").onclick = () => showLogin("退出しました。");
+  byId("logout").onclick = () => void leave();
+  byId("memo-toggle").onclick = () => setMemoOpen(!document.body.classList.contains("bd-memo-open"));
+  byId("memo-close").onclick = () => { setMemoOpen(false); byId("memo-toggle").focus(); };
+  setMemoOpen((() => { try { return localStorage.getItem(MEMO_OPEN_KEY) === "open"; } catch { return false; } })(), false);
+  byId("memo-leave-cancel").onclick = () => byId<HTMLDialogElement>("memo-leave").close();
+  byId("memo-leave-ok").onclick = () => showLogin("退出しました。");
+  // ページを離れるときは待たずに送る（keepalive）。送れていない編集があればブラウザの確認を出す。
+  addEventListener("pagehide", () => { void notes?.flush({ keepalive: true }); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void notes?.flush({ keepalive: true }); });
+  addEventListener("beforeunload", (event) => { if (notes?.hasUnsaved()) event.preventDefault(); });
 
   // 招待トークンはフラグメントから受け取り、すぐ URL から消す。
   const invite = new URLSearchParams(location.hash.slice(1)).get("invite");

@@ -299,9 +299,48 @@ button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
 .bd-notes{margin:0 0 10px;padding:8px 12px 8px 2em}
 .bd-notes[hidden]{display:none}
 
+/* 自分だけのメモ（契約 M2 §15）。PC は盤面とチャットの間に列として開く（「メモ」ボタン）。スマホは「メモ」タブ。観戦者には出さない。 */
+body{--bd-memo:300px}
+.bd-memo,.bd-memo-toggle,.bd-memo-tab{display:none}
+body.bd-has-memo .bd-memo-toggle{display:inline-block}
+body.bd-has-memo.bd-memo-open main.bd-main{grid-template-columns:minmax(0,1fr) var(--bd-memo) var(--bd-chat)}
+body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
+.bd-memo-toggle[aria-pressed=true]{border-color:var(--ce-accent);color:var(--ce-accent);--ce-btn-line:var(--ce-accent)}
+.bd-memo{flex-direction:column;gap:8px;min-height:0;overflow-y:auto;padding:8px 12px 12px;border-left:1px solid var(--ce-line);background:var(--ce-bg)}
+.bd-memo-head{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}
+.bd-memo-head h2{margin:0;font-size:14px;line-height:1.3}
+.bd-memo > .bd-muted{font-size:12px}
+.bd-memo-state{margin:0;font-size:12px;color:var(--ce-sub);min-height:1.5em}
+.bd-memo-state[data-phase=conflict],.bd-memo-state[data-phase=failed],.bd-memo-state[data-phase=load-failed]{color:var(--ce-warn);font-weight:700}
+.bd-memo .bd-warning{display:grid;gap:6px;justify-items:start;margin:0}
+.bd-memo .bd-warning[hidden]{display:none}
+.bd-memo .bd-warning .bd-muted{font-size:13px}
+.bd-memo-choices{display:flex;flex-wrap:wrap;gap:6px}
+.bd-memo-latest{font-size:13px;width:100%}
+.bd-memo-latest summary{cursor:pointer;font-weight:700;color:var(--ce-accent)}
+.bd-memo-latest ul{margin:4px 0;padding-left:0;list-style:none}
+.bd-memo-latest-text{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow-y:auto;color:var(--ce-ink)}
+.bd-memo-body{display:grid;gap:14px;align-content:start}
+.bd-memo-section{display:grid;gap:6px}
+.bd-memo-section h3{margin:0;font-size:13px}
+.bd-memo-count{margin-left:6px;color:var(--ce-sub);font-weight:400}
+.bd-memo-steps{list-style:none;margin:0;padding:0;display:grid}
+.bd-memo-step{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--ce-line)}
+.bd-memo-check{display:flex;align-items:flex-start;gap:8px;min-height:32px;padding-top:6px;cursor:pointer;font-size:14px;line-height:1.5}
+.bd-memo-check input{flex:none;margin-top:1px}
+.bd-memo-step-text{overflow-wrap:anywhere}
+.bd-memo-done .bd-memo-step-text{color:var(--ce-sub);text-decoration:line-through}
+.bd-memo-remove{color:var(--ce-sub)}
+.bd-memo-empty{font-size:13px;color:var(--ce-sub);padding:4px 0}
+.bd-memo-empty:empty{display:none}
+.bd-memo-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
+.bd-memo-add input{min-height:36px;padding-block:4px;font-size:14px}
+.bd-memo-add button{min-height:36px}
+.bd-memo-text-section textarea{min-height:200px;font-size:14px;line-height:1.6}
+
 /* 少し狭い PC・タブレット横（761〜1100px）: チャットを細くする */
 @media (max-width:1100px) and (min-width:761px){
-  body{--bd-chat:minmax(280px,320px)}
+  body{--bd-chat:minmax(280px,320px);--bd-memo:260px}
 }
 
 /* スマホ: 上のタブで 盤面 / チャット を切り替える。盤面はキャラのアイコンだけ（ステータスは押したときだけ横に出す）、
@@ -321,6 +360,15 @@ button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
   body[data-tab=log] .bd-chat{flex:1}
   body[data-tab=stage] .bd-log,body[data-tab=stage] .bd-chat-head{display:none}
   .bd-spectator[data-tab=stage] .bd-chat{display:none}
+  /* メモタブ: 盤面とログを隠してメモを画面いっぱいに。発言欄はほかのタブと同じく下に残す（閑要望）。 */
+  body.bd-has-memo .bd-tabs{grid-template-columns:repeat(3,1fr)}
+  body.bd-has-memo .bd-memo-tab{display:block}
+  body.bd-has-memo .bd-memo-toggle,.bd-memo-close{display:none}
+  body.bd-has-memo.bd-memo-open .bd-memo{display:none}
+  body.bd-has-memo[data-tab=memo] .bd-memo{display:flex;flex:1;border-left:0}
+  body[data-tab=memo] .bd-board,body[data-tab=memo] .bd-log,body[data-tab=memo] .bd-chat-head{display:none}
+  .bd-memo-add input,.bd-memo-text-section textarea{font-size:16px}
+  .bd-memo-text-section textarea{min-height:160px}
   .bd-zoom{top:auto;bottom:calc(clamp(140px,45%,320px) + 8px)}
   /* アイコンを縦に並べる。押すと盤面のキャラの画面（値・操作）が開く。 */
   .bd-roster{width:auto;max-width:calc(100% - 24px)}
