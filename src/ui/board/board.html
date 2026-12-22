@@ -59,7 +59,11 @@
         </div>
         <ul id="characters" class="bd-statuses"></ul>
       </div>
-      <button type="button" id="portraits-toggle" class="ce-small bd-portraits-toggle" aria-pressed="true" aria-label="立ち絵を出す">立ち絵: 表示</button>
+      <!-- 盤面の右上: ダイスの音と立ち絵の切り替え（ダイスの音は立ち絵の左、夏目 12-22）。 -->
+      <div class="bd-board-tools" role="group" aria-label="盤面の表示">
+        <button type="button" id="dice-sound" class="ce-small" aria-pressed="true" aria-label="ダイスの音を鳴らす">ダイスの音: オン</button>
+        <button type="button" id="portraits-toggle" class="ce-small bd-portraits-toggle" aria-pressed="true" aria-label="立ち絵を出す">立ち絵: 表示</button>
+      </div>
       <div id="portraits" class="bd-portraits" aria-label="立ち絵"></div>
       <!-- 立ち絵を押すと開く身長の選択（夏目 12-19）。 -->
       <div id="height-menu" class="bd-height-menu" role="group" aria-labelledby="bd-height-title" hidden>
@@ -97,12 +101,13 @@
         </section>
       </div>
     </section>
-    <section class="bd-chat" aria-labelledby="bd-log-title">
+    <section id="chat" class="bd-chat" aria-labelledby="bd-log-title">
+      <!-- PC だけ: チャットの左端のタブ。押すとチャットが右へ滑ってしまわれ、もう一度押すと出てくる（夏目 12-22）。 -->
+      <button type="button" id="chat-fold" class="bd-chat-fold" aria-expanded="true" aria-controls="chat"><span class="bd-chat-fold-arrow" aria-hidden="true"></span><span id="chat-fold-label" class="bd-chat-fold-label">チャットをしまう</span><span id="chat-fold-new" class="bd-new-dot" hidden><span class="ce-visually-hidden">（新しい発言があります）</span></span></button>
       <div class="bd-chat-head">
         <h2 id="bd-log-title">チャット</h2>
         <div class="bd-chat-tools">
           <button type="button" id="dice-history" class="ce-small">ダイス履歴</button>
-          <button type="button" id="dice-sound" class="ce-small" aria-pressed="true" aria-label="ダイスの音を鳴らす">ダイスの音: オン</button>
           <button type="button" id="growth-open" class="ce-small">成長チェック</button>
           <button type="button" id="memo-toggle" class="ce-small bd-memo-toggle" aria-pressed="false" aria-controls="memo">メモ</button>
         </div>

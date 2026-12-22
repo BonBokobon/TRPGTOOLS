@@ -3,7 +3,7 @@
    チャットは上がログ、下が発言欄（話す人・ダイスのボタン・複数行の入力）。
    スマホは上のタブで 盤面 / チャット を切り替える。盤面ではステータスを省いてアイコンだけ、押すと横に出す（2026-12-18 夏目さん）。 */
 /* 暗い盤面にはみ出す数値は、帯の赤より明るい赤にして背景とのコントラストを確保する。 */
-body{--bd-chat:minmax(320px,380px);--bd-bar-white:#FFFFFF;--bd-bar-red:#D14D41;--bd-bar-red-text:#E8705F}
+body{--bd-chat-w:clamp(320px,26vw,380px);--bd-chat:var(--bd-chat-w);--bd-bar-white:#FFFFFF;--bd-bar-red:#D14D41;--bd-bar-red-text:#E8705F}
 .bd-app{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
 .bd-app[hidden]{display:none}
 .bd-header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px max(16px,2vw);border-bottom:1px solid var(--ce-line)}
@@ -37,7 +37,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-stage-empty-word{margin:0;font-size:32px;font-weight:700;letter-spacing:.144em;line-height:1;white-space:nowrap}
 /* 盤面の右上のダイスの吹き出し（夏目 12-18）。形はキャラクター管理画面の吹き出し（.ce-toast）をそのまま使い、
    縁だけキャラの色（未設定ならアクセントカラー）にする。拡大・縮小のボタンの左に出す。 */
-.bd-dice-pops{position:absolute;z-index:4;top:12px;right:68px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;width:min(300px,calc(100% - 92px));pointer-events:none}
+.bd-dice-pops{position:absolute;z-index:4;top:52px;right:68px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;width:min(300px,calc(100% - 92px));pointer-events:none}
 .bd-dice-pop{display:block;max-width:100%;border-color:var(--bd-pop-edge,var(--ce-accent));animation:ce-toast-in .18s ease-out}
 .bd-dice-pop-name{display:block;margin-bottom:2px;font-size:12px;color:var(--bd-name,var(--ce-ink))}
 .bd-dice-pop .bd-dice-final{font-size:1.6em;line-height:1}
@@ -103,7 +103,8 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-secret-art{background:#000 url("../characters/images/secret-card.webp") center/cover no-repeat}
 
 /* 立ち絵: 盤面の下に並べる。いちばん新しい発言のキャラを前に出す。スマホでは隠せる（閑要望）。 */
-.bd-portraits-toggle{position:absolute;z-index:3;right:12px;top:12px}
+.bd-board-tools{position:absolute;z-index:3;right:12px;top:12px;display:flex;gap:6px;align-items:center}
+#dice-sound[aria-pressed=false]{color:var(--ce-sub)}
 .bd-portraits-toggle[aria-pressed=false]{color:var(--ce-sub)}
 .bd-portraits{position:absolute;z-index:1;left:0;right:0;bottom:0;height:clamp(175px,52.5%,450px);display:flex;justify-content:center;align-items:flex-end;gap:4px;padding:0 12px;
   overflow-x:auto;pointer-events:none;container-type:size}
@@ -344,9 +345,31 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-memo-add button{min-height:36px}
 .bd-memo-text-section textarea{min-height:200px;font-size:14px;line-height:1.6}
 
+/* PC: チャットを右へしまうタブ（夏目 12-22）。列の幅を 0 まで縮め、チャットは幅を保ったまま右の画面の外へ滑る。
+   タブはチャットの左端の外に付けるので、しまったあとは画面の右端に残る。 */
+.bd-chat-fold{display:none}
+@media (min-width:761px){
+  main.bd-main{transition:grid-template-columns .22s ease-out}
+  .bd-chat{position:relative;width:var(--bd-chat-w)}
+  body.bd-chat-closed{--bd-chat:0px}
+  .bd-chat-fold{position:absolute;z-index:6;right:100%;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+    width:24px;min-height:72px;padding:8px 0;border-right:0;background:var(--ce-soft);color:var(--ce-sub);font-size:12px;
+    --ce-btn-cut:6px;clip-path:polygon(var(--ce-btn-cut) 0,100% 0,100% 100%,var(--ce-btn-cut) 100%,0 calc(100% - var(--ce-btn-cut)),0 var(--ce-btn-cut))}
+  .bd-chat-fold::after{background-image:linear-gradient(to bottom right,var(--ce-btn-line) calc(50% + 1px),transparent 0),none,none,linear-gradient(to top right,var(--ce-btn-line) calc(50% + 1px),transparent 0)}
+  .bd-chat-fold:hover{color:var(--ce-ink)}
+  .bd-chat-fold:focus-visible{outline-offset:-3px}
+  /* 矢印: 開いているときは右向き（右へしまう）、しまっているときは左向き（出す） */
+  .bd-chat-fold-arrow{width:8px;height:8px;border-top:2px solid currentColor;border-right:2px solid currentColor;transform:translateX(-1px) rotate(45deg)}
+  body.bd-chat-closed .bd-chat-fold-arrow{transform:translateX(1px) rotate(-135deg)}
+  .bd-chat-fold-label{writing-mode:vertical-rl;letter-spacing:.1em;font-weight:700}
+  body:not(.bd-chat-closed) .bd-chat-fold-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .bd-chat-fold .bd-new-dot{margin-left:0}
+}
+@media (min-width:761px) and (prefers-reduced-motion:reduce){main.bd-main{transition:none}}
+
 /* 少し狭い PC・タブレット横（761〜1100px）: チャットを細くする */
 @media (max-width:1100px) and (min-width:761px){
-  body{--bd-chat:minmax(280px,320px);--bd-memo:260px}
+  body{--bd-chat-w:clamp(280px,30vw,320px);--bd-memo:260px}
 }
 
 /* スマホ: 上のタブで 盤面 / チャット を切り替える。盤面はキャラのアイコンだけ（ステータスは押したときだけ横に出す）、

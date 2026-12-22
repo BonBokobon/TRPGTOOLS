@@ -51,6 +51,8 @@ const HEIGHTS_KEY = "trpgtools.board.heights";
 let heights: Record<string, number> = {};
 const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
 const DICE_SOUND_KEY = "trpgtools.board.diceSound";
+/** PC でチャットを出しているか（自分の画面だけに覚える）。 */
+const CHAT_OPEN_KEY = "trpgtools.board.chatOpen";
 /** スマホで発言欄を開いているか（自分の画面だけに覚える）。 */
 const COMPOSER_KEY = "trpgtools.board.composer";
 /** PC でメモの列を開いているか（自分の画面だけに覚える）。 */
@@ -573,13 +575,14 @@ function renderLog() {
 let readLogCount: number | null = null;
 function chatVisible(): boolean {
   const narrow = typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches;
-  return !narrow || document.body.dataset.tab === "log";
+  return narrow ? document.body.dataset.tab === "log" : chatOpen;
 }
 function markUnread() {
   if (!state) { byId("log-new").hidden = true; return; }
   const total = state.logs.length;
   if (readLogCount === null || chatVisible() || total < readLogCount) readLogCount = total;
   byId("log-new").hidden = total <= readLogCount;
+  byId("chat-fold-new").hidden = total <= readLogCount;
 }
 
 /** 発言欄の左のアイコン（選んでいる発言者）。 */
@@ -1548,6 +1551,34 @@ function setPortraits(show: boolean) {
   try { localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide"); } catch { /* 覚えられなくても切り替えはする */ }
 }
 
+// ---------- PC のチャットをしまうタブ ----------
+let chatOpen = true;
+const wide = () => typeof matchMedia !== "function" || !matchMedia("(max-width: 760px)").matches;
+function setChatOpen(open: boolean) {
+  chatOpen = open;
+  const fold = byId("chat-fold");
+  if (!open && byId("chat").contains(document.activeElement) && document.activeElement !== fold) fold.focus();
+  document.body.classList.toggle("bd-chat-closed", !open);
+  fold.setAttribute("aria-expanded", String(open));
+  byId("chat-fold-label").textContent = open ? "チャットをしまう" : "チャット";
+  fold.title = open ? "チャットを右へしまう" : "チャットを出す";
+  applyChatInert();
+  if (open) setPalette(false);
+  try { localStorage.setItem(CHAT_OPEN_KEY, open ? "open" : "closed"); } catch { /* 覚えられなくても切り替えはする */ }
+  markUnread();
+  if (open) { const list = byId("log"); list.scrollTop = list.scrollHeight; }
+}
+/** しまっている間は画面の外のチャットに Tab で入らないようにする（スマホではタブで切り替えるので外す）。 */
+function applyChatInert() {
+  const off = !chatOpen && wide();
+  for (const child of Array.from(byId("chat").children)) if (child.id !== "chat-fold") (child as HTMLElement).toggleAttribute("inert", off);
+}
+function setupChatFold() {
+  byId("chat-fold").onclick = () => setChatOpen(!chatOpen);
+  if (typeof matchMedia === "function") matchMedia("(max-width: 760px)").addEventListener?.("change", () => { applyChatInert(); markUnread(); });
+  setChatOpen((() => { try { return localStorage.getItem(CHAT_OPEN_KEY) !== "closed"; } catch { return true; } })());
+}
+
 // ---------- スマホの発言欄の開け閉め ----------
 let composerOpen = true;
 function setComposerOpen(open: boolean) {
@@ -1688,6 +1719,7 @@ export function boot(options: BoardBoot = {}) {
   setupComposer();
   setupPalette();
   setupComposerFold();
+  setupChatFold();
   setupHeightMenu();
   setupViewport();
   const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");
