@@ -214,6 +214,8 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 /* ダイスが BCDice 移植（2-4）までの仮であることを、発言欄の下に出す（GPT レビュー #56）。 */
 .bd-dice-note{margin:0;font-size:11px;line-height:1.4;color:var(--ce-sub)}
 .bd-spectator .bd-composer,.bd-spectator #bring-open{display:none}
+/* 発言欄のつまみ（スマホだけ）。PC では出さず、いつも開いている。 */
+.bd-composer-fold{display:none}
 .bd-tabs{display:none}
 
 /* 連れてくる・外す */
@@ -382,6 +384,17 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   /* iOS で入力時に拡大されないよう 16px（docs/ui/5_Mobile.png） */
   .bd-composer textarea,.bd-composer select{font-size:16px}
   .bd-composer textarea{min-height:44px;height:44px}
+  /* 発言欄のつまみ: 引き上げると開き、引き下げると閉じる。押しても切り替わる（夏目 12-22）。どのタブでも同じ。 */
+  .bd-composer{padding-top:0}
+  .bd-composer-fold{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:28px;margin:0 0 -2px;padding:4px 0 2px;
+    border:0;background:none;clip-path:none;color:var(--ce-sub);font-size:12px;touch-action:none;cursor:grab}
+  .bd-composer-fold::after{content:none}
+  .bd-composer-fold:focus-visible{outline-offset:-2px}
+  .bd-fold-grip{display:block;width:40px;height:4px;border-radius:2px;background:#575653}
+  .bd-fold-label{line-height:1.2}
+  .bd-composer-fold[aria-expanded=true] .bd-fold-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  body.bd-composer-closed .bd-composer > :not(.bd-composer-fold){display:none}
+  body.bd-composer-closed .bd-composer-fold{min-height:44px}
   .bd-notice{top:auto;bottom:200px}
   /* 盤面の値: 狭い画面では ±5 を隠さず、ラベルを上に出す */
   .bd-value-row,.bd-items .bd-value-row{grid-template-columns:minmax(0,1fr)}

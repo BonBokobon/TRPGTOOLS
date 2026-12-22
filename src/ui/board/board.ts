@@ -36,6 +36,7 @@ import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
 import { clearNotesPanel, leaveText, mountNotesPanel } from "./notes-panel";
+import { foldAfterDrag, foldLabel } from "./composer-fold";
 import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
@@ -50,6 +51,8 @@ const HEIGHTS_KEY = "trpgtools.board.heights";
 let heights: Record<string, number> = {};
 const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
 const DICE_SOUND_KEY = "trpgtools.board.diceSound";
+/** スマホで発言欄を開いているか（自分の画面だけに覚える）。 */
+const COMPOSER_KEY = "trpgtools.board.composer";
 /** PC でメモの列を開いているか（自分の画面だけに覚える）。 */
 const MEMO_OPEN_KEY = "trpgtools.board.memoOpen";
 
@@ -1545,6 +1548,46 @@ function setPortraits(show: boolean) {
   try { localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide"); } catch { /* 覚えられなくても切り替えはする */ }
 }
 
+// ---------- スマホの発言欄の開け閉め ----------
+let composerOpen = true;
+function setComposerOpen(open: boolean) {
+  composerOpen = open;
+  document.body.classList.toggle("bd-composer-closed", !open);
+  const fold = byId("composer-fold");
+  fold.setAttribute("aria-expanded", String(open));
+  renderFoldLabel();
+  if (!open) {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== fold && byId("composer").contains(active)) { active.blur(); fold.focus(); }
+    setPalette(false);
+  }
+  try { localStorage.setItem(COMPOSER_KEY, open ? "open" : "closed"); } catch { /* 覚えられなくても切り替えはする */ }
+}
+function renderFoldLabel() {
+  byId("composer-fold-label").textContent = foldLabel(composerOpen, byId<HTMLTextAreaElement>("text").value);
+}
+function setupComposerFold() {
+  const fold = byId<HTMLButtonElement>("composer-fold");
+  let start: { id: number; y: number } | null = null;
+  let dragged = false;
+  fold.onpointerdown = (e) => { start = { id: e.pointerId, y: e.clientY }; dragged = false; fold.setPointerCapture?.(e.pointerId); };
+  fold.onpointerup = (e) => {
+    if (!start || start.id !== e.pointerId) return;
+    const next = foldAfterDrag(composerOpen, e.clientY - start.y);
+    start = null;
+    if (next === null) return; // 押しただけ: click で切り替える
+    dragged = true;
+    if (next !== composerOpen) setComposerOpen(next);
+  };
+  fold.onpointercancel = () => { start = null; };
+  fold.onclick = () => {
+    if (dragged) { dragged = false; return; }
+    setComposerOpen(!composerOpen);
+  };
+  byId<HTMLTextAreaElement>("text").addEventListener("input", renderFoldLabel);
+  setComposerOpen((() => { try { return localStorage.getItem(COMPOSER_KEY) !== "closed"; } catch { return true; } })());
+}
+
 // ---------- 自分だけのメモ ----------
 /** PC: 盤面とチャットの間にメモの列を開く・閉じる。 */
 function setMemoOpen(open: boolean, focus = true) {
@@ -1594,6 +1637,7 @@ export function boot(options: BoardBoot = {}) {
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
   setupComposer();
   setupPalette();
+  setupComposerFold();
   setupHeightMenu();
   setupViewport();
   const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");

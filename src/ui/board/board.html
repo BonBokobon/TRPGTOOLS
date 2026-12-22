@@ -109,6 +109,8 @@
       </div>
       <ol id="log" class="bd-log" aria-live="polite"></ol>
       <form id="composer" class="bd-composer">
+        <!-- スマホだけ: つまみを引き上げると開き、引き下げると閉じる。押しても切り替わる（夏目 12-22）。 -->
+        <button type="button" id="composer-fold" class="bd-composer-fold" aria-expanded="true" aria-controls="composer"><span class="bd-fold-grip" aria-hidden="true"></span><span id="composer-fold-label" class="bd-fold-label">発言欄をしまう</span></button>
         <div class="bd-composer-who">
           <span id="speaker-icon" class="bd-icon" aria-hidden="true"></span>
           <label class="ce-visually-hidden" for="speaker">発言者</label>
