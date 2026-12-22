@@ -6,10 +6,10 @@ export interface DiceExampleGroup { title: string; items: DiceExample[] }
 
 export const DICE_EXAMPLES: DiceExampleGroup[] = [
   { title: "技能判定（6版）", items: [
-    { command: "CCB<=65 目星", note: "技能判定。1〜5 は決定的成功、96〜100 は致命的失敗。後ろの文字はラベル" },
+    { command: "CCB<=65 目星", note: "1〜5 は決定的成功、96〜100 は致命的失敗" },
     { command: "CCB<={SAN} SANチェック", note: "{ } で話す人のステータスや能力値を使う" },
-    { command: "RESB(12-10)", note: "対抗ロール（能動側 12、受動側 10）" },
-    { command: "CBR(50,70)", note: "組み合わせロール（両方の技能で判定）" },
+    { command: "RESB(12-10)", note: "対抗ロール" },
+    { command: "CBR(50,70)", note: "組み合わせロール" },
   ] },
   { title: "ダイス", items: [
     { command: "1D100", note: "100面ダイスを1個" },
