@@ -106,7 +106,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-board-tools{position:absolute;z-index:3;right:12px;top:12px;display:flex;gap:6px;align-items:center}
 /* ダイスの音のボタン: 絵だけ。サイコロは白、スピーカーはオンのときアクセントカラー（夏目 12-22）。 */
 .bd-sound-toggle{display:inline-flex;align-items:center;justify-content:center;padding:0 6px;min-width:40px}
-.bd-sound-icon{width:26px;height:25px;display:block}
+.bd-sound-icon{width:29px;height:28px;display:block} /* 枠を広げた分だけ大きくして、サイコロは前と同じ大きさ（26×25 相当） */
 .bd-sound-die,.bd-sound-wave{stroke:#FFFFFF}
 .bd-sound-pip,.bd-sound-speaker,.bd-sound-x{fill:#FFFFFF}
 .bd-sound-cut{fill:var(--ce-bg)}
