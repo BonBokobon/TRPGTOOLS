@@ -4,7 +4,7 @@ import { readScene, saveScene } from "./scene";
 import { applySettings, defaultSettings, entrySettings } from "./status-settings";
 import type { BoardCharacterStatusSettings } from "../shared/models";
 import {
- eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
+ CHARACTER_CHANGE_PATH, eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
  type RoomEvent, type StoredRoomState
 } from "./room-protocol";
 import type { BoardCharacter, BoardValuesPatch, CharacterStatus, Log, RoomRole, RoomVariable } from "../shared/models";
@@ -144,7 +144,7 @@ export class RoomHub {
 
  async fetch(request:Request):Promise<Response>{
   const url=new URL(request.url);
-  if(url.pathname==="/internal/character-change"&&request.method==="POST"){
+  if(url.pathname===CHARACTER_CHANGE_PATH&&request.method==="POST"){
    if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
    const body=await request.json().catch(()=>({})) as {type?:string;roomId?:string};
    await this.enqueue(async()=>{
@@ -403,7 +403,7 @@ export class RoomHub {
     const rows=await db.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=? AND is_removed=0 AND room_id<>?")
      .bind(row.library_character_id,roomId).all<{room_id:string}>();
     await Promise.all((rows.results??[]).map(async other=>{
-     try{await this.env.ROOM_HUB!.get(this.env.ROOM_HUB!.idFromName(other.room_id)).fetch("https://internal/character-change",{
+     try{await this.env.ROOM_HUB!.get(this.env.ROOM_HUB!.idFromName(other.room_id)).fetch(`https://internal${CHARACTER_CHANGE_PATH}`,{
       method:"POST",headers:{"x-internal-secret":this.env.SESSION_SECRET,"content-type":"application/json"},
       body:JSON.stringify({roomId:other.room_id,type:"character.updated"})});}catch{}
     }));

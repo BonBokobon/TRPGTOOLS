@@ -233,6 +233,47 @@ describe("RoomHub character protocol against D1",()=>{
     expect((await api("history")).data.items[0].state).toBe("interrupted");
   });
 
+  it("invalidates live dice details when only Library visibility changes",async()=>{
+    const library=await createLibraryCharacter();
+    const boardId=crypto.randomUUID();
+    const creator=socket(creatorId,roomId,"kp");
+    const peer=socket("guest",roomId,"player");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO players VALUES('guest','guest',0,'now','now')"),
+      env.DB.prepare("INSERT INTO room_players VALUES(?,'guest','player','now')").bind(roomId),
+      env.DB.prepare("UPDATE library_characters SET visibility='everyone' WHERE id=?").bind(library.id)
+    ]);
+    const state={storage:{get:async()=>undefined,put:async()=>{},getAlarm:async()=>null,setAlarm:async()=>{}},
+      getWebSockets:()=>[creator,peer]} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    env.ROOM_HUB={
+      idFromName:(name:string)=>name,
+      get:(id:string)=>({fetch:(url:string,init:RequestInit)=>{
+        if(id!==roomId) throw Error("wrong room");
+        return hub.fetch(new Request(url,init));
+      }})
+    } as unknown as DurableObjectNamespace;
+    await hub.webSocketMessage(creator as unknown as WebSocket,JSON.stringify({
+      type:"room:command",commandId:"place",expectedRevision:0,event:{kind:"board-character:upsert",
+        character:{id:boardId,roomId,libraryCharacterId:library.id,secretPresentation:"name-and-portrait",
+          displayNameOverride:null,revision:library.revision}}}));
+    await hub.webSocketMessage(peer as unknown as WebSocket,JSON.stringify({
+      type:"room:command",commandId:"roll",event:{kind:"dice:roll",expression:"S1D6+{HP}",boardCharacterId:boardId}}));
+    expect(peer.messages.at(-2)?.event.roll).toMatchObject({canPublish:true,detail:{original:"S1D6+{HP}"}});
+    const response=await worker.fetch(new Request("https://api.example.test/api/characters/"+library.id,{
+      method:"PATCH",headers:{authorization:"Bearer "+creatorToken,"content-type":"application/json"},
+      body:JSON.stringify({revision:library.revision,patch:{visibility:"creator"}})
+    }),env,{} as ExecutionContext);
+    expect(response.status).toBe(200);
+    for(const client of [creator,peer]){
+      const signal=client.messages.at(-1)?.event;
+      expect(signal).toMatchObject({kind:"room.sync-required",type:"character.visibility-changed",roomId});
+      expect(JSON.stringify(signal)).not.toContain(library.id);
+    }
+    const refreshed=await hub["snapshot"](await hub["getRoom"](roomId),"guest","player");
+    expect(refreshed.logs).toHaveLength(0);
+  });
+
   it("combines anonymous presentation with current library authority and skips empty audiences",async()=>{
     const library=await createLibraryCharacter();
     const boardId=crypto.randomUUID();

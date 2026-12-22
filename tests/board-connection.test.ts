@@ -16,9 +16,9 @@ class FakeSocket {
 
 afterEach(() => { vi.unstubAllGlobals(); FakeSocket.last = null; });
 
-const open = async (onDiceNotice = vi.fn(), onState = vi.fn(), onDiceUnconfirmed=vi.fn()) => {
+const open = async (onDiceNotice = vi.fn(), onState = vi.fn(), onDiceUnconfirmed=vi.fn(), onDiceInvalidate=vi.fn()) => {
   vi.stubGlobal("WebSocket", FakeSocket);
-  const connection = connectRoom("https://api.example", "room-1", async () => "ticket", { onDiceUnconfirmed, onDiceNotice, onState, onStatus() {}, onPresence() {}, onRevoked() {} });
+  const connection = connectRoom("https://api.example", "room-1", async () => "ticket", { onDiceInvalidate, onDiceUnconfirmed, onDiceNotice, onState, onStatus() {}, onPresence() {}, onRevoked() {} });
   await vi.waitFor(() => expect(FakeSocket.last).not.toBeNull());
   const socket = FakeSocket.last!;
   socket.readyState = FakeSocket.OPEN;
@@ -150,5 +150,15 @@ it("refreshes a publication without waiting for a lost ACK",async()=>{
   expect(JSON.parse(next.sent[0]).commandId).toBe(commandId);
   next.receive({type:"room:ack",commandId,result:"changed",revision:1});
   await done;
+  connection.close();
+});
+
+it("clears dice details immediately on a Library visibility resync",async()=>{
+  const invalidate=vi.fn();
+  const {connection,socket}=await open(vi.fn(),vi.fn(),vi.fn(),invalidate);
+  socket.receive({type:"room:event",revision:2,event:{
+    kind:"room.sync-required",type:"character.visibility-changed",roomId:"room-1",roomRevision:2
+  }});
+  expect(invalidate).toHaveBeenCalledOnce();
   connection.close();
 });

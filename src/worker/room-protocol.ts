@@ -1,5 +1,7 @@
 import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
 
+export const CHARACTER_CHANGE_PATH = "/internal/character-change";
+
 export type ClientLogInput = Pick<Log,"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
 export type ClientRoomEvent =
  | { kind:"log:append"; log:ClientLogInput }
