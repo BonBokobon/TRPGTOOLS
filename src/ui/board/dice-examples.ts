@@ -22,6 +22,6 @@ export const DICE_EXAMPLES: DiceExampleGroup[] = [
   ] },
   { title: "秘匿ダイス", items: [
     { command: "S1D100" }, // 説明は省く（夏目 12-22「トル」）
-    { command: "SCCB<=50 聞き耳", note: "公開するときは自分の秘匿ログを選ぶ" },
+    { command: "SCCB<=50 聞き耳" },
   ] },
 ];
