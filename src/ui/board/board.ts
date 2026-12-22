@@ -215,11 +215,10 @@ function statusRow(c: PresentedCharacter): HTMLElement {
   icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
   if (view.note) icon.appendChild(h("span", { className: "bd-st-mark", textContent: "？" }));
   if (editable) {
-    const badge = syncBadge(c);
+    const badge = syncBadge(c,true);
     if (badge) {
       icon.title += "・" + badge.title + "が未反映";
       icon.setAttribute("aria-label", icon.title + "（開く）");
-      badge.textContent = "未反映";
       icon.appendChild(badge);
     }
   }
@@ -832,13 +831,21 @@ function buildCharacterHead(c: PresentedCharacter) {
   if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開設定", () => openPresentation(c.id), "ce-small"));
   if (valueEvents && canEditValues(c,viewer())) {
     const sync = button("キャラ庫へ反映…", () => {
-      if (!connection || status !== "open" || !editing || editing.sending) return;
+      if (!connection || !canStartSync() || !session || !valuesDialog().open ||
+          openCharId !== c.id || !sync.isConnected || !canEditValues(c, viewer())) return;
       const target = connection;
       manualSync.open({
         connection: target, character:c, direction:"to-library",
         current: () => {
           const latest = findBoardCharacter(c.id);
           return session && latest && canEditValues(latest,viewer()) ? latest : undefined;
+        },
+        notify: message => { if (connection === target) notify(message); },
+        forbidden: () => {
+          if (connection !== target) return;
+          closeCharacter();
+          notify("このキャラは反映できません。");
+          target.refreshSnapshot();
         },
         saved: direction => {
           if (connection !== target) return;
@@ -851,7 +858,7 @@ function buildCharacterHead(c: PresentedCharacter) {
     menu.appendChild(sync);
     const badge = syncBadge(c);
     if (badge) menu.appendChild(badge);
-    menu.appendChild(h("span",{className:"bd-muted sync-save-first",hidden:true,textContent:"先に「変える」で盤面の変更を確定してください。"}));
+    menu.appendChild(h("span",{className:"bd-muted sync-save-first",hidden:true}));
   }
   if (view.removable) menu.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
   menu.hidden = !menu.childElementCount;
@@ -1129,6 +1136,11 @@ function extraMaxField(extra: ValuesDraft["extras"][number], rebuild: () => void
   return h("div", { className: "bd-max-row" }, h("span", { className: "bd-max-slash", textContent: "最大値" }), input, off, error);
 }
 
+function canStartSync(dirty = !!editing && !!diffValues(editing.base, editing.draft).changes.length,
+                      invalid = !!valuesDialog().querySelector("[aria-invalid=true]")) {
+  return !!editing && !editing.sending && status === "open" && byId("values-stale").hidden && !invalid && !dirty;
+}
+
 /** 変える値の一覧と「変える」ボタン。 */
 function updateValuesSummary() {
   if (!editing) return;
@@ -1136,8 +1148,10 @@ function updateValuesSummary() {
   const { changes } = diffValues(editing.base, editing.draft);
   const sync = valuesDialog().querySelector<HTMLButtonElement>(".sync-open");
   if (sync) {
-    sync.disabled = editing.sending || invalid || !!changes.length || status !== "open" || !byId("values-stale").hidden;
-    valuesDialog().querySelector<HTMLElement>(".sync-save-first")!.hidden = !invalid && !changes.length;
+    sync.disabled = !canStartSync(!!changes.length, invalid);
+    const hint = valuesDialog().querySelector<HTMLElement>(".sync-save-first")!;
+    hint.hidden = !invalid && !changes.length;
+    hint.textContent = invalid ? "入力に誤りがあります。赤い欄を直してください。" : "先に「変える」で盤面の変更を確定してください。";
   }
   const logBox = byId<HTMLInputElement>("values-log");
   const logOn = logBox.checked && !logBox.disabled;

@@ -9,7 +9,7 @@ import { applyMigrations } from "./helpers/migrations";
 
 // Run both page entry points. Only the WebSocket transport and native dialog
 // methods are replaced. Commands, snapshots, HTTP reads/writes and D1 are real.
-it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バッジ・D1の値を確認する", async()=>{
+async function withRoom(run) {
   const mf = new Miniflare({modules:true,script:"export default {fetch(){return new Response()}}",d1Databases:{DB:"sync-ui"}});
   const pages = [], peers = new Set(), errors = [];
   try {
@@ -35,23 +35,45 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     await hub.webSocketMessage(peer,JSON.stringify({type:"room:command",commandId:"bring",expectedRevision:0,event:{
       kind:"board-character:upsert",character:{id:boardId,roomId,libraryCharacterId:id,revision,displayNameOverride:null,secretPresentation:"name-and-portrait"}
     }}));
-    class LocalSocket {
-      static OPEN=1;
-      readyState=1;
-      constructor(){
-        this.peer = {...peer,send:data=>this.onmessage?.({data})};
-        peers.add(this.peer);
-        this.snapshot().catch(e=>errors.push(e));
-      }
-      async snapshot(){
-        const room = await hub.getRoom(roomId);
-        const state = await hub.snapshot(room,playerId,"kp");
-        this.peer.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state}));
-      }
-      send(data){hub.webSocketMessage(this.peer,data).catch(e=>errors.push(e));}
-      close(){peers.delete(this.peer);}
+    async function invitePlayer(){
+      const response=await fetch("/api/rooms/"+roomId+"/invites",{method:"POST",headers,
+        body:JSON.stringify({displayName:"PL",role:"player"})});
+      const {data:{url,invite}}=await response.json();
+      const consumed=await fetch("/api/invites/consume",{method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({token:new URL(url).hash.slice(8)})});
+      const {data}=await consumed.json();
+      return {sessionToken:data.sessionToken,playerId:invite.playerId,role:"player",inviteId:invite.id};
     }
-    function page(name){
+    function page(name,actor={sessionToken,playerId,role:"kp",inviteId:null}){
+      const transport = {};
+      class LocalSocket {
+        static OPEN=1;
+        readyState=1;
+        constructor(){
+          transport.socket=this;
+          this.peer = {
+            deserializeAttachment:()=>({v:2,roomId,playerId:actor.playerId,role:actor.role,inviteId:actor.inviteId}),
+            send:data=>{ if(this.readyState===1) this.onmessage?.({data}); },
+            close:code=>this.close(code),
+          };
+          peers.add(this.peer);
+          this.snapshot().catch(e=>errors.push(e));
+        }
+        async snapshot(){
+          const room = await hub.getRoom(roomId);
+          const state = await hub.snapshot(room,actor.playerId,actor.role);
+          this.peer.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state}));
+        }
+        send(data){
+          if (transport.intercept?.(JSON.parse(data))) return;
+          hub.webSocketMessage(this.peer,data).catch(e=>errors.push(e));
+        }
+        close(code=1000){
+          this.readyState=3;
+          peers.delete(this.peer);
+          this.onclose?.({code});
+        }
+      }
       const path = "src/ui/"+name+"/"+name;
       const dom = new JSDOM(readFileSync(path+".html","utf8"),{url:base+"/"+name+".html"+(name==="characters"?"#/c/"+id:""),
         runScripts:"outside-only",pretendToBeVisual:true});
@@ -60,28 +82,50 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
       Object.assign(w,{fetch,WebSocket:LocalSocket,structuredClone,scrollTo:()=>{},TextEncoder,TextDecoder});
       w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
       w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event("close"));};
-      w.sessionStorage.setItem("trpgtools.images.session",JSON.stringify({api:base,session:sessionToken}));
+      w.sessionStorage.setItem("trpgtools.images.session",JSON.stringify({api:base,session:actor.sessionToken}));
       const bundle = buildSync({entryPoints:[path+".ts"],bundle:true,write:false,outdir:"dist",format:"iife",
         loader:{".css":"empty",".webp":"dataurl",".mp3":"dataurl",".svg":"dataurl",".png":"dataurl"}});
       w.eval(bundle.outputFiles[0].text);
-      return selector=>w.document.querySelector(selector);
+      return Object.assign(selector=>w.document.querySelector(selector),{transport});
     }
     const wait = fn=>vi.waitFor(()=>{if(errors.length) throw errors[0]; fn();},{timeout:5000,interval:25});
     function edit(input,value){
       input.value=String(value);
       input.dispatchEvent(new input.ownerDocument.defaultView.Event("input",{bubbles:true}));
     }
-    const board=page("board"), library=page("characters");
     const san='input[aria-label="SANの現在値"]';
     const stored=async()=>{
       const row=await DB.prepare("SELECT b.snapshot_json,c.data_json FROM board_characters b JOIN library_characters c ON c.id=b.library_character_id WHERE b.id=?").bind(boardId).first();
       return [row.snapshot_json,row.data_json].map(json=>JSON.parse(json).derived.san.current);
     };
+    const send=async(commandId,event)=>hub.webSocketMessage(peer,JSON.stringify({type:"room:command",commandId,expectedRevision:0,event}));
+    const patch=async patch=>fetch("/api/characters/"+id,{method:"PATCH",headers,body:JSON.stringify({revision,patch})});
+    await run({page,wait,edit,stored,invitePlayer,send,patch,boardId,san,hub,roomId,playerId,peers,
+      revoke:inviteId=>fetch("/api/invites/"+inviteId+"/revoke",{method:"POST",headers}),
+      remove:()=>fetch("/api/characters/"+id,{method:"DELETE",headers})});
+    expect(errors).toEqual([]);
+  } finally {
+    for (const w of pages) w.close();
+    await mf.dispose();
+  }
+}
+
+it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バッジ・D1の値を確認する", ()=>withRoom(async({page,wait,edit,stored,san,hub,roomId,playerId,peers,boardId})=>{
+    const board=page("board"), library=page("characters");
     await wait(()=>{expect(board(".bd-st-icon")).toBeTruthy();expect(library(".sync-open")).toBeTruthy();});
     board(".bd-st-icon").click();
     expect(await stored()).toEqual([60,60]);
+    const name=library(".ce-basic-top .ce-grid input");
+    edit(name,"");
+    expect(library(".sync-open").disabled).toBe(true);
+    expect(library(".sync-entry").textContent).toContain("誤り");
+    edit(name,"探索者");
+    expect(library(".sync-open").disabled).toBe(false);
     edit(board('[data-focus-key="san:current"]'),47);
     expect(board(".sync-open").disabled).toBe(true);
+    board(".sync-open").disabled=false;
+    board(".sync-open").click();
+    expect(board(".sync-dialog")).toBeNull();
     board("#values-ok").click();
     await wait(()=>{expect(board(".bd-st-icon .sync-badge")).toBeTruthy();expect(library(".sync-badge")).toBeTruthy();});
     expect(await stored()).toEqual([47,60]);
@@ -102,6 +146,9 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     expect(library(".sync-open").disabled).toBe(true);
     edit(library(san),52);
     expect(library(".sync-open").disabled).toBe(true);
+    library(".sync-open").disabled=false;
+    library(".sync-open").click();
+    expect(library(".sync-dialog")).toBeNull();
     library(".ce-head-actions button").click();
     await wait(()=>{expect(library(".sync-badge")).toBeTruthy();expect(library(".sync-open")?.disabled).toBe(false);});
     expect(await stored()).toEqual([47,52]);
@@ -125,6 +172,7 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     const stale = board(".sync-actions button");
     library(".ce-head-actions button").click();
     await wait(()=>{expect(board(".sync-dialog")).toBeNull();expect(library(".sync-badge")?.textContent).toContain("両側");});
+    expect(board(".bd-st-icon .sync-badge").textContent).toBe("両側変更");
     stale.click();
     expect(await stored()).toEqual([45,49]);
     board("#values-close").click();
@@ -161,9 +209,81 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
       expect(view(".sync-open")).toBeNull();
       expect(view(".sync-badge")).toBeNull();
     }
-    expect(errors).toEqual([]);
-  } finally {
-    for (const w of pages) w.close();
-    await mf.dispose();
+  }),30000);
+
+it.each([false,true])("反映直後の切断と再送で、開き直した未保存編集を保護する（競合 %s）", conflict=>withRoom(async({page,wait,edit,patch,stored})=>{
+  const board=page("board");
+  const current='[data-focus-key="san:current"]';
+  await wait(()=>expect(board(".bd-st-icon")).toBeTruthy());
+  board(".bd-st-icon").click();
+  edit(board(current),43);
+  board("#values-ok").click();
+  await wait(()=>expect(board(".bd-st-icon .sync-badge")).toBeTruthy());
+  board(".bd-st-icon").click();
+  board(".sync-open").click();
+  await wait(()=>expect(board(".sync-actions button")?.disabled).toBe(false));
+  const ids=[];
+  board.transport.intercept=command=>{
+    if(command.event.kind!=="board-character:sync") return false;
+    ids.push(command.commandId);
+    if(ids.length!==1) return false;
+    board.transport.socket.close(1006);
+    return true;
+  };
+  board(".sync-actions button").click();
+  expect(board(".sync-dialog")).toBeNull();
+  board("#values-close").click();
+  board(".bd-st-icon").click();
+  edit(board(current),39);
+  if(conflict) expect((await patch({data:{derived:{san:{current:51}}}})).ok).toBe(true);
+  await wait(()=>expect(board("#notice").textContent).toContain(conflict?"確認できません":"完了しました"));
+  expect(ids).toEqual([ids[0],ids[0]]);
+  expect(board("#values").open).toBe(true);
+  expect(board(current).value).toBe("39");
+  expect(await stored()).toEqual([43,conflict?51:43]);
+}),15000);
+
+it.each(["creator","delete","revoke"])("別PLでの匿名化と再表示、閲覧権喪失 %s", mode=>withRoom(async({page,wait,invitePlayer,send,patch,remove,revoke,boardId,san,edit})=>{
+  const pl=await invitePlayer();
+  const library=page("characters",pl);
+  await wait(()=>expect(library(".sync-open")).toBeTruthy());
+  library(".sync-open").click();
+  await wait(()=>expect(library(".sync-content input")).toBeTruthy());
+  await send("hide",{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:1,secretPresentation:"anonymous"});
+  await wait(()=>expect(library(".sync-dialog")).toBeNull());
+  expect(library(".sync-open")).toBeNull();
+  expect(library(san).value).toBe("60");
+  await send("show",{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:2,secretPresentation:"name-and-portrait"});
+  await wait(()=>expect(library(".sync-open")).toBeTruthy());
+  if(mode==="creator") edit(library(san),33);
+  else library(".sync-open").click();
+  const response=await (mode==="creator"?patch({visibility:"creator"}):mode==="delete"?remove():revoke(pl.inviteId));
+  expect(response.ok).toBe(true);
+  await wait(()=>expect(library(san)).toBeNull());
+  expect(library(".sync-dialog")).toBeNull();
+  expect(library(".sync-open")).toBeNull();
+  expect(library("#view").textContent).not.toContain("探索者");
+}),15000);
+
+it.each(["board-character:sync-preview","board-character:sync"])("FORBIDDENが先に届いたら名前と操作を残さない %s", kind=>withRoom(async({page,wait,send,boardId})=>{
+  await send("san",{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:1,
+    patch:{currentValues:{san:40}},logValues:false});
+  const library=page("characters");
+  await wait(()=>expect(library(".sync-open")).toBeTruthy());
+  library.transport.intercept=command=>{
+    if(command.event.kind!==kind) return false;
+    library.transport.socket.peer.send(JSON.stringify({type:"room:error",commandId:command.commandId,code:"FORBIDDEN"}));
+    return true;
+  };
+  library(".sync-open").click();
+  const dialog=library(".sync-dialog");
+  expect(dialog.textContent).toContain("探索者");
+  if(kind==="board-character:sync"){
+    await wait(()=>expect(library(".sync-actions button")?.disabled).toBe(false));
+    library(".sync-actions button").click();
   }
-},30000);
+  await wait(()=>expect(library(".sync-dialog")).toBeNull());
+  expect(dialog.textContent).toBe("");
+  expect(dialog.querySelector("button")).toBeNull();
+  await wait(()=>expect(library(".sync-open")).toBeTruthy());
+}),15000);

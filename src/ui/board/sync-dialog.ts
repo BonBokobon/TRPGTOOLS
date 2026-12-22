@@ -3,12 +3,13 @@ import { button, h } from "../characters/dom";
 import { RoomCommandError, type Connection, type SyncDirection } from "./connection";
 import { applyReview, categories, categoryLabels, changeRows, pendingCategories, reviewMatches } from "./manual-sync";
 
-export function syncBadge(c: BoardCharacter) {
+export function syncBadge(c: BoardCharacter, compact = false) {
   const pending = pendingCategories(c);
   if (!pending.length) return null;
   const both = pending.some(key => c.syncSummary?.categories[key].bothChanged);
-  return h("span", { className: "sync-badge", title: pending.map(key => categoryLabels[key]).join("、"),
-    textContent: both ? "未反映・両側で変更" : "未反映 " + pending.length });
+  const title = pending.map(key => categoryLabels[key]).join("、") + (both ? "（両側で変更）" : "");
+  const textContent = compact ? (both ? "両側変更" : "未反映") : (both ? "未反映・両側で変更" : "未反映 " + pending.length);
+  return h("span", { className: "sync-badge", title, textContent });
 }
 
 interface Options {
@@ -17,6 +18,8 @@ interface Options {
   direction: SyncDirection;
   current(): BoardCharacter | undefined;
   saved(direction: SyncDirection): void;
+  notify(message: string): void;
+  forbidden(): void;
 }
 
 /** 盤面・庫で共通。切断、再同期、権限喪失時は確認した値をDOMからも破棄する。 */
@@ -31,7 +34,7 @@ export function createSyncDialog() {
       dialog.remove();
     }
   }
-  function open({connection, character, direction, current, saved}: Options) {
+  function open({connection, character, direction, current, saved, notify, forbidden}: Options) {
     close();
     const dialog = h("dialog", {className:"ce-dialog sync-dialog", ariaLabel:"手動反映"});
     const cancel = button("閉じる", close, "ce-small");
@@ -48,6 +51,8 @@ export function createSyncDialog() {
     const selection = new Set(categories);
     let request = 0;
     let saving = false;
+    // Each open creates a distinct dialog. Closing it invalidates every outstanding
+    // callback, including an ACK replayed after the user starts another edit.
     const live = () => active?.dialog === dialog && dialog.open;
     function refresh() {
       const c = current();
@@ -59,8 +64,13 @@ export function createSyncDialog() {
       apply.disabled = true;
       apply.onclick = null;
       const code = error instanceof RoomCommandError ? error.code : "";
+      if (code === "FORBIDDEN") {
+        close();
+        forbidden();
+        return;
+      }
       message.textContent = code === "SYNC_REVISION_CONFLICT" ? "値が変わりました。最新の差分を確認し直してください。" :
-        code === "FORBIDDEN" ? "このキャラは反映できません。" : "反映できませんでした。最新の値を確認してください。";
+        "反映できませんでした。最新の値を確認してください。";
     }
     async function preview(next: SyncDirection) {
       if (saving) return;
@@ -124,10 +134,17 @@ export function createSyncDialog() {
           message.textContent = "反映しています…";
           try {
             await applyReview(connection,review,selected());
-            if (live()) close();
+            if (!live()) {
+              notify("先ほどの反映が完了しました。");
+              return;
+            }
+            close();
             saved(next);
           } catch (error) {
-            if (!live()) return;
+            if (!live()) {
+              notify("先ほどの反映を確認できませんでした。最新の値を確認してください。");
+              return;
+            }
             saving = false;
             cancel.disabled = toBoard.disabled = toLibrary.disabled = false;
             fail(error);

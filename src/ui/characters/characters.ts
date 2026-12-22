@@ -24,6 +24,7 @@ const lock = createLock();
 
 function showLogin(text: string) {
   view?.destroy(); view = null; editor = null;
+  byId("view").replaceChildren();
   session?.urls.clear(); session = null;
   sessionStorage.removeItem(SESSION_KEY);
   clearListSearch();
