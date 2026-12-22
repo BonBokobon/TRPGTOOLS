@@ -1,3 +1,4 @@
+import { applyReview } from "../src/ui/board/manual-sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectRoom, RoomCommandError } from "../src/ui/board/connection";
 
@@ -160,5 +161,73 @@ it("clears dice details immediately on a Library visibility resync",async()=>{
     kind:"room.sync-required",type:"character.visibility-changed",roomId:"room-1",roomRevision:2
   }});
   expect(invalidate).toHaveBeenCalledOnce();
+  connection.close();
+});
+
+describe("手動反映", () => {
+  const same = { changed: false, bothChanged: false, before: {}, after: {} };
+  const preview = { sourceRevision: 7, targetRevision: 3, categories: {
+    currentValues: { changed: true, bothChanged: false, before: { san: 60 }, after: { san: 58 } },
+    skills: same, inventory: same, status: same,
+  }};
+  const response = { type: "room:sync-preview", boardCharacterId: "bc", direction: "to-library",
+    boardRevision: 7, libraryRevision: 3, preview };
+
+  it("差分の応答で送信待ちを解消し、選んだ分類と確認した版だけで反映する", async () => {
+    const { connection, socket } = await open();
+    const pending = connection.previewSync("bc", "to-library");
+    const next = connection.send({kind:"board-character:remove",boardCharacterId:"other"});
+    const command = JSON.parse(socket.sent[0]);
+    expect(command.event).toEqual({kind:"board-character:sync-preview",boardCharacterId:"bc",direction:"to-library"});
+    socket.receive({...response, commandId: "other"});
+    expect(socket.sent).toHaveLength(1);
+    socket.receive({...response, commandId: command.commandId});
+    const review = await pending;
+    expect(review.preview).toEqual(preview);
+    expect(JSON.parse(socket.sent[1]).expectedRevision).toBe(1);
+    socket.receive({type:"room:ack", commandId:JSON.parse(socket.sent[1]).commandId, revision:2});
+    await next;
+    expect(() => applyReview(connection, review, [])).toThrow();
+    const save = applyReview(connection, review, ["currentValues"]);
+    const sent = JSON.parse(socket.sent[2]);
+    expect(sent.event).toEqual({kind:"board-character:sync",boardCharacterId:"bc",direction:"to-library",
+      categories:["currentValues"],expectedBoardRevision:7,expectedLibraryRevision:3});
+    socket.receive({type:"room:error",commandId:sent.commandId,code:"SYNC_REVISION_CONFLICT"});
+    await expect(save).rejects.toMatchObject({code:"SYNC_REVISION_CONFLICT"});
+    expect(socket.sent).toHaveLength(3);
+    connection.close();
+  });
+
+  it("別の対象や向きの応答を反映に使わない", async () => {
+    const {connection, socket} = await open();
+    const pending = connection.previewSync("bc", "to-board");
+    socket.receive({...response,commandId:JSON.parse(socket.sent[0]).commandId});
+    await expect(pending).rejects.toMatchObject({code:"INVALID_SYNC"});
+    connection.close();
+  });
+});
+
+it("庫から盤面へ反映する際、切断後も同じIDと両revisionを維持する", async () => {
+  const {connection, socket} = await open();
+  const pending = connection.previewSync("bc", "to-board");
+  const same = {changed:false,bothChanged:false,before:{},after:{}};
+  socket.receive({type:"room:sync-preview",commandId:JSON.parse(socket.sent[0]).commandId,
+    boardCharacterId:"bc",direction:"to-board",boardRevision:2,libraryRevision:8,
+    preview:{sourceRevision:8,targetRevision:2,categories:{
+      currentValues:same,skills:same,inventory:same,
+      status:{changed:true,bothChanged:true,before:{status:"dead"},after:{status:"missing"}},
+    }}});
+  const review = await pending;
+  const action = applyReview(connection, review, ["status"]);
+  const original = JSON.parse(socket.sent[1]);
+  socket.receive({type:"room:event",revision:3,event:{kind:"room.sync-required"}});
+  await vi.waitFor(() => expect(FakeSocket.last).not.toBe(socket));
+  const next = FakeSocket.last!;
+  next.readyState = FakeSocket.OPEN;
+  next.receive({type:"room:snapshot",revision:3,state:{roomId:"room-1",scene:{},boardCharacters:{},variables:{},logs:[]}});
+  expect(JSON.parse(next.sent[0])).toEqual({...original,expectedRevision:3});
+  expect(original.event).toMatchObject({direction:"to-board",categories:["status"],expectedBoardRevision:2,expectedLibraryRevision:8});
+  next.receive({type:"room:ack",commandId:original.commandId,result:"changed",revision:3});
+  await expect(action).resolves.toBeUndefined();
   connection.close();
 });

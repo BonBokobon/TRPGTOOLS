@@ -1,7 +1,10 @@
 // 部屋への WebSocket 接続（docs/REALTIME.md の手順どおり）。
 // 1. socket-ticket を取る → 2. ticket 付きで接続 → 3. room:snapshot を受ける → 4. room:command を送る（expectedRevision 付き）。
 // 送る操作は1つずつ順番に送り、ほかの人の操作と重なった（REVISION_CONFLICT）ときは、最新のスナップショットを受けてから送り直す。
+import { categories } from "./manual-sync";
 import { diceNoticeText } from "./dice-notices";
+import type { ManualSyncPreview } from "../../worker/manual-sync";
+import type { SyncCategory } from "../../shared/models";
 import type { ClientRoomEvent } from "../../worker/room-protocol";
 import type { BoardValuesEvent } from "./values";
 import { applyRoomEvent, fromSnapshot, type BoardState, type SnapshotMessage } from "./state";
@@ -20,16 +23,27 @@ export interface ConnectionHandlers {
   /** 招待が無効になった・ログインが切れたなど、もう入れないとき。 */
   onRevoked(message: string): void;
 }
-/** 送れる操作。2-5 の値の変更・見せ方の切り替えはサーバー側がまだ無い仮の形（values.ts）。 */
-export type OutgoingEvent = ClientRoomEvent | BoardValuesEvent
+export type SyncDirection = "to-board" | "to-library";
+export interface SyncReview {
+  boardCharacterId: string;
+  direction: SyncDirection;
+  boardRevision: number;
+  libraryRevision: number;
+  preview: ManualSyncPreview;
+}
+type PreviewRequest = Pick<SyncReview, "boardCharacterId" | "direction"> & { kind: "board-character:sync-preview" };
+export type OutgoingEvent = Exclude<ClientRoomEvent, {kind:"board-character:sync-preview" | "board-character:sync"}> | BoardValuesEvent
+  | { kind:"board-character:sync"; boardCharacterId:string; direction:SyncDirection; categories:SyncCategory[];
+      expectedBoardRevision:number; expectedLibraryRevision:number }
   | {kind:"dice:roll"; expression:string; boardCharacterId:string|null}
   | {kind:"dice:publish"; rollId:string; previewId:string};
 export interface Connection {
+  previewSync(boardCharacterId: string, direction: SyncDirection): Promise<SyncReview>;
   send(event: OutgoingEvent): Promise<void>;
   close(): void;
 }
 
-interface Pending { failed?:boolean; commandId: string; event: OutgoingEvent; attempts: number; resolve(): void; reject(error: Error): void }
+interface Pending { failed?:boolean; commandId: string; event: OutgoingEvent | PreviewRequest; attempts: number; resolve(review?: SyncReview): void; reject(error: Error): void }
 const MAX_ATTEMPTS = 3;
 const RECONNECT_DELAYS = [1000, 2000, 5000, 10000];
 
@@ -80,11 +94,11 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
     }
     socket.send(JSON.stringify({ type: "room:command", commandId: next.commandId, expectedRevision: state.revision, event: next.event }));
   };
-  const finish = (error?: Error) => {
+  const finish = (error?: Error, review?: SyncReview) => {
     stopPolling();
     const done = inFlight;
     inFlight = null;
-    if (done) error ? done.reject(error) : done.resolve();
+    if (done) error ? done.reject(error) : done.resolve(review);
     pump();
   };
 
@@ -153,6 +167,26 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
           handlers.onState(state);
           if (inFlight && data.commandId === inFlight.commandId) finish();
           break;
+        }
+        case "room:sync-preview": {
+          if (inFlight?.event.kind !== "board-character:sync-preview" || data.commandId !== inFlight.commandId) return;
+          const { boardCharacterId, direction } = inFlight.event;
+          const preview = data.preview as ManualSyncPreview | undefined;
+          const boardRevision = data.boardRevision, libraryRevision = data.libraryRevision;
+          if (data.boardCharacterId !== boardCharacterId || data.direction !== direction ||
+              typeof boardRevision !== "number" || typeof libraryRevision !== "number" ||
+              !Number.isSafeInteger(boardRevision) || !Number.isSafeInteger(libraryRevision) ||
+              !preview?.categories || categories.some(key => {
+                const diff = preview.categories[key];
+                return !diff || typeof diff.changed !== "boolean" || typeof diff.bothChanged !== "boolean" ||
+                  !diff.before || !diff.after;
+              }) || preview.sourceRevision !== (direction === "to-board" ? libraryRevision : boardRevision) ||
+              preview.targetRevision !== (direction === "to-board" ? boardRevision : libraryRevision)) {
+            finish(new RoomCommandError("INVALID_SYNC", "差分を確認できませんでした。"));
+            return;
+          }
+          finish(undefined, { boardCharacterId, direction, boardRevision, libraryRevision, preview });
+          return;
         }
         case "dice:status":
           if (inFlight?.event.kind.startsWith("dice:") && data.commandId===inFlight.commandId) {
@@ -232,10 +266,21 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
 
   void open();
   return {
+    previewSync(boardCharacterId, direction) {
+      return new Promise<SyncReview>((resolve, reject) => {
+        if (closed) { reject(new RoomCommandError("CLOSED", "接続が閉じています。")); return; }
+        queue.push({
+          commandId: crypto.randomUUID(), attempts: 0, reject,
+          event: { kind: "board-character:sync-preview", boardCharacterId, direction },
+          resolve: review => review ? resolve(review) : reject(new RoomCommandError("INVALID_SYNC", "差分を取得できませんでした。")),
+        });
+        pump();
+      });
+    },
     send(event) {
       return new Promise<void>((resolve, reject) => {
         if (closed) { reject(new RoomCommandError("CLOSED", "接続が閉じています。")); return; }
-        queue.push({ commandId: crypto.randomUUID(), event, attempts: 0, resolve, reject });
+        queue.push({ commandId: crypto.randomUUID(), event, attempts: 0, resolve: () => resolve(), reject });
         pump();
       });
     },

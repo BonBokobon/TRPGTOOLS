@@ -207,3 +207,14 @@ describe("logSpeaker", () => {
     expect(latestSpeakerId(state([board()]))).toBeNull();
   });
 });
+
+it("外す前の警告は古い庫の値より受信済みの差分を優先し、庫を取得できなくても表示する", () => {
+  const same = {changed:false,bothChanged:false};
+  const c = board({syncSummary:{libraryRevision:4,categories:{
+    currentValues:same,status:same,skills:{changed:true,bothChanged:true},inventory:{changed:true,bothChanged:false},
+  }}});
+  const warnings = ["技能・成長（両側で変更）","所持品・武器（未反映）"];
+  expect(removalWarning(c,lookup(library({hp:99})))).toEqual(warnings);
+  expect(removalWarning(c,()=>undefined)).toEqual(warnings);
+  expect(removalWarning({id:c.id,secret:true,displayName:"？？？"},()=>undefined)).toEqual([]);
+});

@@ -2,6 +2,7 @@
 // サーバーは受け取る人ごとにキャラを隠して送る（room-protocol の presentCharacter・presentEvent）。この画面はその結果をそのまま使い、
 // 隠された情報を推測で埋めない。
 import type { BoardAdditionalStatus, BoardCharacter, BoardCharacterStatusSettings, BuiltinStatusId, LibraryCharacter, Log, RoomRole, RoomVariable } from "../../shared/models";
+import { pendingCategories, categoryLabels } from "./manual-sync";
 import { previewEffective } from "../characters/logic";
 import { accentFor } from "../characters/image-color";
 import { otherRoomsCount, type OtherRoomsSource } from "../other-rooms";
@@ -232,22 +233,28 @@ export function speakerOptions(state: BoardState, viewer: Viewer, playerName: st
   return options;
 }
 
-/** 盤面から外すときの注意。差分の計算（2-2）ができるまでは、HP・MP・SAN の現在値と状態だけを手元で比べる仮置き。 */
+/** 庫の取得失敗時にも、受信済みの未反映分類と盤面専用設定は警告する。 */
 export function removalWarning(c: PresentedCharacter, library: LibraryLookup): string[] {
   if (isHidden(c)) return [];
-  const lib = library(c.libraryCharacterId);
-  if (!lib) return [];
   const lines: string[] = [];
-  const board = c.snapshot.derived;
-  const pairs: [string, number | null | undefined, number | null | undefined][] = [
-    ["HP", board?.hp?.current, lib.data.derived.hp.current],
-    ["MP", board?.mp?.current, lib.data.derived.mp.current],
-    ["SAN", board?.san?.current, lib.data.derived.san.current],
-  ];
-  for (const [label, onBoard, inLibrary] of pairs) {
-    if ((onBoard ?? null) !== (inLibrary ?? null)) lines.push(`${label}: キャラクター管理画面 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
+  const lib = library(c.libraryCharacterId);
+  if (c.syncSummary) {
+    for (const key of pendingCategories(c)) {
+      lines.push(categoryLabels[key] + (c.syncSummary.categories[key].bothChanged ? "（両側で変更）" : "（未反映）"));
+    }
   }
-  if (c.snapshot.status !== lib.status) lines.push("状態がキャラクター管理画面と違います");
+  if (lib && (!c.syncSummary || c.syncSummary.libraryRevision === lib.revision)) {
+    const board = c.snapshot.derived;
+    const pairs: [string, number | null | undefined, number | null | undefined][] = [
+      ["HP", board?.hp?.current, lib.data.derived.hp.current],
+      ["MP", board?.mp?.current, lib.data.derived.mp.current],
+      ["SAN", board?.san?.current, lib.data.derived.san.current],
+    ];
+    for (const [label, onBoard, inLibrary] of pairs) {
+      if ((onBoard ?? null) !== (inLibrary ?? null)) lines.push(`${label}: キャラクター管理画面 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
+    }
+    if (c.snapshot.status !== lib.status) lines.push("状態がキャラクター管理画面と違います");
+  }
   // 盤面で変えた最大値と追加ステータスは、外すと消える（連れてき直すと初期状態。閑の決定、13.7）。
   const settings = statusSettingsOf(c);
   const maxed = BUILTIN_STATUSES.filter((b) => settings.maxOverrides[b.id] !== undefined).map((b) => b.label);

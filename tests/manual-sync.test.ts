@@ -1,3 +1,4 @@
+import { changeRows } from "../src/ui/board/manual-sync";
 import { describe, expect, it } from "vitest";
 import type { BoardCharacterSnapshot } from "../src/shared/models";
 import { copySyncCategories, previewSync } from "../src/worker/manual-sync";
@@ -45,4 +46,19 @@ it("keeps weapon maxima local and previews complete added and removed rows",()=>
   ammunition:{current:1,max:9},durability:{current:2,max:10}});
  library.weapons[0].id="b";
  expect(diff().weaponChanges).toEqual({added:[gun],removed:library.weapons});
+});
+
+it("同名の武器を入れ替えたときも、消えるメモと最大値を確認できる", () => {
+  const board=snapshot(), library=snapshot();
+  const gun={id:"a",name:"拳銃",memo:"予備",skill:"",damage:"",range:"",attacksPerRound:"",malfunctionNumber:"",
+    ammunition:{current:4,max:6},durability:{current:3,max:8}};
+  board.weapons=[gun];
+  library.weapons=[{...gun,id:"b",memo:"形見",ammunition:{current:2,max:9}}];
+  const review={boardCharacterId:"bc",direction:"to-board" as const,boardRevision:1,libraryRevision:2,
+    preview:previewSync(snapshot(),board,library,1,2,"to-board")};
+  const rows=changeRows(review,"inventory");
+  expect(rows).toContainEqual({label:"武器 1 拳銃 メモ",before:"予備",after:"なし"});
+  expect(rows).toContainEqual({label:"武器 1 拳銃 装弾数 最大",before:"6",after:"なし"});
+  expect(rows).toContainEqual({label:"武器 1 拳銃 メモ",before:"なし",after:"形見"});
+  expect(changeRows(review,"skills")).toEqual([]);
 });
