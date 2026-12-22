@@ -96,3 +96,24 @@ it("shows only local dice messages without acknowledging, resyncing or advancing
   receive({ kind: "dice:error", code: "DICE_COUNT_INVALID" });
   expect(notice).toHaveBeenCalledTimes(4);
 });
+
+it("applies a dice result once without advancing revision or consuming the ACK", async()=>{
+  const onState=vi.fn();
+  const {connection,socket}=await open(vi.fn(),onState);
+  const first=connection.send({kind:"dice:roll",expression:"1D6",boardCharacterId:null});
+  const commandId=JSON.parse(socket.sent[0]).commandId;
+  const next=connection.send({kind:"dice:roll",expression:"1D4",boardCharacterId:null});
+  const result={type:"room:event",commandId,revision:123,event:{kind:"dice:result",
+    roll:{visibility:"public"},log:{id:"one",type:"dice",sequence:0}}};
+  socket.receive(result);
+  socket.receive(result);
+  expect(onState.mock.calls.at(-1)?.[0].logs).toHaveLength(1);
+  expect(socket.sent).toHaveLength(1);
+  socket.receive({type:"room:ack",commandId,result:"processed",revision:123});
+  await first;
+  const sent=JSON.parse(socket.sent[1]);
+  expect(sent.expectedRevision).toBe(1);
+  socket.receive({type:"dice:status",state:"skipped",commandId:sent.commandId});
+  await next;
+  connection.close();
+});

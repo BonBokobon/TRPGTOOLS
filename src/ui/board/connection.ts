@@ -19,7 +19,9 @@ export interface ConnectionHandlers {
   onRevoked(message: string): void;
 }
 /** 送れる操作。2-5 の値の変更・見せ方の切り替えはサーバー側がまだ無い仮の形（values.ts）。 */
-export type OutgoingEvent = ClientRoomEvent | BoardValuesEvent;
+export type OutgoingEvent = ClientRoomEvent | BoardValuesEvent
+  | {kind:"dice:roll"; expression:string; boardCharacterId:string|null}
+  | {kind:"dice:publish"; rollId:string; previewId:string};
 export interface Connection {
   send(event: OutgoingEvent): Promise<void>;
   close(): void;
@@ -46,6 +48,20 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
     if (!next) return;
     inFlight = next;
     next.attempts += 1;
+    if (next.event.kind.startsWith("dice:")) {
+      const ws = socket;
+      let checks = 0;
+      const check = () => {
+        if (closed || socket !== ws || inFlight !== next || ws.readyState !== WebSocket.OPEN) return;
+        if (checks++ >= 5) {
+          finish(new RoomCommandError("DICE_UNKNOWN","受付状態を確認できません。"));
+          return;
+        }
+        ws.send(JSON.stringify({type:"dice:status:get",commandId:next.commandId}));
+        setTimeout(check, 1000);
+      };
+      setTimeout(check, 1000);
+    }
     socket.send(JSON.stringify({ type: "room:command", commandId: next.commandId, expectedRevision: state.revision, event: next.event }));
   };
   const finish = (error?: Error) => {
@@ -89,6 +105,18 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
             if (typeof data.commandId === "string" && data.commandId) handlers.onDiceNotice?.(data.commandId, notice);
             return;
           }
+          const dice = data.event as {kind?:string;log?:BoardState["logs"][number];roll?:{visibility:string}};
+          if (dice?.kind === "dice:result" && dice.log) {
+            if (dice.roll?.visibility === "published") {
+              // Publication inserts an old row at its original position.
+              if (!inFlight || data.commandId !== inFlight.commandId) reconnectNow();
+              return;
+            }
+            const updated = applyRoomEvent(state,{kind:"log:append",log:dice.log},state.revision);
+            if (updated.kind === "applied") state = updated.state;
+            handlers.onState(state);
+            return;
+          }
           const result = applyRoomEvent(state, data.event, Number(data.revision));
           if (result.kind === "resync") { reconnectNow(); return; }
           state = result.state;
@@ -96,7 +124,19 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
           if (inFlight && data.commandId === inFlight.commandId) finish();
           break;
         }
+        case "dice:status":
+          if (inFlight && data.commandId === inFlight.commandId && data.state === "skipped") finish();
+          break;
         case "room:ack":
+          if (inFlight?.event.kind.startsWith("dice:") && data.commandId === inFlight.commandId) {
+            const refresh = inFlight.event.kind === "dice:publish";
+            inFlight.resolve();
+            inFlight = null;
+            if (refresh) reconnectNow();
+            else pump();
+            return;
+          }
+          if (data.result === "processed" || (data.commandId && data.commandId !== inFlight?.commandId)) return;
           if (state && Number.isSafeInteger(data.revision)) state = { ...state, revision: Number(data.revision) };
           if (inFlight && data.commandId === inFlight.commandId) finish();
           break;

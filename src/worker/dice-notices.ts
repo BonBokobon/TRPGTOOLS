@@ -30,7 +30,7 @@ function send(socket: Socket, { revision, commandId }: DiceContext, event: DiceN
 /** Run only after command validation, authorization and deduplication in the room queue.
  * The success path returns the audience for storage and delivery; never broadcast the result.
  */
-export function evaluateForAudience<T>(ctx: DiceContext, evaluate: () => Evaluation<T>) {
+export function diceAudience(ctx: DiceContext) {
   const { roomId, members, sender, sockets, references, secret } = ctx;
   const actor = sockets.get(sender);
   if (!actor || actor.roomId !== roomId || !members.has(actor.playerId)) {
@@ -44,9 +44,20 @@ export function evaluateForAudience<T>(ctx: DiceContext, evaluate: () => Evaluat
       viewers.add(id);
     }
   }
+  return viewers;
+}
+
+export function notifyRestriction(ctx: DiceContext, viewers: Set<string>) {
+  const {secret, members, sender} = ctx;
   if (secret || viewers.size < members.size) {
     send(sender, ctx, { kind: "dice:visibility-restricted" });
   }
+}
+
+export function evaluateForAudience<T>(ctx: DiceContext, evaluate: () => Evaluation<T>) {
+  const {sockets, members,roomId}=ctx;
+  const viewers=diceAudience(ctx);
+  notifyRestriction(ctx,viewers);
   if (!viewers.size) return { kind: "skipped" } as const;
 
   let outcome: Evaluation<T>;

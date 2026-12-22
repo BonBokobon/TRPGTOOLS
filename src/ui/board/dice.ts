@@ -168,3 +168,14 @@ export function addShortcutDie(text: string, sides: number): string {
   const dice = [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([s, n]) => `${n}d${s}`).join("+");
   return `${dice}${others.join("")}${rest}`;
 }
+
+/** Classify before sending. Never execute a trial roll on the client. */
+export function diceInput(text:string):string|null {
+  const expression=text.trim().replace(/\{[^{}]*\}|[！-～　]/g,part=>
+    part.startsWith("{") ? part : part.normalize("NFKC"));
+  const head=expression.split(/\s+/)[0];
+  if (/^s?(?:ccb?|cbrb?|choice|resb?(?:[<(]|\d)|c[+(-]|\d+(?:[bru]|t[yz])\d|(?:repeat|rep|x)\d+|bcdiceversion)/i.test(head)) return expression;
+  if (/^s?[+(-]*\d+[+*/-][0-9()+*/-]*d/i.test(head)) return expression;
+  if (/^s?[+()*/.\d-]*(?:d[\d({]|\{)/i.test(head)) return expression;
+  return null;
+}

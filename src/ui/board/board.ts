@@ -16,7 +16,7 @@ import "./board.css";
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
 import { diceIcon } from "./dice-icons";
-import { addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog, splitDiceResult, SHORTCUT_SIDES } from "./dice";
+import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, SHORTCUT_SIDES } from "./dice";
 import {
   allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
   removalWarning, roomErrorMessage, speakerOptions, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
@@ -68,6 +68,7 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 
 // ---------- ログイン ----------
 function showLogin(text: string) {
+  document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
   connection?.close(); connection = null; state = null;
   session?.urls.clear(); session = null;
   noticeCommandId = undefined;
@@ -354,8 +355,79 @@ function logItem(log: BoardState["logs"][number]): HTMLElement {
         v.scope ? h("span", { className: "ce-badge", textContent: v.scope }) : null),
       h("div", { className: "bd-bubble" }, body)));
   if (who.color) item.style.setProperty("--bd-name", who.color);
+  if (log.type === "dice" && log.payload.canPublish === true && viewer().role !== "spectator") {
+    const publish = h("button",{type:"button",className:"ce-small",textContent:"公開内容を確認"});
+    item.appendChild(publish);
+    item.onclick = async () => {
+      const current = session;
+      if (!current || !connection || publish.disabled) return;
+      publish.disabled = true;
+      try {
+        const preview = await current.api.dicePreview(current.identity.roomId,log.id);
+        if (session !== current) return;
+        const visible = [preview.speaker,...preview.dice,preview.outcome].filter(String).join(" ・ ");
+        if (await confirmPublication(visible) && session === current) {
+          await connection.send({kind:"dice:publish",rollId:log.id,previewId:preview.previewId});
+        }
+      } catch { notify("公開できませんでした。権限と公開内容を再確認してください。"); }
+      finally { publish.disabled = false; }
+    };
+  }
   return item;
 }
+function diceDialog(title:string) {
+  const dialog=h("dialog",{className:"ce-dialog bd-dice-dialog",ariaLabel:title},h("h2",{textContent:title}));
+  document.body.appendChild(dialog);
+  closeOnBackdrop(dialog);
+  dialog.onclose=()=>dialog.remove();
+  return dialog;
+}
+
+function confirmPublication(visible:string) {
+  return new Promise<boolean>(resolve=>{
+    const dialog=diceDialog("この結果を部屋に公開しますか？");
+    dialog.appendChild(h("p",{textContent:visible}));
+    dialog.appendChild(h("p",{textContent:"後から参加する人にも見えます。出目や成否から秘匿値が推測される場合があります。"}));
+    dialog.appendChild(h("div",{className:"bd-dialog-actions"},
+      button("秘匿のまま",()=>dialog.close()),button("公開する",()=>dialog.close("publish"),"ce-primary")));
+    dialog.addEventListener("close",()=>resolve(dialog.returnValue==="publish"),{once:true});
+    dialog.showModal();
+  });
+}
+
+function showDiceHistory() {
+  const current=session;
+  if (!current) return;
+  const dialog=diceDialog("ダイス履歴");
+  const list=h("ol");
+  let cursor:string|null=null;
+  const more=button("さらに読む",async()=>{
+    more.disabled=true;
+    try {
+      const page=await current.api.diceHistory(current.identity.roomId,cursor);
+      if (session!==current || !dialog.open) return;
+      for(const row of page.items) {
+        const d=row.detail;
+        const lines=[row.speakerDisplayName,d?.original];
+        if (d && d.expanded!==d.original) lines.push(d.expanded);
+        for(const zero of d?.zeroReplacements??[]) lines.push(`{${zero.label}} → 0`);
+        for(const step of d?.steps??[]) lines.push(step.expression+" ＞ "+step.dice.join(", ")+(step.total===null?"":" = "+step.total));
+        lines.push(row.state==="success"?d?.finalText??[row.dice?.join(", "),row.outcome].join(" "):
+          row.state==="interrupted"?"中断（再抽選なし）":"ロール失敗");
+        list.appendChild(h("li",{textContent:lines.filter(Boolean).join("\n")}));
+      }
+      if (!list.children.length) list.appendChild(h("li",{textContent:"まだ履歴はありません。"}));
+      cursor=page.nextCursor;
+      more.hidden=!cursor;
+    } catch { more.textContent="再取得"; }
+    finally { more.disabled=false; }
+  });
+  dialog.appendChild(list);
+  dialog.appendChild(h("div",{className:"bd-dialog-actions"},more,button("閉じる",()=>dialog.close())));
+  dialog.showModal();
+  more.click();
+}
+
 function diceBody(content: string, payload: Record<string, unknown>): HTMLElement {
   const d = readDiceLog(content, payload);
   // 最終出目は色をつけて強調する（夏目 12-18）。
@@ -468,19 +540,21 @@ async function sendMessage(event: Event) {
   event.preventDefault();
   if (!session || !state || !connection) return;
   const input = byId<HTMLTextAreaElement>("text");
+  if (byId<HTMLButtonElement>("send").disabled) return;
   const text = input.value;
   if (!text.trim()) return;
   const boardCharacterId = byId<HTMLSelectElement>("speaker").value || null;
-  const parsed = parseDice(text);
-  if (parsed.kind === "unsupported") { notify(parsed.message); return; }
-  const log = parsed.kind === "roll"
-    ? { type: "dice" as const, content: diceContent(parsed.roll), payload: dicePayload(parsed.roll) }
-    : { type: "chat" as const, content: text, payload: {} };
+  const expression = diceInput(text);
   const send = byId<HTMLButtonElement>("send");
   send.disabled = true;
   try {
-    await connection.send({ kind: "log:append", log: { id: crypto.randomUUID(), boardCharacterId, visibility: "everyone", visibleToPlayerIds: [], ...log } });
-    input.value = "";
+    if (expression) {
+      await connection.send({kind:"dice:roll",expression,boardCharacterId});
+    } else {
+      await connection.send({kind:"log:append",log:{id:crypto.randomUUID(),boardCharacterId,
+        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{}}});
+    }
+    if (input.value===text) input.value = "";
     fitText();
   } catch (error) {
     notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "送れませんでした。");
@@ -1397,6 +1471,7 @@ export function boot(options: BoardBoot = {}) {
   valuesDialog().addEventListener("close", () => { if (!editing?.sending) { editing = null; openCharId = null; } });
   byId("growth-open").onclick = openGrowth;
   renderDiceSoundToggle();
+  byId("dice-history").onclick = showDiceHistory;
   byId("dice-sound").onclick = () => {
     try { localStorage.setItem(DICE_SOUND_KEY, diceSoundOn() ? "off" : "on"); } catch { /* 覚えられなくても切り替えはする */ }
     renderDiceSoundToggle();
