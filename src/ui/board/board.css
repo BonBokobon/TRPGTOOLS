@@ -327,10 +327,14 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-memo-section h3{margin:0;font-size:13px}
 .bd-memo-count{margin-left:6px;color:var(--ce-sub);font-weight:400}
 .bd-memo-steps{list-style:none;margin:0;padding:0;display:grid}
-.bd-memo-step{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--ce-line)}
-.bd-memo-check{display:flex;align-items:flex-start;gap:8px;min-height:32px;padding-top:6px;cursor:pointer;font-size:14px;line-height:1.5}
-.bd-memo-check input{flex:none;margin-top:1px}
-.bd-memo-step-text{overflow-wrap:anywhere}
+/* 行: チェックボックス | 文章（押すとコピー） | 消す。チェックボックスの押せる範囲は 36px 四方に広げる。 */
+.bd-memo-step{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:4px 6px;padding:2px 0;border-bottom:1px solid var(--ce-line)}
+.bd-memo-check{display:flex;align-items:center;justify-content:center;width:36px;min-height:36px;cursor:pointer}
+.bd-memo-step button.bd-memo-step-text{min-height:36px;padding:6px 4px;border:0;background:none;clip-path:none;text-align:left;font-size:14px;line-height:1.5;overflow-wrap:anywhere;cursor:copy}
+.bd-memo-step button.bd-memo-step-text::after{content:none}
+.bd-memo-step button.bd-memo-step-text:hover{background:var(--ce-soft)}
+.bd-memo-step button.bd-memo-step-text:focus-visible{outline-offset:-2px}
+.bd-memo-remove{margin-top:4px}
 .bd-memo-done .bd-memo-step-text{color:var(--ce-sub);text-decoration:line-through}
 .bd-memo-remove{color:var(--ce-sub)}
 .bd-memo-empty{font-size:13px;color:var(--ce-sub);padding:4px 0}

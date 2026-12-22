@@ -63,8 +63,12 @@ function renderPanel(v: NotesView, sync: NotesSync) {
   const done = steps.filter((s) => s.d).length;
   byId("memo-steps-count").textContent = steps.length ? `${done}/${steps.length}` : "";
   byId("memo-steps").replaceChildren(...(steps.length ? steps.map((step, i) => {
-    const check = h("input", { type: "checkbox", checked: step.d, disabled: locked }) as HTMLInputElement;
+    // チェックボックスを押すとチェック、文章を押すとクリップボードへコピー（夏目 12-22）。文章を押してもチェックは変わらない。
+    const check = h("input", { type: "checkbox", checked: step.d, disabled: locked, ariaLabel: `「${step.s}」${step.d ? "の完了を外す" : "を完了にする"}` }) as HTMLInputElement;
     check.onchange = () => sync.toggleStep(i, check.checked);
+    const copy = h("button", { type: "button", className: "bd-memo-step-text", textContent: step.s, title: "押すとコピーします" });
+    copy.setAttribute("aria-label", `「${step.s}」をコピー`);
+    copy.onclick = () => void copyStep(step.s);
     const remove = button("消す", () => {
       sync.removeStep(i);
       // 消したあとは次の行（なければ足す欄）にフォーカスを移す。
@@ -76,8 +80,7 @@ function renderPanel(v: NotesView, sync: NotesSync) {
     remove.disabled = locked;
     remove.setAttribute("aria-label", `「${step.s}」を消す`);
     return h("li", { className: step.d ? "bd-memo-step bd-memo-done" : "bd-memo-step" },
-      h("label", { className: "bd-memo-check" }, check, h("span", { className: "bd-memo-step-text", textContent: step.s })),
-      remove);
+      h("label", { className: "bd-memo-check" }, check), copy, remove);
   }) : [h("li", { className: "bd-memo-empty", textContent: locked ? "" : "まだありません。下の欄から足せます。" })]));
 
   renderProblem(v, sync);
@@ -118,6 +121,34 @@ function renderProblem(v: NotesView, sync: NotesSync) {
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   box.replaceChildren(...parts);
+}
+
+/** チェックリストの文章をクリップボードへ。できたら吹き出しで知らせる（キャラクター管理画面と同じ吹き出し）。 */
+async function copyStep(text: string) {
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    // クリップボードの API が使えないとき（古いブラウザなど）は、選んだ文字をコピーする昔の方法で試す。
+    const area = h("textarea", { value: text, readOnly: true, className: "ce-visually-hidden" });
+    document.body.appendChild(area);
+    area.select();
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    area.remove();
+  }
+  showCopyToast(ok ? `「${text.length > 20 ? text.slice(0, 20) + "…" : text}」をコピーしました` : "コピーできませんでした");
+}
+const TOAST_MS = 2000;
+function showCopyToast(text: string) {
+  let toasts = document.querySelector<HTMLElement>(".bd-memo-toasts");
+  if (!toasts) {
+    toasts = h("div", { className: "ce-toasts bd-memo-toasts" });
+    document.body.appendChild(toasts);
+  }
+  toasts.replaceChildren(h("div", { className: "ce-toast", role: "status" }, h("span", { className: "ce-toast-text", textContent: text })));
+  const bubble = toasts.firstElementChild;
+  setTimeout(() => { if (bubble?.isConnected) bubble.remove(); }, TOAST_MS);
 }
 
 /** 退出の確認に出す説明。 */
