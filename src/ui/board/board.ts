@@ -17,6 +17,7 @@ import { createSyncDialog, syncBadge } from "./sync-dialog";
 const manualSync = createSyncDialog();
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
+import { scaleToSlider, sliderToScale, zoomPercent } from "./zoom-slider";
 import { diceIcon } from "./dice-icons";
 import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, SHORTCUT_SIDES } from "./dice";
 import {
@@ -1493,8 +1494,13 @@ function setupViewport() {
   const apply = (next: View) => {
     view = clampView(next, frame(), worldSize());
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
-    byId("zoom-reset").textContent = `${Math.round(view.scale * 100)}%`;
+    const percent = zoomPercent(view.scale);
+    byId("zoom-reset").textContent = percent;
+    const range = byId<HTMLInputElement>("zoom-range");
+    if (document.activeElement !== range || !sliding) range.value = String(scaleToSlider(view.scale));
+    range.setAttribute("aria-valuetext", percent);
   };
+  let sliding = false;
   const reset = () => apply(centerView(frame(), worldSize()));
   const center = (): Point => ({ x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 });
   const local = (e: { clientX: number; clientY: number }): Point => {
@@ -1534,6 +1540,14 @@ function setupViewport() {
   byId("zoom-in").onclick = () => view && apply(zoomAt(view, 1.25, center()));
   byId("zoom-out").onclick = () => view && apply(zoomAt(view, 0.8, center()));
   byId("zoom-reset").onclick = reset;
+  // スライダーは盤面の真ん中を中心に拡大・縮小する（＋・－ボタンと同じ）。動かしている間は値を書き戻さない。
+  const zoomRange = byId<HTMLInputElement>("zoom-range");
+  zoomRange.addEventListener("input", () => {
+    if (!view) return;
+    sliding = true;
+    apply(zoomAt(view, sliderToScale(Number(zoomRange.value)) / view.scale, center()));
+    sliding = false;
+  });
   // 初めて大きさが分かったとき（タブを切り替えて盤面が出たときも）に真ん中を出し、枠の大きさが変わったら出すぎを直す。
   const fit = () => {
     if (!canvas.clientWidth || !canvas.clientHeight) return;

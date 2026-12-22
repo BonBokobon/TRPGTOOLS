@@ -44,7 +44,12 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-dice-pop-out{opacity:0;transition:opacity .4s}
 @media (prefers-reduced-motion:reduce){.bd-dice-pop{animation:none}.bd-dice-pop-out{transition:none}}
 .bd-zoom{position:absolute;z-index:3;right:12px;top:52px;display:grid;gap:4px}
+.bd-zoom{justify-items:center}
 .bd-zoom button{min-width:44px;padding-inline:6px;font-weight:700}
+/* ＋・－は縦横同じ（ダイスの音のボタンと同じ 36px）。100% は数字が入る幅のまま。 */
+.bd-zoom #zoom-in,.bd-zoom #zoom-out{width:36px;min-width:36px;height:36px;min-height:36px;padding:0}
+/* 拡大率のスライダー（25%〜400%）。上が拡大。立ち絵の高さのスライダーと同じ縦置き。 */
+.bd-zoom .bd-zoom-range{writing-mode:vertical-lr;direction:rtl;justify-self:center;width:28px;height:120px;min-height:0;margin:2px 0;padding:0;border:0;background:transparent;accent-color:var(--ce-accent);clip-path:none}
 
 
 /* 左上のステータス（CCFOLIA のキャラ一覧に寄せる）: アイコンと、HP・MP・SAN の帯。 */
@@ -450,6 +455,7 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   .bd-memo-add input,.bd-memo-text-section textarea{font-size:16px}
   .bd-memo-text-section textarea{min-height:160px}
   .bd-zoom{top:auto;bottom:calc(clamp(140px,45%,320px) + 8px)}
+  .bd-zoom .bd-zoom-range{height:96px}
   /* アイコンを縦に並べる。押すと盤面のキャラの画面（値・操作）が開く。 */
   .bd-roster{width:auto;max-width:calc(100% - 24px)}
   .bd-statuses{overflow:visible;gap:6px;justify-items:start}

@@ -49,8 +49,9 @@
       <div id="dice-pops" class="bd-dice-pops" aria-hidden="true"></div>
       <div class="bd-zoom" role="group" aria-label="盤面の拡大・縮小">
         <button type="button" id="zoom-in" class="ce-small" aria-label="拡大">＋</button>
-        <button type="button" id="zoom-reset" class="ce-small" aria-label="100%に戻して真ん中を出す">100%</button>
+        <input id="zoom-range" class="bd-zoom-range" type="range" min="-2" max="2" step="0.01" value="0" aria-label="盤面の拡大率" aria-valuetext="100%">
         <button type="button" id="zoom-out" class="ce-small" aria-label="縮小">－</button>
+        <button type="button" id="zoom-reset" class="ce-small" aria-label="100%に戻して真ん中を出す">100%</button>
       </div>
       <div class="bd-roster" aria-labelledby="bd-roster-title">
         <div class="bd-roster-head">
