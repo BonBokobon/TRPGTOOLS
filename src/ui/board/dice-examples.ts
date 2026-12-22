@@ -13,7 +13,7 @@ export const DICE_EXAMPLES: DiceExampleGroup[] = [
   ] },
   { title: "ダイス", items: [
     { command: "1D100", note: "100面ダイスを1個" },
-    { command: "2D6+6", note: "足し算・引き算もできる" },
+    { command: "2D6+6", note: "加算減算　[+ -]" },
     { command: "1D6×2", note: "乗算　[× *]" },
     { command: "1D10÷2", note: "割算　[÷ /]" },
     { command: "(1D6)D6", note: "入れ子処理　二段階まで" },
