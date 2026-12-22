@@ -11,7 +11,7 @@ export function renderOrderList(
   let restore: HTMLButtonElement | undefined;
   list.replaceChildren(...rows.map((c, index) => {
     const name = displayNameOf(c, viewer);
-    const dex = initiativeDex(c);
+    const dex = initiativeDex(c, viewer);
     const step = (delta: -1 | 1) => {
       const up = delta === -1;
       const control = h("button", {

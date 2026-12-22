@@ -348,6 +348,7 @@ it("盤面のキャラをDEX順で表示し、並び順を開いたまま秘匿�
     expect(board("#characters .bd-name").textContent).toBe("俊足");
     board("#order-open").click();
     expect(board("#order-list small").textContent).toBe("DEX 17");
+    expect(board("#order-description").textContent).not.toContain("この端末で");
     const speaker = board("#speaker").innerHTML;
     const portraits = board("#portraits").innerHTML;
     const down = board("#order-list li:first-child button:last-child");
@@ -361,6 +362,11 @@ it("盤面のキャラをDEX順で表示し、並び順を開いたまま秘匿�
     expect(board("#characters .bd-name").textContent).toBe("探索者");
     board("#order-reset").click();
     expect(board("#characters .bd-name").textContent).toBe("俊足");
+    // Even a malformed full payload for someone else's anonymous card must not reveal its DEX.
+    state.boardCharacters[fast.id] = {...fast, creatorPlayerId:"other", secretPresentation:"anonymous"};
+    update();
+    expect(board("#order-list").outerHTML).not.toMatch(/俊足|DEX 17/);
+    expect(board("#order-list").textContent).toContain("？？？");
     state.boardCharacters[fast.id] = {id:fast.id,secret:true,displayName:"？？？"};
     update();
     expect(board("#characters .bd-name").textContent).toBe("？？？");

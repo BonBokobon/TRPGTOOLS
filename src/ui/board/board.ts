@@ -30,7 +30,7 @@ import {
   CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
-import { dexOrder, keepConcealedSlots, manualRows, moveCharacter, orderKey, readOrder } from "./initiative";
+import { canSeeDex, dexOrder, keepConcealedSlots, manualRows, moveCharacter, orderKey, readOrder } from "./initiative";
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { freshDiceLogs } from "./sound";
 import { chatPalette, filterPalette } from "./palette";
@@ -302,7 +302,7 @@ function renderOrder(rows: PresentedCharacter[]) {
   const mode = manualOrder ? "手動順。新しいキャラは末尾に加わります。" : "DEXの高い順。初めから値が見えないキャラと未設定のキャラは末尾です。";
   byId("order-description").textContent = mode + (orderStorageError
     ? " 端末の設定を読み書きできません。変更はこの画面だけに反映します。"
-    : " 並び順はこの端末で、部屋ごとに自分だけに反映されます。");
+    : "");
   byId<HTMLButtonElement>("order-reset").disabled = !manualOrder;
   const ids = rows.map(c => c.id);
   const list = byId("order-list");
@@ -327,11 +327,11 @@ function renderCharacters() {
       saveOrder(rows.map(c => c.id));
     }
   } else {
-    rows = keepConcealedSlots(dexOrder(state.characters), previousOrder);
+    rows = keepConcealedSlots(dexOrder(state.characters, viewer()), previousOrder, viewer());
   }
   // 初めから秘匿されていた札は、公開キャラが追加されても末尾に置く。
   const known = new Set(previousOrder);
-  previousOrder = rows.map(c => !isHidden(c) || known.has(c.id) ? c.id : null);
+  previousOrder = rows.map(c => canSeeDex(c, viewer()) || known.has(c.id) ? c.id : null);
   for (const c of rows) list.appendChild(statusRow(c));
   addOrderHandles(list, rows.map(c => c.id), changeOrder);
   byId("order-open").hidden = !rows.length;

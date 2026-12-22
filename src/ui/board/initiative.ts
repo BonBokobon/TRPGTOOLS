@@ -1,15 +1,21 @@
+import type { BoardCharacter } from "../../shared/models";
 import { effectiveAbility } from "../characters/logic";
-import { isHidden, type PresentedCharacter } from "./state";
+import { isHidden, type PresentedCharacter, type Viewer } from "./state";
 
-export function initiativeDex(c: PresentedCharacter): number | null {
-  if (isHidden(c)) return null;
+export function canSeeDex(c: PresentedCharacter, viewer: Viewer): c is BoardCharacter {
+  return !isHidden(c) && (c.creatorPlayerId === viewer.playerId ||
+    (c.secretPresentation === "name-and-portrait" && c.libraryVisibility === "everyone"));
+}
+
+export function initiativeDex(c: PresentedCharacter, viewer: Viewer): number | null {
+  if (!canSeeDex(c, viewer)) return null;
   const dex = c.snapshot.abilities.dex;
   return dex ? effectiveAbility(dex) : null;
 }
 
 /** 表示用のコピーだけを並べる。発言者・立ち絵の並びは変えない。 */
-export function dexOrder(characters: readonly PresentedCharacter[]): PresentedCharacter[] {
-  const scores = new Map(characters.map(c => [c.id, initiativeDex(c)]));
+export function dexOrder(characters: readonly PresentedCharacter[], viewer: Viewer): PresentedCharacter[] {
+  const scores = new Map(characters.map(c => [c.id, initiativeDex(c, viewer)]));
   return [...characters].sort((a, b) => {
     const left = scores.get(a.id) ?? -Infinity;
     const right = scores.get(b.id) ?? -Infinity;
@@ -30,8 +36,8 @@ export function moveCharacter(ids: readonly string[], id: string, delta: -1 | 1)
 }
 
 /** §13.5 匿名化で札を動かさない。名前・数値は保持せず、直前の札の位置だけを使う。 */
-export function keepConcealedSlots(sorted: PresentedCharacter[], previous: readonly (string | null)[]): PresentedCharacter[] {
-  const hidden = new Map(sorted.filter(isHidden).map(c => [c.id, c]));
+export function keepConcealedSlots(sorted: PresentedCharacter[], previous: readonly (string | null)[], viewer: Viewer): PresentedCharacter[] {
+  const hidden = new Map(sorted.filter(c => !canSeeDex(c, viewer)).map(c => [c.id, c]));
   const slots = new Map<number, PresentedCharacter>();
   previous.slice(0, sorted.length).forEach((id, i) => {
     if (id === null) return;
