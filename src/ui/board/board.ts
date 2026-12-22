@@ -30,6 +30,8 @@ import {
   CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
+import { dexOrder, moveCharacter } from "./initiative";
+import { renderOrderList } from "./initiative-dialog";
 import { freshDiceLogs } from "./sound";
 import { chatPalette, filterPalette } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
@@ -70,6 +72,9 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 
 // ---------- ログイン ----------
 function showLogin(text: string) {
+  orderDialog().close();
+  byId("order-list").replaceChildren();
+  manualOrder = null;
   manualSync.close();
   closeCharacter();
   document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
@@ -264,12 +269,31 @@ function statusBar(v: ResourceValue): HTMLButtonElement {
   return bar;
 }
 
+const orderDialog = () => byId<HTMLDialogElement>("order");
+let manualOrder: string[] | null = null;
+
+function renderOrder(rows: PresentedCharacter[]) {
+  byId("order-description").textContent = manualOrder ? "手動順" : "DEXの高い順";
+  byId<HTMLButtonElement>("order-reset").disabled = !manualOrder;
+  renderOrderList(byId("order-list"), rows, viewer(), (id, delta) => {
+    manualOrder = moveCharacter(rows.map(c => c.id), id, delta);
+    renderCharacters();
+  });
+}
+
 function renderCharacters() {
   const list = byId("characters");
   list.replaceChildren();
   if (!state) { list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" })); return; }
   if (!state.characters.length) list.appendChild(h("li", { className: "bd-muted", textContent: "盤面にキャラはいません。" }));
-  for (const c of state.characters) list.appendChild(statusRow(c));
+  const rows = dexOrder(state.characters);
+  if (manualOrder) {
+    const rank = new Map(manualOrder.map((id, i) => [id, i]));
+    rows.sort((a, b) => (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size));
+  }
+  for (const c of rows) list.appendChild(statusRow(c));
+  byId("order-open").hidden = !rows.length;
+  if (orderDialog().open) renderOrder(rows);
   byId("bring-open").hidden = !canWrite(viewer());
 }
 
@@ -1550,6 +1574,13 @@ export function boot(options: BoardBoot = {}) {
   if (emptyArt) { emptyArt.src = emptyArtUrl; emptyArt.hidden = false; }
   setPortraits(localStorage.getItem(PORTRAITS_KEY) !== "hide");
   byId("portraits-toggle").onclick = () => setPortraits(byId("portraits").hidden);
+  byId("order-open").onclick = () => {
+    orderDialog().showModal();
+    renderCharacters();
+  };
+  byId("order-close").onclick = () => orderDialog().close();
+  byId("order-reset").onclick = () => { manualOrder = null; renderCharacters(); };
+  closeOnBackdrop(orderDialog());
   byId("bring-open").onclick = openBring;
   byId("bring-close").onclick = () => bringDialog().close();
   byId("bring-search").oninput = renderBring;

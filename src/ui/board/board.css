@@ -49,7 +49,12 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 
 /* 左上のステータス（CCFOLIA のキャラ一覧に寄せる）: アイコンと、HP・MP・SAN の帯。 */
 .bd-roster{position:absolute;z-index:2;left:12px;top:12px;width:min(264px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:8px}
-.bd-roster-head{display:flex}
+.bd-roster-head{display:flex;gap:6px;flex-wrap:wrap}
+.bd-order{width:min(480px,calc(100vw - 24px))}
+.bd-order ol{padding:0;list-style:none}
+.bd-order li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--ce-line);overflow-wrap:anywhere}
+.bd-order li button{min-width:40px;min-height:40px}
+.bd-order li small{display:block;color:var(--ce-sub);font-variant-numeric:tabular-nums}
 .bd-statuses{list-style:none;margin:0;padding:0 2px 0 0;display:grid;gap:6px;overflow-y:auto;align-content:start}
 /* 盤面のキャラ: 枠と名前は出さず、アイコンと HP・MP・SAN の帯だけを詰めて並べる（夏目 12-18）。名前はアイコンの読み上げとツールチップに残す。 */
 .bd-st{position:relative;display:grid;grid-template-columns:42px minmax(0,1fr);gap:4px 6px;align-items:start}

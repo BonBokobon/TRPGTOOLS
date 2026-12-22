@@ -303,3 +303,41 @@ it.each(["board-character:sync-preview","board-character:sync"])("FORBIDDENが�
   expect(dialog.querySelector("button")).toBeNull();
   await wait(()=>expect(library(".sync-open")).toBeTruthy());
 }),15000);
+
+it("盤面のキャラをDEX順で表示し、並び順を開いたまま秘匿になっても名前・DEXを残さない", () =>
+  withRoom(async({page,wait,hub,roomId,playerId,boardId})=>{
+    const board = page("board");
+    await wait(()=>expect(board(".bd-st-icon")).toBeTruthy());
+    const room = await hub.getRoom(roomId);
+    const state = await hub.snapshot(room,playerId,"kp");
+    const update = () => board.transport.socket.peer.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state}));
+    const fast = structuredClone(state.boardCharacters[boardId]);
+    fast.id = "second";
+    fast.name = "俊足";
+    fast.snapshot.abilities.dex = {base:17,increase:0,temporaryChanges:[]};
+    state.boardCharacters[fast.id] = fast;
+    update();
+    expect(board("#characters .bd-name").textContent).toBe("俊足");
+    board("#order-open").click();
+    expect(board("#order-list small").textContent).toBe("DEX 17");
+    const speaker = board("#speaker").innerHTML;
+    const portraits = board("#portraits").innerHTML;
+    const down = board("#order-list li:first-child button:last-child");
+    down.focus();
+    down.click();
+    expect(board("#characters .bd-name").textContent).toBe("探索者");
+    expect(board("#order-list li:last-child button").ownerDocument.activeElement).toBe(board("#order-list li:last-child button"));
+    expect(board("#speaker").innerHTML).toBe(speaker);
+    expect(board("#portraits").innerHTML).toBe(portraits);
+    update();
+    expect(board("#characters .bd-name").textContent).toBe("探索者");
+    board("#order-reset").click();
+    expect(board("#characters .bd-name").textContent).toBe("俊足");
+    state.boardCharacters[fast.id] = {id:fast.id,secret:true,displayName:"？？？"};
+    update();
+    expect(board("#order-list").outerHTML).not.toMatch(/俊足|DEX 17/);
+    expect(board("#order-list").textContent).toContain("？？？");
+    board("#logout").click();
+    expect(board("#order").open).toBe(false);
+    expect(board("#order-list").childElementCount).toBe(0);
+  }),30000);
