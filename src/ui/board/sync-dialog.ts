@@ -43,8 +43,8 @@ export function createSyncDialog() {
     const message = h("p", {role:"status"});
     const apply = button("", () => {}, "ce-primary");
     const directions = h("div", {className:"sync-directions"});
-    const toLibrary = button("盤面 → キャラ庫", () => void preview("to-library"));
-    const toBoard = button("キャラ庫 → 盤面", () => void preview("to-board"));
+    const toLibrary = button("盤面 → キャラクター管理画面", () => void preview("to-library"));
+    const toBoard = button("キャラクター管理画面 → 盤面", () => void preview("to-board"));
     directions.replaceChildren(toLibrary, toBoard);
     dialog.replaceChildren(h("div",{className:"ce-dialog-head"}, title, cancel), directions, message, content,
       h("div",{className:"sync-actions"}, apply));
@@ -75,7 +75,7 @@ export function createSyncDialog() {
     async function preview(next: SyncDirection) {
       if (saving) return;
       const id = ++request;
-      const target = next === "to-board" ? "盤面" : "キャラ庫";
+      const target = next === "to-board" ? "盤面" : "キャラクター管理画面";
       toBoard.setAttribute("aria-pressed",String(next === "to-board"));
       toLibrary.setAttribute("aria-pressed",String(next === "to-library"));
       content.replaceChildren();
@@ -102,7 +102,7 @@ export function createSyncDialog() {
         const update = () => { apply.disabled = saving || !selected().some(changed); };
         message.textContent = categories.some(changed)
           ? target + "の選んだ分類を上書きします。消える値を確認してください。"
-          : "盤面とキャラ庫に反映対象の差分はありません。";
+          : "盤面とキャラクター管理画面に反映対象の差分はありません。";
         for (const key of categories) {
           const diff = review.preview.categories[key];
           const check = h("input",{type:"checkbox",checked:selection.has(key),value:key});

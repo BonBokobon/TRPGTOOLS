@@ -892,7 +892,7 @@ function buildCharacterHead(c: PresentedCharacter) {
   menu.replaceChildren();
   if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開設定", () => openPresentation(c.id), "ce-small"));
   if (valueEvents && canEditValues(c,viewer())) {
-    const sync = button("キャラ庫へ反映…", () => {
+    const sync = button("キャラクター管理画面へ反映…", () => {
       if (!connection || !canStartSync() || !session || !valuesDialog().open ||
           openCharId !== c.id || !sync.isConnected || !canEditValues(c, viewer())) return;
       const target = connection;
@@ -913,7 +913,7 @@ function buildCharacterHead(c: PresentedCharacter) {
           if (connection !== target) return;
           closeCharacter();
           if (direction === "to-library") void loadLibrary();
-          notify(direction === "to-library" ? "キャラ庫へ反映しました。" : "盤面へ反映しました。");
+          notify(direction === "to-library" ? "キャラクター管理画面へ反映しました。" : "盤面へ反映しました。");
         },
       });
     }, "ce-small sync-open");
