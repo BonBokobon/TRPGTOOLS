@@ -452,8 +452,10 @@ function logItem(log: BoardState["logs"][number]): HTMLElement {
   }
   return item;
 }
-function diceDialog(title:string) {
-  const dialog=h("dialog",{className:"ce-dialog bd-dice-dialog",ariaLabel:title},h("h2",{textContent:title}));
+function diceDialog(title:string, closable=false) {
+  // closable: ほかの画面と同じく、見出しの右上に「閉じる」を置く（ダイス履歴、夏目 12-22）。
+  const dialog:HTMLDialogElement=h("dialog",{className:"ce-dialog bd-dice-dialog",ariaLabel:title},
+    closable ? h("div",{className:"ce-dialog-head"},h("h2",{textContent:title}),button("閉じる",()=>dialog.close(),"ce-small")) : h("h2",{textContent:title}));
   document.body.appendChild(dialog);
   closeOnBackdrop(dialog);
   dialog.onclose=()=>dialog.remove();
@@ -475,7 +477,7 @@ function confirmPublication(visible:string) {
 function showDiceHistory() {
   const current=session;
   if (!current) return;
-  const dialog=diceDialog("ダイス履歴");
+  const dialog=diceDialog("ダイス履歴", true);
   const list=h("ol");
   let cursor:string|null=null;
   const more=button("さらに読む",async()=>{
@@ -508,7 +510,7 @@ function showDiceHistory() {
     finally { more.disabled=false; }
   });
   dialog.appendChild(list);
-  dialog.appendChild(h("div",{className:"bd-dialog-actions"},more,button("閉じる",()=>dialog.close())));
+  dialog.appendChild(h("div",{className:"bd-dialog-actions"},more));
   dialog.showModal();
   more.click();
 }
