@@ -525,3 +525,20 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
   .sk-spec input{font-size:16px;height:28px;min-height:28px}
   .sk-name input.sk-custom-name{font-size:16px}
 }
+
+/* 盤面とキャラ庫の手動反映 */
+.sync-badge{display:inline-block;font-size:12px;font-weight:700;color:var(--ce-warn);white-space:nowrap}
+.sync-dialog{width:min(700px,calc(100vw - 24px));overflow-wrap:anywhere}
+.sync-directions,.sync-actions,.sync-entry{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.sync-entry{margin:8px 0}
+.sync-directions button{flex:1;padding:5px;font-size:14px}
+.sync-directions [aria-pressed=true]{color:var(--ce-accent);--ce-btn-line:currentColor;border-color:currentColor;background:var(--ce-soft)}
+.sync-content section{border-top:1px solid var(--ce-line);padding:10px 0}
+.sync-content label{display:flex;align-items:center;gap:8px;font-weight:700;flex-wrap:wrap;cursor:pointer}
+.sync-content strong,.sync-content td:first-of-type{color:var(--ce-warn)}
+.sync-content table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px;margin-top:8px}
+.sync-content th,.sync-content td{text-align:left;padding:6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}
+.sync-content th{font-weight:500}
+.sync-content thead,.sync-content tbody tr:nth-child(even){background:var(--ce-soft)}
+.sync-content td:last-child{color:var(--ce-accent);font-weight:700}
+.sync-actions{position:sticky;bottom:-16px;background:var(--ce-bg);padding:10px 0;justify-content:flex-end}

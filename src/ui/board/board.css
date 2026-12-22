@@ -362,3 +362,4 @@ button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
 /* ステータスの欄では名前を1行目に出すので、現在値の行は1列にする。 */
 .bd-status-row .bd-value-row{grid-template-columns:minmax(0,1fr)}
 .bd-status-row .bd-field-error,.bd-status-add .bd-field-error{grid-column:auto}
+.bd-st-icon .sync-badge{position:absolute;inset:auto 0 0;line-height:15px;font-size:10px;background:#100f0fee;color:var(--ce-warn)}

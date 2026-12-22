@@ -1,3 +1,7 @@
+import { connectRoom } from "../board/connection";
+import { canEditValues } from "../board/values";
+import { createSyncDialog, syncBadge } from "../board/sync-dialog";
+import type { BoardCharacter } from "../../shared/models";
 import { resourceCurrentOptions } from "../../shared/resource-current";
 import type {
   AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Skill, SkillCategory, Spell,
@@ -30,6 +34,7 @@ import { fetchOtherRooms, noOtherRooms, otherRoomsCount, otherRoomsLabel, type O
 const WHEEL_NOTCH = 40;
 
 export interface EditorDeps {
+  base: string;
   api: Api; identity: SessionIdentity; urls: UrlCache; lock: Lock;
   /** 一覧へ戻る。message があれば一覧に表示する。 */
   back(message?: string): void;
@@ -100,6 +105,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     // toggleAttribute だと aria-invalid="" になり、読み上げでは「正しい」扱いになる。
     if (message) control.setAttribute("aria-invalid", "true"); else control.removeAttribute("aria-invalid");
     if (message) invalid.add(control); else invalid.delete(control);
+    if (message && control.isConnected && !syncEntry.hidden) refreshSync();
   }
   function text(get: () => string, set: (v: string) => void, opts: { multiline?: boolean; placeholder?: string } = {}) {
     const control = opts.multiline
@@ -401,9 +407,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     ], "決まった項目のほかに、好きな項目を足せます。");
   }
   function basicTab(): HTMLElement[] {
-    const nameInput = text(() => W().name, (v) => { W().name = v; });
-    const checkName = () => markInvalid(nameInput, nameProblem(W().name));
-    nameInput.addEventListener("input", checkName);
+    const nameInput = text(() => W().name, (v) => {
+      W().name = v;
+      markInvalid(nameInput, nameProblem(v));
+    });
     const tags = text(() => W().tags.join("、"), (v) => { W().tags = parseTags(v); }, { placeholder: "例: 継続、大学生, NPC" });
     return [
       h("div", { className: "ce-basic-top" },
@@ -1254,6 +1261,116 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     h("p", { textContent: "他の人が先に保存しました。入力中の内容はそのまま残してあります。" }),
     h("p", { className: "ce-hint", textContent: "「最新を読み込む」を押すと、入力中の内容は消えて最新の内容になります。残したい内容は先に控えてください。" }),
     button("最新を読み込む", () => void reload(true), "ce-primary"));
+  const syncDialog = createSyncDialog();
+  const syncEntry = h("div", {className:"sync-entry", hidden:true});
+  let onBoard: BoardCharacter | undefined;
+  let refreshing = false;
+  const player = {playerId:identity.player.id, role:identity.role};
+  function staleLibrary(c: BoardCharacter) {
+    return !base || conflict || (c.syncSummary?.libraryRevision ?? 0) > base.revision;
+  }
+  function refreshSync(hasChanges?: boolean) {
+    syncEntry.replaceChildren();
+    syncEntry.hidden = true;
+    if (!base || !work || destroyed || !onBoard) return;
+    const c = onBoard;
+    syncEntry.hidden = false;
+    const badInput = [...invalid].some(element => element.isConnected);
+    const dirty = (hasChanges ?? !!buildPatch(base,work)) || badInput;
+    const stale = staleLibrary(c);
+    const sync = button("盤面へ反映…", () => {
+      if (destroyed || !sync.isConnected || onBoard !== c || !base || !work || staleLibrary(c) || saving || refreshing || buildPatch(base,work) ||
+          [...invalid].some(element => element.isConnected)) return;
+      syncDialog.open({
+        character:c, connection:room, direction:"to-board",
+        current: () => onBoard,
+        notify: message => {
+          if (!destroyed) showToast(h("span",{className:"ce-toast-text",textContent:message}));
+        },
+        forbidden: () => {
+          if (destroyed) return;
+          setStatus("このキャラは反映できません。","error");
+          room.refreshSnapshot();
+          void checkAccess();
+        },
+        saved: direction => {
+          if (destroyed) return;
+          if (direction === "to-library") void refreshLibrary();
+          else setStatus("盤面へ反映しました。","ok");
+        },
+      });
+    }, "ce-small sync-open");
+    sync.disabled = dirty || saving || refreshing || !!stale;
+    syncEntry.appendChild(sync);
+    const badge = syncBadge(c);
+    if (badge) syncEntry.appendChild(badge);
+    if (badInput) syncEntry.appendChild(h("span",{className:"ce-hint"}, "入力に誤りがあります。赤い欄を直してください。"));
+    else if (dirty) syncEntry.appendChild(h("span",{className:"ce-hint"}, "反映する前に編集内容を保存してください。"));
+    else if (stale && !refreshing && !saving) syncEntry.appendChild(button("最新のキャラを読み込む",()=>void refreshLibrary(),"ce-small"));
+  }
+  async function refreshLibrary() {
+    if (destroyed || saving || refreshing || !base || !work || buildPatch(base,work) ||
+        [...invalid].some(element => element.isConnected)) return;
+    refreshing = true;
+    fieldset.disabled = true;
+    refreshSync();
+    try { await reload(false); }
+    finally {
+      refreshing = false;
+      if (!destroyed) { fieldset.disabled = readOnly; refreshSync(); }
+    }
+  }
+  // 匿名化だけでは庫の閲覧権は失われない。庫の正本で確認し、下書きは読み直さない。
+  function lostAccess(error: unknown) {
+    if (!(error instanceof ApiFailure) || !["CHARACTER_NOT_FOUND","FORBIDDEN"].includes(error.code)) return false;
+    if (!destroyed) conceal("キャラが削除されたか、閲覧できなくなりました。");
+    return true;
+  }
+  async function checkAccess() {
+    if (destroyed) return;
+    try { await api.character(characterId); }
+    catch (error) {
+      if (!destroyed && !lostAccess(error)) setStatus("閲覧権限を確認できませんでした。再接続してください。","error");
+    }
+  }
+  function conceal(message: string) {
+    destroy();
+    urls.clear();
+    base = work = null;
+    root.replaceChildren(h("div",{className:"ce-missing",role:"alert"},
+      h("p",{},message),button("キャラクター管理画面へ戻る",()=>deps.back())));
+  }
+  window.addEventListener("focus",checkAccess);
+  let snapshot = false;
+  // キャラのページを開いている間だけ、現在の部屋の編集可能な駒を参照する。
+  const room = connectRoom(deps.base,identity.roomId,async()=> (await api.socketTicket(identity.roomId)).ticket,{
+    onState(state) {
+      if (destroyed) return;
+      const previous = onBoard;
+      onBoard = state.characters.find((c): c is BoardCharacter =>
+        canEditValues(c,player) && c.libraryCharacterId === characterId);
+      if (snapshot && !onBoard) void checkAccess();
+      snapshot = false;
+      if (previous === onBoard) return;
+      syncDialog.refresh();
+      refreshSync();
+      if (base && onBoard?.syncSummary && onBoard.syncSummary.libraryRevision > base.revision && !conflict) {
+        void refreshLibrary();
+      }
+    },
+    onStatus(next) {
+      snapshot = next === "open";
+      if (next !== "open") {
+        onBoard = undefined;
+        syncDialog.close();
+        syncEntry.hidden = true;
+        syncEntry.replaceChildren();
+      }
+    },
+    onPresence() {},
+    onRevoked(message) { if (!destroyed) conceal(message); },
+  });
+
   const deleteButton = button("このキャラを削除", () => void remove(), "ce-danger");
 
   function renderAll() {
@@ -1295,6 +1412,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       ].filter((x): x is HTMLSpanElement => !!x));
       const dirty = !!base && !!buildPatch(base, W());
       saveButton.disabled = readOnly || saving || !dirty;
+      refreshSync(dirty);
       // 保存していない変更があるあいだ、保存ボタンを画面の下に浮かせて追従させる（夏目さんの指定）。
       // 一番下の「このキャラを削除」に重ならないよう、下に余白を足す。
       headActions.toggleAttribute("data-dirty", !readOnly && dirty);
@@ -1347,10 +1465,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     changed();
     try {
       const { data, meta } = await api.patchCharacter(base.id, base.revision, patch);
+      if (destroyed) return false;
       const warning = meta?.visibilityUpdate?.warning === "FOREIGN_ASSET_WILL_BE_HIDDEN"
         ? "立ち絵に他の人の画像を使っています。画像の持ち主はこのキャラを見られなくなるため、あとで立ち絵を外すことがあります。" : "";
       if (!("data" in data)) {
-        deps.back(`「${W().name.trim()}」を作成者だけが見られる設定にしました。${warning}`);
+        conceal(`作成者だけが見られる設定にしました。${warning}`);
         return true;
       }
       base = data;
@@ -1364,6 +1483,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       showToast(h("span", { className: "ce-toast-text", textContent: "保存しました" })); // 保存成功の吹き出し（夏目さんの指定）
       return true;
     } catch (error) {
+      if (destroyed || lostAccess(error)) return false;
       const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "保存できませんでした。");
       if (failure.code === "CHARACTER_REVISION_CONFLICT") {
         conflict = true;
@@ -1396,7 +1516,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       loadOtherRooms(fresh);
       setStatus(confirmDiscard ? "最新の内容を読み込みました。" : "", confirmDiscard ? "ok" : "");
     } catch (error) {
-      if (destroyed) return;
+      if (destroyed || lostAccess(error)) return;
       const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "読み込めませんでした。");
       if (!base) {
         root.replaceChildren(h("div", { className: "ce-missing" },
@@ -1412,8 +1532,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     setStatus("削除しています…");
     try {
       await api.deleteCharacter(base.id);
+      if (destroyed) return;
       deps.back(`「${base.name}」を削除しました。`);
     } catch (error) {
+      if (destroyed || lostAccess(error)) return;
       const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "削除できませんでした。");
       setStatus(`削除できませんでした。${characterMessage(failure.code, failure.message)}`, "error");
     }
@@ -1467,19 +1589,27 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       backButton,
       h("div", { className: "ce-head-title" }, h("p", { className: "ce-kicker", textContent: "CHARACTER" }), titleText, badges),
       headActions),
-    status, conflictBox, tabList, fieldset,
+    status, conflictBox, syncEntry, tabList, fieldset,
     foot,
     toasts, dialog, iaDialog, infoDialog, viewerDialog);
   setStatus("読み込んでいます…");
   void reload(false);
 
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    window.removeEventListener("focus",checkAccess);
+    syncDialog.close();
+    room.close();
+    picker?.destroy();
+    for (const modal of [dialog,iaDialog,infoDialog,viewerDialog]) if (modal.open) modal.close();
+    document.documentElement.style.removeProperty("--ce-accent");
+    for (const timer of toastTimers) clearTimeout(timer);
+    toastTimers.clear();
+    toasts.replaceChildren();
+  }
   return {
     get dirty() { return !!base && !!work && !!buildPatch(base, work); },
-    destroy() {
-      destroyed = true; picker?.destroy(); if (dialog.open) dialog.close(); if (iaDialog.open) iaDialog.close();
-      document.documentElement.style.removeProperty("--ce-accent");
-      for (const timer of toastTimers) clearTimeout(timer);
-      toastTimers.clear(); toasts.replaceChildren();
-    },
+    destroy,
   };
 }
