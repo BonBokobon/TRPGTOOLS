@@ -105,14 +105,18 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 /* 立ち絵: 盤面の下に並べる。いちばん新しい発言のキャラを前に出す。スマホでは隠せる（閑要望）。 */
 .bd-board-tools{position:absolute;z-index:3;right:12px;top:12px;display:flex;gap:6px;align-items:center}
 /* ダイスの音のボタン: 絵だけ。サイコロは白、スピーカーはオンのときアクセントカラー（夏目 12-22）。 */
-.bd-sound-toggle{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-height:36px;padding:0} /* 縦横同じ 36px（夏目 12-22） */
+.bd-icon-toggle{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-height:36px;padding:0} /* 縦横同じ 36px（夏目 12-22） */
+/* 立ち絵のボタン: 絵だけ。オンのとき人の形をアクセントカラー、オフは薄いグレーに白の斜線（素材どおり）。 */
+.bd-portrait-icon{width:20px;height:26px;display:block}
+.bd-portrait-card{fill:#FFFFFF}
+.bd-portrait-figure{fill:#D9D9D9}
+.bd-portrait-on .bd-portrait-figure{fill:var(--ce-accent)}
 .bd-sound-icon{width:29px;height:28px;display:block} /* 枠を広げた分だけ大きくして、サイコロは前と同じ大きさ（26×25 相当） */
 .bd-sound-die,.bd-sound-wave{stroke:#FFFFFF}
 .bd-sound-pip,.bd-sound-speaker,.bd-sound-x{fill:#FFFFFF}
 .bd-sound-cut{fill:var(--ce-bg)}
 .bd-sound-on .bd-sound-speaker{fill:var(--ce-accent)}
 .bd-sound-on .bd-sound-wave{stroke:var(--ce-accent)}
-.bd-portraits-toggle[aria-pressed=false]{color:var(--ce-sub)}
 .bd-portraits{position:absolute;z-index:1;left:0;right:0;bottom:0;height:clamp(175px,52.5%,450px);display:flex;justify-content:center;align-items:flex-end;gap:4px;padding:0 12px;
   overflow-x:auto;pointer-events:none;container-type:size}
 .bd-portraits[hidden]{display:none}

@@ -38,6 +38,7 @@ import emptyArtUrl from "./empty-nan.png";
 import { clearNotesPanel, leaveText, mountNotesPanel } from "./notes-panel";
 import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
 import { soundIcon } from "./sound-icon";
+import { portraitIcon } from "./portrait-icon";
 import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
@@ -1550,7 +1551,9 @@ function setPortraits(show: boolean) {
   if (!show) closeHeightMenu(false);
   const toggle = byId("portraits-toggle");
   toggle.setAttribute("aria-pressed", String(show));
-  toggle.textContent = show ? "立ち絵: 表示" : "立ち絵: 非表示";
+  // 絵だけのボタン（ダイスの音と同じ仕様、夏目 12-22）。読み上げは aria-label と押した状態、マウスを載せると今の状態が出る。
+  toggle.title = show ? "立ち絵: 表示（押すと隠す）" : "立ち絵: 非表示（押すと出す）";
+  toggle.replaceChildren(portraitIcon(show));
   try { localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide"); } catch { /* 覚えられなくても切り替えはする */ }
 }
 
