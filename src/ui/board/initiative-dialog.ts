@@ -28,3 +28,50 @@ export function renderOrderList(
   }));
   restore?.focus();
 }
+
+/** つまみだけでポインターを捕捉し、離した時に一度だけ確定する。 */
+export function addOrderHandles(list: HTMLElement, ids: string[], commit: (ids: string[]) => void) {
+  if (ids.length < 2) return;
+  const rows = Array.from(list.children) as HTMLElement[];
+  rows.forEach((row, from) => {
+    const grip = h("span", { className: "bd-order-grip", title: "ドラッグで並べ替え" });
+    grip.setAttribute("aria-hidden", "true");
+    row.insertBefore(grip, row.firstChild);
+    grip.onpointerdown = event => {
+      if (event.button !== 0 || !event.isPrimary || list.querySelector(".bd-dragging")) return;
+      const pointer = event.pointerId;
+      grip.setPointerCapture(pointer);
+      row.classList.add("bd-dragging");
+      let target = from;
+      const clear = () => rows[target].classList.remove("bd-drop-before", "bd-drop-after");
+      const update = (y: number) => {
+        clear();
+        const bounds = list.getBoundingClientRect();
+        if (y < bounds.top + 18) list.scrollTop -= 12;
+        if (y > bounds.bottom - 18) list.scrollTop += 12;
+        target = 0;
+        rows.forEach((item, i) => {
+          if (i === from) return;
+          const rect = item.getBoundingClientRect();
+          if (y > rect.top + rect.height / 2) target++;
+        });
+        if (target !== from) rows[target].classList.add(target < from ? "bd-drop-before" : "bd-drop-after");
+      };
+      grip.onpointermove = e => {
+        if (e.pointerId === pointer) update(e.clientY);
+      };
+      const finish = (e: PointerEvent) => {
+        if (e.pointerId !== pointer) return;
+        grip.onpointermove = grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = null;
+        row.classList.remove("bd-dragging");
+        clear();
+        if (e.type !== "pointerup" || target === from || !grip.isConnected) return;
+        const next = [...ids];
+        next.splice(from, 1);
+        next.splice(target, 0, ids[from]);
+        commit(next);
+      };
+      grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = finish;
+    };
+  });
+}

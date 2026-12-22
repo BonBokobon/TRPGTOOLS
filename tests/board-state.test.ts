@@ -1,4 +1,4 @@
-import { dexOrder } from "../src/ui/board/initiative";
+import { dexOrder, manualRows, orderKey, readOrder } from "../src/ui/board/initiative";
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, AbilityScores, BoardCharacter, CoC6Derived, LibraryCharacter, Log } from "../src/shared/models";
 import {
@@ -234,6 +234,22 @@ it("版が一致するときは未反映の分類ごとに具体値と印を1行
 });
 
 describe("盤面のイニシアティブ", () => {
+  it("手動順を部屋・本人別に復元し、削除済みを除き追加分を末尾に置く", () => {
+    expect(orderKey("a", "b")).not.toBe(orderKey("a", "c"));
+    expect(orderKey("a", "b")).not.toBe(orderKey("d", "b"));
+    const ids = readOrder('["b","gone","a"]')!;
+    const rows = ["c", "a", "b", "d"].map(id => board({ id }));
+    expect(manualRows(rows, ids).map(c => c.id)).toEqual(["b", "a", "c", "d"]);
+    for (const invalid of [null, "invalid", "{}", "[]", '[1]', '["a","a"]']) expect(readOrder(invalid)).toBeNull();
+  });
+
+  it("本人に届いた非公開キャラのDEXは使い、秘匿形からは推測しない", () => {
+    const mine = board({ id: "mine", libraryVisibility: "creator", secretPresentation: "anonymous" });
+    mine.snapshot.abilities.dex.base = 18;
+    const hidden: HiddenBoardCharacter = { id: "secret", secret: true, displayName: "？？？" };
+    expect(dexOrder([hidden, board(), mine]).map(c => c.id)).toEqual(["mine", "bc-1", "secret"]);
+  });
+
   it("盤面の増加・一時変更込みのDEX降順で表示し、元の配列は変えない", () => {
     const fast = board({ id: "fast" });
     fast.snapshot.abilities.dex = { base: 5, increase: 3, temporaryChanges: [{ id: "a", label: "加速", amount: 4 }] };

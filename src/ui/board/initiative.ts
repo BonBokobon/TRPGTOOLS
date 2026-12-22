@@ -43,3 +43,31 @@ export function keepConcealedSlots(sorted: PresentedCharacter[], previous: reado
   let next = 0;
   return sorted.map((_, i) => slots.get(i) ?? rest[next++]!);
 }
+
+export function orderKey(roomId: string, playerId: string): string {
+  return "trpgtools.board.order." + JSON.stringify([roomId, playerId]);
+}
+
+export function readOrder(json: string | null): string[] | null {
+  if (!json) return null;
+  try {
+    const ids: unknown = JSON.parse(json);
+    if (Array.isArray(ids) && ids.length && ids.every(id => typeof id === "string" && id.length > 0)
+        && new Set(ids).size === ids.length) return ids;
+  } catch { /* 壊れた設定はDEX順に戻す */ }
+  return null;
+}
+
+/** 取り除かれた札は忘れ、初見の札は受信順で末尾へ加える。 */
+export function manualRows(rows: readonly PresentedCharacter[], ids: readonly string[]): PresentedCharacter[] {
+  const remaining = new Map(rows.map(c => [c.id, c]));
+  const ordered: PresentedCharacter[] = [];
+  for (const id of ids) {
+    const row = remaining.get(id);
+    if (row) {
+      ordered.push(row);
+      remaining.delete(id);
+    }
+  }
+  return [...ordered, ...remaining.values()];
+}
