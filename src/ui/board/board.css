@@ -358,6 +358,30 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-memo-add button{min-height:36px}
 .bd-memo-text-section textarea{min-height:200px;font-size:14px;line-height:1.6}
 
+/* チャットのタブ（夏目 12-22）。ログの上に横一列、入りきらなければ横にスクロール。「＋」で作る。 */
+.bd-chat-tabs{display:flex;gap:2px;align-items:flex-end;overflow-x:auto;scrollbar-width:thin;padding:6px 12px 0;border-bottom:1px solid var(--ce-line);flex:none}
+.bd-chat-tabs[hidden]{display:none}
+.bd-chat-tabs .bd-chat-tab{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border:0;border-bottom:2px solid transparent;background:none;clip-path:none;color:var(--ce-sub);font-size:13px;font-weight:700;white-space:nowrap}
+.bd-chat-tabs .bd-chat-tab::after{content:none}
+.bd-chat-tabs .bd-chat-tab[aria-selected=true]{color:var(--ce-ink);border-bottom-color:var(--ce-accent)}
+.bd-chat-tabs .bd-chat-tab:focus-visible{outline-offset:-3px}
+.bd-chat-tab-name{max-width:10em;overflow:hidden;text-overflow:ellipsis}
+.bd-chat-tab-unread{min-width:18px;padding:0 5px;border-radius:9px;background:var(--ce-accent);color:var(--ce-on);font-size:11px;line-height:18px;text-align:center}
+.bd-chat-tabs .bd-chat-tab-add{flex:none;min-height:28px;min-width:32px;margin:0 0 3px 4px;padding:0 8px;font-weight:700;--ce-btn-cut:6px}
+.bd-chat-tab-viewers{margin:0;padding:4px 12px;font-size:12px;color:var(--ce-sub);border-bottom:1px solid var(--ce-line);overflow-wrap:anywhere}
+.bd-chat-tab-viewers[hidden],.bd-composer-target[hidden]{display:none}
+.bd-composer-target{margin:0;font-size:12px;color:var(--ce-accent);font-weight:700}
+.bd-chat-tab-dialog{width:min(440px,calc(100vw - 24px))}
+.bd-chat-tab-dialog form{display:grid;gap:10px}
+.bd-chat-tab-dialog h2{margin:0;font-size:16px}
+.bd-chat-tab-dialog .bd-field-error{grid-column:auto;margin:0}
+.bd-chat-tab-name{display:grid;gap:4px;font-size:14px;font-weight:700}
+.bd-chat-tab-viewers-pick{margin:0;padding:0;border:0;display:grid;gap:6px}
+.bd-chat-tab-viewers-pick legend{padding:0;font-size:14px;font-weight:700}
+.bd-chat-tab-people{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:40vh;overflow-y:auto}
+.bd-chat-tab-people .bd-check{min-height:36px}
+.bd-spectator .bd-chat-tab-add{display:none}
+
 /* PC: チャットを右へしまうタブ（夏目 12-22）。列の幅を 0 まで縮め、チャットは幅を保ったまま右の画面の外へ滑る。
    タブはチャットの左端の外に付けるので、しまったあとは画面の右端に残る。 */
 .bd-chat-fold{display:none}
@@ -409,6 +433,8 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   body.bd-has-memo.bd-memo-open .bd-memo{display:none}
   body.bd-has-memo[data-tab=memo] .bd-memo{display:flex;flex:1;border-left:0}
   body[data-tab=memo] .bd-board,body[data-tab=memo] .bd-log,body[data-tab=memo] .bd-chat-head{display:none}
+  body[data-tab=stage] .bd-chat-tabs,body[data-tab=memo] .bd-chat-tabs,body[data-tab=stage] .bd-chat-tab-viewers,body[data-tab=memo] .bd-chat-tab-viewers{display:none}
+  .bd-chat-tab-name input{font-size:16px}
   .bd-memo-add input,.bd-memo-text-section textarea{font-size:16px}
   .bd-memo-text-section textarea{min-height:160px}
   .bd-zoom{top:auto;bottom:calc(clamp(140px,45%,320px) + 8px)}

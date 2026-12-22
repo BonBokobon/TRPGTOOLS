@@ -1,0 +1,35 @@
+import { expect, it } from "vitest";
+import { defaultViewers, logsInTab, MAIN_TAB, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, type ChatTab, type Participant } from "../src/ui/board/chat-tabs";
+import type { Log } from "../src/shared/models";
+
+const log = (id: string, chatTabId?: string | null) => ({ id, chatTabId } as unknown as Log);
+const people: Participant[] = [
+  { id: "me", displayName: "夏目", role: "player" },
+  { id: "kp", displayName: "KP", role: "kp" },
+  { id: "pl", displayName: "プレイヤーA", role: "player" },
+  { id: "sp", displayName: "観戦", role: "spectator" },
+];
+const tab: ChatTab = { id: "t1", name: "相談", viewerPlayerIds: ["me", "kp"], createdByPlayerId: "me" };
+
+it("chatTabId が無い・null のログはメイン", () => {
+  const logs = [log("a"), log("b", null), log("c", "t1")];
+  expect(logsInTab(logs, MAIN_TAB).map((l) => l.id)).toEqual(["a", "b"]);
+  expect(logsInTab(logs, "t1").map((l) => l.id)).toEqual(["c"]);
+});
+it("タブ名は空・20文字超・重複・「メイン」を断る", () => {
+  expect(tabNameProblem("  ", [])).toContain("名前");
+  expect(tabNameProblem("あ".repeat(21), [])).toContain("20");
+  expect(tabNameProblem("😀".repeat(20), [])).toBeNull();
+  expect(tabNameProblem("相談", [tab])).toContain("同じ");
+  expect(tabNameProblem("メイン", [])).toContain("同じ");
+});
+it("選べるのは自分と観戦者以外。KP は最初から選んである。作った人は先頭に必ず入る", () => {
+  expect(selectableViewers(people, "me").map((p) => p.id)).toEqual(["kp", "pl"]);
+  expect([...defaultViewers(people, "me")]).toEqual(["kp"]);
+  expect(tabViewerIds("me", ["pl", "me"])).toEqual(["me", "pl"]);
+  expect(viewerNames(tab, people, "me")).toEqual(["あなた", "KP"]);
+});
+it("まだ読んでいない数をタブごとに出す", () => {
+  const logs = [log("a"), log("b", "t1"), log("c", "t1")];
+  expect(unreadByTab(logs, { [MAIN_TAB]: 1, t1: 0 }, [MAIN_TAB, "t1"])).toEqual({ [MAIN_TAB]: 0, t1: 2 });
+});

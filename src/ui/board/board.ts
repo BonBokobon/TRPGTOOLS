@@ -39,6 +39,7 @@ import { clearNotesPanel, leaveText, mountNotesPanel } from "./notes-panel";
 import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
 import { soundIcon } from "./sound-icon";
 import { portraitIcon } from "./portrait-icon";
+import { defaultViewers, logsInTab, MAIN_TAB, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, TAB_NAME_MAX } from "./chat-tabs";
 import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
@@ -78,6 +79,13 @@ let otherRoomsInjected = false;
 /** 自分だけのメモ（契約 M2 §15）。観戦者は null。 */
 let notes: NotesSync | null = null;
 let notesDelay: number | undefined;
+/** チャットのタブ（サーバー側ができるまで本番では false。確認ページだけ true）。 */
+let chatTabsOn = false;
+let activeTab = MAIN_TAB;
+/** タブごとに前に見た発言の数（まだ読んでいない数を出す）。 */
+let seenByTab: Record<string, number> = {};
+/** 作ったばかりで、まだスナップショットに来ていないタブ。来たらそのタブを開く。 */
+let pendingTab: string | null = null;
 
 const viewer = (): Viewer => ({ playerId: session!.identity.player.id, role: session!.identity.role });
 const libraryLookup = (id: string) => library.find((c) => c.id === id);
@@ -91,6 +99,7 @@ function showLogin(text: string) {
   session?.urls.clear(); session = null;
   // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
   notes?.dispose(); notes = null;
+  activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null;
   clearNotesPanel();
   byId<HTMLDialogElement>("memo-leave").close();
   document.body.classList.remove("bd-has-memo");
@@ -565,10 +574,12 @@ function renderLog() {
     if (fresh) playDiceSound();
     for (const id of ids) { const log = state.logs.find((l) => l.id === id); if (log) popDice(log); }
   }
+  renderChatTabs();
   const list = byId("log");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
-  list.replaceChildren(...(state?.logs ?? []).map(logItem));
-  if (!state?.logs.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ発言はありません。" }));
+  const shown = state ? (chatTabsOn ? logsInTab(state.logs, activeTab) : state.logs) : [];
+  list.replaceChildren(...shown.map(logItem));
+  if (!shown.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ発言はありません。" }));
   if (nearBottom) list.scrollTop = list.scrollHeight;
   byId("log-count").textContent = state ? String(state.logs.length) : "";
   markUnread();
@@ -630,10 +641,10 @@ async function sendMessage(event: Event) {
   send.disabled = true;
   try {
     if (dice) {
-      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId});
+      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId,...tabField()});
     } else {
       await connection.send({kind:"log:append",log:{id:crypto.randomUUID(),boardCharacterId,
-        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{}}});
+        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{},...tabField()}});
     }
     if (input.value===text) input.value = "";
     fitText();
@@ -1557,6 +1568,93 @@ function setPortraits(show: boolean) {
   try { localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide"); } catch { /* 覚えられなくても切り替えはする */ }
 }
 
+// ---------- チャットのタブ（夏目 12-22） ----------
+/** 送る発言・ダイスに付けるタブ。メインのときは何も付けない（今のサーバーと同じ形）。 */
+const tabField = (): { chatTabId?: string } => chatTabsOn && activeTab !== MAIN_TAB ? { chatTabId: activeTab } : {};
+function renderChatTabs() {
+  const bar = byId("chat-tabs");
+  bar.hidden = !chatTabsOn || !state;
+  if (!chatTabsOn || !state || !session) { byId("chat-tab-viewers").hidden = true; byId("composer-target").hidden = true; return; }
+  const tabs = state.chatTabs;
+  if (pendingTab && tabs.some((t) => t.id === pendingTab)) { activeTab = pendingTab; pendingTab = null; }
+  if (activeTab !== MAIN_TAB && !tabs.some((t) => t.id === activeTab)) activeTab = MAIN_TAB; // 消えた・見られなくなったタブ
+  const ids = [MAIN_TAB, ...tabs.map((t) => t.id)];
+  if (chatVisible()) seenByTab[activeTab] = logsInTab(state.logs, activeTab).length;
+  for (const id of ids) seenByTab[id] ??= logsInTab(state.logs, id).length; // 初めて見るタブは今までの発言を読んだことにする
+  const unread = unreadByTab(state.logs, seenByTab, ids);
+  const me = session.identity.player.id;
+  const tabButton = (id: string, name: string, title: string) => {
+    const b = h("button", { type: "button", role: "tab", className: "bd-chat-tab", title },
+      h("span", { className: "bd-chat-tab-name", textContent: name }),
+      unread[id] ? h("span", { className: "bd-chat-tab-unread", textContent: String(unread[id]) }) : null);
+    b.setAttribute("aria-selected", String(id === activeTab));
+    if (unread[id]) b.setAttribute("aria-label", `${name}（新しい発言 ${unread[id]} 件）`);
+    b.onclick = () => { activeTab = id; renderLog(); const list = byId("log"); list.scrollTop = list.scrollHeight; };
+    return b;
+  };
+  const add = button("＋", openChatTabCreate, "bd-chat-tab-add");
+  add.setAttribute("aria-label", "チャットのタブを作る");
+  add.title = tabs.length >= MAX_CHAT_TABS ? `タブは${MAX_CHAT_TABS}個までです` : "チャットのタブを作る";
+  add.disabled = tabs.length >= MAX_CHAT_TABS || !canWrite(viewer());
+  bar.replaceChildren(tabButton(MAIN_TAB, "メイン", "全員が見られるタブ"),
+    ...tabs.map((t) => tabButton(t.id, t.name, `見られる人: ${viewerNames(t, state!.participants, me).join("、")}`)), add);
+  const current = tabs.find((t) => t.id === activeTab);
+  const viewersLine = byId("chat-tab-viewers");
+  viewersLine.hidden = !current;
+  viewersLine.textContent = current ? `見られる人: ${viewerNames(current, state.participants, me).join("、")}` : "";
+  const target = byId("composer-target");
+  target.hidden = !current;
+  target.textContent = current ? `送り先: ${current.name}` : "";
+}
+function openChatTabCreate() {
+  if (!state || !session) return;
+  const me = session.identity.player.id;
+  const picked = defaultViewers(state.participants, me);
+  byId<HTMLInputElement>("chat-tab-name").value = "";
+  showTabNameError(null);
+  const people = selectableViewers(state.participants, me);
+  byId("chat-tab-people").replaceChildren(...(people.length ? people.map((p) => {
+    const box = h("input", { type: "checkbox", value: p.id, checked: picked.has(p.id) });
+    return h("li", {}, h("label", { className: "bd-check" }, box, `${p.displayName}${p.role === "kp" ? "（KP）" : ""}`));
+  }) : [h("li", { className: "bd-muted", textContent: "ほかの参加者はまだいません。" })]));
+  byId<HTMLDialogElement>("chat-tab-create").showModal();
+  byId("chat-tab-name").focus();
+}
+function showTabNameError(text: string | null) {
+  const error = byId("chat-tab-name-error");
+  error.hidden = !text;
+  error.textContent = text ?? "";
+  const input = byId<HTMLInputElement>("chat-tab-name");
+  if (text) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+}
+async function createChatTab(event: Event) {
+  event.preventDefault();
+  if (!state || !session || !connection) return;
+  const name = byId<HTMLInputElement>("chat-tab-name").value;
+  const problem = tabNameProblem(name, state.chatTabs);
+  if (problem) { showTabNameError(problem); byId("chat-tab-name").focus(); return; }
+  const picked = Array.from(byId("chat-tab-people").querySelectorAll<HTMLInputElement>("input:checked")).map((b) => b.value);
+  const id = crypto.randomUUID();
+  const ok = byId<HTMLButtonElement>("chat-tab-ok");
+  ok.disabled = true;
+  try {
+    await connection.send({ kind: "chat-tab:create", tab: { id, name: name.trim(), viewerPlayerIds: tabViewerIds(session.identity.player.id, picked) } });
+    pendingTab = id;
+    byId<HTMLDialogElement>("chat-tab-create").close();
+    renderLog();
+  } catch (error) {
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "タブを作れませんでした。");
+  } finally {
+    ok.disabled = false;
+  }
+}
+function setupChatTabs() {
+  byId<HTMLFormElement>("chat-tab-form").onsubmit = (e) => void createChatTab(e);
+  byId("chat-tab-cancel").onclick = () => byId<HTMLDialogElement>("chat-tab-create").close();
+  byId<HTMLInputElement>("chat-tab-name").oninput = () => showTabNameError(null);
+  byId<HTMLInputElement>("chat-tab-name").maxLength = TAB_NAME_MAX * 2; // 絵文字なども入るよう少し広く。数え方は tabNameProblem
+}
+
 // ---------- PC のチャットをしまうタブ ----------
 let chatOpen = true;
 const wide = () => typeof matchMedia !== "function" || !matchMedia("(max-width: 760px)").matches;
@@ -1713,6 +1811,8 @@ export interface BoardBoot {
   otherRooms?: OtherRoomsSource;
   /** メモの保存を待つ時間（確認ページ・テスト用。既定は契約の 800ms）。 */
   notesDelay?: number;
+  /** チャットのタブを出す。サーバー側（chat-tab:create など）ができるまで既定は false。 */
+  chatTabs?: boolean;
   /** 盤面の値の変更と見せ方の切り替え（2-5）、盤面表示ステータス（2-3）を出す。サーバー側（#72・#77）ができたので、既定で出す。 */
   valueEvents?: boolean;
 }
@@ -1720,12 +1820,14 @@ export function boot(options: BoardBoot = {}) {
   if (options.otherRooms) { otherRooms = options.otherRooms; otherRoomsInjected = true; }
   valueEvents = options.valueEvents ?? true;
   notesDelay = options.notesDelay;
+  chatTabsOn = options.chatTabs ?? false;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
   setupComposer();
   setupPalette();
   setupComposerFold();
   setupChatFold();
+  setupChatTabs();
   setupHeightMenu();
   setupViewport();
   const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");
