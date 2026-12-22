@@ -30,7 +30,7 @@ import {
   CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
-import { canSeeDex, dexOrder, keepConcealedSlots, manualRows, moveCharacter, orderKey, readOrder } from "./initiative";
+import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./initiative";
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { freshDiceLogs } from "./sound";
 import { chatPalette, filterPalette } from "./palette";
@@ -281,7 +281,7 @@ const orderDialog = () => byId<HTMLDialogElement>("order");
 let orderStorageKey = "";
 let orderStorageError = false;
 let manualOrder: string[] | null = null;
-let previousOrder: (string | null)[] = [];
+let previousOrder: string[] = [];
 
 function saveOrder(ids: string[] | null) {
   manualOrder = ids?.length ? ids : null;
@@ -299,11 +299,11 @@ function changeOrder(ids: string[] | null) {
 }
 
 function renderOrder(rows: PresentedCharacter[]) {
-  const mode = manualOrder ? "手動順。新しいキャラは末尾に加わります。" : "DEXの高い順。初めから値が見えないキャラと未設定のキャラは末尾です。";
+  const mode = "新しいキャラは末尾に加わります。↺ で今のDEXが高い順に並べ直します。";
   byId("order-description").textContent = mode + (orderStorageError
     ? " 端末の設定を読み書きできません。変更はこの画面だけに反映します。"
     : "");
-  byId<HTMLButtonElement>("order-reset").disabled = !manualOrder;
+  byId<HTMLButtonElement>("order-reset").disabled = !rows.length;
   const ids = rows.map(c => c.id);
   const list = byId("order-list");
   renderOrderList(list, rows, viewer(), (id, delta) => changeOrder(moveCharacter(ids, id, delta)));
@@ -319,23 +319,18 @@ function renderCharacters() {
     return;
   }
   if (!state.characters.length) list.appendChild(h("li", { className: "bd-muted", textContent: "盤面にキャラはいません。" }));
-  let rows: PresentedCharacter[];
+  // 現在の列は札IDだけで保つ。DEX変更・匿名化・再同期では並べ直さない。
   const saved = manualOrder;
-  if (saved) {
-    rows = manualRows(state.characters, saved);
-    if (rows.length !== saved.length || rows.some((c, i) => c.id !== saved[i])) {
-      saveOrder(rows.map(c => c.id));
-    }
-  } else {
-    rows = keepConcealedSlots(dexOrder(state.characters, viewer()), previousOrder, viewer());
+  const order = saved ?? previousOrder;
+  const rows = order.length ? manualRows(state.characters, order) : dexOrder(state.characters, viewer());
+  previousOrder = rows.map(c => c.id);
+  if (saved && (saved.length !== rows.length || saved.some((id, i) => id !== previousOrder[i]))) {
+    saveOrder(previousOrder);
   }
-  // 初めから秘匿されていた札は、公開キャラが追加されても末尾に置く。
-  const known = new Set(previousOrder);
-  previousOrder = rows.map(c => canSeeDex(c, viewer()) || known.has(c.id) ? c.id : null);
   for (const c of rows) list.appendChild(statusRow(c));
   addOrderHandles(list, rows.map(c => c.id), changeOrder);
   byId("order-open").hidden = !rows.length;
-  byId("order-reset-icon").hidden = !manualOrder;
+  byId("order-reset-icon").hidden = !rows.length;
   if (orderDialog().open) renderOrder(rows);
   byId("bring-open").hidden = !canWrite(viewer());
 }

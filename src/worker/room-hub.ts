@@ -721,9 +721,9 @@ export class RoomHub {
        Number(existing.library_revision)===character.libraryRevision;
       if(unchanged)return null;
      }
-     const insertSql="INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,status_settings_json,is_removed)";
-     const insertValues="SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0";
-     const values:any[]=[character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,character.libraryVisibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt,JSON.stringify(character.statusSettings)];
+     const insertSql="INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,status_settings_json,is_removed,entry_revision)";
+     const insertValues="SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,(SELECT revision+1 FROM rooms WHERE id=?)";
+     const values:any[]=[character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,character.libraryVisibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt,JSON.stringify(character.statusSettings),roomId];
      let upsertSql:string;
      let bindings:any[];
      if(existing){
@@ -735,6 +735,7 @@ export class RoomHub {
        AND guard.portrait_asset_id IS ?
        AND EXISTS(SELECT 1 FROM library_characters WHERE id=? AND revision=? AND visibility=? AND creator_player_id=?)
        ON CONFLICT DO UPDATE SET
+       entry_revision=CASE WHEN board_characters.is_removed=1 THEN excluded.entry_revision ELSE board_characters.entry_revision END,
        status_settings_json=CASE WHEN board_characters.is_removed=1 THEN excluded.status_settings_json ELSE board_characters.status_settings_json END,
        name=excluded.name,snapshot_json=excluded.snapshot_json,portrait_asset_id=excluded.portrait_asset_id,
        display_name_override=excluded.display_name_override,secret_presentation=excluded.secret_presentation,
@@ -830,7 +831,7 @@ export class RoomHub {
   const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json,scene_validated FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,logRows,recent]=await Promise.all([
-   this.env.DB.prepare("SELECT bc.*,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
+   this.env.DB.prepare("SELECT bc.*,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
    this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY name").bind(roomId).all<VariableRow>(),
    this.env.DB.prepare("SELECT * FROM (SELECT * FROM logs WHERE room_id=? ORDER BY sequence DESC LIMIT 5000) ORDER BY sequence ASC").bind(roomId).all<LogRow>(),
    this.state.storage.get<string[]>("recentCommandIds")

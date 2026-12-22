@@ -271,15 +271,14 @@ describe("盤面のイニシアティブ", () => {
     expect(original[0].id).toBe("slow");
   });
 
-  it("同値は受信順によらず固定し、未設定と秘匿されたキャラを0以下の後ろに置く", () => {
+  it("同値は盤面への投入順を維持し、未設定と秘匿されたキャラを0以下の後ろに置く", () => {
     const unset = board({ id: "a" });
     unset.snapshot.abilities.dex.base = null;
     const hidden: HiddenBoardCharacter = { id: "b", secret: true, displayName: "？？？" };
     const zero = board({ id: "z" });
     zero.snapshot.abilities.dex.base = 0;
     const rows = [hidden, board({ id: "d" }), zero, unset, board({ id: "c" })];
-    for (const input of [rows, [...rows].reverse()]) {
-      expect(dexOrder(input, me).map(c => c.id)).toEqual(["c", "d", "z", "a", "b"]);
-    }
+    expect(dexOrder(rows, me).map(c => c.id)).toEqual(["d", "c", "z", "b", "a"]);
+    expect(dexOrder([...rows].reverse(), me).map(c => c.id)).toEqual(["c", "d", "z", "a", "b"]);
   });
 });

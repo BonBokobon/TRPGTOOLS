@@ -601,6 +601,33 @@ describe("RoomHub character protocol against D1",()=>{
     expect(JSON.parse(afterConflict!.snapshot_json).derived.hp.current).toBe(JSON.parse(latest!.snapshot_json).derived.hp.current);
   });
 
+  it("restores entry order on reconnect, moving only re-entered cards to the end", async () => {
+    const actor = socket(creatorId, roomId, "kp");
+    const state = { getWebSockets: () => [actor], storage: { get: async () => [], put: async () => undefined } } as unknown as DurableObjectState;
+    const hub = new RoomHub(state, env);
+    let revision = 0;
+    const send = async (event: object) => {
+      actor.messages.length = 0;
+      await hub.webSocketMessage(actor as unknown as WebSocket, JSON.stringify({
+        type: "room:command", commandId: crypto.randomUUID(), expectedRevision: revision++, event,
+      }));
+      expect(actor.messages[0]?.type).toBe("room:event");
+    };
+    const first = { id: crypto.randomUUID(), roomId, libraryCharacterId: (await createLibraryCharacter()).id, revision: 1, displayNameOverride: null };
+    const second = { ...first, id: crypto.randomUUID(), libraryCharacterId: (await createLibraryCharacter()).id };
+    const order = async () => {
+      const snapshot = await hub["snapshot"](await hub["getRoom"](roomId), creatorId, "kp");
+      return Object.keys(snapshot.boardCharacters);
+    };
+    await send({ kind: "board-character:upsert", character: first });
+    await send({ kind: "board-character:upsert", character: second });
+    await send({ kind: "board-character:upsert", character: { ...first, displayNameOverride: "別名" } });
+    expect(await order()).toEqual([first.id, second.id]);
+    await send({ kind: "board-character:remove", boardCharacterId: first.id });
+    await send({ kind: "board-character:upsert", character: first });
+    expect(await order()).toEqual([second.id, first.id]);
+  });
+
   it("initializes maxima in the entry write, preserves edits and recalculates only on re-entry",async()=>{
     const library=await createLibraryCharacter(), id=crypto.randomUUID();
     await env.DB.prepare(`UPDATE library_characters SET data_json=json_set(data_json,
