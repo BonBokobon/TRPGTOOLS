@@ -124,7 +124,6 @@
           <label class="ce-visually-hidden" for="speaker">発言者</label>
           <select id="speaker"></select>
           <button type="button" id="palette-open" class="ce-small bd-palette-open" aria-expanded="false" aria-controls="palette">パレット</button>
-          <button type="button" id="dice-examples-open" class="ce-small" aria-haspopup="dialog">ダイスの例</button>
         </div>
         <div id="palette" class="bd-palette" role="region" aria-labelledby="bd-palette-title" hidden>
           <div class="bd-palette-head">
@@ -143,6 +142,8 @@
           <button id="send" class="ce-primary" disabled>送信</button>
         </div>
         <button type="button" id="dice-check" class="ce-small" hidden>受付を再確認</button>
+        <!-- チャットのいちばん下に文字のリンクで（夏目 12-22）。 -->
+        <button type="button" id="dice-examples-open" class="ce-link-btn bd-dice-examples-link" aria-haspopup="dialog">ダイスの例</button>
       </form>
     </section>
   </main>

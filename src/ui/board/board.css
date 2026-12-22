@@ -359,6 +359,7 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-memo-text-section textarea{min-height:200px;font-size:14px;line-height:1.6}
 
 /* ダイスの例（夏目 12-22）。押すと発言欄に入る。 */
+.bd-dice-examples-link{justify-self:start;font-size:12px}
 .bd-dice-examples{width:min(520px,calc(100vw - 24px))}
 .bd-dice-examples > .bd-muted{margin:0 0 10px}
 .bd-dice-examples-list{display:grid;gap:14px;max-height:min(65vh,560px);overflow-y:auto}
