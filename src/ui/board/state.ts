@@ -2,7 +2,8 @@
 // サーバーは受け取る人ごとにキャラを隠して送る（room-protocol の presentCharacter・presentEvent）。この画面はその結果をそのまま使い、
 // 隠された情報を推測で埋めない。
 import type { BoardAdditionalStatus, BoardCharacter, BoardCharacterStatusSettings, BuiltinStatusId, LibraryCharacter, Log, RoomRole, RoomVariable } from "../../shared/models";
-import { previewEffective } from "../characters/logic";
+import { pendingCategories, categoryLabels } from "./manual-sync";
+import { previewEffective, STATUS_LABELS } from "../characters/logic";
 import { accentFor } from "../characters/image-color";
 import { otherRoomsCount, type OtherRoomsSource } from "../other-rooms";
 export { noOtherRooms, otherRoomsLabel, type OtherRoomsSource } from "../other-rooms";
@@ -232,22 +233,34 @@ export function speakerOptions(state: BoardState, viewer: Viewer, playerName: st
   return options;
 }
 
-/** 盤面から外すときの注意。差分の計算（2-2）ができるまでは、HP・MP・SAN の現在値と状態だけを手元で比べる仮置き。 */
+/** 庫の取得失敗時にも、受信済みの未反映分類と盤面専用設定は警告する。 */
 export function removalWarning(c: PresentedCharacter, library: LibraryLookup): string[] {
   if (isHidden(c)) return [];
-  const lib = library(c.libraryCharacterId);
-  if (!lib) return [];
   const lines: string[] = [];
-  const board = c.snapshot.derived;
-  const pairs: [string, number | null | undefined, number | null | undefined][] = [
-    ["HP", board?.hp?.current, lib.data.derived.hp.current],
-    ["MP", board?.mp?.current, lib.data.derived.mp.current],
-    ["SAN", board?.san?.current, lib.data.derived.san.current],
-  ];
-  for (const [label, onBoard, inLibrary] of pairs) {
-    if ((onBoard ?? null) !== (inLibrary ?? null)) lines.push(`${label}: キャラクター管理画面 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
+  const lib = library(c.libraryCharacterId);
+  const summary = c.syncSummary;
+  const currentValues: string[] = [];
+  const status: string[] = [];
+  // 版の違う庫から具体値を補うと、未反映の判定と矛盾する。
+  if (lib && (!summary || summary.libraryRevision === lib.revision)) {
+    for (const key of ["hp", "mp", "san"] as const) {
+      const onBoard = c.snapshot.derived?.[key]?.current ?? null;
+      const inLibrary = lib.data.derived[key].current;
+      if (onBoard !== inLibrary) currentValues.push(`${key.toUpperCase()}: キャラクター管理画面 ${inLibrary ?? "—"} → 盤面 ${onBoard ?? "—"}`);
+    }
+    if (c.snapshot.status !== lib.status) {
+      status.push(`状態: キャラクター管理画面 ${STATUS_LABELS[lib.status]} → 盤面 ${STATUS_LABELS[c.snapshot.status]}`);
+    }
   }
-  if (c.snapshot.status !== lib.status) lines.push("状態がキャラクター管理画面と違います");
+  if (summary) {
+    for (const key of pendingCategories(c)) {
+      const mark = summary.categories[key].bothChanged ? "（両側で変更）" : "（未反映）";
+      const details = key === "currentValues" ? currentValues : key === "status" ? status : [];
+      lines.push([categoryLabels[key] + mark, ...details].join("　"));
+    }
+  } else {
+    lines.push(...currentValues, ...status);
+  }
   // 盤面で変えた最大値と追加ステータスは、外すと消える（連れてき直すと初期状態。閑の決定、13.7）。
   const settings = statusSettingsOf(c);
   const maxed = BUILTIN_STATUSES.filter((b) => settings.maxOverrides[b.id] !== undefined).map((b) => b.label);

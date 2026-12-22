@@ -679,6 +679,14 @@ event に `{ kind: "board-character:sync", boardCharacterId, direction, categori
 
 room:snapshot の閲覧可能な BoardCharacter には `syncSummary` を含める。各分類の changed / bothChanged を未反映バッジに使う。秘匿対象を閲覧できない受信者にはこの情報を配信しない。庫の変更時は関係する部屋へ汎用resyncを通知する。
 
+### 14.3 盤面・キャラクター管理画面から手動反映を呼ぶ手順
+
+1. 現在の部屋の接続と、編集権限がある盤面キャラを使う。庫側では現在の部屋の snapshot から libraryCharacterId が一致するキャラを探す。編集中の値は反映対象に含まれないため先に保存を促す。
+2. `src/ui/board/manual-sync.ts` の pendingCategories で未反映分類を取得する。盤面から外すときも同じ情報を使う。手元に残る古い庫の値から未反映を推測しない。
+3. `connection.previewSync(boardCharacterId, direction)` で取得した結果を使う。向きを変えたら取り直す。各分類の bothChanged を明示し、changeRows の before と after を文字列として表示する。既定は4分類とも選択する。
+4. 反映先、変更前後、選択分類を確認後に applyReview を呼ぶ。切断や再同期、キャラの取り外し、権限変更で開いている差分は破棄する。reviewMatches はキャラIDと版を照合する補助であり、権限判定は別途行う。競合時は版を置き換えて自動送信せず、最新の差分で再確認する。
+5. 変更後は再同期で届く snapshot からバッジを更新し、庫への反映時はキャラ本体も再取得する。未保存の編集は破棄しない。
+
 ## 15. 個人メモと進行管理（M2 2-4）
 
 KPとPLは部屋ごとに自分専用のメモとチェックリストを持つ。KPにも他人のメモを閲覧・変更する権限はない。観戦者は利用できない。対象の部屋と本人は認証済みセッションで決める。プレイヤーIDの指定は受け付けない。
