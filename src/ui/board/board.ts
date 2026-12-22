@@ -37,6 +37,7 @@ import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
 import { clearNotesPanel, leaveText, mountNotesPanel } from "./notes-panel";
 import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
+import { soundIcon } from "./sound-icon";
 import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
@@ -551,7 +552,9 @@ function renderDiceSoundToggle() {
   const on = diceSoundOn();
   const toggle = byId("dice-sound");
   toggle.setAttribute("aria-pressed", String(on));
-  toggle.textContent = on ? "ダイスの音: オン" : "ダイスの音: オフ";
+  // 絵だけのボタン（夏目 12-22）。読み上げは aria-label と押した状態、マウスを載せると今の状態が出る。
+  toggle.title = on ? "ダイスの音: オン（押すと消す）" : "ダイスの音: オフ（押すと鳴らす）";
+  toggle.replaceChildren(soundIcon(on));
 }
 
 function renderLog() {

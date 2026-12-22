@@ -104,7 +104,14 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 
 /* 立ち絵: 盤面の下に並べる。いちばん新しい発言のキャラを前に出す。スマホでは隠せる（閑要望）。 */
 .bd-board-tools{position:absolute;z-index:3;right:12px;top:12px;display:flex;gap:6px;align-items:center}
-#dice-sound[aria-pressed=false]{color:var(--ce-sub)}
+/* ダイスの音のボタン: 絵だけ。サイコロは白、スピーカーはオンのときアクセントカラー（夏目 12-22）。 */
+.bd-sound-toggle{display:inline-flex;align-items:center;justify-content:center;padding:0 6px;min-width:40px}
+.bd-sound-icon{width:26px;height:25px;display:block}
+.bd-sound-die,.bd-sound-wave{stroke:#FFFFFF}
+.bd-sound-pip,.bd-sound-speaker,.bd-sound-x{fill:#FFFFFF}
+.bd-sound-cut{fill:var(--ce-bg)}
+.bd-sound-on .bd-sound-speaker{fill:var(--ce-accent)}
+.bd-sound-on .bd-sound-wave{stroke:var(--ce-accent)}
 .bd-portraits-toggle[aria-pressed=false]{color:var(--ce-sub)}
 .bd-portraits{position:absolute;z-index:1;left:0;right:0;bottom:0;height:clamp(175px,52.5%,450px);display:flex;justify-content:center;align-items:flex-end;gap:4px;padding:0 12px;
   overflow-x:auto;pointer-events:none;container-type:size}
