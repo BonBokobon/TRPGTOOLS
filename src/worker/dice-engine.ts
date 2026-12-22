@@ -74,8 +74,8 @@ export function expand(original: string, variables: RoomVariable[], character?: 
 type Node = number | {op: string; left: Node; right: Node; dynamic: boolean};
 const dynamic = (node: Node) => typeof node !== "number" && node.dynamic;
 function arithmetic(op: string, a: number, b: number) {
-  const result = op==="+" ? a+b : op==="-" ? a-b : op==="*" ? a*b : a/b;
-  if (!Number.isFinite(result) || Math.abs(result)>Number.MAX_SAFE_INTEGER) throw new RollError("DICE_INVALID_EXPRESSION");
+  const result = op==="+" ? a+b : op==="-" ? a-b : op==="*" ? a*b : Math.floor(a/b);
+  if (!Number.isSafeInteger(result)) throw new RollError("DICE_INVALID_EXPRESSION");
   return result;
 }
 function validate(value:number, count:boolean) {
@@ -84,7 +84,8 @@ function validate(value:number, count:boolean) {
   return value;
 }
 
-// Only the nested additive subset is interpreted here. No speculative trial roll.
+// Dice bind more tightly than multiplication and division. Parentheses override
+// precedence, so 1D3*3 and 1D(3*3) produce different trees without trial rolls.
 function parse(text: string) {
   let pos=0, nested=false, nodes=0;
   function expression(min: number, level: number): Node {
@@ -101,6 +102,7 @@ function parse(text: string) {
       if (!digits) throw new RollError("DICE_INVALID_EXPRESSION");
       pos+=digits.length;
       left=Number(digits);
+      if (!Number.isSafeInteger(left)) throw new RollError("DICE_INVALID_EXPRESSION");
     }
     while (pos<text.length) {
       const op=text[pos];
@@ -122,7 +124,8 @@ function parse(text: string) {
   if (pos!==text.length) throw new RollError("DICE_INVALID_EXPRESSION");
   function check(node:Node,depth:number) {
     if (typeof node==="number") return;
-    if (depth>2 || (node.op!=="D" && !"+-".includes(node.op))) throw new RollError("DICE_UNSUPPORTED_EXPRESSION");
+    if (depth>2) throw new RollError("DICE_UNSUPPORTED_EXPRESSION");
+    if (node.op==="/" && node.right===0) throw new RollError("DICE_INVALID_EXPRESSION");
     const next=depth+Number(node.op==="D");
     check(node.left,next);
     check(node.right,next);
@@ -133,7 +136,9 @@ function parse(text: string) {
 
 export async function evaluate(detail:Detail, secret:boolean, checkpoint:(drawing:boolean)=>Promise<void>) {
   const source=detail.expanded.trim();
-  const input=/^s?(?:choice|repeat|rep\d|x\d)/i.test(source) ? source : source.split(/\s+/)[0];
+  // Keep choice strings, labels and the stored original/expanded expression intact.
+  const input=/^s?(?:choice|repeat|rep\d|x\d)/i.test(source) ? source :
+    source.split(/\s+/)[0].replace(/×/g,"*").replace(/÷/g,"/");
   if (!input || /[\r\n]/.test(detail.original)) throw new RollError("DICE_INVALID_EXPRESSION");
   const text=(secret ? input.slice(1) : input).toUpperCase();
   const simple=/^[\dD()+*/-]+$/.test(text) && text.includes("D");
@@ -153,34 +158,61 @@ export async function evaluate(detail:Detail, secret:boolean, checkpoint:(drawin
     detail.steps.push({expression:command,dice,total});
     delete detail.activeExpression;
     if (inner) await checkpoint(false);
-    else detail.finalText=result.text;
     return {result,dice,total};
   }
   async function resolve(node:Node):Promise<number> {
     if (typeof node==="number") return node;
     const a=await resolve(node.left);
     const b=await resolve(node.right);
-    if (node.op!=="D") return arithmetic(node.op,a,b);
+    if (node.op!=="D") {
+      detail.activeExpression=a+node.op+b;
+      const value=arithmetic(node.op,a,b);
+      delete detail.activeExpression;
+      return value;
+    }
     detail.activeExpression=a+"D"+b;
     const count=validate(a,true), sides=validate(b,false);
     const step=await roll(count+"D"+sides,true);
     if (step.dice.length!==count || step.total===null) throw new RollError("DICE_EVALUATION_FAILED");
     return step.total;
   }
+  // BCDice can silently return 1 for division by zero. Keep the resolved
+  // outer counts so a divisor containing dice can be checked without rerolling.
+  const counts=new Map<Node,number>();
+  let checkDivisor=false;
   async function outer(node:Node):Promise<string> {
     if (typeof node==="number") return String(node);
     if (node.op==="D") {
       const count=await resolve(node.left);
       const sides=await resolve(node.right);
       detail.activeExpression=count+"D"+sides;
+      counts.set(node,count);
       return validate(count,true)+"D"+validate(sides,false);
     }
+    if (node.op==="/" && dynamic(node.right)) checkDivisor=true;
     return "("+await outer(node.left)+node.op+await outer(node.right)+")";
   }
   let command=input;
   if (tree?.nested) command=await outer(tree.root);
   detail.outerExpression=command;
   const {result,dice}=await roll(command,false);
+  if (tree && checkDivisor) {
+    let offset=0;
+    function fromDraws(node:Node):number {
+      if (typeof node==="number") return node;
+      if (node.op!=="D") return arithmetic(node.op,fromDraws(node.left),fromDraws(node.right));
+      const count=counts.get(node);
+      if (!count || offset+count>dice.length) throw new RollError("DICE_EVALUATION_FAILED");
+      const start=offset;
+      offset+=count;
+      return dice.slice(start,offset).reduce((sum,value)=>sum+value,0);
+    }
+    detail.activeExpression=command;
+    fromDraws(tree.root);
+    if (offset!==dice.length) throw new RollError("DICE_EVALUATION_FAILED");
+    delete detail.activeExpression;
+  }
+  detail.finalText=result.text;
   if (/^s?choice/i.test(command)) {
     // BCDice indexes the remaining choices after each draw without replacement.
     const remaining=Array.from({length:result.rands[0]?.[1] ?? 0},(_,index)=>index+1);

@@ -173,7 +173,7 @@ export function addShortcutDie(text: string, sides: number): string {
 export function diceInput(text:string): {expression:string} | {error:string} | null {
   const expression=text.trim().replace(/\{[^{}]*\}|[！-～　]/g,part=>
     part.startsWith("{") ? part : part.normalize("NFKC"));
-  const normalized=expression.replace(/\{[^{}]+\}/g,"0");
+  const normalized=expression.replace(/\{[^{}]+\}/g,"0").replace(/×/g,"*").replace(/÷/g,"/");
   const dice=/^(?:[+()*/.\d-]*d(?=[\d(])|ccb?(?=[<>=\d])|cbrb?(?=[(<\d])|choice\d*(?=[\s[(])|resb?(?=[(<\d])|c(?=[+(-])|\d+(?:[bru]|t[yz])\d|(?:repeat|rep|x)\d+\s+\S|bcdiceversion(?:\s|$))/i;
   const secret=/^s/i.test(normalized);
   const body=secret ? normalized.slice(1) : normalized;
