@@ -65,6 +65,99 @@ describe("RoomHub character protocol against D1",()=>{
     return payload.data;
   }
 
+  it("keeps mixed commands ordered across lost D1 responses and replaces recipients before delivery",async()=>{
+    const creator=socket(creatorId,roomId,"kp");
+    const removed=socket("leaving",roomId,"player");
+    const newcomer=socket("joining",roomId,"spectator");
+    const peers=[creator,removed];
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO players VALUES('leaving','PL',0,'now','now')"),
+      env.DB.prepare("INSERT INTO players VALUES('joining','Guest',0,'now','now')"),
+      env.DB.prepare("INSERT INTO room_players VALUES(?,'leaving','player','now')").bind(roomId)
+    ]);
+    const storage=new Map<string,unknown>();
+    let alarm=0;
+    const state={storage:{get:async(k:string)=>storage.get(k),put:async(k:string,v:unknown)=>storage.set(k,v),
+      getAlarm:async()=>alarm||null,setAlarm:async(value:number)=>{alarm=value;}},
+      getWebSockets:()=>peers} as unknown as DurableObjectState;
+    const db=env.DB;
+    let lostCheckpoint=false,lostCommit=false;
+    const interruptedDB={
+      prepare(sql:string){
+        const stmt=db.prepare(sql);
+        if (!sql.includes("SET data=?,drawing=?")) return stmt;
+        return {bind(...args:unknown[]){
+          const bound=stmt.bind(...args);
+          if (lostCheckpoint || args[1]!==0) return bound;
+          return {run:async()=>{
+            await bound.run();
+            lostCheckpoint=true;
+            throw Error("lost checkpoint response");
+          }};
+        }};
+      },
+      async batch(statements:D1PreparedStatement[]){
+        const result=await db.batch(statements);
+        if (!lostCommit && lostCheckpoint) {
+          lostCommit=true;
+          peers.push(newcomer);
+          await db.batch([
+            db.prepare("DELETE FROM room_players WHERE room_id=? AND player_id='leaving'").bind(roomId),
+            db.prepare("INSERT INTO room_players VALUES(?,'joining','spectator','now')").bind(roomId)
+          ]);
+          throw Error("lost final response");
+        }
+        return result;
+      }
+    } as unknown as D1Database;
+    const hub=new RoomHub(state,{...env,DB:interruptedDB});
+    const send=(commandId:string,event:object)=>hub.webSocketMessage(creator as unknown as WebSocket,
+      JSON.stringify({type:"room:command",commandId,expectedRevision:0,event}));
+    const roll=(expression:string)=>({kind:"dice:roll",expression,boardCharacterId:null});
+    const started=Date.now();
+    await Promise.all([
+      send("first",roll("(1D6+2)D6 目星")),
+      send("chat",{kind:"log:append",log:{id:"line",type:"chat",boardCharacterId:null,content:"次",
+        payload:{},visibility:"everyone",visibleToPlayerIds:[]}}),
+      send("last",roll("1D4"))
+    ]);
+    expect(alarm).toBeGreaterThanOrEqual(started+60000);
+    expect(alarm).toBeLessThanOrEqual(Date.now()+60000);
+    expect(lostCommit).toBe(true);
+    expect(removed.messages.filter(m=>m.event?.kind==="dice:result")).toHaveLength(0);
+    expect(newcomer.messages[0].event.roll.detail.original).toBe("(1D6+2)D6 目星");
+    expect(newcomer.messages[0].event.roll.detail.steps).toHaveLength(2);
+    const snapshot=await hub["snapshot"](await hub["getRoom"](roomId),"joining","spectator");
+    expect(snapshot.logs.map(l=>l.type)).toEqual(["dice","chat","dice"]);
+    expect(snapshot.logs.map(l=>l.sequence)).toEqual([1,2,3]);
+    expect(newcomer.messages.map(m=>m.event.log.id)).toEqual(snapshot.logs.map(l=>l.id));
+    await send("bad",roll("S0D6"));
+    expect(newcomer.messages.at(-1)?.event.code).toBe("DICE_ROLL_FAILED");
+    expect(removed.messages.some(m=>m.event?.kind==="dice:error")).toBe(false);
+    const request=async(path:string,body?:object,session=creatorToken)=>{
+      const response=await worker.fetch(new Request("https://api.example.test/api/"+path,{
+        method:body?"POST":"GET",headers:{authorization:"Bearer "+session,"content-type":"application/json"},
+        body:body?JSON.stringify(body):undefined
+      }),env,{} as ExecutionContext);
+      return (await response.json() as SocketMessage).data;
+    };
+    const invite=await request("rooms/"+roomId+"/invites",{playerId:"joining",role:"player"});
+    const token=new URLSearchParams(new URL(invite.url).hash.slice(1)).get("invite");
+    const guest=await request("invites/consume",{token});
+    const history=await request("rooms/"+roomId+"/dice/history",undefined,guest.sessionToken);
+    expect(history.items[0]).toEqual({code:"DICE_ROLL_FAILED"});
+    expect(history.items.at(-1).detail.original).toBe("(1D6+2)D6 目星");
+    await send("choice",roll("Schoice2[猫,犬,鳥]"));
+    const choice=creator.messages.at(-2)?.event.roll;
+    const preview=await request("rooms/"+roomId+"/dice/preview?id="+choice.id,{});
+    expect(preview.dice).toHaveLength(2);
+    expect(new Set(preview.dice).size).toBe(2);
+    expect(JSON.stringify(preview)).not.toMatch(/猫|犬|鳥/);
+    await send("publish",{kind:"dice:publish",rollId:choice.id,previewId:preview.previewId});
+    expect(newcomer.messages.at(-1)?.event.roll.dice).toEqual(preview.dice);
+    expect(JSON.stringify(newcomer.messages.at(-1))).not.toMatch(/猫|犬|鳥/);
+  });
+
   it("executes nested rolls once, projects secret snapshots and publishes the same log",async()=>{
     const creator=socket(creatorId,roomId,"kp");
     const other=socket("other",roomId,"player");
@@ -98,7 +191,11 @@ describe("RoomHub character protocol against D1",()=>{
         {method,headers:{authorization:"Bearer "+creatorToken}}),env,{} as ExecutionContext);
       return await response.json() as SocketMessage;
     };
+    const started=Date.now();
     const preview=await api("preview?id="+id,"POST");
+    const expires=await env.DB.prepare("SELECT expires FROM dice_tokens WHERE token=?").bind(preview.data.previewId).first<number>("expires");
+    expect(expires).toBeGreaterThanOrEqual(started+300000);
+    expect(expires).toBeLessThanOrEqual(Date.now()+300000);
     const stale=await api("preview?id="+id,"POST");
     await env.DB.prepare("UPDATE dice_tokens SET expires=0 WHERE token=?").bind(stale.data.previewId).run();
     await send("expired",{kind:"dice:publish",rollId:id,previewId:stale.data.previewId});
@@ -107,6 +204,10 @@ describe("RoomHub character protocol against D1",()=>{
     await send("wrong",publish,other);
     expect(other.messages.at(-1)?.code).toBe("FORBIDDEN");
     await send("show",publish);
+    const delivered=other.messages.length;
+    await send("show",publish);
+    expect(other.messages).toHaveLength(delivered);
+    expect(creator.messages.at(-1)?.result).toBe("changed");
     await send("again",publish);
     expect(creator.messages.at(-1)?.result).toBe("noop");
     expect((await getSnapshot()).logs.map(l=>l.id)).toEqual([id,before.logs[0].id]);
@@ -152,7 +253,9 @@ describe("RoomHub character protocol against D1",()=>{
       displayNameOverride:null,revision:library.revision}});
     const roll=(expression:string)=>({kind:"dice:roll",boardCharacterId:boardId,expression});
     peer.messages.length=0;
+    creator.messages.length=0;
     await send(peer,"secret",roll("S1D6+{HP}"));
+    expect(creator.messages).toHaveLength(0);
     expect(peer.messages.map(m=>m.event?.kind)).toEqual(["dice:visibility-restricted"]);
     expect(await env.DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(0);
     await send(peer,"normal",roll("1D6 目星"));
@@ -164,8 +267,35 @@ describe("RoomHub character protocol against D1",()=>{
     await env.DB.prepare("UPDATE library_characters SET visibility='creator' WHERE id=?").bind(library.id).run();
     await send(peer,"denied",roll("1D6"));
     expect(peer.messages.at(-1)?.code).toBe("FORBIDDEN");
+    await send(creator,"private",roll("1D6+{HP}"));
+    const privateId=creator.messages.at(-2)?.event.roll.id;
+    const preview=async()=>{
+      const response=await worker.fetch(new Request("https://api.example.test/api/rooms/"+roomId+"/dice/preview?id="+privateId,
+        {method:"POST",headers:{authorization:"Bearer "+creatorToken}}),env,{} as ExecutionContext);
+      return (await response.json() as SocketMessage).data.previewId;
+    };
+    const changedId=await preview();
+    await env.DB.prepare("UPDATE library_characters SET visibility='everyone' WHERE id=?").bind(library.id).run();
+    expect(await env.DB.prepare("SELECT token FROM dice_tokens WHERE token=?").bind(changedId).first()).toBeNull();
+    const staleId=await preview();
+    await env.DB.prepare("UPDATE board_characters SET is_removed=1 WHERE id=?").bind(boardId).run();
+    const publish=(previewId:string)=>({kind:"dice:publish",rollId:privateId,previewId});
+    await send(creator,"stale",publish(staleId));
+    expect(creator.messages.at(-1)?.code).toBe("PREVIEW_EXPIRED");
+    const refreshed=await preview();
+    await send(creator,"creator-only",publish(refreshed));
+    expect(creator.messages.at(-1)?.result).toBe("changed");
+    expect(peer.messages.at(-1)?.event.roll.detail).toBeUndefined();
+    await env.DB.prepare("UPDATE board_characters SET is_removed=0 WHERE id=?").bind(boardId).run();
     await send(creator,"allowed",roll("1D6"));
     expect(peer.messages.at(-1)?.event.kind).toBe("dice:result");
+    await send(creator,"unreferenced",roll("S1D6"));
+    const unreferenced=creator.messages.at(-2)?.event.roll.id;
+    const previewResponse=await worker.fetch(new Request("https://api.example.test/api/rooms/"+roomId+"/dice/preview?id="+unreferenced,
+      {method:"POST",headers:{authorization:"Bearer "+creatorToken}}),env,{} as ExecutionContext);
+    const deletionPreview=(await previewResponse.json() as SocketMessage).data.previewId;
+    await env.DB.prepare("DELETE FROM board_characters WHERE id=?").bind(boardId).run();
+    expect(await env.DB.prepare("SELECT token FROM dice_tokens WHERE token=?").bind(deletionPreview).first()).toBeNull();
   });
 
   it("redacts anonymous board upserts, keeps same-value upserts idempotent, and sends ID-free removal sync",async()=>{

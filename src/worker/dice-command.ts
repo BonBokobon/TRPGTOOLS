@@ -1,6 +1,6 @@
 import { evaluate, expand, RollError } from "./dice-engine";
 import { diceAudience, notifyRestriction } from "./dice-notices";
-import { project, rollLog, selectRoll, type Receipt, type RollData } from "./dice-history";
+import { project, publicationOwner, rollLog, selectRoll, type Receipt, type RollData } from "./dice-history";
 import { isRecord, type StoredRoomState } from "./room-protocol";
 import type { BoardCharacter, RoomRole } from "../shared/models";
 
@@ -9,7 +9,7 @@ interface Context {
   db:D1Database;
   sender:WebSocket;
   actor:Actor;
-  peers:Map<WebSocket,Actor>;
+  peers:()=>Map<WebSocket,Actor>;
   room:()=>Promise<StoredRoomState>;
   digest:(value:unknown)=>Promise<string>;
   schedule:(roomId:string,deadline:number)=>Promise<void>;
@@ -23,6 +23,32 @@ function validId(id:unknown):id is string {
 }
 function allowed(input:Record<string,unknown>,keys:string[]) {
   return Object.keys(input).every(key=>keys.includes(key));
+}
+
+// Read membership and the current reference authority in one D1 snapshot.
+// Do not retain a socket list across evaluation, publication or alarm recovery.
+export async function deliverDice(db:D1Database,peers:Context["peers"],roomId:string,id:string,commandId:string) {
+  const [roll,members]=await db.batch([
+    db.prepare(selectRoll+" WHERE d.room_id=? AND d.id=?").bind(roomId,id),
+    db.prepare("SELECT player_id,role FROM room_players WHERE room_id=?").bind(roomId)
+  ]);
+  const row=roll.results[0] as unknown as Receipt;
+  if (!row) throw new Error("Missing dice receipt");
+  const roles=new Map((members.results as {player_id:string;role:RoomRole}[]).map(member=>[member.player_id,member.role]));
+  for (const [peer,identity] of peers()) {
+    const player=identity.playerId;
+    if (identity.roomId!==roomId || roles.get(player)!==identity.role) continue;
+    const view=project(row,player);
+    if (!view) continue;
+    const envelope={type:"room:event",commandId,revision:row.revision};
+    if ("code" in view) {
+      send(peer,{...envelope,event:{kind:"dice:error",code:view.code}});
+    } else {
+      const log=rollLog(row,player,0);
+      if (log) send(peer,{...envelope,event:{kind:"dice:result",roll:view,log}});
+    }
+  }
+  return row;
 }
 
 export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
@@ -61,18 +87,10 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
   const created=new Date().toISOString();
   const generation=crypto.randomUUID();
   const load=(rollId:string)=>db.prepare(selectRoll+" WHERE d.room_id=? AND d.id=?").bind(roomId,rollId).first<Receipt>();
-  const deliver=(row:Receipt)=>{
-    for (const [peer,identity] of peers) {
-      if (identity.roomId!==roomId || !ids.has(identity.playerId)) continue;
-      const log=rollLog(row,identity.playerId,0);
-      if (!log) continue;
-      send(peer,{type:"room:event",commandId,revision,event:{kind:"dice:result",roll:project(row,identity.playerId),log}});
-    }
-  };
   if (event.kind==="dice:publish") {
     if (!validId(event.rollId) || !validId(event.previewId) || !allowed(event,["kind","rollId","previewId"])) return error("INVALID_MESSAGE");
     const row=await load(event.rollId);
-    if (!row || row.actor!==playerId || row.state!=="success" || !project(row,playerId)) return error("FORBIDDEN");
+    if (!row || row.state!=="success" || publicationOwner(row,JSON.parse(row.data))!==playerId || !project(row,playerId)) return error("FORBIDDEN");
     const token=await db.prepare("SELECT 1 FROM dice_tokens WHERE token=? AND room_id=? AND actor=? AND purpose='preview' AND value=? AND expires>?")
       .bind(event.previewId,roomId,playerId,row.id,Date.now()).first();
     if (!token) return error("PREVIEW_EXPIRED");
@@ -81,16 +99,22 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
       WHERE t.token=? AND t.purpose='preview' AND t.value=? AND t.actor=? AND t.room_id=?
       AND t.expires>? AND m.role IN ('kp','player'))`;
     const guardArgs=[event.previewId,row.id,playerId,roomId,Date.now()];
-    const [change,receipt]=await db.batch([
-      db.prepare("UPDATE dice_commands SET published_by=? WHERE id=? AND actor=? AND state='success' AND published_by IS NULL AND "+guard)
-        .bind(id,row.id,playerId,...guardArgs),
-      db.prepare(`INSERT INTO dice_commands(id,room_id,actor,command_id,fingerprint,revision,state,created_at)
-        SELECT ?,?,?,?,?,?,CASE WHEN published_by=? THEN 'changed' ELSE 'noop' END,? FROM dice_commands WHERE id=? AND ${guard}`)
-        .bind(id,...key,fingerprint,revision,id,created,row.id,...guardArgs)
-    ]);
-    if (!receipt.meta.changes) return error("PREVIEW_EXPIRED");
-    if (change.meta.changes) deliver({...row,published_by:id});
-    return reply(await lookup());
+    try {
+      const [,receipt]=await db.batch([
+        db.prepare("UPDATE dice_commands SET published_by=? WHERE id=? AND room_id=? AND state='success' AND published_by IS NULL AND "+guard)
+          .bind(id,row.id,roomId,...guardArgs),
+        db.prepare(`INSERT INTO dice_commands(id,room_id,actor,command_id,fingerprint,revision,state,created_at)
+          SELECT ?,?,?,?,?,?,CASE WHEN published_by=? THEN 'changed' ELSE 'noop' END,? FROM dice_commands WHERE id=? AND ${guard}`)
+          .bind(id,...key,fingerprint,revision,id,created,row.id,...guardArgs)
+      ]);
+      if (!receipt.meta.changes) return error("PREVIEW_EXPIRED");
+    } catch (cause) {
+      // If commit succeeded but its response was lost, still notify the room.
+      if ((await lookup())?.id!==id) throw cause;
+    }
+    const published=await lookup();
+    if (published?.state==="changed" && published.id===id) await deliverDice(db,peers,roomId,row.id,commandId);
+    return reply(published);
   }
   if (event.kind!=="dice:roll" || !allowed(event,["kind","expression","boardCharacterId"]) ||
       typeof event.expression!=="string" || !event.expression.trim() || new TextEncoder().encode(event.expression).length>4096 ||
@@ -112,11 +136,12 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
     creator:character?.creatorPlayerId??null,isAnonymous:anonymous,
     speakerDisplayName:anonymous?"？？？":character?.displayNameOverride?.trim()||character?.name||member.display_name,
     detail,dice:[],outcome:""};
-  const context={roomId,members:ids,secret,commandId,revision,sender,sockets:peers,
+  const context={roomId,members:ids,secret,commandId,revision,sender,sockets:peers(),
     references:referenced && character?[character]:[]};
   const viewers=diceAudience(context);
   data.viewers=[...viewers];
-  data.restricted ||= viewers.size<ids.size;
+  data.restricted ||= viewers.size<ids.size || (referenced && !!character &&
+    (anonymous || character.libraryVisibility==="creator"));
   const deadline=Date.now()+lease;
   await ctx.schedule(roomId,deadline);
   const insert=await db.prepare(`INSERT OR IGNORE INTO dice_commands
@@ -129,13 +154,39 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
   }
   notifyRestriction(context,viewers);
   if (!viewers.size) return;
+  // A D1 response may be lost after commit. Retry only the same serialized
+  // write, never the evaluator or the generation that owns a different stage.
+  async function persist(write:()=>Promise<boolean>, matches:(row:Receipt)=>boolean) {
+    for (let attempt=0;attempt<2;attempt++) {
+      try {
+        if (await write()) return true;
+      } catch (error) {
+        if (attempt===1) {
+          const saved=await lookup();
+          if (saved && matches(saved)) return true;
+          throw error;
+        }
+      }
+      const saved=await lookup();
+      if (!saved || saved.id!==id) return false;
+      if (matches(saved)) return true;
+      if (saved.state!=="pending" || saved.generation!==generation || saved.deadline<=Date.now()) return false;
+    }
+    return false;
+  }
   let stage=0;
   async function checkpoint(drawing:boolean) {
-    const now=Date.now();
-    const update=await db.prepare(`UPDATE dice_commands SET data=?,drawing=?,stage=?,deadline=?
-      WHERE id=? AND state='pending' AND generation=? AND stage=? AND drawing=? AND deadline>?`)
-      .bind(JSON.stringify(data),Number(drawing),stage+Number(drawing),now+lease,id,generation,stage,Number(!drawing),now).run();
-    if (!update.meta.changes) throw new Error("Lost dice ownership");
+    const payload=JSON.stringify(data);
+    const nextStage=stage+Number(drawing);
+    const updated=await persist(async()=>{
+      const now=Date.now();
+      const update=await db.prepare(`UPDATE dice_commands SET data=?,drawing=?,stage=?,deadline=?
+        WHERE id=? AND state='pending' AND generation=? AND stage=? AND drawing=? AND deadline>?`)
+        .bind(payload,Number(drawing),nextStage,now+lease,id,generation,stage,Number(!drawing),now).run();
+      return update.meta.changes===1;
+    },row=>row.generation===generation && row.deadline>Date.now() && row.stage===nextStage &&
+      row.drawing===Number(drawing) && row.data===payload);
+    if (!updated) throw new Error("Lost dice ownership");
     if (drawing) stage++;
   }
   try {
@@ -146,23 +197,19 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
     if (!(cause instanceof RollError)) throw cause;
     data.code=cause.code;
   }
-  const statements=[db.prepare(`UPDATE dice_commands SET state=?,data=?,generation=NULL,deadline=NULL,drawing=0
+  const terminal=data.code?"failed":"success";
+  const payload=JSON.stringify(data);
+  const saved=await persist(async()=>{
+    const statements=[db.prepare(`UPDATE dice_commands SET state=?,data=?,generation=NULL,deadline=NULL,drawing=0
     WHERE id=? AND generation=? AND state='pending' AND deadline>? AND stage=?`)
-    .bind(data.code?"failed":"success",JSON.stringify(data),id,generation,Date.now(),stage)];
-  // Empty, invisible placeholder. Only the recipient projection can supply its contents.
-  if (!data.code) statements.push(db.prepare(`INSERT INTO logs(id,room_id,sequence,type,content,visibility,created_at,speaker_display_name)
-    SELECT id,room_id,(SELECT COALESCE(MAX(sequence),0)+1 FROM logs WHERE room_id=?),'dice','','players',created_at,''
-    FROM dice_commands WHERE id=? AND state='success' AND changes()=1`).bind(roomId,id));
-  const [done]=await db.batch(statements);
-  if (!done.meta.changes) return reply(await lookup());
-  const row=await load(id);
-  if (!row) throw new Error("Missing dice receipt");
-  if (data.code) {
-    for (const [peer,identity] of peers) {
-      if (identity.roomId!==roomId || !ids.has(identity.playerId)) continue;
-      const code=viewers.has(identity.playerId)?data.code:"DICE_ROLL_FAILED";
-      send(peer,{type:"room:event",revision,commandId,event:{kind:"dice:error",code}});
-    }
-  } else deliver(row);
-  reply(row);
+    .bind(terminal,payload,id,generation,Date.now(),stage)];
+    // Empty, invisible placeholder. Only the recipient projection can supply its contents.
+    if (!data.code) statements.push(db.prepare(`INSERT INTO logs(id,room_id,sequence,type,content,visibility,created_at,speaker_display_name)
+      SELECT id,room_id,(SELECT COALESCE(MAX(sequence),0)+1 FROM logs WHERE room_id=?),'dice','','players',created_at,''
+      FROM dice_commands WHERE id=? AND state='success' AND changes()=1`).bind(roomId,id));
+    const [done]=await db.batch(statements);
+    return done.meta.changes===1;
+  },row=>row.state===terminal && row.data===payload);
+  if (!saved) return reply(await lookup());
+  reply(await deliverDice(db,peers,roomId,id,commandId));
 }

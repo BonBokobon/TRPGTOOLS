@@ -97,6 +97,19 @@ async function open(base: string, token: string) {
   document.body.classList.toggle("bd-spectator", identity.role === "spectator");
   void loadLibrary();
   connection = connectRoom(base, identity.roomId, async () => (await api.socketTicket(identity.roomId)).ticket, {
+    onDiceUnconfirmed: retry=>{
+      const check=byId<HTMLButtonElement>("dice-check");
+      check.hidden=!retry;
+      check.onclick=retry;
+    },
+    onDiceInvalidate: ()=>{
+      document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
+      byId("dice-pops").replaceChildren();
+      if (state) {
+        state={...state,logs:state.logs.filter(log=>log.type!=="dice")};
+        renderLog();
+      }
+    },
     onDiceNotice: (id, text) => notify(text, id),
     onState: (next) => { state = next; render(); },
     onStatus: (next, detail) => { status = next; renderStatus(detail); },
@@ -124,6 +137,7 @@ async function loadOtherRooms() {
 }
 
 // ---------- 描画 ----------
+let sending=false;
 function renderStatus(detail?: string) {
   const text = status === "open" ? `接続中・${presence.length}人`
     : status === "reconnecting" ? "つなぎ直しています…"
@@ -132,7 +146,7 @@ function renderStatus(detail?: string) {
   byId("status").textContent = detail ? `${text}（${detail}）` : text;
   byId("status").dataset.state = status;
   const writable = !!session && canWrite(viewer());
-  byId<HTMLButtonElement>("send").disabled = !writable || status !== "open";
+  byId<HTMLButtonElement>("send").disabled = sending || !writable || status !== "open";
 }
 
 function render() {
@@ -357,14 +371,15 @@ function logItem(log: BoardState["logs"][number]): HTMLElement {
   if (who.color) item.style.setProperty("--bd-name", who.color);
   if (log.type === "dice" && log.payload.canPublish === true && viewer().role !== "spectator") {
     const publish = h("button",{type:"button",className:"ce-small",textContent:"公開内容を確認"});
-    item.appendChild(publish);
-    item.onclick = async () => {
+    item.querySelector(".bd-log-main")!.appendChild(publish);
+    item.onclick = async event => {
+      if (event.target!==publish && window.getSelection()?.isCollapsed===false) return;
       const current = session;
       if (!current || !connection || publish.disabled) return;
       publish.disabled = true;
       try {
         const preview = await current.api.dicePreview(current.identity.roomId,log.id);
-        if (session !== current) return;
+        if (session !== current || !item.isConnected) return;
         const visible = [preview.speaker,...preview.dice,preview.outcome].filter(String).join(" ・ ");
         if (await confirmPublication(visible) && session === current) {
           await connection.send({kind:"dice:publish",rollId:log.id,previewId:preview.previewId});
@@ -408,10 +423,12 @@ function showDiceHistory() {
       if (session!==current || !dialog.open) return;
       for(const row of page.items) {
         const d=row.detail;
-        const lines=[row.speakerDisplayName,d?.original];
+        const lines=[row.createdAt && new Date(row.createdAt).toLocaleString("ja-JP"),row.speakerDisplayName,d?.original];
         if (d && d.expanded!==d.original) lines.push(d.expanded);
         for(const zero of d?.zeroReplacements??[]) lines.push(`{${zero.label}} → 0`);
         for(const step of d?.steps??[]) lines.push(step.expression+" ＞ "+step.dice.join(", ")+(step.total===null?"":" = "+step.total));
+        if (row.stageExpression) lines.push("停止した式　"+row.stageExpression);
+        if (row.resultUnknown) lines.push("この段階の結果は不明です");
         lines.push(row.state==="success"?d?.finalText??[row.dice?.join(", "),row.outcome].join(" "):
           row.state==="interrupted"?"中断（再抽選なし）":"ロール失敗");
         list.appendChild(h("li",{textContent:lines.filter(Boolean).join("\n")}));
@@ -419,7 +436,13 @@ function showDiceHistory() {
       if (!list.children.length) list.appendChild(h("li",{textContent:"まだ履歴はありません。"}));
       cursor=page.nextCursor;
       more.hidden=!cursor;
-    } catch { more.textContent="再取得"; }
+    } catch (error) {
+      if (cursor && error instanceof ApiFailure && error.code==="INVALID_INPUT") {
+        cursor=null;
+        list.replaceChildren();
+        more.textContent="期限切れのため最新から再取得";
+      } else more.textContent="再取得";
+    }
     finally { more.disabled=false; }
   });
   dialog.appendChild(list);
@@ -544,12 +567,14 @@ async function sendMessage(event: Event) {
   const text = input.value;
   if (!text.trim()) return;
   const boardCharacterId = byId<HTMLSelectElement>("speaker").value || null;
-  const expression = diceInput(text);
+  const dice = diceInput(text);
+  if (dice && "error" in dice) { notify(dice.error); return; }
   const send = byId<HTMLButtonElement>("send");
+  sending=true;
   send.disabled = true;
   try {
-    if (expression) {
-      await connection.send({kind:"dice:roll",expression,boardCharacterId});
+    if (dice) {
+      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId});
     } else {
       await connection.send({kind:"log:append",log:{id:crypto.randomUUID(),boardCharacterId,
         visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{}}});
@@ -557,9 +582,11 @@ async function sendMessage(event: Event) {
     if (input.value===text) input.value = "";
     fitText();
   } catch (error) {
-    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "送れませんでした。");
+    if (!(error instanceof RoomCommandError && error.code==="DICE_NOT_ROLLED"))
+      notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "送れませんでした。");
   } finally {
-    send.disabled = status !== "open";
+    sending=false;
+    renderStatus();
     input.focus();
   }
 }

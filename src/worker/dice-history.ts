@@ -29,31 +29,45 @@ export interface Receipt {
   published_by:string|null;
   created_at:string;
   creator?:string;
+  removed?:number;
+  drawing:number;
+  deadline:number;
+  generation:string|null;
   open_values?:number;
 }
 
 // Use the library authority, not the cached visibility on a board row.
-export const selectRoll = `SELECT d.*,lc.creator_player_id AS creator,
- (lc.visibility='everyone' AND bc.secret_presentation='name-and-portrait') AS open_values
+export const selectRoll = `SELECT d.*,bc.is_removed AS removed,lc.creator_player_id AS creator,
+ (bc.is_removed=0 AND lc.visibility='everyone' AND bc.secret_presentation='name-and-portrait') AS open_values
  FROM dice_commands d LEFT JOIN board_characters bc
- ON bc.room_id=d.room_id AND bc.id=json_extract(d.data,'$.characterId') AND bc.is_removed=0
+ ON bc.room_id=d.room_id AND bc.id=json_extract(d.data,'$.characterId')
  LEFT JOIN library_characters lc ON lc.id=bc.library_character_id`;
+
+export function publicationOwner(row:Receipt, data:RollData) {
+  if (data.referenced && row.removed===1) return row.creator===data.creator ? data.creator : null;
+  return row.actor;
+}
 
 export function project(row:Receipt, player:string) {
   const data:RollData=JSON.parse(row.data);
-  const authorized=data.viewers.includes(player) &&
-    (!data.referenced || row.open_values===1 || row.creator===player);
+  const originalCreator=data.creator===player && row.creator===player;
+  const removedReference=data.referenced && row.removed===1;
+  const authorized=removedReference ? originalCreator : ((!data.restricted && row.state==="success") || data.viewers.includes(player)) &&
+    (!data.referenced || row.open_values===1 || originalCreator);
   const common={id:row.id,createdAt:row.created_at,speakerDisplayName:data.speakerDisplayName,isAnonymous:data.isAnonymous};
-  const identified=!data.isAnonymous || (data.creator===player && row.creator===player);
+  const identified=!data.isAnonymous || originalCreator;
   const detail=authorized && identified ? data.detail : undefined;
   if (row.state!=="success") {
-    if (!authorized || !identified) return data.members.includes(player) ? {code:"DICE_ROLL_FAILED"} : null;
-    return {...common,state:row.state,detail,code:data.code ?? "DICE_EVALUATION_FAILED",stage:row.stage};
+    if (!data.members.includes(player)) return null;
+    if (!authorized || !identified) return {code:"DICE_ROLL_FAILED"};
+    return {...common,state:row.state,detail,code:data.code ?? "DICE_EVALUATION_FAILED",stage:row.stage,
+      stageExpression:detail?.activeExpression ?? detail?.expanded,
+      resultUnknown:row.state==="interrupted" && row.drawing===1};
   }
   if (data.restricted && !row.published_by && !authorized) return null;
   const visibility=row.published_by?"published":data.restricted?"restricted":"public";
   return {...common,state:"success",visibility,detail,dice:data.dice,outcome:data.outcome,
-    canPublish:visibility==="restricted" && authorized && row.actor===player};
+    canPublish:visibility==="restricted" && (data.dice.length>0 || !!data.outcome) && authorized && publicationOwner(row,data)===player};
 }
 
 export function rollLog(row:Receipt, player:string, sequence:number):Log|null {
@@ -71,8 +85,8 @@ export function rollLog(row:Receipt, player:string, sequence:number):Log|null {
 
 export async function expireDice(db:D1Database, roomId:string) {
   return db.prepare(`UPDATE dice_commands SET state='interrupted',generation=NULL,deadline=NULL
-    WHERE room_id=? AND state='pending' AND deadline<=? RETURNING command_id,revision,data`).bind(roomId,Date.now())
-    .all<{command_id:string; revision:number; data:string}>();
+    WHERE room_id=? AND state='pending' AND deadline<=? RETURNING id,command_id`).bind(roomId,Date.now())
+    .all<{id:string;command_id:string}>();
 }
 
 export async function token(db:D1Database,room:string,actor:string,purpose:string,value:string) {

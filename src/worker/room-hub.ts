@@ -1,5 +1,5 @@
-import { diceCommand } from "./dice-command";
-import { expireDice, rollLog, selectRoll, type Receipt, type RollData } from "./dice-history";
+import { diceCommand, deliverDice } from "./dice-command";
+import { expireDice, rollLog, selectRoll, type Receipt } from "./dice-history";
 import { readScene, saveScene } from "./scene";
 import { applySettings, defaultSettings, entrySettings } from "./status-settings";
 import type { BoardCharacterStatusSettings } from "../shared/models";
@@ -135,13 +135,7 @@ export class RoomHub {
      if(!roomId)return;
      const expired=await expireDice(this.env.DB,roomId);
      for(const row of expired.results){
-       const data:RollData=JSON.parse(row.data);
-       for(const peer of this.state.getWebSockets()){
-         const who=this.identity(peer);
-         if(!who || who.roomId!==roomId || !data.members.includes(who.playerId))continue;
-         const code=data.viewers.includes(who.playerId)?"DICE_EVALUATION_FAILED":"DICE_ROLL_FAILED";
-         try{peer.send(JSON.stringify({type:"room:event",revision:row.revision,commandId:row.command_id,event:{kind:"dice:error",code}}));}catch{}
-       }
+       await deliverDice(this.env.DB,()=>this.dicePeers(),roomId,row.id,row.command_id);
      }
      const deadline=await this.env.DB.prepare("SELECT MIN(deadline) AS next FROM dice_commands WHERE room_id=? AND state='pending'").bind(roomId).first<number>("next");
      if(deadline)await this.state.storage.setAlarm(deadline);
@@ -196,6 +190,16 @@ export class RoomHub {
   return new Response(null,{status:101,webSocket:client});
  }
 
+ private dicePeers(){
+   const peers=new Map<WebSocket,SocketIdentity>();
+   for(const peer of this.state.getWebSockets()){
+     const who=this.identity(peer);
+     if(who)peers.set(peer,who);
+   }
+   return peers;
+ }
+
+ // Keep the entire write and delivery in the same per-room queue, including dice.
  webSocketMessage(socket:WebSocket,message:string|ArrayBuffer):Promise<void>{
   return this.enqueue(()=>this.processMessage(socket,message));
  }
@@ -213,13 +217,8 @@ export class RoomHub {
     try{input=JSON.parse(message);}catch{ /* parseCommand reports malformed input */ }
     if(isPlainRecord(input)&&(input.type==="dice:status:get"||
        (isPlainRecord(input.event)&&["dice:roll","dice:publish"].includes(String(input.event.kind))))){
-      const peers=new Map<WebSocket,SocketIdentity>();
-      for(const peer of this.state.getWebSockets()){
-        const who=this.identity(peer);
-        if(who)peers.set(peer,who);
-      }
       try{
-        await diceCommand({db:this.env.DB,actor:identity,sender:socket,peers,digest:fingerprint,
+        await diceCommand({db:this.env.DB,actor:identity,sender:socket,peers:()=>this.dicePeers(),digest:fingerprint,
           room:()=>this.getRoom(identity.roomId),schedule:(room,deadline)=>this.scheduleDice(room,deadline)},input);
       }catch{
         socket.send(this.error("PERSISTENCE_ERROR","ダイスの受付状態を確認してください。",String(input.commandId)));

@@ -30,6 +30,7 @@ export interface Detail {
   steps: Step[];
   outerExpression?: string;
   finalText?: string;
+  activeExpression?: string;
 }
 
 export function expand(original: string, variables: RoomVariable[], character?: BoardCharacter) {
@@ -141,6 +142,7 @@ export async function evaluate(detail:Detail, secret:boolean, checkpoint:(drawin
     throw new RollError("DICE_UNSUPPORTED_EXPRESSION");
   const game=await loadGame();
   async function roll(command:string, inner:boolean) {
+    detail.activeExpression=command;
     await checkpoint(true);
     let result;
     try { result=game.eval(command); }
@@ -149,6 +151,7 @@ export async function evaluate(detail:Detail, secret:boolean, checkpoint:(drawin
     const dice=result.rands.map(([value])=>value);
     const total=inner || /^S?\d*D\d+$/i.test(command) ? dice.reduce((a,b)=>a+b,0) : null;
     detail.steps.push({expression:command,dice,total});
+    delete detail.activeExpression;
     if (inner) await checkpoint(false);
     else detail.finalText=result.text;
     return {result,dice,total};
@@ -158,6 +161,7 @@ export async function evaluate(detail:Detail, secret:boolean, checkpoint:(drawin
     const a=await resolve(node.left);
     const b=await resolve(node.right);
     if (node.op!=="D") return arithmetic(node.op,a,b);
+    detail.activeExpression=a+"D"+b;
     const count=validate(a,true), sides=validate(b,false);
     const step=await roll(count+"D"+sides,true);
     if (step.dice.length!==count || step.total===null) throw new RollError("DICE_EVALUATION_FAILED");
@@ -168,6 +172,7 @@ export async function evaluate(detail:Detail, secret:boolean, checkpoint:(drawin
     if (node.op==="D") {
       const count=await resolve(node.left);
       const sides=await resolve(node.right);
+      detail.activeExpression=count+"D"+sides;
       return validate(count,true)+"D"+validate(sides,false);
     }
     return "("+await outer(node.left)+node.op+await outer(node.right)+")";
@@ -176,6 +181,16 @@ export async function evaluate(detail:Detail, secret:boolean, checkpoint:(drawin
   if (tree?.nested) command=await outer(tree.root);
   detail.outerExpression=command;
   const {result,dice}=await roll(command,false);
+  if (/^s?choice/i.test(command)) {
+    // BCDice indexes the remaining choices after each draw without replacement.
+    const remaining=Array.from({length:result.rands[0]?.[1] ?? 0},(_,index)=>index+1);
+    const positions=result.rands.map(([value,sides])=>{
+      if (sides!==remaining.length || value<1 || value>sides) throw new RollError("DICE_EVALUATION_FAILED");
+      return remaining.splice(value-1,1)[0];
+    });
+    if (!positions.length) throw new RollError("DICE_EVALUATION_FAILED");
+    return {dice:positions,outcome:""};
+  }
   const outcome=result.critical?"決定的成功":result.fumble?"致命的失敗":result.success?"成功":result.failure?"失敗":"";
   return {dice,outcome};
 }
