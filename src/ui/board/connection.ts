@@ -1,6 +1,6 @@
 // 部屋への WebSocket 接続（docs/REALTIME.md の手順どおり）。
 // 1. socket-ticket を取る → 2. ticket 付きで接続 → 3. room:snapshot を受ける → 4. room:command を送る（expectedRevision 付き）。
-// 送る操作は1つずつ順番に送り、ほかの人の操作と重なった（REVISION_CONFLICT）ときは、最新のスナップショットを受けてから送り直す。
+// 送る操作は1つずつ順番に送り、ほかの人の操作と重なった（REVISION_CONFLICT）ときは、最新のスナップショットを受けてから送り直す。場面変更は自動再送せず再確認する。
 import { categories } from "./manual-sync";
 import { diceNoticeText } from "./dice-notices";
 import type { ManualSyncPreview } from "../../worker/manual-sync";
@@ -44,7 +44,7 @@ export interface Connection {
   close(): void;
 }
 
-interface Pending { failed?:boolean; commandId: string; event: OutgoingEvent | PreviewRequest; attempts: number; resolve(review?: SyncReview): void; reject(error: Error): void }
+interface Pending { sceneRevision?: number; failed?:boolean; commandId: string; event: OutgoingEvent | PreviewRequest; attempts: number; resolve(review?: SyncReview): void; reject(error: Error): void }
 const MAX_ATTEMPTS = 3;
 const RECONNECT_DELAYS = [1000, 2000, 5000, 10000];
 
@@ -93,7 +93,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
       checks=0;
       scheduleCheck(next);
     }
-    socket.send(JSON.stringify({ type: "room:command", commandId: next.commandId, expectedRevision: state.revision, event: next.event }));
+    socket.send(JSON.stringify({ type: "room:command", commandId: next.commandId, expectedRevision: next.sceneRevision ?? state.revision, event: next.event }));
   };
   const finish = (error?: Error, review?: SyncReview) => {
     stopPolling();
@@ -223,7 +223,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
             scheduleCheck(inFlight);
             return;
           }
-          if (code === "REVISION_CONFLICT" && inFlight.attempts < MAX_ATTEMPTS) {
+          if (code === "REVISION_CONFLICT" && inFlight.event.kind !== "room:patch" && inFlight.attempts < MAX_ATTEMPTS) {
             // サーバーは続けて最新のスナップショットを送ってくる。受けたら pump で送り直す。
             queue.unshift(inFlight);
             inFlight = null;
@@ -283,7 +283,9 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
     send(event) {
       return new Promise<void>((resolve, reject) => {
         if (closed) { reject(new RoomCommandError("CLOSED", "接続が閉じています。")); return; }
-        queue.push({ commandId: crypto.randomUUID(), event, attempts: 0, resolve: () => resolve(), reject });
+        // 場面だけは再接続や送信待ちの間に他の人が変更しても、確認した時点の版で送る。
+        const sceneRevision = event.kind === "room:patch" ? state?.revision : undefined;
+        queue.push({ commandId: crypto.randomUUID(), event, sceneRevision, attempts: 0, resolve: () => resolve(), reject });
         pump();
       });
     },

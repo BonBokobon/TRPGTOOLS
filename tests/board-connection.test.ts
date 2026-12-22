@@ -245,3 +245,21 @@ it("庫から盤面へ反映する際、切断後も同じIDと両revisionを維
   await expect(action).resolves.toBeUndefined();
   connection.close();
 });
+
+it("場面は待ち行列でも確認時の版を使い、競合後に自動で上書きしない", async () => {
+  const { connection, socket } = await open();
+  const first = connection.send({ kind: "room:patch", patch: { name: "朝" } });
+  const next = connection.send({ kind: "room:patch", patch: { name: "夜" } });
+  const command = JSON.parse(socket.sent[0]);
+  socket.receive({ type: "room:event", commandId: command.commandId, revision: 2, event: command.event });
+  await first;
+  const waiting = JSON.parse(socket.sent[1]);
+  expect(waiting.expectedRevision).toBe(1);
+  socket.receive({ type: "room:error", commandId: waiting.commandId, code: "REVISION_CONFLICT" });
+  socket.receive({ type: "room:snapshot", revision: 2, state: {
+    roomId: "room-1", scene: { name: "朝" }, boardCharacters: {}, variables: {}, logs: [],
+  } });
+  await expect(next).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+  expect(socket.sent).toHaveLength(2);
+  connection.close();
+});

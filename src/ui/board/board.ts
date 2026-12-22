@@ -11,6 +11,7 @@ import "../characters/characters.css";
 import { h, button } from "../characters/dom";
 import { accentFor } from "../characters/image-color";
 import { parseInteger, STATUS_LABELS } from "../characters/logic";
+import { createScenePanel } from "./scene-panel";
 import { fetchOtherRooms } from "../other-rooms";
 import "./board.css";
 import { createSyncDialog, syncBadge } from "./sync-dialog";
@@ -52,6 +53,7 @@ const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
 const DICE_SOUND_KEY = "trpgtools.board.diceSound";
 
 interface Session { api: Api; identity: SessionIdentity; urls: UrlCache; base: string }
+let scenePanel: ReturnType<typeof createScenePanel> | null = null;
 let session: Session | null = null;
 let connection: Connection | null = null;
 let state: BoardState | null = null;
@@ -72,6 +74,7 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 
 // ---------- ログイン ----------
 function showLogin(text: string) {
+  scenePanel?.destroy(); scenePanel = null;
   orderDialog().close();
   byId("order-list").replaceChildren();
   byId("characters").replaceChildren();
@@ -94,7 +97,7 @@ function showLogin(text: string) {
 
 async function open(base: string, token: string) {
   let expired = false;
-  const api = createApi(base, token, () => { expired = true; showLogin(serverMessage("UNAUTHENTICATED", "")); });
+  const api = createApi(base, token, () => { expired = true; if (!session || session.api === api) showLogin(serverMessage("UNAUTHENTICATED", "")); });
   let identity: SessionIdentity;
   try {
     identity = await api.session();
@@ -113,7 +116,7 @@ async function open(base: string, token: string) {
   byId("app").hidden = false;
   document.body.classList.toggle("bd-spectator", identity.role === "spectator");
   void loadLibrary();
-  connection = connectRoom(base, identity.roomId, async () => (await api.socketTicket(identity.roomId)).ticket, {
+  const roomConnection = connectRoom(base, identity.roomId, async () => (await api.socketTicket(identity.roomId)).ticket, {
     onDiceUnconfirmed: retry=>{
       const check=byId<HTMLButtonElement>("dice-check");
       check.hidden=!retry;
@@ -141,6 +144,9 @@ async function open(base: string, token: string) {
     onPresence: (ids) => { presence = ids; renderStatus(); },
     onRevoked: (message) => showLogin(message),
   });
+  connection = roomConnection;
+  scenePanel = createScenePanel(api, identity.role !== "spectator", patch =>
+    roomConnection.send({ kind: "room:patch", patch }));
   render();
 }
 
@@ -168,6 +174,7 @@ async function loadOtherRooms() {
 // ---------- 描画 ----------
 let sending=false;
 function renderStatus(detail?: string) {
+  scenePanel?.update(state?.scene, status === "open");
   const text = status === "open" ? `接続中・${presence.length}人`
     : status === "reconnecting" ? "つなぎ直しています…"
     : status === "closed" ? "切断しました"
