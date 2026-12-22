@@ -62,3 +62,21 @@ it("同名の武器を入れ替えたときも、消えるメモと最大値を�
   expect(rows).toContainEqual({label:"武器 1 拳銃 メモ",before:"なし",after:"形見"});
   expect(changeRows(review,"skills")).toEqual([]);
 });
+
+it("状態と技能分類は画面の表記を使い、未知の項目も内部名を出さずに値を残す",()=>{
+  const preview=previewSync(snapshot(),snapshot(),snapshot(),1,2,"to-library");
+  const review={boardCharacterId:"bc",direction:"to-library" as const,boardRevision:1,libraryRevision:2,preview};
+  preview.categories.status.before={status:"alive",newField:1};
+  preview.categories.status.after={status:"missing",newField:3,constructor:4};
+  expect(changeRows(review,"status")).toEqual([
+    {label:"状態",before:"生存",after:"行方不明"},
+    {label:"その他の項目 1",before:"1",after:"3"},
+    {label:"その他の項目 2",before:"なし",after:"4"},
+  ]);
+  preview.categories.skills.before={skills:[{id:"a",name:"技能A",category:"combat",memo:"alive"}]};
+  preview.categories.skills.after={skills:[{id:"a",name:"技能A",category:"action",memo:"missing"}]};
+  expect(changeRows(review,"skills")).toEqual([
+    {label:"技能 1 技能A 分類",before:"戦闘技能",after:"行動技能"},
+    {label:"技能 1 技能A メモ",before:"alive",after:"missing"},
+  ]);
+});

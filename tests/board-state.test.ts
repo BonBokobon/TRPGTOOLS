@@ -218,3 +218,16 @@ it("外す前の警告は古い庫の値より受信済みの差分を優先し�
   expect(removalWarning(c,()=>undefined)).toEqual(warnings);
   expect(removalWarning({id:c.id,secret:true,displayName:"？？？"},()=>undefined)).toEqual([]);
 });
+
+it("版が一致するときは未反映の分類ごとに具体値と印を1行にまとめる", () => {
+  const same = {changed:false,bothChanged:false};
+  const c = board({syncSummary:{libraryRevision:3,categories:{
+    currentValues:{changed:true,bothChanged:true},status:{changed:true,bothChanged:false},skills:same,inventory:same,
+  }}});
+  const lib = library({hp:13,status:"missing"});
+  lib.data.derived.san.current = 60;
+  expect(removalWarning(c,lookup(lib))).toEqual([
+    "現在値・修整値（両側で変更）　HP: キャラクター管理画面 13 → 盤面 11　SAN: キャラクター管理画面 60 → 盤面 70",
+    "状態・傷跡・狂気（未反映）　状態: キャラクター管理画面 行方不明 → 盤面 生存",
+  ]);
+});

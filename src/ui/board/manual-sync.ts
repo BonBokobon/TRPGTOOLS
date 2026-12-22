@@ -1,4 +1,6 @@
-import type { BoardCharacter, SyncCategory } from "../../shared/models";
+import { SKILL_CATEGORIES } from "../../shared/skills";
+import { STATUS_LABELS } from "../characters/logic";
+import type { BoardCharacter, CharacterStatus, SyncCategory } from "../../shared/models";
 import type { Connection, SyncReview } from "./connection";
 import type { PresentedCharacter } from "./state";
 
@@ -45,7 +47,11 @@ const labels: Record<string, string> = {
 };
 type Row = Record<string, unknown>;
 const object = (value: unknown): value is Row => !!value && typeof value === "object" && !Array.isArray(value);
-function display(value: unknown): string {
+function display(value: unknown, field: string): string {
+  if (typeof value === "string") {
+    if (field === "status" && Object.hasOwn(STATUS_LABELS, value)) return STATUS_LABELS[value as CharacterStatus];
+    if (field === "category") return SKILL_CATEGORIES.find(([key]) => key === value)?.[1] ?? value;
+  }
   if (value === undefined) return "なし";
   if (value === null) return "未設定";
   if (typeof value === "boolean") return value ? "あり" : "なし";
@@ -59,7 +65,7 @@ export function changeRows(review: SyncReview, key: SyncCategory): ChangeRow[] {
   const rows: ChangeRow[] = [];
   const weapons = new Map([...(diff.weaponChanges?.added ?? []), ...(diff.weaponChanges?.removed ?? [])]
     .map(weapon => [weapon.id, weapon]));
-  function visit(label: string, before: unknown, after: unknown) {
+  function visit(label: string, before: unknown, after: unknown, fieldName = "") {
     if (before === after) return;
     if (Array.isArray(before) && Array.isArray(after)) {
       const indexed = (items: Row[]) => new Map(items.map((item, index) => [String(item.id), { item, index }]));
@@ -76,12 +82,17 @@ export function changeRows(review: SyncReview, key: SyncCategory): ChangeRow[] {
     }
     if (object(before) || object(after)) {
       const a = object(before) ? before : {}, b = object(after) ? after : {};
+      let unknownIndex = 0;
       for (const field of new Set([...Object.keys(a), ...Object.keys(b)])) {
-        if (field !== "id") visit([label, labels[field] ?? field].filter(Boolean).join(" "), a[field], b[field]);
+        if (field === "id") continue;
+        // 将来追加された項目も、内部キーを出さずに変更前後を区別できるようにする。
+        const title = Object.hasOwn(labels, field) ? labels[field] : `その他の項目 ${++unknownIndex}`;
+        visit([label, title].filter(Boolean).join(" "),
+          Object.hasOwn(a, field) ? a[field] : undefined, Object.hasOwn(b, field) ? b[field] : undefined, field);
       }
       return;
     }
-    rows.push({label, before: display(before), after: display(after)});
+    rows.push({label, before: display(before, fieldName), after: display(after, fieldName)});
   }
   visit("", diff.before, diff.after);
   return rows;
