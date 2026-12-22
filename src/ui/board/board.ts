@@ -1578,8 +1578,8 @@ function setupDiceExamples() {
     h("section", { className: "bd-dice-examples-group" }, h("h3", { textContent: group.title }),
       h("ul", {}, ...group.items.map((item) => {
         const use = h("button", { type: "button", className: "bd-dice-example" },
-          h("code", { textContent: item.command }), h("span", { textContent: item.note }));
-        use.setAttribute("aria-label", `${item.command} を発言欄に入れる（${item.note}）`);
+          h("code", { textContent: item.command }), item.note ? h("span", { textContent: item.note }) : null);
+        use.setAttribute("aria-label", item.note ? `${item.command} を発言欄に入れる（${item.note}）` : `${item.command} を発言欄に入れる`);
         use.onclick = () => {
           const input = byId<HTMLTextAreaElement>("text");
           input.value = item.command;

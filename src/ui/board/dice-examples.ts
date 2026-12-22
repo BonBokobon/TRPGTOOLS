@@ -1,7 +1,7 @@
 // ダイスコマンドの例（夏目 12-22: 発言欄の下の説明の代わりに、例を見せるポップアップ）。
 // サーバーは BCDice のクトゥルフ（6版）で振る（src/worker/dice-engine.ts）。入れ子・×÷・{ラベル} は DICE_PROCESSING_SPEC のとおり。
 // 押すと発言欄にそのコマンドを入れる（送るのは本人）。
-export interface DiceExample { command: string; note: string }
+export interface DiceExample { command: string; note?: string }
 export interface DiceExampleGroup { title: string; items: DiceExample[] }
 
 export const DICE_EXAMPLES: DiceExampleGroup[] = [
@@ -21,7 +21,7 @@ export const DICE_EXAMPLES: DiceExampleGroup[] = [
     { command: "choice[右,左,まっすぐ]", note: "中から1つを選ぶ" },
   ] },
   { title: "秘匿ダイス", items: [
-    { command: "S1D100", note: "先頭に S を付けると、結果は自分だけに見える" },
-    { command: "SCCB<=50 聞き耳", note: "技能判定も秘匿できる。公開するときは自分の秘匿ログを選ぶ" },
+    { command: "S1D100" }, // 説明は省く（夏目 12-22「トル」）
+    { command: "SCCB<=50 聞き耳", note: "先頭に S を付けると結果は自分だけに見える。公開するときは自分の秘匿ログを選ぶ" },
   ] },
 ];
