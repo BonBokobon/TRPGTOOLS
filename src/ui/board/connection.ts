@@ -110,6 +110,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
     try {
       t = await ticket();
     } catch (error) {
+      if (closed) return;
       if ((error as { code?: unknown } | null)?.code === "UNAUTHENTICATED") { handlers.onRevoked("ログインが切れました。招待リンクから入り直してください。"); return; }
       scheduleReconnect(); return;
     }

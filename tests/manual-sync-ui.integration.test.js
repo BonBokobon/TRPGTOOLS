@@ -12,12 +12,19 @@ import { applyMigrations } from "./helpers/migrations";
 async function withRoom(run) {
   const mf = new Miniflare({modules:true,script:"export default {fetch(){return new Response()}}",d1Databases:{DB:"sync-ui"}});
   const pages = [], peers = new Set(), errors = [];
+  const pending = new Set();
+  function track(task) {
+    pending.add(task);
+    const done = () => pending.delete(task);
+    task.then(done, done);
+    return task;
+  }
   try {
     const DB = await mf.getD1Database("DB");
     await applyMigrations(DB);
     const base = "https://app.example.test";
     const env = { DB, APP_ORIGIN:base, SESSION_SECRET:"sync-ui-session", BOOTSTRAP_SECRET:"sync-ui-bootstrap" };
-    const fetch = (url,init)=>worker.fetch(new Request(new URL(url,base),init),env,{});
+    const fetch = (url,init)=>track(worker.fetch(new Request(new URL(url,base),init),env,{}));
     const boot = await fetch("/api/bootstrap",{method:"POST",headers:{"x-bootstrap-secret":env.BOOTSTRAP_SECRET,"content-type":"application/json"},
       body:JSON.stringify({roomName:"卓",displayName:"KP"})});
     const {data:{sessionToken,identity:{roomId,player:{id:playerId}}}} = await boot.json();
@@ -57,7 +64,7 @@ async function withRoom(run) {
             close:code=>this.close(code),
           };
           peers.add(this.peer);
-          this.snapshot().catch(e=>errors.push(e));
+          track(this.snapshot().catch(e=>errors.push(e)));
         }
         async snapshot(){
           const room = await hub.getRoom(roomId);
@@ -66,7 +73,7 @@ async function withRoom(run) {
         }
         send(data){
           if (transport.intercept?.(JSON.parse(data))) return;
-          hub.webSocketMessage(this.peer,data).catch(e=>errors.push(e));
+          track(hub.webSocketMessage(this.peer,data).catch(e=>errors.push(e)));
         }
         close(code=1000){
           this.readyState=3;
@@ -103,11 +110,20 @@ async function withRoom(run) {
     await run({page,wait,edit,stored,invitePlayer,send,patch,boardId,san,hub,roomId,playerId,peers,
       revoke:inviteId=>fetch("/api/invites/"+inviteId+"/revoke",{method:"POST",headers}),
       remove:()=>fetch("/api/characters/"+id,{method:"DELETE",headers})});
-    expect(errors).toEqual([]);
   } finally {
-    for (const w of pages) w.close();
-    await mf.dispose();
+    // Leave before destroying the DOM, even if a resync ticket is still pending.
+    try {
+      for (const w of pages) {
+        w.confirm = () => true;
+        w.document.getElementById("logout").click();
+      }
+      while (pending.size) await Promise.allSettled([...pending]);
+    } finally {
+      for (const w of pages) w.close();
+      await mf.dispose();
+    }
   }
+  expect(errors).toEqual([]);
 }
 
 it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バッジ・D1の値を確認する", ()=>withRoom(async({page,wait,edit,stored,san,hub,roomId,playerId,peers,boardId})=>{

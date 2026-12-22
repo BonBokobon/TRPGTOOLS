@@ -28,6 +28,20 @@ const open = async (onDiceNotice = vi.fn(), onState = vi.fn(), onDiceUnconfirmed
 };
 
 describe("room connection", () => {
+  it.each(["NETWORK", "UNAUTHENTICATED"])("ignores a late ticket failure after leaving (%s)", async code => {
+    let reject!: (reason: Error) => void;
+    const ticket = new Promise<string>((_, fail) => { reject = fail; });
+    const onStatus = vi.fn(), onRevoked = vi.fn();
+    const connection = connectRoom("https://api.example", "room-1", () => ticket, {
+      onStatus, onRevoked, onState() {}, onPresence() {},
+    });
+    connection.close();
+    reject(Object.assign(new Error(code), { code }));
+    await Promise.resolve();
+    expect(onStatus.mock.calls.map(([status]) => status)).toEqual(["connecting", "closed"]);
+    expect(onRevoked).not.toHaveBeenCalled();
+  });
+
   it("fails the command in flight when the server cannot read it (an error with no commandId), and keeps sending the next one", async () => {
     const { connection, socket } = await open();
     const first = connection.send({ kind: "board-character:set-presentation", boardCharacterId: "bc-1", expectedBoardRevision: 1, secretPresentation: "anonymous" });
