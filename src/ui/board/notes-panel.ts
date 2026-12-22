@@ -95,7 +95,7 @@ function renderProblem(v: NotesView, sync: NotesSync) {
     parts.push(h("p", { textContent: notesErrorText(v.errorCode) }));
     if (v.errorCode !== "NOTES_TOO_LARGE" && v.errorCode !== "INVALID_INPUT" && v.errorCode !== "FORBIDDEN") parts.push(button("もう一度保存する", () => sync.retry(), "ce-small"));
   } else if (v.phase === "conflict") {
-    parts.push(h("p", { textContent: "別の画面（ほかのタブや端末）で、このメモが先に保存されました。" }),
+    parts.push(h("p", { textContent: "別の画面（ほかのタブや端末）で、このノートが先に保存されました。" }),
       h("div", { className: "bd-muted", textContent: "手元の編集は消さずに残しています。まだ保存していません。どちらにするか選んでください。" }));
     if (v.latest) {
       const latest = v.latest;

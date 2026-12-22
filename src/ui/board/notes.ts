@@ -241,10 +241,10 @@ export function notesStateText(v: NotesView): string {
 /** 送れなかった・読み込めなかったときの説明。 */
 export function notesErrorText(code: string | null, loading = false): string {
   switch (code) {
-    case "NETWORK": return loading ? "通信できず、メモを読み込めませんでした。" : "通信できず、保存できていません。手元の内容は残っています。";
-    case "NOTES_TOO_LARGE": return "メモが大きすぎて保存できません（チェックリストと合わせて 512 KiB まで）。少し減らしてください。";
-    case "FORBIDDEN": return "この部屋ではメモを使えません。";
+    case "NETWORK": return loading ? "通信できず、ノートを読み込めませんでした。" : "通信できず、保存できていません。手元の内容は残っています。";
+    case "NOTES_TOO_LARGE": return "ノートが大きすぎて保存できません（チェックリストとメモを合わせて 512 KiB まで）。少し減らしてください。";
+    case "FORBIDDEN": return "この部屋ではノートを使えません。";
     case "INVALID_INPUT": return "送れない内容が含まれていて、保存できませんでした。";
-    default: return loading ? "メモを読み込めませんでした。" : `保存できませんでした（${code ?? "不明"}）。手元の内容は残っています。`;
+    default: return loading ? "ノートを読み込めませんでした。" : `保存できませんでした（${code ?? "不明"}）。手元の内容は残っています。`;
   }
 }

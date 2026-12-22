@@ -38,6 +38,7 @@ import emptyArtUrl from "./empty-nan.png";
 import { clearNotesPanel, leaveText, mountNotesPanel } from "./notes-panel";
 import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
 import { soundIcon } from "./sound-icon";
+import { DICE_EXAMPLES } from "./dice-examples";
 import { portraitIcon } from "./portrait-icon";
 import { defaultViewers, logsInTab, MAIN_TAB, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, TAB_NAME_MAX } from "./chat-tabs";
 import type { NotesSync } from "./notes";
@@ -1570,6 +1571,31 @@ function setPortraits(show: boolean) {
   try { localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide"); } catch { /* 覚えられなくても切り替えはする */ }
 }
 
+// ---------- ダイスの例（夏目 12-22） ----------
+function setupDiceExamples() {
+  const dialog = byId<HTMLDialogElement>("dice-examples");
+  byId("dice-examples-list").replaceChildren(...DICE_EXAMPLES.map((group) =>
+    h("section", { className: "bd-dice-examples-group" }, h("h3", { textContent: group.title }),
+      h("ul", {}, ...group.items.map((item) => {
+        const use = h("button", { type: "button", className: "bd-dice-example" },
+          h("code", { textContent: item.command }), h("span", { textContent: item.note }));
+        use.setAttribute("aria-label", `${item.command} を発言欄に入れる（${item.note}）`);
+        use.onclick = () => {
+          const input = byId<HTMLTextAreaElement>("text");
+          input.value = item.command;
+          fitText();
+          updateDiceCounts();
+          renderFoldLabel();
+          dialog.close();
+          input.focus();
+        };
+        return h("li", {}, use);
+      })))));
+  byId("dice-examples-open").onclick = () => dialog.showModal();
+  byId("dice-examples-close").onclick = () => dialog.close();
+  closeOnBackdrop(dialog);
+}
+
 // ---------- チャットのタブ（夏目 12-22） ----------
 /** 送る発言・ダイスに付けるタブ。メインのときは何も付けない（今のサーバーと同じ形）。 */
 const tabField = (): { chatTabId?: string } => chatTabsOn && activeTab !== MAIN_TAB ? { chatTabId: activeTab } : {};
@@ -1599,11 +1625,11 @@ function renderChatTabs() {
   add.title = tabs.length >= MAX_CHAT_TABS ? `タブは${MAX_CHAT_TABS}個までです` : "チャットのタブを作る";
   add.disabled = tabs.length >= MAX_CHAT_TABS || !canWrite(viewer());
   bar.replaceChildren(tabButton(MAIN_TAB, "メイン", "全員が見られるタブ"),
-    ...tabs.map((t) => tabButton(t.id, t.name, `見られる人: ${viewerNames(t, state!.participants, me).join("、")}`)), add);
+    ...tabs.map((t) => tabButton(t.id, t.name, `参加者: ${viewerNames(t, state!.participants, me).join("、")}`)), add);
   const current = tabs.find((t) => t.id === activeTab);
   const viewersLine = byId("chat-tab-viewers");
   viewersLine.hidden = !current;
-  viewersLine.textContent = current ? `見られる人: ${viewerNames(current, state.participants, me).join("、")}` : "";
+  viewersLine.textContent = current ? `参加者: ${viewerNames(current, state.participants, me).join("、")}` : "";
   const target = byId("composer-target");
   target.hidden = !current;
   target.textContent = current ? `送り先: ${current.name}` : "";
@@ -1830,6 +1856,7 @@ export function boot(options: BoardBoot = {}) {
   setupComposerFold();
   setupChatFold();
   setupChatTabs();
+  setupDiceExamples();
   setupHeightMenu();
   setupViewport();
   const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");

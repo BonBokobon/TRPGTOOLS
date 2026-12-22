@@ -33,7 +33,7 @@
   <nav class="bd-tabs" role="tablist" aria-label="表示の切り替え">
     <button type="button" role="tab" data-tab="stage">盤面</button>
     <button type="button" role="tab" data-tab="log">チャット <span id="log-count" class="bd-count"></span><span id="log-new" class="bd-new-dot" hidden><span class="ce-visually-hidden">（新しい発言があります）</span></span></button>
-    <button type="button" role="tab" data-tab="memo" class="bd-memo-tab">メモ</button>
+    <button type="button" role="tab" data-tab="memo" class="bd-memo-tab">ノート</button>
   </nav>
   <!-- CCFOLIA に寄せた並び（2026-12-18 夏目さん）: 左が盤面（左上にキャラのステータス、下に立ち絵）、右がチャット（上がログ、下が発言欄）。 -->
   <main class="bd-main">
@@ -79,7 +79,7 @@
     <!-- 自分だけのメモとチェックリスト（TASKS 2-4、契約 M2 §15）。PC は盤面とチャットの間に列として開く。スマホは「メモ」タブ。観戦者には出さない。 -->
     <section id="memo" class="bd-memo" aria-labelledby="bd-memo-title">
       <div class="bd-memo-head">
-        <h2 id="bd-memo-title"><small class="bd-eyebrow" lang="en">NOTES</small><span>メモ</span></h2>
+        <h2 id="bd-memo-title"><small class="bd-eyebrow" lang="en">NOTES</small><span>ノート</span></h2>
         <button type="button" id="memo-close" class="ce-small bd-memo-close">閉じる</button>
       </div>
       <p id="memo-state" class="bd-memo-state" role="status"></p>
@@ -108,7 +108,7 @@
         <div class="bd-chat-tools">
           <button type="button" id="dice-history" class="ce-small">ダイス履歴</button>
           <button type="button" id="growth-open" class="ce-small">成長チェック</button>
-          <button type="button" id="memo-toggle" class="ce-small bd-memo-toggle" aria-pressed="false" aria-controls="memo">メモ</button>
+          <button type="button" id="memo-toggle" class="ce-small bd-memo-toggle" aria-pressed="false" aria-controls="memo">ノート</button>
         </div>
       </div>
       <!-- チャットのタブ（夏目 12-22）。「メイン」は全員、ほかは作るときに見られる人を選ぶ。サーバー側ができるまで本番では出さない。 -->
@@ -124,6 +124,7 @@
           <label class="ce-visually-hidden" for="speaker">発言者</label>
           <select id="speaker"></select>
           <button type="button" id="palette-open" class="ce-small bd-palette-open" aria-expanded="false" aria-controls="palette">パレット</button>
+          <button type="button" id="dice-examples-open" class="ce-small" aria-haspopup="dialog">ダイスの例</button>
         </div>
         <div id="palette" class="bd-palette" role="region" aria-labelledby="bd-palette-title" hidden>
           <div class="bd-palette-head">
@@ -142,7 +143,6 @@
           <button id="send" class="ce-primary" disabled>送信</button>
         </div>
         <button type="button" id="dice-check" class="ce-small" hidden>受付を再確認</button>
-        <p class="bd-dice-note">秘匿するには先頭に S を付けます（例 S1D6）。公開するときは自分の秘匿ログを選びます。</p>
       </form>
     </section>
   </main>
@@ -213,6 +213,15 @@
     <button type="button" id="presentation-ok" class="ce-primary" disabled>切り替える</button>
   </div>
 </dialog>
+<!-- ダイスコマンドの例（夏目 12-22）。押すと発言欄に入れる。 -->
+<dialog id="dice-examples" class="ce-dialog bd-dice-examples" aria-labelledby="bd-dice-examples-title">
+  <div class="ce-dialog-head">
+    <h2 id="bd-dice-examples-title">ダイスの例</h2>
+    <button type="button" id="dice-examples-close" class="ce-small">閉じる</button>
+  </div>
+  <p class="bd-muted">押すと発言欄に入ります。送るのは「送信」を押したときです。</p>
+  <div id="dice-examples-list" class="bd-dice-examples-list"></div>
+</dialog>
 <!-- チャットのタブを作る（夏目 12-22）。見られる人を選ぶ。作った人はいつも入る。 -->
 <dialog id="chat-tab-create" class="ce-dialog bd-remove bd-chat-tab-dialog" aria-labelledby="bd-chat-tab-title">
   <form id="chat-tab-form" method="dialog">
@@ -220,8 +229,8 @@
     <label class="bd-chat-tab-name">タブの名前<input id="chat-tab-name" type="text" autocomplete="off" maxlength="40" placeholder="例: KPと相談" aria-describedby="chat-tab-name-error"></label>
     <p id="chat-tab-name-error" class="bd-field-error" role="alert" hidden></p>
     <fieldset class="bd-chat-tab-viewers-pick">
-      <legend>見られる人</legend>
-      <p class="bd-muted">あなた（作った人）はいつも入ります。選ばなかった人には、このタブも中の発言も見えません。</p>
+      <legend>参加者</legend>
+      <p class="bd-muted">あなた（作った人）はいつも参加者に入ります。選ばなかった人には、このタブも中の発言も見えません。</p>
       <ul id="chat-tab-people" class="bd-chat-tab-people"></ul>
     </fieldset>
     <div class="bd-dialog-actions">
@@ -232,7 +241,7 @@
 </dialog>
 <!-- 退出の前に、保存できていないメモを確かめる（契約 M2 §15）。 -->
 <dialog id="memo-leave" class="ce-dialog bd-remove" aria-labelledby="bd-memo-leave-title">
-  <h2 id="bd-memo-leave-title">保存できていないメモがあります</h2>
+  <h2 id="bd-memo-leave-title">保存できていないノートがあります</h2>
   <p id="memo-leave-text"></p>
   <div class="bd-dialog-actions">
     <button type="button" id="memo-leave-cancel">やめる</button>

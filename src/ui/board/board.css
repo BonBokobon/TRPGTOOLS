@@ -358,6 +358,17 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-memo-add button{min-height:36px}
 .bd-memo-text-section textarea{min-height:200px;font-size:14px;line-height:1.6}
 
+/* ダイスの例（夏目 12-22）。押すと発言欄に入る。 */
+.bd-dice-examples{width:min(520px,calc(100vw - 24px))}
+.bd-dice-examples > .bd-muted{margin:0 0 10px}
+.bd-dice-examples-list{display:grid;gap:14px;max-height:min(65vh,560px);overflow-y:auto}
+.bd-dice-examples-group h3{margin:0 0 6px;font-size:14px}
+.bd-dice-examples-group ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.bd-dice-examples-group button.bd-dice-example{display:grid;grid-template-columns:minmax(9em,auto) minmax(0,1fr);gap:4px 12px;align-items:baseline;width:100%;min-height:40px;padding:6px 10px;text-align:left;font-size:13px}
+.bd-dice-example code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;color:var(--ce-accent);font-weight:700;overflow-wrap:anywhere}
+.bd-dice-example span{color:var(--ce-sub);line-height:1.5}
+@media (max-width:760px){.bd-dice-examples-group button.bd-dice-example{grid-template-columns:minmax(0,1fr)}}
+
 /* チャットのタブ（夏目 12-22）。ログの上に横一列、入りきらなければ横にスクロール。「＋」で作る。 */
 .bd-chat-tabs{display:flex;gap:2px;align-items:flex-end;overflow-x:auto;scrollbar-width:thin;padding:6px 12px 0;border-bottom:1px solid var(--ce-line);flex:none}
 .bd-chat-tabs[hidden]{display:none}
