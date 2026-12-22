@@ -1,3 +1,7 @@
+import { connectRoom } from "../board/connection";
+import { canEditValues } from "../board/values";
+import { createSyncDialog, syncBadge } from "../board/sync-dialog";
+import type { BoardCharacter } from "../../shared/models";
 import { resourceCurrentOptions } from "../../shared/resource-current";
 import type {
   AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Skill, SkillCategory, Spell,
@@ -30,6 +34,7 @@ import { fetchOtherRooms, noOtherRooms, otherRoomsCount, otherRoomsLabel, type O
 const WHEEL_NOTCH = 40;
 
 export interface EditorDeps {
+  base: string;
   api: Api; identity: SessionIdentity; urls: UrlCache; lock: Lock;
   /** 一覧へ戻る。message があれば一覧に表示する。 */
   back(message?: string): void;
@@ -100,6 +105,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     // toggleAttribute だと aria-invalid="" になり、読み上げでは「正しい」扱いになる。
     if (message) control.setAttribute("aria-invalid", "true"); else control.removeAttribute("aria-invalid");
     if (message) invalid.add(control); else invalid.delete(control);
+    if (message && control.isConnected && !syncEntry.hidden) {
+      const sync = syncEntry.querySelector<HTMLButtonElement>(".sync-open");
+      if (sync) sync.disabled = true;
+    }
   }
   function text(get: () => string, set: (v: string) => void, opts: { multiline?: boolean; placeholder?: string } = {}) {
     const control = opts.multiline
@@ -1254,6 +1263,77 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     h("p", { textContent: "他の人が先に保存しました。入力中の内容はそのまま残してあります。" }),
     h("p", { className: "ce-hint", textContent: "「最新を読み込む」を押すと、入力中の内容は消えて最新の内容になります。残したい内容は先に控えてください。" }),
     button("最新を読み込む", () => void reload(true), "ce-primary"));
+  const syncDialog = createSyncDialog();
+  const syncEntry = h("div", {className:"sync-entry", hidden:true});
+  let onBoard: BoardCharacter | undefined;
+  let refreshing = false;
+  const player = {playerId:identity.player.id, role:identity.role};
+  function refreshSync(hasChanges?: boolean) {
+    syncEntry.replaceChildren();
+    syncEntry.hidden = true;
+    if (!base || !work || destroyed || !onBoard || !room) return;
+    const c = onBoard;
+    syncEntry.hidden = false;
+    const dirty = (hasChanges ?? !!buildPatch(base,work)) || [...invalid].some(element => element.isConnected);
+    const stale = conflict || (c.syncSummary && c.syncSummary.libraryRevision > base.revision);
+    const sync = button("盤面へ反映…", () => {
+      if (!base || !work || saving || refreshing || buildPatch(base,work) ||
+          [...invalid].some(element => element.isConnected)) return;
+      syncDialog.open({
+        character:c, connection:room, direction:"to-board",
+        current: () => onBoard,
+        saved: direction => {
+          if (destroyed) return;
+          if (direction === "to-library") void refreshLibrary();
+          else setStatus("盤面へ反映しました。","ok");
+        },
+      });
+    }, "ce-small sync-open");
+    sync.disabled = dirty || saving || refreshing || !!stale;
+    syncEntry.appendChild(sync);
+    const badge = syncBadge(c);
+    if (badge) syncEntry.appendChild(badge);
+    if (dirty) syncEntry.appendChild(h("span",{className:"ce-hint"}, "反映する前に編集内容を保存してください。"));
+    else if (stale && !refreshing && !saving) syncEntry.appendChild(button("最新のキャラを読み込む",()=>void refreshLibrary(),"ce-small"));
+  }
+  async function refreshLibrary() {
+    if (destroyed || saving || refreshing || !base || !work || buildPatch(base,work) ||
+        [...invalid].some(element => element.isConnected)) return;
+    refreshing = true;
+    fieldset.disabled = true;
+    refreshSync();
+    try { await reload(false); }
+    finally {
+      refreshing = false;
+      if (!destroyed) { fieldset.disabled = readOnly; refreshSync(); }
+    }
+  }
+  // キャラのページを開いている間だけ、現在の部屋の編集可能な駒を参照する。
+  const room = readOnly ? null : connectRoom(deps.base,identity.roomId,async()=> (await api.socketTicket(identity.roomId)).ticket,{
+    onState(state) {
+      if (destroyed) return;
+      const previous = onBoard;
+      onBoard = state.characters.find((c): c is BoardCharacter =>
+        canEditValues(c,player) && c.libraryCharacterId === characterId);
+      if (previous === onBoard) return;
+      syncDialog.refresh();
+      refreshSync();
+      if (base && onBoard?.syncSummary && onBoard.syncSummary.libraryRevision > base.revision && !conflict) {
+        void refreshLibrary();
+      }
+    },
+    onStatus(next) {
+      if (next !== "open") {
+        onBoard = undefined;
+        syncDialog.close();
+        syncEntry.hidden = true;
+        syncEntry.replaceChildren();
+      }
+    },
+    onPresence() {},
+    onRevoked(message) { if (!destroyed) { room?.close(); setStatus(message,"error"); } },
+  });
+
   const deleteButton = button("このキャラを削除", () => void remove(), "ce-danger");
 
   function renderAll() {
@@ -1295,6 +1375,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       ].filter((x): x is HTMLSpanElement => !!x));
       const dirty = !!base && !!buildPatch(base, W());
       saveButton.disabled = readOnly || saving || !dirty;
+      refreshSync(dirty);
       // 保存していない変更があるあいだ、保存ボタンを画面の下に浮かせて追従させる（夏目さんの指定）。
       // 一番下の「このキャラを削除」に重ならないよう、下に余白を足す。
       headActions.toggleAttribute("data-dirty", !readOnly && dirty);
@@ -1467,7 +1548,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       backButton,
       h("div", { className: "ce-head-title" }, h("p", { className: "ce-kicker", textContent: "CHARACTER" }), titleText, badges),
       headActions),
-    status, conflictBox, tabList, fieldset,
+    status, conflictBox, syncEntry, tabList, fieldset,
     foot,
     toasts, dialog, iaDialog, infoDialog, viewerDialog);
   setStatus("読み込んでいます…");
@@ -1476,7 +1557,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   return {
     get dirty() { return !!base && !!work && !!buildPatch(base, work); },
     destroy() {
-      destroyed = true; picker?.destroy(); if (dialog.open) dialog.close(); if (iaDialog.open) iaDialog.close();
+      destroyed = true; syncDialog.close(); room?.close(); picker?.destroy(); if (dialog.open) dialog.close(); if (iaDialog.open) iaDialog.close();
       document.documentElement.style.removeProperty("--ce-accent");
       for (const timer of toastTimers) clearTimeout(timer);
       toastTimers.clear(); toasts.replaceChildren();

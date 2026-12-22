@@ -13,6 +13,8 @@ import { accentFor } from "../characters/image-color";
 import { parseInteger, STATUS_LABELS } from "../characters/logic";
 import { fetchOtherRooms } from "../other-rooms";
 import "./board.css";
+import { createSyncDialog, syncBadge } from "./sync-dialog";
+const manualSync = createSyncDialog();
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
 import { diceIcon } from "./dice-icons";
@@ -68,6 +70,8 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 
 // ---------- ログイン ----------
 function showLogin(text: string) {
+  manualSync.close();
+  closeCharacter();
   document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
   connection?.close(); connection = null; state = null;
   session?.urls.clear(); session = null;
@@ -111,8 +115,16 @@ async function open(base: string, token: string) {
       }
     },
     onDiceNotice: (id, text) => notify(text, id),
-    onState: (next) => { state = next; render(); },
-    onStatus: (next, detail) => { status = next; renderStatus(detail); },
+    onState: (next) => { state = next; manualSync.refresh(); render(); },
+    onStatus: (next, detail) => {
+      status = next;
+      if (next !== "open") {
+        manualSync.close();
+        const sync = valuesDialog().querySelector<HTMLButtonElement>(".sync-open");
+        if (sync) sync.disabled = true;
+      }
+      renderStatus(detail);
+    },
     onPresence: (ids) => { presence = ids; renderStatus(); },
     onRevoked: (message) => showLogin(message),
   });
@@ -121,9 +133,13 @@ async function open(base: string, token: string) {
 
 async function loadLibrary() {
   if (!session) return;
+  const current = session;
   try {
-    library = await session.api.characters();
+    const entries = await current.api.characters();
+    if (session !== current) return;
+    library = entries;
   } catch {
+    if (session !== current) return;
     library = [];
   }
   render();
@@ -198,6 +214,15 @@ function statusRow(c: PresentedCharacter): HTMLElement {
   icon.setAttribute("aria-haspopup", "dialog");
   icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
   if (view.note) icon.appendChild(h("span", { className: "bd-st-mark", textContent: "？" }));
+  if (editable) {
+    const badge = syncBadge(c);
+    if (badge) {
+      icon.title += "・" + badge.title + "が未反映";
+      icon.setAttribute("aria-label", icon.title + "（開く）");
+      badge.textContent = "未反映";
+      icon.appendChild(badge);
+    }
+  }
   icon.onclick = () => openCharacter(c.id);
   const bars = view.values
     ? h("div", { className: "bd-bars" }, ...view.values.map((v) => {
@@ -774,7 +799,7 @@ function openCharacter(id: string, focus?: CurrentKey, growth: string[] = []) {
   if (!valuesDialog().open) valuesDialog().showModal();
 }
 
-const shownKey = (c: PresentedCharacter) => isHidden(c) ? "hidden" : `${c.boardRevision}|${c.secretPresentation}|${c.libraryVisibility}`;
+const shownKey = (c: PresentedCharacter) => isHidden(c) ? "hidden" : `${c.boardRevision}|${c.secretPresentation}|${c.libraryVisibility}|${c.syncSummary?.libraryRevision}`;
 
 /** 画面の見出し・操作・本文を作り直す。 */
 function buildCharacter(c: PresentedCharacter, focus?: CurrentKey, openGrowth = false) {
@@ -805,6 +830,29 @@ function buildCharacterHead(c: PresentedCharacter) {
   const menu = byId("values-menu");
   menu.replaceChildren();
   if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開設定", () => openPresentation(c.id), "ce-small"));
+  if (valueEvents && canEditValues(c,viewer())) {
+    const sync = button("キャラ庫へ反映…", () => {
+      if (!connection || status !== "open" || !editing || editing.sending) return;
+      const target = connection;
+      manualSync.open({
+        connection: target, character:c, direction:"to-library",
+        current: () => {
+          const latest = findBoardCharacter(c.id);
+          return session && latest && canEditValues(latest,viewer()) ? latest : undefined;
+        },
+        saved: direction => {
+          if (connection !== target) return;
+          closeCharacter();
+          if (direction === "to-library") void loadLibrary();
+          notify(direction === "to-library" ? "キャラ庫へ反映しました。" : "盤面へ反映しました。");
+        },
+      });
+    }, "ce-small sync-open");
+    menu.appendChild(sync);
+    const badge = syncBadge(c);
+    if (badge) menu.appendChild(badge);
+    menu.appendChild(h("span",{className:"bd-muted sync-save-first",hidden:true,textContent:"先に「変える」で盤面の変更を確定してください。"}));
+  }
   if (view.removable) menu.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
   menu.hidden = !menu.childElementCount;
 }
@@ -1086,6 +1134,11 @@ function updateValuesSummary() {
   if (!editing) return;
   const invalid = !!valuesDialog().querySelector("[aria-invalid=true]");
   const { changes } = diffValues(editing.base, editing.draft);
+  const sync = valuesDialog().querySelector<HTMLButtonElement>(".sync-open");
+  if (sync) {
+    sync.disabled = editing.sending || invalid || !!changes.length || status !== "open" || !byId("values-stale").hidden;
+    valuesDialog().querySelector<HTMLElement>(".sync-save-first")!.hidden = !invalid && !changes.length;
+  }
   const logBox = byId<HTMLInputElement>("values-log");
   const logOn = logBox.checked && !logBox.disabled;
   const list = byId("values-changes");
@@ -1123,7 +1176,7 @@ function refreshValues() {
   }
   // 自分の送った変更が届いたときは閉じる処理（saveValues）に任せる。
   if (editing.sending || shownKey(latest) === shown) { updateValuesSummary(); return; }
-  if (!diffValues(editing.base, editing.draft).changes.length) {
+  if (!diffValues(editing.base, editing.draft).changes.length && !valuesDialog().querySelector("[aria-invalid=true]")) {
     // まだ何も変えていなければ、知らせずに今の値で開き直す（自分で見せ方を切り替えたときも）。
     editing = { id: latest.id, base: latest, draft: draftOf(latest), sending: false };
     buildCharacter(latest);

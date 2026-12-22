@@ -38,6 +38,7 @@ export type OutgoingEvent = Exclude<ClientRoomEvent, {kind:"board-character:sync
   | {kind:"dice:roll"; expression:string; boardCharacterId:string|null}
   | {kind:"dice:publish"; rollId:string; previewId:string};
 export interface Connection {
+  refreshSnapshot(): void;
   previewSync(boardCharacterId: string, direction: SyncDirection): Promise<SyncReview>;
   send(event: OutgoingEvent): Promise<void>;
   close(): void;
@@ -266,6 +267,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
 
   void open();
   return {
+    refreshSnapshot() { if (!closed && socket) reconnectNow(); },
     previewSync(boardCharacterId, direction) {
       return new Promise<SyncReview>((resolve, reject) => {
         if (closed) { reject(new RoomCommandError("CLOSED", "接続が閉じています。")); return; }

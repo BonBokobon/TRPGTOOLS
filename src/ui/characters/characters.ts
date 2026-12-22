@@ -12,7 +12,7 @@ const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.
 /** 画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。タブを閉じると消える。 */
 const SESSION_KEY = "trpgtools.images.session";
 
-interface Session { api: Api; identity: SessionIdentity; urls: UrlCache }
+interface Session { base: string; api: Api; identity: SessionIdentity; urls: UrlCache }
 let session: Session | null = null;
 let view: { destroy(): void } | null = null;
 let editor: Editor | null = null;
@@ -74,7 +74,7 @@ async function open(base: string, token: string) {
     if (!expired) byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
     return;
   }
-  session = { api, identity, urls: createUrlCache(api.content) };
+  session = { base, api, identity, urls: createUrlCache(api.content) };
   byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : ""}`;
   byId("login").hidden = true;
   byId("app").hidden = false;

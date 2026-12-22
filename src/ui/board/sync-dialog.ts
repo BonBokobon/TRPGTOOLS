@@ -1,0 +1,147 @@
+import type { BoardCharacter, SyncCategory } from "../../shared/models";
+import { button, h } from "../characters/dom";
+import { RoomCommandError, type Connection, type SyncDirection } from "./connection";
+import { applyReview, categories, categoryLabels, changeRows, pendingCategories, reviewMatches } from "./manual-sync";
+
+export function syncBadge(c: BoardCharacter) {
+  const pending = pendingCategories(c);
+  if (!pending.length) return null;
+  const both = pending.some(key => c.syncSummary?.categories[key].bothChanged);
+  return h("span", { className: "sync-badge", title: pending.map(key => categoryLabels[key]).join("、"),
+    textContent: both ? "未反映・両側で変更" : "未反映 " + pending.length });
+}
+
+interface Options {
+  connection: Connection;
+  character: BoardCharacter;
+  direction: SyncDirection;
+  current(): BoardCharacter | undefined;
+  saved(direction: SyncDirection): void;
+}
+
+/** 盤面・庫で共通。切断、再同期、権限喪失時は確認した値をDOMからも破棄する。 */
+export function createSyncDialog() {
+  let active: { dialog: HTMLDialogElement; refresh(): void } | undefined;
+  function close() {
+    const dialog = active?.dialog;
+    active = undefined;
+    if (dialog) {
+      dialog.close();
+      dialog.replaceChildren();
+      dialog.remove();
+    }
+  }
+  function open({connection, character, direction, current, saved}: Options) {
+    close();
+    const dialog = h("dialog", {className:"ce-dialog sync-dialog", ariaLabel:"手動反映"});
+    const cancel = button("閉じる", close, "ce-small");
+    const title = h("h2", {textContent:character.name + " の反映"});
+    const content = h("div", {className:"sync-content"});
+    const message = h("p", {role:"status"});
+    const apply = button("", () => {}, "ce-primary");
+    const directions = h("div", {className:"sync-directions"});
+    const toLibrary = button("盤面 → キャラ庫", () => void preview("to-library"));
+    const toBoard = button("キャラ庫 → 盤面", () => void preview("to-board"));
+    directions.replaceChildren(toLibrary, toBoard);
+    dialog.replaceChildren(h("div",{className:"ce-dialog-head"}, title, cancel), directions, message, content,
+      h("div",{className:"sync-actions"}, apply));
+    const selection = new Set(categories);
+    let request = 0;
+    let saving = false;
+    const live = () => active?.dialog === dialog && dialog.open;
+    function refresh() {
+      const c = current();
+      if (!c || c.id !== character.id || c.boardRevision !== character.boardRevision ||
+          c.syncSummary?.libraryRevision !== character.syncSummary?.libraryRevision) close();
+    }
+    function fail(error: unknown) {
+      content.replaceChildren();
+      apply.disabled = true;
+      apply.onclick = null;
+      const code = error instanceof RoomCommandError ? error.code : "";
+      message.textContent = code === "SYNC_REVISION_CONFLICT" ? "値が変わりました。最新の差分を確認し直してください。" :
+        code === "FORBIDDEN" ? "このキャラは反映できません。" : "反映できませんでした。最新の値を確認してください。";
+    }
+    async function preview(next: SyncDirection) {
+      if (saving) return;
+      const id = ++request;
+      const target = next === "to-board" ? "盤面" : "キャラ庫";
+      toBoard.setAttribute("aria-pressed",String(next === "to-board"));
+      toLibrary.setAttribute("aria-pressed",String(next === "to-library"));
+      content.replaceChildren();
+      apply.disabled = true;
+      apply.onclick = null;
+      apply.textContent = target + "へ反映";
+      message.textContent = "差分を取得しています…";
+      try {
+        const review = await connection.previewSync(character.id,next);
+        if (!live() || id !== request) return;
+        const latest = current();
+        if (!latest || !reviewMatches(latest,review)) {
+          // 庫の反映対象外の編集では、通知なしに庫の版だけ進むことがある。
+          fail(new RoomCommandError("SYNC_REVISION_CONFLICT",""));
+          content.appendChild(button("最新の値を読み込んで閉じる", () => {
+            close();
+            connection.refreshSnapshot();
+          }));
+          return;
+        }
+        const boxes: HTMLInputElement[] = [];
+        const selected = () => categories.filter(key => selection.has(key));
+        const changed = (key: SyncCategory) => review.preview.categories[key].changed;
+        const update = () => { apply.disabled = saving || !selected().some(changed); };
+        message.textContent = categories.some(changed)
+          ? target + "の選んだ分類を上書きします。消える値を確認してください。"
+          : "盤面とキャラ庫に反映対象の差分はありません。";
+        for (const key of categories) {
+          const diff = review.preview.categories[key];
+          const check = h("input",{type:"checkbox",checked:selection.has(key),value:key});
+          boxes.push(check);
+          check.onchange = () => {
+            if (check.checked) selection.add(key);
+            else selection.delete(key);
+            update();
+          };
+          const label = h("label",{},check,categoryLabels[key],
+            diff.bothChanged ? h("strong",{textContent:"両側で変更"}) : !diff.changed ? "（変更なし）" : null);
+          const section = h("section",{},label);
+          if (diff.changed) {
+            const rows = changeRows(review,key);
+            if (!rows.length) throw new Error("Missing difference");
+            const table = h("table",{},h("thead",{},h("tr",{},h("th",{},"項目"),h("th",{},target+"の現在"),h("th",{},"反映後"))),
+              h("tbody",{},...rows.map(row=>h("tr",{},h("th",{scope:"row"},row.label),h("td",{},row.before),h("td",{},row.after)))));
+            section.appendChild(table);
+          }
+          content.appendChild(section);
+        }
+        update();
+        apply.onclick = async () => {
+          const c = current();
+          if (!live() || saving || apply.disabled || id !== request) return;
+          if (!c || !reviewMatches(c,review)) { close(); return; }
+          saving = true;
+          for (const item of [apply,cancel,toLibrary,toBoard,...boxes]) item.disabled = true;
+          message.textContent = "反映しています…";
+          try {
+            await applyReview(connection,review,selected());
+            if (live()) close();
+            saved(next);
+          } catch (error) {
+            if (!live()) return;
+            saving = false;
+            cancel.disabled = toBoard.disabled = toLibrary.disabled = false;
+            fail(error);
+          }
+        };
+      } catch (error) {
+        if (live() && id === request) fail(error);
+      }
+    }
+    dialog.oncancel = event => { event.preventDefault(); if (!saving) close(); };
+    active = {dialog, refresh};
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    void preview(direction);
+  }
+  return {open, close, refresh: () => active?.refresh()};
+}
