@@ -124,7 +124,7 @@ function parse(text: string) {
   if (pos!==text.length) throw new RollError("DICE_INVALID_EXPRESSION");
   function check(node:Node,depth:number) {
     if (typeof node==="number") return;
-    if (depth>2 || (depth===0 && node.op==="/")) throw new RollError("DICE_UNSUPPORTED_EXPRESSION");
+    if (depth>2) throw new RollError("DICE_UNSUPPORTED_EXPRESSION");
     if (node.op==="/" && node.right===0) throw new RollError("DICE_INVALID_EXPRESSION");
     const next=depth+Number(node.op==="D");
     check(node.left,next);
@@ -158,7 +158,6 @@ export async function evaluate(detail:Detail, secret:boolean, checkpoint:(drawin
     detail.steps.push({expression:command,dice,total});
     delete detail.activeExpression;
     if (inner) await checkpoint(false);
-    else detail.finalText=result.text;
     return {result,dice,total};
   }
   async function resolve(node:Node):Promise<number> {
@@ -177,20 +176,43 @@ export async function evaluate(detail:Detail, secret:boolean, checkpoint:(drawin
     if (step.dice.length!==count || step.total===null) throw new RollError("DICE_EVALUATION_FAILED");
     return step.total;
   }
+  // BCDice can silently return 1 for division by zero. Keep the resolved
+  // outer counts so a divisor containing dice can be checked without rerolling.
+  const counts=new Map<Node,number>();
+  let checkDivisor=false;
   async function outer(node:Node):Promise<string> {
     if (typeof node==="number") return String(node);
     if (node.op==="D") {
       const count=await resolve(node.left);
       const sides=await resolve(node.right);
       detail.activeExpression=count+"D"+sides;
+      counts.set(node,count);
       return validate(count,true)+"D"+validate(sides,false);
     }
+    if (node.op==="/" && dynamic(node.right)) checkDivisor=true;
     return "("+await outer(node.left)+node.op+await outer(node.right)+")";
   }
   let command=input;
   if (tree?.nested) command=await outer(tree.root);
   detail.outerExpression=command;
   const {result,dice}=await roll(command,false);
+  if (tree && checkDivisor) {
+    let offset=0;
+    function fromDraws(node:Node):number {
+      if (typeof node==="number") return node;
+      if (node.op!=="D") return arithmetic(node.op,fromDraws(node.left),fromDraws(node.right));
+      const count=counts.get(node);
+      if (!count || offset+count>dice.length) throw new RollError("DICE_EVALUATION_FAILED");
+      const start=offset;
+      offset+=count;
+      return dice.slice(start,offset).reduce((sum,value)=>sum+value,0);
+    }
+    detail.activeExpression=command;
+    fromDraws(tree.root);
+    if (offset!==dice.length) throw new RollError("DICE_EVALUATION_FAILED");
+    delete detail.activeExpression;
+  }
+  detail.finalText=result.text;
   if (/^s?choice/i.test(command)) {
     // BCDice indexes the remaining choices after each draw without replacement.
     const remaining=Array.from({length:result.rands[0]?.[1] ?? 0},(_,index)=>index+1);

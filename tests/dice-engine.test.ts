@@ -116,3 +116,28 @@ it.each(["(1D1*3)D(1/2)","(1D1×3)D6<=5","S(1D1×3)D6","(1D1×3)D(100*101)"])("�
   await expect(evaluate(detail,expression.startsWith("S"),checkpoint)).rejects.toThrow();
   expect(checkpoint).not.toHaveBeenCalled();
 });
+
+describe("入れ子の除算の境界（#86）",()=>{
+  it.each([
+    ["(1D1)D1/2",0],
+    ["(5D1)D1÷2*2",4],
+    ["(7D1)D1/2/2",1],
+    ["((1D1)D1-4)/2",-2],
+    ["((1D1-4)/2+3)D1",1],
+    ["(5D1)D1/(1D1+1)*2",4],
+  ] as const)("割るたびに負の無限大方向へ切り捨てる %s",async(expression,total)=>{
+    const {detail}=expand(expression,[]);
+    await evaluate(detail,false,async()=>{});
+    expect(detail.steps).toHaveLength(2);
+    expect(detail.finalText).toMatch(new RegExp("＞ "+total+"$"));
+  });
+  it.each([
+    ["(1D1/0)D6",0],["(1D1)D6÷(2-2)",0],
+    ["(1D1/(1D1-1))D6",2],["(2D1)D1/(1D1-1)",2],
+  ] as const)("ゼロ除算では抽選済みの段階だけを残す %s",async(expression,steps)=>{
+    const {detail}=expand(expression,[]);
+    await expect(evaluate(detail,false,async()=>{})).rejects.toThrow("DICE_INVALID_EXPRESSION");
+    expect(detail.steps).toHaveLength(steps);
+    expect(detail.finalText).toBeUndefined();
+  });
+});
