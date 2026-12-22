@@ -14,8 +14,8 @@ export const DICE_EXAMPLES: DiceExampleGroup[] = [
   { title: "ダイス", items: [
     { command: "1D100", note: "100面ダイスを1個" },
     { command: "2D6+6", note: "足し算・引き算もできる" },
-    { command: "1D6×2", note: "掛け算。× は * でも書ける" },
-    { command: "1D10÷2", note: "割り算は端数を切り捨て。÷ は / でも書ける" },
+    { command: "1D6×2", note: "乗算　[× *]" },
+    { command: "1D10÷2", note: "割算　[÷ /]" },
     { command: "(1D6)D6", note: "入れ子処理　二段階まで" },
     { command: "x3 3D6", note: "繰り返し処理" },
     { command: "choice[右,左,まっすぐ]", note: "中から1つを選ぶ" },
