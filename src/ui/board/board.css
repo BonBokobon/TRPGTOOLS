@@ -105,7 +105,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 /* 立ち絵: 盤面の下に並べる。いちばん新しい発言のキャラを前に出す。スマホでは隠せる（閑要望）。 */
 .bd-board-tools{position:absolute;z-index:3;right:12px;top:12px;display:flex;gap:6px;align-items:center}
 /* ダイスの音のボタン: 絵だけ。サイコロは白、スピーカーはオンのときアクセントカラー（夏目 12-22）。 */
-.bd-sound-toggle{display:inline-flex;align-items:center;justify-content:center;padding:0 6px;min-width:40px}
+.bd-sound-toggle{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-height:36px;padding:0} /* 縦横同じ 36px（夏目 12-22） */
 .bd-sound-icon{width:29px;height:28px;display:block} /* 枠を広げた分だけ大きくして、サイコロは前と同じ大きさ（26×25 相当） */
 .bd-sound-die,.bd-sound-wave{stroke:#FFFFFF}
 .bd-sound-pip,.bd-sound-speaker,.bd-sound-x{fill:#FFFFFF}
