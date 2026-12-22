@@ -36,7 +36,7 @@ import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
 import { clearNotesPanel, leaveText, mountNotesPanel } from "./notes-panel";
-import { foldAfterDrag, foldLabel } from "./composer-fold";
+import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
 import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
@@ -1568,18 +1568,68 @@ function renderFoldLabel() {
 }
 function setupComposerFold() {
   const fold = byId<HTMLButtonElement>("composer-fold");
-  let start: { id: number; y: number } | null = null;
+  const composer = byId<HTMLFormElement>("composer");
+  let drag: { id: number; y: number; closedH: number; openH: number; last: number } | null = null;
   let dragged = false;
-  fold.onpointerdown = (e) => { start = { id: e.pointerId, y: e.clientY }; dragged = false; fold.setPointerCapture?.(e.pointerId); };
-  fold.onpointerup = (e) => {
-    if (!start || start.id !== e.pointerId) return;
-    const next = foldAfterDrag(composerOpen, e.clientY - start.y);
-    start = null;
-    if (next === null) return; // 押しただけ: click で切り替える
-    dragged = true;
-    if (next !== composerOpen) setComposerOpen(next);
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const clearDragStyle = () => {
+    composer.style.maxHeight = "";
+    document.body.classList.remove("bd-composer-dragging", "bd-composer-settling");
   };
-  fold.onpointercancel = () => { start = null; };
+  fold.addEventListener("pointerdown", (e) => {
+    clearTimeout(settle);
+    clearDragStyle();
+    // 閉じた高さ（つまみだけ）と開いた高さを測ってから、指の動きに合わせて高さを変える。
+    const closedH = (() => {
+      const was = composerOpen;
+      document.body.classList.add("bd-composer-closed");
+      const hgt = composer.getBoundingClientRect().height;
+      document.body.classList.toggle("bd-composer-closed", !was);
+      return hgt;
+    })();
+    document.body.classList.remove("bd-composer-closed");
+    const openH = composer.scrollHeight;
+    document.body.classList.toggle("bd-composer-closed", !composerOpen);
+    drag = { id: e.pointerId, y: e.clientY, closedH, openH: Math.max(openH, closedH), last: 0 };
+    dragged = false;
+    fold.setPointerCapture?.(e.pointerId);
+  });
+  fold.addEventListener("pointermove", (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const dy = e.clientY - drag.y;
+    drag.last = dy;
+    if (!document.body.classList.contains("bd-composer-dragging")) {
+      if (Math.abs(dy) < 4) return; // 押しただけの小さなぶれでは動かさない
+      // 中身を出したまま高さで切る（閉じていたときも、引き上げた分だけ見える）。
+      document.body.classList.remove("bd-composer-closed");
+      document.body.classList.add("bd-composer-dragging");
+    }
+    composer.style.maxHeight = `${foldDragHeight(composerOpen, dy, drag.closedH, drag.openH)}px`;
+  });
+  const finish = (e: PointerEvent, cancelled: boolean) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const { closedH, openH } = drag;
+    const dy = cancelled ? 0 : (Number.isFinite(e.clientY) ? e.clientY - drag.y : drag.last);
+    const wasDragging = document.body.classList.contains("bd-composer-dragging");
+    drag = null;
+    const next = foldAfterDrag(composerOpen, dy);
+    if (next === null && !wasDragging) return; // 押しただけ: click で切り替える
+    dragged = true;
+    const target = next ?? composerOpen;
+    if (!wasDragging || reduced()) { clearDragStyle(); if (target !== composerOpen) setComposerOpen(target); else document.body.classList.toggle("bd-composer-closed", !composerOpen); return; }
+    // 指を離したら、開く・閉じるの高さまで滑らかに動かしてから状態を切り替える。
+    document.body.classList.remove("bd-composer-dragging");
+    document.body.classList.add("bd-composer-settling");
+    composer.style.maxHeight = `${target ? openH : closedH}px`;
+    settle = setTimeout(() => {
+      clearDragStyle();
+      if (target !== composerOpen) setComposerOpen(target);
+      else document.body.classList.toggle("bd-composer-closed", !composerOpen);
+    }, 180);
+  };
+  fold.addEventListener("pointerup", (e) => finish(e, false));
+  fold.addEventListener("pointercancel", (e) => finish(e, true));
   fold.onclick = () => {
     if (dragged) { dragged = false; return; }
     setComposerOpen(!composerOpen);

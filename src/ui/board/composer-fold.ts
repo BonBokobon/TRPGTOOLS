@@ -14,3 +14,12 @@ export function foldLabel(open: boolean, draft: string): string {
   if (open) return "発言欄をしまう";
   return draft.trim() ? "発言欄を出す（書きかけがあります）" : "発言欄を出す";
 }
+
+/**
+ * つまみを動かしている間の発言欄の高さ（指に合わせて伸び縮みする。夏目 12-22）。
+ * 開いているときは全部の高さから、閉じているときはつまみだけの高さから、指の動いた分だけ変える。
+ */
+export function foldDragHeight(open: boolean, dy: number, closedHeight: number, openHeight: number): number {
+  const from = open ? openHeight : closedHeight;
+  return Math.min(openHeight, Math.max(closedHeight, Math.round(from - dy)));
+}

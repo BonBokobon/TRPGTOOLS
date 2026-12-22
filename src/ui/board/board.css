@@ -395,6 +395,10 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   .bd-composer-fold[aria-expanded=true] .bd-fold-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   body.bd-composer-closed .bd-composer > :not(.bd-composer-fold){display:none}
   body.bd-composer-closed .bd-composer-fold{min-height:44px}
+  /* つまみを動かしている間は指に合わせて高さが変わる（夏目 12-22）。離したら開く・閉じるの高さまで滑らせる。 */
+  body.bd-composer-dragging .bd-composer,body.bd-composer-settling .bd-composer{overflow:hidden;align-content:start;box-sizing:border-box}
+  body.bd-composer-dragging .bd-composer-fold{cursor:grabbing}
+  body.bd-composer-settling .bd-composer{transition:max-height .18s ease-out}
   .bd-notice{top:auto;bottom:200px}
   /* 盤面の値: 狭い画面では ±5 を隠さず、ラベルを上に出す */
   .bd-value-row,.bd-items .bd-value-row{grid-template-columns:minmax(0,1fr)}
