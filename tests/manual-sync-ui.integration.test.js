@@ -335,6 +335,9 @@ it("盤面のキャラをDEX順で表示し、並び順を開いたまま秘匿�
     expect(board("#characters .bd-name").textContent).toBe("俊足");
     state.boardCharacters[fast.id] = {id:fast.id,secret:true,displayName:"？？？"};
     update();
+    expect(board("#characters .bd-name").textContent).toBe("？？？");
+    update();
+    expect(board("#characters .bd-name").textContent).toBe("？？？");
     expect(board("#order-list").outerHTML).not.toMatch(/俊足|DEX 17/);
     expect(board("#order-list").textContent).toContain("？？？");
     board("#logout").click();

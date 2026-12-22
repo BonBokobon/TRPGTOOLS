@@ -28,3 +28,18 @@ export function moveCharacter(ids: readonly string[], id: string, delta: -1 | 1)
   }
   return next;
 }
+
+/** §13.5 匿名化で札を動かさない。名前・数値は保持せず、直前の札の位置だけを使う。 */
+export function keepConcealedSlots(sorted: PresentedCharacter[], previous: readonly (string | null)[]): PresentedCharacter[] {
+  const hidden = new Map(sorted.filter(isHidden).map(c => [c.id, c]));
+  const slots = new Map<number, PresentedCharacter>();
+  previous.slice(0, sorted.length).forEach((id, i) => {
+    if (id === null) return;
+    const c = hidden.get(id);
+    if (c) slots.set(i, c);
+  });
+  const fixed = new Set(slots.values());
+  const rest = sorted.filter(c => !fixed.has(c));
+  let next = 0;
+  return sorted.map((_, i) => slots.get(i) ?? rest[next++]!);
+}

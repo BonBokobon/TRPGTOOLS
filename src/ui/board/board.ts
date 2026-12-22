@@ -30,7 +30,7 @@ import {
   CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
-import { dexOrder, moveCharacter } from "./initiative";
+import { dexOrder, keepConcealedSlots, moveCharacter } from "./initiative";
 import { renderOrderList } from "./initiative-dialog";
 import { freshDiceLogs } from "./sound";
 import { chatPalette, filterPalette } from "./palette";
@@ -75,6 +75,7 @@ function showLogin(text: string) {
   orderDialog().close();
   byId("order-list").replaceChildren();
   manualOrder = null;
+  previousOrder = [];
   manualSync.close();
   closeCharacter();
   document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
@@ -271,6 +272,7 @@ function statusBar(v: ResourceValue): HTMLButtonElement {
 
 const orderDialog = () => byId<HTMLDialogElement>("order");
 let manualOrder: string[] | null = null;
+let previousOrder: (string | null)[] = [];
 
 function renderOrder(rows: PresentedCharacter[]) {
   byId("order-description").textContent = manualOrder ? "手動順" : "DEXの高い順";
@@ -286,11 +288,16 @@ function renderCharacters() {
   list.replaceChildren();
   if (!state) { list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" })); return; }
   if (!state.characters.length) list.appendChild(h("li", { className: "bd-muted", textContent: "盤面にキャラはいません。" }));
-  const rows = dexOrder(state.characters);
+  let rows = dexOrder(state.characters);
   if (manualOrder) {
     const rank = new Map(manualOrder.map((id, i) => [id, i]));
     rows.sort((a, b) => (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size));
+  } else {
+    rows = keepConcealedSlots(rows, previousOrder);
   }
+  // 初めから秘匿されていた札は、公開キャラが追加されても末尾に置く。
+  const known = new Set(previousOrder);
+  previousOrder = rows.map(c => !isHidden(c) || known.has(c.id) ? c.id : null);
   for (const c of rows) list.appendChild(statusRow(c));
   byId("order-open").hidden = !rows.length;
   if (orderDialog().open) renderOrder(rows);
@@ -1579,7 +1586,7 @@ export function boot(options: BoardBoot = {}) {
     renderCharacters();
   };
   byId("order-close").onclick = () => orderDialog().close();
-  byId("order-reset").onclick = () => { manualOrder = null; renderCharacters(); };
+  byId("order-reset").onclick = () => { manualOrder = null; previousOrder = []; renderCharacters(); };
   closeOnBackdrop(orderDialog());
   byId("bring-open").onclick = openBring;
   byId("bring-close").onclick = () => bringDialog().close();
