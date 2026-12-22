@@ -168,3 +168,20 @@ export function addShortcutDie(text: string, sides: number): string {
   const dice = [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([s, n]) => `${n}d${s}`).join("+");
   return `${dice}${others.join("")}${rest}`;
 }
+
+/** Classify before sending. Never execute a trial roll on the client. */
+export function diceInput(text:string): {expression:string} | {error:string} | null {
+  const expression=text.trim().replace(/\{[^{}]*\}|[！-～　]/g,part=>
+    part.startsWith("{") ? part : part.normalize("NFKC"));
+  const normalized=expression.replace(/\{[^{}]+\}/g,"0");
+  const dice=/^(?:[+()*/.\d-]*d(?=[\d(])|ccb?(?=[<>=\d])|cbrb?(?=[(<\d])|choice\d*(?=[\s[(])|resb?(?=[(<\d])|c(?=[+(-])|\d+(?:[bru]|t[yz])\d|(?:repeat|rep|x)\d+\s+\S|bcdiceversion(?:\s|$))/i;
+  const secret=/^s/i.test(normalized);
+  const body=secret ? normalized.slice(1) : normalized;
+  if (secret && ((/^\s/.test(body) && dice.test(body.trimStart())) ||
+      /^\s*\d+\s*x\s*\d*d\d/i.test(body) || /^x\d+\d*d\d/i.test(body))) {
+    return {error:"秘匿ダイスは S1D6、3回振る場合は Sx3 1D6 と入力してください。"};
+  }
+  if (dice.test(body)) return {expression};
+  if (secret && /^s\s*\{/i.test(expression)) return {error:"秘匿する式は S1D6+{ラベル} のように入力してください。"};
+  return null;
+}

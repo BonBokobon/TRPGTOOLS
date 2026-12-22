@@ -16,9 +16,9 @@ class FakeSocket {
 
 afterEach(() => { vi.unstubAllGlobals(); FakeSocket.last = null; });
 
-const open = async (onDiceNotice = vi.fn(), onState = vi.fn()) => {
+const open = async (onDiceNotice = vi.fn(), onState = vi.fn(), onDiceUnconfirmed=vi.fn(), onDiceInvalidate=vi.fn()) => {
   vi.stubGlobal("WebSocket", FakeSocket);
-  const connection = connectRoom("https://api.example", "room-1", async () => "ticket", { onDiceNotice, onState, onStatus() {}, onPresence() {}, onRevoked() {} });
+  const connection = connectRoom("https://api.example", "room-1", async () => "ticket", { onDiceInvalidate, onDiceUnconfirmed, onDiceNotice, onState, onStatus() {}, onPresence() {}, onRevoked() {} });
   await vi.waitFor(() => expect(FakeSocket.last).not.toBeNull());
   const socket = FakeSocket.last!;
   socket.readyState = FakeSocket.OPEN;
@@ -95,4 +95,70 @@ it("shows only local dice messages without acknowledging, resyncing or advancing
   connection.close();
   receive({ kind: "dice:error", code: "DICE_COUNT_INVALID" });
   expect(notice).toHaveBeenCalledTimes(4);
+});
+
+it("applies a dice result once without advancing revision or consuming the ACK", async()=>{
+  const onState=vi.fn();
+  const {connection,socket}=await open(vi.fn(),onState);
+  const first=connection.send({kind:"dice:roll",expression:"1D6",boardCharacterId:null});
+  const commandId=JSON.parse(socket.sent[0]).commandId;
+  const next=connection.send({kind:"dice:roll",expression:"1D4",boardCharacterId:null});
+  const result={type:"room:event",commandId,revision:123,event:{kind:"dice:result",
+    roll:{visibility:"public"},log:{id:"one",type:"dice",sequence:0}}};
+  socket.receive(result);
+  socket.receive(result);
+  expect(onState.mock.calls.at(-1)?.[0].logs).toHaveLength(1);
+  expect(socket.sent).toHaveLength(1);
+  socket.receive({type:"room:ack",commandId,result:"processed",revision:123});
+  await first;
+  const sent=JSON.parse(socket.sent[1]);
+  expect(sent.expectedRevision).toBe(1);
+  socket.receive({type:"dice:status",state:"skipped",commandId:sent.commandId});
+  await expect(next).rejects.toMatchObject({code:'DICE_NOT_ROLLED'});
+  connection.close();
+});
+
+it("holds the original command after five polls and honors the retry interval",async()=>{
+  const manual=vi.fn();
+  const {connection,socket}=await open(vi.fn(),vi.fn(),manual);
+  vi.useFakeTimers();
+  try {
+    const done=connection.send({kind:"dice:roll",expression:"1D6",boardCharacterId:null});
+    const commandId=JSON.parse(socket.sent[0]).commandId;
+    await vi.advanceTimersByTimeAsync(1000);
+    socket.receive({type:"dice:status",state:"pending",retryAfterMs:4000,commandId});
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(socket.sent).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(socket.sent).toHaveLength(6);
+    expect(manual).toHaveBeenLastCalledWith(expect.any(Function));
+    expect(socket.sent.every(raw=>JSON.parse(raw).commandId===commandId)).toBe(true);
+    socket.receive({type:"room:ack",commandId,result:"processed",revision:0});
+    await done;
+  } finally {connection.close();vi.useRealTimers();}
+});
+
+it("refreshes a publication without waiting for a lost ACK",async()=>{
+  const {connection,socket}=await open();
+  const done=connection.send({kind:"dice:publish",rollId:"roll",previewId:"preview"});
+  const {commandId}=JSON.parse(socket.sent[0]);
+  socket.receive({type:"room:event",commandId,event:{kind:"dice:result",roll:{visibility:"published"},log:{id:"roll"}}});
+  await vi.waitFor(()=>expect(FakeSocket.last).not.toBe(socket));
+  const next=FakeSocket.last!;
+  next.readyState=FakeSocket.OPEN;
+  next.receive({type:"room:snapshot",revision:4,state:{roomId:"room-1",scene:{},boardCharacters:{},variables:{},logs:[]}});
+  expect(JSON.parse(next.sent[0]).commandId).toBe(commandId);
+  next.receive({type:"room:ack",commandId,result:"changed",revision:1});
+  await done;
+  connection.close();
+});
+
+it("clears dice details immediately on a Library visibility resync",async()=>{
+  const invalidate=vi.fn();
+  const {connection,socket}=await open(vi.fn(),vi.fn(),vi.fn(),invalidate);
+  socket.receive({type:"room:event",revision:2,event:{
+    kind:"room.sync-required",type:"character.visibility-changed",roomId:"room-1",roomRevision:2
+  }});
+  expect(invalidate).toHaveBeenCalledOnce();
+  connection.close();
 });

@@ -17,6 +17,7 @@
     "esbuild": "0.25.12"
   },
   "dependencies": {
-    "@jsquash/oxipng": "2.3.0"
+    "@jsquash/oxipng": "2.3.0",
+    "bcdice": "4.10.0"
   }
 }

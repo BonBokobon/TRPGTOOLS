@@ -89,6 +89,14 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
       });
     },
     /** 盤面の WebSocket に入るための使い捨てチケット（30秒・1回だけ。docs/REALTIME.md）。 */
+    diceHistory: (roomId: string, cursor: string | null) =>
+      json<{items: {createdAt?:string;stageExpression?:string;resultUnknown?:boolean;speakerDisplayName?:string;state?:string;code?:string;dice?:number[];outcome?:string;
+        detail?:{original:string;expanded:string;finalText?:string;zeroReplacements:{label:string}[];
+          steps:{expression:string;dice:number[];total:number|null}[]}}[];nextCursor:string|null}>(
+        `/api/rooms/${encodeURIComponent(roomId)}/dice/history${cursor ? "?before="+encodeURIComponent(cursor) : ""}`),
+    dicePreview: (roomId: string, id: string) =>
+      json<{previewId:string; speaker:string; dice:number[]; outcome:string}>(
+        `/api/rooms/${encodeURIComponent(roomId)}/dice/preview?id=${encodeURIComponent(id)}`, {method:"POST"}),
     socketTicket: (roomId: string) =>
       json<{ ticket: string; expiresAt: string }>(`/api/rooms/${encodeURIComponent(roomId)}/socket-ticket`, { method: "POST" }),
   };

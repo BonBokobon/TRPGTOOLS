@@ -138,7 +138,11 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-chat{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--ce-line);background:var(--ce-bg)}
 .bd-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 12px;border-bottom:1px solid var(--ce-line)}
 .bd-chat-head h2{margin:0;font-size:14px}
-.bd-chat-tools{display:flex;gap:6px}
+.bd-chat-tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.bd-dice-dialog{width:min(520px,calc(100vw - 24px));overflow-wrap:anywhere}
+.bd-dice-dialog li{border-bottom:1px solid var(--ce-line);padding:8px 0;white-space:pre-wrap}
+.bd-dice-dialog ol{padding:0;list-style:none}
+.bd-dice-dialog .bd-dialog-actions{position:sticky;bottom:0;background:inherit;padding:8px 0}
 .bd-log{list-style:none;margin:0;padding:10px 12px;display:grid;gap:10px;align-content:start;overflow-y:auto;flex:1;min-height:0}
 .bd-log-item{display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px;align-items:start}
 /* ログとログの間に罫線（夏目 12-18） */

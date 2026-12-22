@@ -11,6 +11,8 @@ export class RoomCommandError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 export interface ConnectionHandlers {
+  onDiceUnconfirmed?(retry: (()=>void) | null): void;
+  onDiceInvalidate?(): void;
   onDiceNotice?(commandId: string, text: string): void;
   onState(state: BoardState): void;
   onStatus(status: ConnectionStatus, detail?: string): void;
@@ -19,13 +21,15 @@ export interface ConnectionHandlers {
   onRevoked(message: string): void;
 }
 /** 送れる操作。2-5 の値の変更・見せ方の切り替えはサーバー側がまだ無い仮の形（values.ts）。 */
-export type OutgoingEvent = ClientRoomEvent | BoardValuesEvent;
+export type OutgoingEvent = ClientRoomEvent | BoardValuesEvent
+  | {kind:"dice:roll"; expression:string; boardCharacterId:string|null}
+  | {kind:"dice:publish"; rollId:string; previewId:string};
 export interface Connection {
   send(event: OutgoingEvent): Promise<void>;
   close(): void;
 }
 
-interface Pending { commandId: string; event: OutgoingEvent; attempts: number; resolve(): void; reject(error: Error): void }
+interface Pending { failed?:boolean; commandId: string; event: OutgoingEvent; attempts: number; resolve(): void; reject(error: Error): void }
 const MAX_ATTEMPTS = 3;
 const RECONNECT_DELAYS = [1000, 2000, 5000, 10000];
 
@@ -40,15 +44,44 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
 
   const wsUrl = (t: string) => `${baseUrl.replace(/^http/, "ws")}/api/rooms/${encodeURIComponent(roomId)}/socket?ticket=${encodeURIComponent(t)}`;
 
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let checks = 0;
+  function stopPolling() {
+    clearTimeout(pollTimer);
+    handlers.onDiceUnconfirmed?.(null);
+  }
+  function scheduleCheck(next: Pending, delay=1000) {
+    clearTimeout(pollTimer);
+    const ws=socket;
+    pollTimer=setTimeout(()=>{
+      if (closed || !ws || socket!==ws || inFlight!==next || ws.readyState!==WebSocket.OPEN) return;
+      if (checks>=5) {
+        // Keep the original command in flight. A manual retry reuses its ID.
+        handlers.onDiceUnconfirmed?.(()=>{
+          if (socket===ws && inFlight===next) reconnectNow();
+        });
+        return;
+      }
+      checks++;
+      ws.send(JSON.stringify({type:"dice:status:get",commandId:next.commandId}));
+      scheduleCheck(next);
+    },Math.max(1000,delay));
+  }
+
   const pump = () => {
     if (inFlight || !socket || socket.readyState !== WebSocket.OPEN || !state) return;
     const next = queue.shift();
     if (!next) return;
     inFlight = next;
     next.attempts += 1;
+    if (next.event.kind.startsWith("dice:")) {
+      checks=0;
+      scheduleCheck(next);
+    }
     socket.send(JSON.stringify({ type: "room:command", commandId: next.commandId, expectedRevision: state.revision, event: next.event }));
   };
   const finish = (error?: Error) => {
+    stopPolling();
     const done = inFlight;
     inFlight = null;
     if (done) error ? done.reject(error) : done.resolve();
@@ -86,17 +119,62 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
           // Notices neither acknowledge a command nor advance the snapshot revision.
           const notice = diceNoticeText(data.event);
           if (notice !== null) {
+            if (inFlight?.event.kind==="dice:roll" && data.commandId===inFlight.commandId &&
+                (data.event as {kind:string}).kind==="dice:error") inFlight.failed=true;
             if (typeof data.commandId === "string" && data.commandId) handlers.onDiceNotice?.(data.commandId, notice);
+            return;
+          }
+          const dice = data.event as {kind?:string;log?:BoardState["logs"][number];roll?:{visibility:string}};
+          if (dice?.kind === "dice:result" && dice.log) {
+            if (dice.roll?.visibility === "published") {
+              // Publication inserts an old row at its original position.
+              // An ACK can be delayed or lost. Snapshot then replay the same ID for its receipt.
+              reconnectNow();
+              return;
+            }
+            const updated = applyRoomEvent(state,{kind:"log:append",log:dice.log},state.revision);
+            if (updated.kind === "applied") state = updated.state;
+            handlers.onState(state);
             return;
           }
           const result = applyRoomEvent(state, data.event, Number(data.revision));
           if (result.kind === "resync") { reconnectNow(); return; }
+          if (dice?.kind==="board-character:remove" || dice?.kind==="board-character:upsert") {
+            if (state.logs.some(log=>log.type==="dice")) {
+              if (inFlight && data.commandId===inFlight.commandId) {
+                inFlight.resolve();
+                inFlight=null;
+              }
+              reconnectNow();
+              return;
+            }
+          }
           state = result.state;
           handlers.onState(state);
           if (inFlight && data.commandId === inFlight.commandId) finish();
           break;
         }
+        case "dice:status":
+          if (inFlight?.event.kind.startsWith("dice:") && data.commandId===inFlight.commandId) {
+            if (data.state==="skipped") finish(new RoomCommandError("DICE_NOT_ROLLED","閲覧者がいません。"));
+            if (data.state==="pending") scheduleCheck(inFlight,Number(data.retryAfterMs)||1000);
+          }
+          break;
         case "room:ack":
+          if (inFlight?.event.kind.startsWith("dice:") && data.commandId === inFlight.commandId) {
+            if (inFlight.failed) {
+              finish(new RoomCommandError("DICE_NOT_ROLLED","ダイス評価に失敗しました。"));
+              return;
+            }
+            stopPolling();
+            const refresh = inFlight.event.kind === "dice:publish" && inFlight.attempts===1;
+            inFlight.resolve();
+            inFlight = null;
+            if (refresh) reconnectNow();
+            else pump();
+            return;
+          }
+          if (data.result === "processed" || (data.commandId && data.commandId !== inFlight?.commandId)) return;
           if (state && Number.isSafeInteger(data.revision)) state = { ...state, revision: Number(data.revision) };
           if (inFlight && data.commandId === inFlight.commandId) finish();
           break;
@@ -105,6 +183,10 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
           // 読めない操作（サーバーが知らない種類など）への返事には commandId が付かない。送っているのは1つずつなので、送り中の操作への返事として扱う
           // （扱わないと、その操作の返事を待ち続けて、あとの発言も送れなくなる）。
           if (!inFlight || (data.commandId !== undefined && data.commandId !== inFlight.commandId)) return;
+          if (code==="PERSISTENCE_ERROR" && inFlight.event.kind.startsWith("dice:")) {
+            scheduleCheck(inFlight);
+            return;
+          }
           if (code === "REVISION_CONFLICT" && inFlight.attempts < MAX_ATTEMPTS) {
             // サーバーは続けて最新のスナップショットを送ってくる。受けたら pump で送り直す。
             queue.unshift(inFlight);
@@ -121,6 +203,8 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
     };
     ws.onclose = (event) => {
       if (socket !== ws) return;
+      stopPolling();
+      handlers.onDiceInvalidate?.();
       socket = null;
       if (inFlight) { queue.unshift(inFlight); inFlight = null; }
       if (closed) return;
@@ -137,6 +221,8 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
   };
   /** 内容が足りないイベント（sync-required）を受けたので、つなぎ直してスナップショットを取り直す。 */
   const reconnectNow = () => {
+    stopPolling();
+    handlers.onDiceInvalidate?.();
     const ws = socket;
     socket = null;
     if (inFlight) { queue.unshift(inFlight); inFlight = null; }
@@ -155,6 +241,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
     },
     close() {
       closed = true;
+      stopPolling();
       if (timer) clearTimeout(timer);
       try { socket?.close(1000, "leave"); } catch { /* 閉じ済み */ }
       socket = null;

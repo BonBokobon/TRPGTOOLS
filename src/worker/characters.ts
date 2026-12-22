@@ -1,3 +1,4 @@
+import { CHARACTER_CHANGE_PATH } from "./room-protocol";
 import { validResourceCurrent } from "../shared/resource-current";
 import { librarySnapshot, syncCategories, syncValue } from "./manual-sync";
 import type {
@@ -548,7 +549,14 @@ function validateData(data:LibraryCharacterData):string|null{
 async function publishCharacterChange(env:Env,roomIds:string[],event:Record<string,unknown>):Promise<void>{
  // Durable Objects are notified only after D1 commits. A missed notification is repaired by room snapshot resync.
  await Promise.all(roomIds.map(async roomId=>{
-  try{await env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId)).fetch("https://internal/character-change",{method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},body:JSON.stringify({...event,roomId})});}catch(error){console.error("[characters] notification deferred to reconnect sync",{roomId,error});}
+  try{
+   const hub=env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId));
+   const response=await hub.fetch(`https://internal${CHARACTER_CHANGE_PATH}`,{
+    method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"content-type":"application/json"},
+    body:JSON.stringify({...event,roomId})
+   });
+   if(!response.ok)throw new Error("RoomHub notification status "+response.status);
+  }catch(error){console.error("[characters] notification deferred to reconnect sync",{roomId,error});}
  }));
 }
 export async function handleCharacters(request:Request,env:Env):Promise<Response|null>{

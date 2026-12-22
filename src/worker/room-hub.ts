@@ -1,8 +1,10 @@
+import { diceCommand, deliverDice } from "./dice-command";
+import { expireDice, rollLog, selectRoll, type Receipt } from "./dice-history";
 import { readScene, saveScene } from "./scene";
 import { applySettings, defaultSettings, entrySettings } from "./status-settings";
 import type { BoardCharacterStatusSettings } from "../shared/models";
 import {
- eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
+ CHARACTER_CHANGE_PATH, eventVisibleTo, initialRoomState, parseCommand, presentEvent, snapshotOf, withServerOwnedLogFields,
  type RoomEvent, type StoredRoomState
 } from "./room-protocol";
 import type { BoardCharacter, BoardValuesPatch, CharacterStatus, Log, RoomRole, RoomVariable } from "../shared/models";
@@ -102,9 +104,47 @@ export class RoomHub {
  private env:RoomHubEnv;
  constructor(state:DurableObjectState,env:RoomHubEnv){this.state=state;this.env=env;}
 
+ private async snapshot(room:StoredRoomState,playerId:string,role:RoomRole){
+   const view=snapshotOf(room,playerId,role);
+   if(room.logs.some(log=>log.type==="dice")){
+     const rows=await this.env.DB.prepare(selectRoll+
+       " WHERE d.room_id=? AND d.state='success' AND d.id IN (SELECT id FROM logs WHERE room_id=? ORDER BY sequence DESC LIMIT 5000)")
+       .bind(room.roomId,room.roomId).all<Receipt>();
+     const positions=new Map(room.logs.map(log=>[log.id,log.sequence]));
+     for(const row of rows.results){
+       const position=positions.get(row.id);
+       if(position===undefined)continue;
+       const log=rollLog(row,playerId,position);
+       if(log)view.logs.push(log);
+     }
+     view.logs.sort((a,b)=>a.sequence-b.sequence);
+   }
+   view.logs=view.logs.map((log,i)=>({...log,sequence:i+1}));
+   return view;
+ }
+
+ private async scheduleDice(roomId:string,deadline:number){
+   await this.state.storage.put("diceRoom",roomId);
+   const alarm=await this.state.storage.getAlarm();
+   if(alarm===null||alarm>deadline)await this.state.storage.setAlarm(deadline);
+ }
+
+ async alarm(){
+   await this.enqueue(async()=>{
+     const roomId=await this.state.storage.get<string>("diceRoom");
+     if(!roomId)return;
+     const expired=await expireDice(this.env.DB,roomId);
+     for(const row of expired.results){
+       await deliverDice(this.env.DB,()=>this.dicePeers(),roomId,row.id,row.command_id);
+     }
+     const deadline=await this.env.DB.prepare("SELECT MIN(deadline) AS next FROM dice_commands WHERE room_id=? AND state='pending'").bind(roomId).first<number>("next");
+     if(deadline)await this.state.storage.setAlarm(deadline);
+   });
+ }
+
  async fetch(request:Request):Promise<Response>{
   const url=new URL(request.url);
-  if(url.pathname==="/internal/character-change"&&request.method==="POST"){
+  if(url.pathname===CHARACTER_CHANGE_PATH&&request.method==="POST"){
    if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
    const body=await request.json().catch(()=>({})) as {type?:string;roomId?:string};
    await this.enqueue(async()=>{
@@ -142,7 +182,7 @@ export class RoomHub {
     const pair=new WebSocketPair(),socketClient=pair[0],server=pair[1];
     this.state.acceptWebSocket(server);
     server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role:role as RoomRole,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
-    server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,playerId,role as RoomRole)}));
+    server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:await this.snapshot(room,playerId,role as RoomRole)}));
     return socketClient;
    });
   }catch{return new Response("Room not found or unavailable",{status:404});}
@@ -150,6 +190,16 @@ export class RoomHub {
   return new Response(null,{status:101,webSocket:client});
  }
 
+ private dicePeers(){
+   const peers=new Map<WebSocket,SocketIdentity>();
+   for(const peer of this.state.getWebSockets()){
+     const who=this.identity(peer);
+     if(who)peers.set(peer,who);
+   }
+   return peers;
+ }
+
+ // Keep the entire write and delivery in the same per-room queue, including dice.
  webSocketMessage(socket:WebSocket,message:string|ArrayBuffer):Promise<void>{
   return this.enqueue(()=>this.processMessage(socket,message));
  }
@@ -162,6 +212,20 @@ export class RoomHub {
   const identity=this.identity(socket);
   if(!identity){socket.close(1008,"Invalid session");return;}
   if(typeof message!=="string"){socket.send(this.error("INVALID_MESSAGE","Binary messages are not supported."));return;}
+  if(message.length<=65536){
+    let input:unknown;
+    try{input=JSON.parse(message);}catch{ /* parseCommand reports malformed input */ }
+    if(isPlainRecord(input)&&(input.type==="dice:status:get"||
+       (isPlainRecord(input.event)&&["dice:roll","dice:publish"].includes(String(input.event.kind))))){
+      try{
+        await diceCommand({db:this.env.DB,actor:identity,sender:socket,peers:()=>this.dicePeers(),digest:fingerprint,
+          room:()=>this.getRoom(identity.roomId),schedule:(room,deadline)=>this.scheduleDice(room,deadline)},input);
+      }catch{
+        socket.send(this.error("PERSISTENCE_ERROR","ダイスの受付状態を確認してください。",String(input.commandId)));
+      }
+      return;
+    }
+  }
   const command=parseCommand(message);
   if(!command){socket.send(this.error("INVALID_MESSAGE","Malformed or unsupported room command."));return;}
   if(identity.role==="spectator"){socket.send(this.error("FORBIDDEN","Spectators cannot modify the room.",command.commandId));return;}
@@ -181,7 +245,7 @@ export class RoomHub {
   }
   if(command.expectedRevision!==room.revision){
    socket.send(this.error("REVISION_CONFLICT","Room state changed; apply the latest snapshot and retry.",command.commandId));
-   socket.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,identity.playerId,identity.role)}));return;
+   socket.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:await this.snapshot(room,identity.playerId,identity.role)}));return;
   }
   let event:RoomEvent|null;
   try{event=await this.persistEvent(command.event,identity,room);}
@@ -192,7 +256,7 @@ export class RoomHub {
    if(code==="REVISION_CONFLICT"){
     const latest=await this.getRoom(identity.roomId);
     socket.send(this.error(code,"Reload the room and retry.",command.commandId));
-    socket.send(JSON.stringify({type:"room:snapshot",revision:latest.revision,state:snapshotOf(latest,identity.playerId,identity.role)}));return;
+    socket.send(JSON.stringify({type:"room:snapshot",revision:latest.revision,state:await this.snapshot(latest,identity.playerId,identity.role)}));return;
    }
    const message=code==="INVALID_SCENE"?"Invalid scene or unavailable image."
     :code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
@@ -222,7 +286,7 @@ export class RoomHub {
   const eventId=crypto.randomUUID();
   for(const peer of this.state.getWebSockets()){
    const recipient=this.identity(peer);if(!recipient||!eventVisibleTo(event,recipient.playerId,recipient.role))continue;
-   try{peer.send(JSON.stringify({type:"room:event",revision:next.revision,commandId:command.commandId,event:presentEvent(event,recipient.playerId,{eventId,roomId:next.roomId,roomRevision:next.revision})}));}catch{}
+   try{peer.send(JSON.stringify({type:"room:event",revision:next.revision,commandId:command.commandId,event:presentEvent(event.kind==="log:append"?{...event,log:{...event.log,sequence:0}}:event,recipient.playerId,{eventId,roomId:next.roomId,roomRevision:next.revision})}));}catch{}
   }
  }
 
@@ -280,7 +344,7 @@ export class RoomHub {
   const conflict=async()=>{
    fail("SYNC_REVISION_CONFLICT","The Library or board changed. Request a new preview.");
    const room=await this.getRoom(roomId);
-   socket.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:snapshotOf(room,identity.playerId,identity.role)}));
+   socket.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:await this.snapshot(room,identity.playerId,identity.role)}));
   };
   if(Number(event.expectedBoardRevision)!==Number(row.board_revision)||Number(event.expectedLibraryRevision)!==Number(row.library_revision_current)){
    await conflict();return;
@@ -339,7 +403,7 @@ export class RoomHub {
     const rows=await db.prepare("SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=? AND is_removed=0 AND room_id<>?")
      .bind(row.library_character_id,roomId).all<{room_id:string}>();
     await Promise.all((rows.results??[]).map(async other=>{
-     try{await this.env.ROOM_HUB!.get(this.env.ROOM_HUB!.idFromName(other.room_id)).fetch("https://internal/character-change",{
+     try{await this.env.ROOM_HUB!.get(this.env.ROOM_HUB!.idFromName(other.room_id)).fetch(`https://internal${CHARACTER_CHANGE_PATH}`,{
       method:"POST",headers:{"x-internal-secret":this.env.SESSION_SECRET,"content-type":"application/json"},
       body:JSON.stringify({roomId:other.room_id,type:"character.updated"})});}catch{}
     }));
@@ -389,7 +453,7 @@ export class RoomHub {
   }
   if(Number(event.expectedBoardRevision)!==Number(row.board_revision)){
    socket.send(this.error("BOARD_REVISION_CONFLICT","The character changed; reload and retry.",commandId));
-   socket.send(JSON.stringify({type:"room:snapshot",revision:currentRoom.revision,state:snapshotOf(currentRoom,identity.playerId,identity.role)}));return;
+   socket.send(JSON.stringify({type:"room:snapshot",revision:currentRoom.revision,state:await this.snapshot(currentRoom,identity.playerId,identity.role)}));return;
   }
   let nextSnapshot=snapshot,changed=false,log:Log|null=null,secretPresentation=row.secret_presentation;
   const settings=parseJson<BoardCharacterStatusSettings>(row.status_settings_json,defaultSettings());
@@ -440,7 +504,7 @@ export class RoomHub {
     const libraryChanged=!!latest&&(latest.visibility!==row.library_visibility_current||latest.creator_player_id!==row.library_creator_player_id||Number(latest.library_revision)!==Number(row.library_revision_current));
     socket.send(this.error(latest?(libraryChanged?"LIBRARY_VISIBILITY_CONFLICT":"BOARD_REVISION_CONFLICT"):"FORBIDDEN","The character changed; reload and retry.",commandId));
     const latestRoom=await this.getRoom(roomId);
-    socket.send(JSON.stringify({type:"room:snapshot",revision:latestRoom.revision,state:snapshotOf(latestRoom,identity.playerId,identity.role)}));return;
+    socket.send(JSON.stringify({type:"room:snapshot",revision:latestRoom.revision,state:await this.snapshot(latestRoom,identity.playerId,identity.role)}));return;
    }
    socket.send(JSON.stringify({type:"room:ack",commandId,revision:currentRoom.revision,result:"noop"}));return;
   }
@@ -480,12 +544,12 @@ export class RoomHub {
    const libraryChanged=latest.visibility!==row.library_visibility_current||latest.creator_player_id!==row.library_creator_player_id||Number(latest.library_revision)!==Number(row.library_revision_current);
    socket.send(this.error(libraryChanged?"LIBRARY_VISIBILITY_CONFLICT":"BOARD_REVISION_CONFLICT","The character changed; reload and retry.",commandId));
    const latestRoom=await this.getRoom(roomId);
-   socket.send(JSON.stringify({type:"room:snapshot",revision:latestRoom.revision,state:snapshotOf(latestRoom,identity.playerId,identity.role)}));return;
+   socket.send(JSON.stringify({type:"room:snapshot",revision:latestRoom.revision,state:await this.snapshot(latestRoom,identity.playerId,identity.role)}));return;
   }
   socket.send(JSON.stringify({type:"room:ack",commandId,revision:nextRoomRevision,result:"changed"}));
   if(log){
    const stored={...log,roomId,boardCharacterId:row.id,visibility:"everyone" as const,visibleToPlayerIds:[],payload:{},createdAt:timestamp,type:"status" as const,isAnonymous:false};
-   for(const peer of this.state.getWebSockets())try{peer.send(JSON.stringify({type:"room:event",revision:nextRoomRevision,commandId,event:{kind:"log:append",log:stored}}));}catch{}
+   for(const peer of this.state.getWebSockets())try{peer.send(JSON.stringify({type:"room:event",revision:nextRoomRevision,commandId,event:{kind:"log:append",log:{...stored,sequence:0}}}));}catch{}
   }
   this.sendSyncRequired(this.state.getWebSockets(),nextRoomRevision,commandId,roomId);
  }

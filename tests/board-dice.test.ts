@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog } from "../src/ui/board/dice";
+import { diceInput, addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog } from "../src/ui/board/dice";
 
 /** 決めた目を順に出す。face は 1 始まりの目、sides はその式の面数。 */
 const faces = (...values: [number, number][]) => {
@@ -79,5 +79,17 @@ describe("shortcutDieCounts", () => {
     expect([...shortcutDieCounts("２ｄ６")]).toEqual([[6, 2]]);
     expect(shortcutDieCounts("").size).toBe(0);
     expect(shortcutDieCounts("こんにちは 1d6").size).toBe(0);
+  });
+});
+
+describe("chat and server roll routing",()=>{
+  it.each(["{メモ}","3{メモ}","ccfoo","choices","x3","こんにちは"])("preserves %s as text",input=>{
+    expect(diceInput(input)).toBeNull();
+  });
+  it.each(["S 1D6","S3x1D6","Ｓ　１Ｄ６","s3x1d6"])("blocks malformed secret %s",input=>{
+    expect(diceInput(input)).toHaveProperty("error");
+  });
+  it.each(["S1D6","1D6+{HP}","{A}D6","Sx3 1D6","CCB<={目星}","Schoice[a,b]"])("routes %s",input=>{
+    expect(diceInput(input)).toEqual({expression:input});
   });
 });

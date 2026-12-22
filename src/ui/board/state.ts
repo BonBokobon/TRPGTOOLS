@@ -53,8 +53,12 @@ export function applyRoomEvent(state: BoardState, event: unknown, revision: numb
   const next: BoardState = { ...state, revision };
   switch (e.kind) {
     case "log:append": {
-      const log = e.log as Log;
+      let log = e.log as Log;
       if (!log || typeof log.id !== "string") return { kind: "resync" };
+      if (log.sequence === 0) {
+        const existing=state.logs.find(item=>item.id===log.id);
+        log={...log,sequence:existing?.sequence ?? (state.logs.at(-1)?.sequence ?? 0)+1};
+      }
       next.logs = [...state.logs.filter((l) => l.id !== log.id), log].sort((a, b) => a.sequence - b.sequence);
       return { kind: "applied", state: next };
     }

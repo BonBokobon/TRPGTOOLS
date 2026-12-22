@@ -1,5 +1,7 @@
 import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
 
+export const CHARACTER_CHANGE_PATH = "/internal/character-change";
+
 export type ClientLogInput = Pick<Log,"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
 export type ClientRoomEvent =
  | { kind:"log:append"; log:ClientLogInput }
@@ -70,12 +72,12 @@ function shortString(v:unknown,max=200):v is string{return typeof v==="string"&&
 function validLog(v:unknown):v is ClientLogInput{
  if(!isRecord(v)||"playerId" in v||"roomId" in v||"sequence" in v||"createdAt" in v)return false;
  return shortString(v.id,100)&&
-  ["chat","dice","status","system"].includes(String(v.type))&&
+  ["chat","status","system"].includes(String(v.type))&&
   (v.boardCharacterId===null||shortString(v.boardCharacterId,100))&&
   typeof v.content==="string"&&v.content.length<=8000&&
   ["everyone","kp","players"].includes(String(v.visibility))&&
   Array.isArray(v.visibleToPlayerIds)&&v.visibleToPlayerIds.length<=50&&v.visibleToPlayerIds.every(x=>shortString(x,100))&&
-  isRecord(v.payload)&&safeValue(v.payload)&&!hasPrivateIdentity(v.payload);
+  isRecord(v.payload)&&!("canPublish" in v.payload)&&safeValue(v.payload)&&!hasPrivateIdentity(v.payload);
 }
 function validBoardCharacter(v:unknown):v is {id:string;roomId:string;libraryCharacterId:string;secretPresentation?:"name-and-portrait"|"anonymous";displayNameOverride:string|null;revision:number}{
  if(!isRecord(v)||!shortString(v.id,100)||!shortString(v.roomId,100)||!shortString(v.libraryCharacterId,100))return false;
