@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, selectableViewers, visibleTabs, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, type ChatTab, type Participant } from "../src/ui/board/chat-tabs";
+import { canManageTab, defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, selectableViewers, visibleTabs, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, type ChatTab, type Participant } from "../src/ui/board/chat-tabs";
 import type { Log } from "../src/shared/models";
 import type { BoardState } from "../src/ui/board/state";
 
@@ -49,4 +49,11 @@ it("見られないタブとその発言・ダイスは画面の状態から落�
   // タブを使わない今のサーバー（chatTabId なし）では何も変わらない。
   const plain = { logs: [log("a"), log("b")], chatTabs: [] } as unknown as BoardState;
   expect(scopeToViewer(plain, "me")).toBe(plain);
+});
+
+it("タブを変えるときは自分の名前と比べない。変える・消すのは作った人だけ（権限は閑さんと決めるまでの仮）", () => {
+  expect(tabNameProblem("相談", [tab], "t1")).toBeNull();
+  expect(tabNameProblem("相談", [tab], "t2")).toContain("同じ");
+  expect(canManageTab(tab, "me")).toBe(true);
+  expect(canManageTab(tab, "kp")).toBe(false);
 });

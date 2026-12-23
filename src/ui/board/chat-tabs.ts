@@ -16,12 +16,12 @@ export const MAX_CHAT_TABS = 10;
 export const logTabId = (log: Log): string => (log as Log & { chatTabId?: string | null }).chatTabId ?? MAIN_TAB;
 export const logsInTab = (logs: Log[], tabId: string) => logs.filter((log) => logTabId(log) === tabId);
 
-/** タブ名の問題（なければ null）。文字数は見た目の1文字で数える。 */
-export function tabNameProblem(name: string, tabs: ChatTab[]): string | null {
+/** タブ名の問題（なければ null）。文字数は見た目の1文字で数える。変えるときは selfId のタブ自身とは比べない。 */
+export function tabNameProblem(name: string, tabs: ChatTab[], selfId?: string): string | null {
   const trimmed = name.trim();
   if (!trimmed) return "タブの名前を入れてください。";
   if (Array.from(trimmed).length > TAB_NAME_MAX) return `タブの名前は${TAB_NAME_MAX}文字までです。`;
-  if (trimmed === "メイン" || tabs.some((t) => t.name === trimmed)) return "同じ名前のタブがあります。";
+  if (trimmed === "メイン" || tabs.some((t) => t.id !== selfId && t.name === trimmed)) return "同じ名前のタブがあります。";
   return null;
 }
 
@@ -29,6 +29,12 @@ export function tabNameProblem(name: string, tabs: ChatTab[]): string | null {
 export function defaultViewers(participants: Participant[], me: string): Set<string> {
   return new Set(participants.filter((p) => p.id !== me && p.role === "kp").map((p) => p.id));
 }
+
+/**
+ * タブを変えたり消したりできるか。閑 12-23 で「変更・削除はあり」と決まり、誰ができるかはこれから決める。
+ * それまでは作った人だけにしておく（KP でも、ほかの人が作ったタブは変えられない）。
+ */
+export const canManageTab = (tab: ChatTab, me: string) => tab.createdByPlayerId === me;
 
 /** 選べる人（観戦者と自分は除く。観戦者は書けないので、まずは選べないようにする）。 */
 export const selectableViewers = (participants: Participant[], me: string) =>

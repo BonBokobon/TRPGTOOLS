@@ -38,6 +38,9 @@ export type OutgoingEvent = Exclude<ClientRoomEvent, {kind:"board-character:sync
   | {kind:"dice:roll"; expression:string; boardCharacterId:string|null; chatTabId?:string}
   /** チャットのタブ（提案。サーバーはまだない、chat-tabs.ts）。 */
   | {kind:"chat-tab:create"; tab:{id:string; name:string; viewerPlayerIds:string[]}}
+  /** タブの名前・参加者を変える／消す（閑 12-23「あり」。権限と消したときのログの扱いはこれから決める）。 */
+  | {kind:"chat-tab:update"; tab:{id:string; name:string; viewerPlayerIds:string[]}}
+  | {kind:"chat-tab:delete"; tabId:string}
   | {kind:"log:append"; log:Extract<ClientRoomEvent,{kind:"log:append"}>["log"] & {chatTabId?:string}}
   | {kind:"dice:publish"; rollId:string; previewId:string};
 export interface Connection {

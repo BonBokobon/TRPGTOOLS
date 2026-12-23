@@ -406,6 +406,10 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-chat-tabs .bd-chat-tab-add{flex:none;min-height:28px;min-width:32px;margin:0 0 3px 4px;padding:0 8px;font-weight:700;--ce-btn-cut:6px}
 .bd-chat-tab-viewers{margin:0;padding:4px 12px;font-size:12px;color:var(--ce-sub);border-bottom:1px solid var(--ce-line);overflow-wrap:anywhere}
 .bd-chat-tab-viewers[hidden],.bd-composer-target[hidden]{display:none}
+.bd-chat-tab-info{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.bd-chat-tab-info .bd-chat-tab-viewers{margin:0}
+.bd-chat-tab-edit{font-size:12px}
+.bd-chat-tab-delete{margin-right:auto}
 .bd-composer-target{margin:0;font-size:12px;color:var(--ce-accent);font-weight:700}
 .bd-chat-tab-dialog{width:min(440px,calc(100vw - 24px))}
 .bd-chat-tab-dialog form{display:grid;gap:10px}

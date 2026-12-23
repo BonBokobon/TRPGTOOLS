@@ -43,7 +43,7 @@ import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
 import { soundIcon } from "./sound-icon";
 import { DICE_EXAMPLES } from "./dice-examples";
 import { portraitIcon } from "./portrait-icon";
-import { defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, TAB_NAME_MAX } from "./chat-tabs";
+import { canManageTab, defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, type ChatTab, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, TAB_NAME_MAX } from "./chat-tabs";
 import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
@@ -1689,8 +1689,8 @@ function renderChatTabs() {
   const tabs = state.chatTabs;
   if (pendingTab && tabs.some((t) => t.id === pendingTab)) { activeTab = pendingTab; pendingTab = null; pendingTabName = ""; }
   if (activeTab !== MAIN_TAB && !tabs.some((t) => t.id === activeTab)) {
-    // 消えた・見られなくなったタブ。送り先が黙って全員に変わらないよう知らせる。
-    notify(`開いていたタブ${activeTabName ? `「${activeTabName}」` : ""}が見られなくなったので、送り先をメイン（全員）に戻しました。`);
+    // 消えた・見られなくなったタブ。送り先が黙って全員に変わらないよう知らせる（自分で消したときは知らせない）。
+    if (activeTab !== deletingTab) notify(`開いていたタブ${activeTabName ? `「${activeTabName}」` : ""}が見られなくなったので、送り先をメイン（全員）に戻しました。`);
     activeTab = MAIN_TAB;
   }
   const ids = [MAIN_TAB, ...tabs.map((t) => t.id)];
@@ -1719,9 +1719,12 @@ function renderChatTabs() {
   if (hadFocus) (hadFocus === "add" ? add : Array.from(bar.querySelectorAll<HTMLElement>("[data-tab-id]")).find((el) => el.dataset.tabId === hadFocus))?.focus({ preventScroll: true });
   const current = tabs.find((t) => t.id === activeTab);
   activeTabName = current?.name ?? "";
-  const viewersLine = byId("chat-tab-viewers");
-  viewersLine.hidden = !current;
-  viewersLine.textContent = current ? `参加者: ${viewerNames(current, state.participants, me).join("、")}` : "";
+  byId("chat-tab-info").hidden = !current;
+  byId("chat-tab-viewers").textContent = current ? `参加者: ${viewerNames(current, state.participants, me).join("、")}` : "";
+  // タブを変える・消すのは、いまは作った人だけ（canManageTab）。
+  const editButton = byId<HTMLButtonElement>("chat-tab-edit");
+  editButton.hidden = !current || !canManageTab(current, me) || !canWrite(viewer());
+  editButton.onclick = () => { if (current) openChatTabDialog(current); };
   // 送り先はメインのときも出しておく（全員に届くことが分かるように）。
   const target = byId("composer-target");
   target.hidden = false;
@@ -1729,11 +1732,19 @@ function renderChatTabs() {
   const preparing = pendingTabName ? `（新しいタブ「${pendingTabName}」を準備しています）` : "";
   target.textContent = current ? `送り先: ${current.name}` : `送り先: メイン（全員）${preparing}`;
 }
-function openChatTabCreate() {
+/** 変えているタブ（作るときは null）。 */
+let editingTab: string | null = null;
+const openChatTabCreate = () => openChatTabDialog(null);
+function openChatTabDialog(tab: ChatTab | null) {
   if (!state || !session) return;
   const me = session.identity.player.id;
-  const picked = defaultViewers(state.participants, me);
-  byId<HTMLInputElement>("chat-tab-name").value = "";
+  editingTab = tab?.id ?? null;
+  const picked = tab ? new Set(tab.viewerPlayerIds.filter((id) => id !== me)) : defaultViewers(state.participants, me);
+  byId("bd-chat-tab-title").textContent = tab ? "チャットのタブを変える" : "チャットのタブを作る";
+  byId("chat-tab-ok").textContent = tab ? "変える" : "作る";
+  byId("chat-tab-delete").hidden = !tab;
+  resetDeleteConfirm();
+  byId<HTMLInputElement>("chat-tab-name").value = tab?.name ?? "";
   showTabNameError(null);
   const people = selectableViewers(state.participants, me);
   byId("chat-tab-people").replaceChildren(...(people.length ? people.map((p) => {
@@ -1754,26 +1765,68 @@ async function createChatTab(event: Event) {
   event.preventDefault();
   if (!state || !session || !connection) return;
   const name = byId<HTMLInputElement>("chat-tab-name").value;
-  const problem = tabNameProblem(name, state.chatTabs);
+  const problem = tabNameProblem(name, state.chatTabs, editingTab ?? undefined);
   if (problem) { showTabNameError(problem); byId("chat-tab-name").focus(); return; }
   const picked = Array.from(byId("chat-tab-people").querySelectorAll<HTMLInputElement>("input:checked")).map((b) => b.value);
-  const id = crypto.randomUUID();
   const ok = byId<HTMLButtonElement>("chat-tab-ok");
   ok.disabled = true;
+  const viewerPlayerIds = tabViewerIds(session.identity.player.id, picked);
   try {
-    await connection.send({ kind: "chat-tab:create", tab: { id, name: name.trim(), viewerPlayerIds: tabViewerIds(session.identity.player.id, picked) } });
+    if (editingTab) {
+      await connection.send({ kind: "chat-tab:update", tab: { id: editingTab, name: name.trim(), viewerPlayerIds } });
+      byId<HTMLDialogElement>("chat-tab-create").close();
+      renderLog();
+      return;
+    }
+    const id = crypto.randomUUID();
+    await connection.send({ kind: "chat-tab:create", tab: { id, name: name.trim(), viewerPlayerIds } });
     pendingTab = id;
     pendingTabName = name.trim();
     byId<HTMLDialogElement>("chat-tab-create").close();
     renderLog();
   } catch (error) {
-    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "タブを作れませんでした。");
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : editingTab ? "タブを変えられませんでした。" : "タブを作れませんでした。");
   } finally {
     ok.disabled = false;
   }
 }
+/** 消すボタンは2回押しで消す（1回目は確認の文を出す）。 */
+let deleteArmed = false;
+/** 自分で消しているタブ（消えても「見られなくなった」と知らせない）。 */
+let deletingTab: string | null = null;
+function resetDeleteConfirm() {
+  deleteArmed = false;
+  byId("chat-tab-delete-note").hidden = true;
+  byId("chat-tab-delete").textContent = "このタブを消す";
+}
+async function deleteChatTab() {
+  if (!editingTab || !connection) return;
+  if (!deleteArmed) {
+    deleteArmed = true;
+    byId("chat-tab-delete-note").hidden = false;
+    byId("chat-tab-delete").textContent = "本当に消す";
+    return;
+  }
+  const button = byId<HTMLButtonElement>("chat-tab-delete");
+  button.disabled = true;
+  deletingTab = editingTab;
+  try {
+    await connection.send({ kind: "chat-tab:delete", tabId: editingTab });
+    if (activeTab === editingTab) { activeTab = MAIN_TAB; activeTabName = ""; }
+    byId<HTMLDialogElement>("chat-tab-create").close();
+    renderLog();
+  } catch (error) {
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "タブを消せませんでした。");
+  } finally {
+    button.disabled = false;
+    deletingTab = null;
+    resetDeleteConfirm();
+  }
+}
 function setupChatTabs() {
   byId<HTMLFormElement>("chat-tab-form").onsubmit = (e) => void createChatTab(e);
+  byId("chat-tab-delete").onclick = () => void deleteChatTab();
+  byId<HTMLDialogElement>("chat-tab-create").addEventListener("close", () => { editingTab = null; resetDeleteConfirm(); });
   byId("chat-tab-cancel").onclick = () => byId<HTMLDialogElement>("chat-tab-create").close();
   byId<HTMLInputElement>("chat-tab-name").oninput = () => showTabNameError(null);
   byId<HTMLInputElement>("chat-tab-name").maxLength = TAB_NAME_MAX * 2; // 絵文字なども入るよう少し広く。数え方は tabNameProblem

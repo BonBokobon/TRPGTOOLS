@@ -117,7 +117,10 @@
       </div>
       <!-- チャットのタブ（夏目 12-22）。「メイン」は全員、ほかは作るときに見られる人を選ぶ。サーバー側ができるまで本番では出さない。 -->
       <div id="chat-tabs" class="bd-chat-tabs" role="tablist" aria-label="チャットのタブ" hidden></div>
-      <p id="chat-tab-viewers" class="bd-chat-tab-viewers" hidden></p>
+      <div id="chat-tab-info" class="bd-chat-tab-info" hidden>
+        <p id="chat-tab-viewers" class="bd-chat-tab-viewers"></p>
+        <button type="button" id="chat-tab-edit" class="ce-link-btn bd-chat-tab-edit" hidden>このタブを変える</button>
+      </div>
       <ol id="log" class="bd-log" aria-live="polite"></ol>
       <form id="composer" class="bd-composer">
         <!-- スマホだけ: つまみを引き上げると開き、引き下げると閉じる。押しても切り替わる（夏目 12-22）。 -->
@@ -251,9 +254,11 @@
       <ul id="chat-tab-people" class="bd-chat-tab-people"></ul>
     </fieldset>
     <div class="bd-dialog-actions">
+      <button type="button" id="chat-tab-delete" class="ce-danger bd-chat-tab-delete" hidden>このタブを消す</button>
       <button type="button" id="chat-tab-cancel">やめる</button>
       <button type="submit" id="chat-tab-ok" class="ce-primary">作る</button>
     </div>
+    <p id="chat-tab-delete-note" class="bd-field-error" role="alert" hidden>もう一度押すと消えます。中の発言はだれも見られなくなります。</p>
   </form>
 </dialog>
 <!-- 退出の前に、保存できていないメモを確かめる（契約 M2 §15）。 -->
