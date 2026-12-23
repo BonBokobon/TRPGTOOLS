@@ -1016,8 +1016,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     url.id = uid("ia-url");
     url.setAttribute("autocomplete", "off");
     // 立ち絵も取り込むかは選べて、最初は外しておく（夏目さんの指定）。
-    // 立ち絵の連携ができるまでは押せない状態にして「（準備中）」と添える（夏目さんの指定 2026-12-23）。つないだら disabled を外す。
-    const portraitBox = h("input", { type: "checkbox", checked: false, disabled: true });
+    const portraitBox = h("input", { type: "checkbox", checked: false });
     const preview = h("div", { className: "sk-ia-preview" });
     const apply = button("確定して上書き保存", () => confirmImport(), "ce-primary");
     apply.disabled = true;
@@ -1206,7 +1205,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("div", { className: "sk-dialog-body" },
         notice,
         h("div", { className: "sk-ia-row" }, h("div", { className: "ce-field sk-ia-url" }, h("label", { for: url.id, textContent: "いあきゃらの閲覧リンク" }), url), read),
-        h("label", { className: "ce-check" }, portraitBox, "立ち絵も取り込む（準備中）"),
+        h("label", { className: "ce-check" }, portraitBox, "立ち絵も取り込む"),
+        // 立ち絵の連携ができるまでは、未対応だと画面ではっきり示す（TASKS 1-2）。チェックは選べるまま、最初は外しておく。
+        h("p", { className: "sk-ia-note warn", textContent: "立ち絵の取り込みは、いまは未対応です。チェックを入れても立ち絵は取り込まれず、キャラクター情報だけを取り込みます。" }),
         preview),
       h("div", { className: "sk-dialog-foot" }, button("やめる", close), apply));
     iaDialog.showModal();

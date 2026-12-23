@@ -186,8 +186,6 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-notice{margin:0;padding:10px 12px;border-radius:var(--ce-radius);background:var(--ce-soft)}
 .ce-warn{margin:0;color:var(--ce-bad);font-weight:700}
 .ce-radio,.ce-check{display:flex;align-items:center;gap:8px;min-height:40px}
-/* 押せない欄（いあきゃらの「立ち絵も取り込む（準備中）」など）は文字も薄くする。 */
-.ce-check:has(input:disabled){color:var(--ce-sub);cursor:default}
 .ce-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px 12px}
 /* 隠す項目の切り替え（夏目さんの指定）。丸いつまみがオフで左、オンで右に動くスイッチで、オンのときは左側に「非表示」と出る。
    複数を別々にオン・オフできるよう中身はチェックボックスのまま。 */
