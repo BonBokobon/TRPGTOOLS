@@ -5,7 +5,7 @@ import type { Connection, SyncReview } from "./connection";
 import type { PresentedCharacter } from "./state";
 
 export const categoryLabels: Record<SyncCategory, string> = {
-  currentValues: "現在値・修整値", skills: "技能・成長", inventory: "所持品・武器", status: "状態・傷跡・狂気",
+  currentValues: "現在値・補正値", skills: "技能・成長", inventory: "所持品・武器", status: "状態・傷跡・狂気",
 };
 export const categories = Object.keys(categoryLabels) as SyncCategory[];
 
@@ -33,8 +33,8 @@ export function applyReview(connection: Connection, review: SyncReview, selected
 
 export interface ChangeRow { label: string; before: string; after: string }
 const labels: Record<string, string> = {
-  hp: "HP", mp: "MP", san: "SAN", hpMax: "HP上限", mpMax: "MP上限", idea: "アイデア",
-  luck: "幸運", knowledge: "知識", damageBonus: "ダメージボーナス", modifier: "修整値",
+  hp: "HP", mp: "MP", san: "SAN", hpMax: "HP", mpMax: "MP", idea: "アイデア",
+  luck: "幸運", knowledge: "知識", damageBonus: "ダメージボーナス", modifier: "補正値",
   legacyPendingValue: "旧設定値", legacyOverride: "旧上書き値", nativeLanguageName: "母国語",
   skills: "技能", name: "名前", category: "分類", specialty: "専門", baseValue: "初期値",
   baseValueAdjustment: "初期値補正", occupationPoints: "職業", interestPoints: "興味",
@@ -86,7 +86,9 @@ export function changeRows(review: SyncReview, key: SyncCategory): ChangeRow[] {
       for (const field of new Set([...Object.keys(a), ...Object.keys(b)])) {
         if (field === "id") continue;
         // 将来追加された項目も、内部キーを出さずに変更前後を区別できるようにする。
-        const title = Object.hasOwn(labels, field) ? labels[field] : `その他の項目 ${++unknownIndex}`;
+        // HP・MP の最大値の補正は「最大値増減」と呼ぶ（キャラクター管理画面の編集欄と同じ。夏目さんの指定）。
+        const title = field === "modifier" && (fieldName === "hpMax" || fieldName === "mpMax") ? "最大値増減"
+          : Object.hasOwn(labels, field) ? labels[field] : `その他の項目 ${++unknownIndex}`;
         visit([label, title].filter(Boolean).join(" "),
           Object.hasOwn(a, field) ? a[field] : undefined, Object.hasOwn(b, field) ? b[field] : undefined, field);
       }

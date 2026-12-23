@@ -80,3 +80,17 @@ it("状態と技能分類は画面の表記を使い、未知の項目も内部�
     {label:"技能 1 技能A メモ",before:"alive",after:"missing"},
   ]);
 });
+
+it("現在値の分類は「補正値」「最大値増減」の呼び名で出す（キャラクター管理画面の編集欄と同じ。夏目さんの指定）",()=>{
+  const board=snapshot(),library=snapshot();
+  board.derived.hp.max.modifier=2;
+  board.derived.mp.max.modifier=-1;
+  board.derived.idea.modifier=5;
+  const review={boardCharacterId:"bc",direction:"to-library" as const,boardRevision:1,libraryRevision:2,
+    preview:previewSync(snapshot(),board,library,1,2,"to-library")};
+  expect(changeRows(review,"currentValues")).toEqual([
+    {label:"HP 最大値増減",before:"0",after:"2"},
+    {label:"MP 最大値増減",before:"0",after:"-1"},
+    {label:"アイデア 補正値",before:"0",after:"5"},
+  ]);
+});

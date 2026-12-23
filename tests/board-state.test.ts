@@ -228,7 +228,7 @@ it("版が一致するときは未反映の分類ごとに具体値と印を1行
   const lib = library({hp:13,status:"missing"});
   lib.data.derived.san.current = 60;
   expect(removalWarning(c,lookup(lib))).toEqual([
-    "現在値・修整値（両側で変更）　HP: キャラクター管理画面 13 → 盤面 11　SAN: キャラクター管理画面 60 → 盤面 70",
+    "現在値・補正値（両側で変更）　HP: キャラクター管理画面 13 → 盤面 11　SAN: キャラクター管理画面 60 → 盤面 70",
     "状態・傷跡・狂気（未反映）　状態: キャラクター管理画面 行方不明 → 盤面 生存",
   ]);
 });

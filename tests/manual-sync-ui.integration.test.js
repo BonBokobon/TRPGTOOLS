@@ -143,9 +143,14 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     board(".sync-open").click();
     expect(board(".sync-dialog")).toBeNull();
     board("#values-ok").click();
-    await wait(()=>{expect(board(".bd-st-icon .sync-badge")).toBeTruthy();expect(library(".sync-badge")).toBeTruthy();});
+    await wait(()=>expect(library(".sync-badge")).toBeTruthy());
+    // 変更バッジはキャラクター管理画面の編集画面だけ。盤面のアイコンには付けない（夏目さんの指定 2026-12-23）。
+    expect(board(".bd-st-icon .sync-badge")).toBeNull();
+    expect(board(".bd-st-icon").title).not.toContain("未反映");
     expect(await stored()).toEqual([47,60]);
     board(".bd-st-icon").click();
+    // 盤面側も未反映を受けたことは、盤面でキャラを開いた画面のバッジで待つ。
+    await wait(()=>expect(board("#values-menu .sync-badge")).toBeTruthy());
     board(".sync-open").click();
     await wait(()=>expect(board(".sync-actions button")?.disabled).toBe(false));
     expect(board(".sync-content").textContent).toContain("SAN6047");
@@ -180,16 +185,18 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     board(".bd-st-icon").click();
     edit(board('[data-focus-key="san:current"]'),45);
     board("#values-ok").click();
-    await wait(()=>{expect(library(".sync-badge")).toBeTruthy();expect(board(".bd-st-icon .sync-badge")).toBeTruthy();});
+    await wait(()=>expect(library(".sync-badge")).toBeTruthy());
     expect(library(san).value).toBe("49");
     board(".bd-st-icon").click();
+    await wait(()=>expect(board("#values-menu .sync-badge")).toBeTruthy());
     board(".sync-open").click();
     await wait(()=>expect(board(".sync-actions button")?.disabled).toBe(false));
     const stale = board(".sync-actions button");
     library(".ce-head-actions button").click();
-    // 盤面とキャラ庫は別々に知らせを受けるので、盤面のバッジが変わるのも待つ。
-    await wait(()=>{expect(board(".sync-dialog")).toBeNull();expect(library(".sync-badge")?.textContent).toContain("両側");
-      expect(board(".bd-st-icon .sync-badge")?.textContent).toBe("両側変更");});
+    // 盤面とキャラ庫は別々に知らせを受ける。盤面の反映画面が閉じたこと（キャラ庫の版が変わったのを盤面が受けた）も待つ。
+    // 盤面のアイコンには変更バッジを出さない（夏目さんの指定 2026-12-23）。
+    await wait(()=>{expect(board(".sync-dialog")).toBeNull();expect(library(".sync-badge")?.textContent).toContain("両側");});
+    expect(board(".bd-st-icon .sync-badge")).toBeNull();
     stale.click();
     expect(await stored()).toEqual([45,49]);
     board("#values-close").click();
@@ -198,8 +205,9 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     status.value = "missing";
     status.dispatchEvent(new status.ownerDocument.defaultView.Event("change"));
     board("#values-ok").click();
-    await wait(()=>expect(board(".bd-st-icon").title).toContain("傷跡"));
+    await wait(()=>expect(library(".sync-badge")?.title).toContain("傷跡"));
     board(".bd-st-icon").click();
+    await wait(()=>expect(board("#values-menu .sync-badge")?.title).toContain("傷跡"));
     board(".sync-open").click();
     await wait(()=>expect(board(".sync-content strong")?.textContent).toBe("両側で変更"));
     board('.sync-content input[value="status"]').click();
@@ -210,7 +218,7 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     await wait(()=>expect(board('.bd-bar[aria-label^="SAN 49"]')).toBeTruthy());
     expect(await stored()).toEqual([49,49]);
     await wait(()=>expect(library(".sync-badge")?.title).toBe("状態・傷跡・狂気"));
-    expect(board(".bd-st-icon .sync-badge").title).toBe("状態・傷跡・狂気");
+    expect(board(".bd-st-icon .sync-badge")).toBeNull();
     // A recipient whose character has become hidden must lose the preview and both controls.
     library(".sync-open").click();
     await wait(()=>expect(library(".sync-content").textContent).toContain("状態"));
@@ -235,7 +243,7 @@ it.each([false,true])("反映直後の切断と再送で、開き直した未保
   board(".bd-st-icon").click();
   edit(board(current),43);
   board("#values-ok").click();
-  await wait(()=>expect(board(".bd-st-icon .sync-badge")).toBeTruthy());
+  await wait(()=>expect(board('.bd-bar[aria-label^="SAN 43"]')).toBeTruthy());
   board(".bd-st-icon").click();
   board(".sync-open").click();
   await wait(()=>expect(board(".sync-actions button")?.disabled).toBe(false));
