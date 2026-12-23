@@ -18,6 +18,7 @@ import { createSyncDialog, syncBadge } from "./sync-dialog";
 const manualSync = createSyncDialog();
 import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus } from "./connection";
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
+import { scaleToSlider, sliderToScale, zoomPercent } from "./zoom-slider";
 import { diceIcon } from "./dice-icons";
 import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, SHORTCUT_SIDES } from "./dice";
 import {
@@ -38,6 +39,13 @@ import { chatPalette, filterPalette } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
+import { clearNotesPanel, leaveText, mountNotesPanel } from "./notes-panel";
+import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
+import { soundIcon } from "./sound-icon";
+import { DICE_EXAMPLES } from "./dice-examples";
+import { portraitIcon } from "./portrait-icon";
+import { canManageTab, defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, type ChatTab, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, TAB_NAME_MAX } from "./chat-tabs";
+import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -51,6 +59,12 @@ const HEIGHTS_KEY = "trpgtools.board.heights";
 let heights: Record<string, number> = {};
 const GROWTH_EXCLUDED_KEY = "trpgtools.board.growthExcluded";
 const DICE_SOUND_KEY = "trpgtools.board.diceSound";
+/** PC でチャットを出しているか（自分の画面だけに覚える）。 */
+const CHAT_OPEN_KEY = "trpgtools.board.chatOpen";
+/** スマホで発言欄を開いているか（自分の画面だけに覚える）。 */
+const COMPOSER_KEY = "trpgtools.board.composer";
+/** PC でメモの列を開いているか（自分の画面だけに覚える）。 */
+const MEMO_OPEN_KEY = "trpgtools.board.memoOpen";
 
 interface Session { api: Api; identity: SessionIdentity; urls: UrlCache; base: string }
 let scenePanel: ReturnType<typeof createScenePanel> | null = null;
@@ -68,6 +82,19 @@ let otherRooms: OtherRoomsSource = noOtherRooms;
  */
 let valueEvents = false;
 let otherRoomsInjected = false;
+/** 自分だけのメモ（契約 M2 §15）。観戦者は null。 */
+let notes: NotesSync | null = null;
+let notesDelay: number | undefined;
+/** チャットのタブ（サーバー側ができるまで本番では false。確認ページだけ true）。 */
+let chatTabsOn = false;
+let activeTab = MAIN_TAB;
+/** 開いているタブの名前（消えたときの知らせに使う）と、作って届くのを待っているタブの名前。 */
+let activeTabName = "";
+let pendingTabName = "";
+/** タブごとに前に見た発言の数（まだ読んでいない数を出す）。 */
+let seenByTab: Record<string, number> = {};
+/** 作ったばかりで、まだスナップショットに来ていないタブ。来たらそのタブを開く。 */
+let pendingTab: string | null = null;
 
 const viewer = (): Viewer => ({ playerId: session!.identity.player.id, role: session!.identity.role });
 const libraryLookup = (id: string) => library.find((c) => c.id === id);
@@ -86,6 +113,13 @@ function showLogin(text: string) {
   document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
   connection?.close(); connection = null; state = null;
   session?.urls.clear(); session = null;
+  // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
+  notes?.dispose(); notes = null;
+  activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = "";
+  clearNotesPanel();
+  byId<HTMLDialogElement>("memo-leave").close();
+  document.body.classList.remove("bd-has-memo");
+  if (document.body.dataset.tab === "memo") selectTab("stage");
   noticeCommandId = undefined;
   byId("notice").hidden = true;
   byId("notice").textContent = "";
@@ -115,6 +149,15 @@ async function open(base: string, token: string) {
   byId("login").hidden = true;
   byId("app").hidden = false;
   document.body.classList.toggle("bd-spectator", identity.role === "spectator");
+  if (identity.role !== "spectator") {
+    const roomId = identity.roomId;
+    notes = mountNotesPanel({
+      load: () => api.privateNotes(roomId),
+      save: (body, keepalive) => api.savePrivateNotes(roomId, body, keepalive),
+      delay: notesDelay,
+    });
+    document.body.classList.add("bd-has-memo");
+  }
   void loadLibrary();
   const roomConnection = connectRoom(base, identity.roomId, async () => (await api.socketTicket(identity.roomId)).ticket, {
     onDiceUnconfirmed: retry=>{
@@ -131,7 +174,8 @@ async function open(base: string, token: string) {
       }
     },
     onDiceNotice: (id, text) => notify(text, id),
-    onState: (next) => { state = next; manualSync.refresh(); render(); },
+    // 見られないチャットのタブとその発言は、画面のどこにも使わない（ぼんレビュー #91）。
+    onState: (next) => { state = scopeToViewer(next, identity.player.id); manualSync.refresh(); render(); },
     onStatus: (next, detail) => {
       status = next;
       if (next !== "open") {
@@ -483,8 +527,10 @@ function logItem(log: BoardState["logs"][number]): HTMLElement {
   }
   return item;
 }
-function diceDialog(title:string) {
-  const dialog=h("dialog",{className:"ce-dialog bd-dice-dialog",ariaLabel:title},h("h2",{textContent:title}));
+function diceDialog(title:string, closable=false) {
+  // closable: ほかの画面と同じく、見出しの右上に「閉じる」を置く（ダイス履歴、夏目 12-22）。
+  const dialog:HTMLDialogElement=h("dialog",{className:"ce-dialog bd-dice-dialog",ariaLabel:title},
+    closable ? h("div",{className:"ce-dialog-head"},h("h2",{textContent:title}),button("閉じる",()=>dialog.close(),"ce-small")) : h("h2",{textContent:title}));
   document.body.appendChild(dialog);
   closeOnBackdrop(dialog);
   dialog.onclose=()=>dialog.remove();
@@ -506,7 +552,7 @@ function confirmPublication(visible:string) {
 function showDiceHistory() {
   const current=session;
   if (!current) return;
-  const dialog=diceDialog("ダイス履歴");
+  const dialog=diceDialog("ダイス履歴", true);
   const list=h("ol");
   let cursor:string|null=null;
   const more=button("さらに読む",async()=>{
@@ -539,7 +585,7 @@ function showDiceHistory() {
     finally { more.disabled=false; }
   });
   dialog.appendChild(list);
-  dialog.appendChild(h("div",{className:"bd-dialog-actions"},more,button("閉じる",()=>dialog.close())));
+  dialog.appendChild(h("div",{className:"bd-dialog-actions"},more));
   dialog.showModal();
   more.click();
 }
@@ -593,7 +639,9 @@ function renderDiceSoundToggle() {
   const on = diceSoundOn();
   const toggle = byId("dice-sound");
   toggle.setAttribute("aria-pressed", String(on));
-  toggle.textContent = on ? "ダイスの音: オン" : "ダイスの音: オフ";
+  // 絵だけのボタン（夏目 12-22）。読み上げは aria-label と押した状態、マウスを載せると今の状態が出る。
+  toggle.title = on ? "ダイスの音: オン（押すと消す）" : "ダイスの音: オフ（押すと鳴らす）";
+  toggle.replaceChildren(soundIcon(on));
 }
 
 function renderLog() {
@@ -603,10 +651,12 @@ function renderLog() {
     if (fresh) playDiceSound();
     for (const id of ids) { const log = state.logs.find((l) => l.id === id); if (log) popDice(log); }
   }
+  renderChatTabs();
   const list = byId("log");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
-  list.replaceChildren(...(state?.logs ?? []).map(logItem));
-  if (!state?.logs.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ発言はありません。" }));
+  const shown = state ? (chatTabsOn ? logsInTab(state.logs, activeTab) : state.logs) : [];
+  list.replaceChildren(...shown.map(logItem));
+  if (!shown.length) list.appendChild(h("li", { className: "bd-muted", textContent: "まだ発言はありません。" }));
   if (nearBottom) list.scrollTop = list.scrollHeight;
   byId("log-count").textContent = state ? String(state.logs.length) : "";
   markUnread();
@@ -617,13 +667,14 @@ function renderLog() {
 let readLogCount: number | null = null;
 function chatVisible(): boolean {
   const narrow = typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches;
-  return !narrow || document.body.dataset.tab === "log";
+  return narrow ? document.body.dataset.tab === "log" : chatOpen;
 }
 function markUnread() {
   if (!state) { byId("log-new").hidden = true; return; }
   const total = state.logs.length;
   if (readLogCount === null || chatVisible() || total < readLogCount) readLogCount = total;
   byId("log-new").hidden = total <= readLogCount;
+  byId("chat-fold-new").hidden = total <= readLogCount;
 }
 
 /** 発言欄の左のアイコン（選んでいる発言者）。 */
@@ -667,10 +718,10 @@ async function sendMessage(event: Event) {
   send.disabled = true;
   try {
     if (dice) {
-      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId});
+      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId,...tabField()});
     } else {
       await connection.send({kind:"log:append",log:{id:crypto.randomUUID(),boardCharacterId,
-        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{}}});
+        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{},...tabField()}});
     }
     if (input.value===text) input.value = "";
     fitText();
@@ -1516,8 +1567,13 @@ function setupViewport() {
   const apply = (next: View) => {
     view = clampView(next, frame(), worldSize());
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
-    byId("zoom-reset").textContent = `${Math.round(view.scale * 100)}%`;
+    const percent = zoomPercent(view.scale);
+    byId("zoom-reset").textContent = percent;
+    const range = byId<HTMLInputElement>("zoom-range");
+    if (document.activeElement !== range || !sliding) range.value = String(scaleToSlider(view.scale));
+    range.setAttribute("aria-valuetext", percent);
   };
+  let sliding = false;
   const reset = () => apply(centerView(frame(), worldSize()));
   const center = (): Point => ({ x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 });
   const local = (e: { clientX: number; clientY: number }): Point => {
@@ -1557,6 +1613,14 @@ function setupViewport() {
   byId("zoom-in").onclick = () => view && apply(zoomAt(view, 1.25, center()));
   byId("zoom-out").onclick = () => view && apply(zoomAt(view, 0.8, center()));
   byId("zoom-reset").onclick = reset;
+  // スライダーは盤面の真ん中を中心に拡大・縮小する（＋・－ボタンと同じ）。動かしている間は値を書き戻さない。
+  const zoomRange = byId<HTMLInputElement>("zoom-range");
+  zoomRange.addEventListener("input", () => {
+    if (!view) return;
+    sliding = true;
+    apply(zoomAt(view, sliderToScale(Number(zoomRange.value)) / view.scale, center()));
+    sliding = false;
+  });
   // 初めて大きさが分かったとき（タブを切り替えて盤面が出たときも）に真ん中を出し、枠の大きさが変わったら出すぎを直す。
   const fit = () => {
     if (!canvas.clientWidth || !canvas.clientHeight) return;
@@ -1588,8 +1652,340 @@ function setPortraits(show: boolean) {
   if (!show) closeHeightMenu(false);
   const toggle = byId("portraits-toggle");
   toggle.setAttribute("aria-pressed", String(show));
-  toggle.textContent = show ? "立ち絵: 表示" : "立ち絵: 非表示";
+  // 絵だけのボタン（ダイスの音と同じ仕様、夏目 12-22）。読み上げは aria-label と押した状態、マウスを載せると今の状態が出る。
+  toggle.title = show ? "立ち絵: 表示（押すと隠す）" : "立ち絵: 非表示（押すと出す）";
+  toggle.replaceChildren(portraitIcon(show));
   try { localStorage.setItem(PORTRAITS_KEY, show ? "show" : "hide"); } catch { /* 覚えられなくても切り替えはする */ }
+}
+
+// ---------- ダイスの例（夏目 12-22） ----------
+function setupDiceExamples() {
+  const dialog = byId<HTMLDialogElement>("dice-examples");
+  byId("dice-examples-list").replaceChildren(...DICE_EXAMPLES.map((group) =>
+    h("section", { className: "bd-dice-examples-group" }, h("h3", { textContent: group.title }),
+      h("ul", {}, ...group.items.map((item) => {
+        const use = h("button", { type: "button", className: "bd-dice-example" },
+          h("code", { textContent: item.command }), item.note ? h("span", { textContent: item.note }) : null);
+        use.setAttribute("aria-label", item.note ? `${item.command} を発言欄に入れる（${item.note}）` : `${item.command} を発言欄に入れる`);
+        use.onclick = () => {
+          const input = byId<HTMLTextAreaElement>("text");
+          // 打ちかけの文は消さない。ダイスは文の頭で読むので、コマンドを頭に入れ、打ちかけの文はうしろに残す。
+          const typed = input.value.trim();
+          input.value = typed ? `${item.command} ${typed}` : item.command;
+          fitText();
+          updateDiceCounts();
+          renderFoldLabel();
+          dialog.close();
+          input.focus();
+        };
+        return h("li", {}, use);
+      })))));
+  byId("dice-examples-open").onclick = () => dialog.showModal();
+  byId("dice-examples-close").onclick = () => dialog.close();
+  closeOnBackdrop(dialog);
+}
+
+// ---------- チャットのタブ（夏目 12-22） ----------
+/** 送る発言・ダイスに付けるタブ。メインのときは何も付けない（今のサーバーと同じ形）。 */
+const tabField = (): { chatTabId?: string } =>
+  chatTabsOn && activeTab !== MAIN_TAB && state?.chatTabs.some((t) => t.id === activeTab) ? { chatTabId: activeTab } : {};
+function renderChatTabs() {
+  const bar = byId("chat-tabs");
+  bar.hidden = !chatTabsOn || !state;
+  if (!chatTabsOn || !state || !session) { byId("chat-tab-viewers").hidden = true; byId("composer-target").hidden = true; return; }
+  const tabs = state.chatTabs;
+  if (pendingTab && tabs.some((t) => t.id === pendingTab)) { activeTab = pendingTab; pendingTab = null; pendingTabName = ""; }
+  if (activeTab !== MAIN_TAB && !tabs.some((t) => t.id === activeTab)) {
+    // 消えた・見られなくなったタブ。送り先が黙って全員に変わらないよう知らせる（自分で消したときは知らせない）。
+    if (activeTab !== deletingTab) notify(`開いていたタブ${activeTabName ? `「${activeTabName}」` : ""}が見られなくなったので、送り先をメイン（全員）に戻しました。`);
+    activeTab = MAIN_TAB;
+  }
+  const ids = [MAIN_TAB, ...tabs.map((t) => t.id)];
+  if (chatVisible()) seenByTab[activeTab] = logsInTab(state.logs, activeTab).length;
+  for (const id of ids) seenByTab[id] ??= logsInTab(state.logs, id).length; // 初めて見るタブは今までの発言を読んだことにする
+  const unread = unreadByTab(state.logs, seenByTab, ids);
+  const me = session.identity.player.id;
+  const hadFocus = bar.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.tabId ?? "add" : null;
+  const tabButton = (id: string, name: string, title: string) => {
+    const b = h("button", { type: "button", role: "tab", className: "bd-chat-tab", title },
+      h("span", { className: "bd-chat-tab-name", textContent: name }),
+      unread[id] ? h("span", { className: "bd-chat-tab-unread", textContent: String(unread[id]) }) : null);
+    b.setAttribute("aria-selected", String(id === activeTab));
+    b.dataset.tabId = id;
+    if (unread[id]) b.setAttribute("aria-label", `${name}（新しい発言 ${unread[id]} 件）`);
+    b.onclick = () => { activeTab = id; renderLog(); const list = byId("log"); list.scrollTop = list.scrollHeight; };
+    return b;
+  };
+  const add = button("＋", openChatTabCreate, "bd-chat-tab-add");
+  add.setAttribute("aria-label", "チャットのタブを作る");
+  add.title = tabs.length >= MAX_CHAT_TABS ? `タブは${MAX_CHAT_TABS}個までです` : "チャットのタブを作る";
+  add.disabled = tabs.length >= MAX_CHAT_TABS || !canWrite(viewer());
+  bar.replaceChildren(tabButton(MAIN_TAB, "メイン", "全員が見られるタブ"),
+    ...tabs.map((t) => tabButton(t.id, t.name, `参加者: ${viewerNames(t, state!.participants, me).join("、")}`)), add);
+  // 描き直してもフォーカスを同じタブ（または＋）に戻す。
+  if (hadFocus) (hadFocus === "add" ? add : Array.from(bar.querySelectorAll<HTMLElement>("[data-tab-id]")).find((el) => el.dataset.tabId === hadFocus))?.focus({ preventScroll: true });
+  const current = tabs.find((t) => t.id === activeTab);
+  activeTabName = current?.name ?? "";
+  byId("chat-tab-info").hidden = !current;
+  byId("chat-tab-viewers").textContent = current ? `参加者: ${viewerNames(current, state.participants, me).join("、")}` : "";
+  // タブを変える・消すのは作った人だけ（canManageTab、夏目 12-23）。
+  const editButton = byId<HTMLButtonElement>("chat-tab-edit");
+  editButton.hidden = !current || !canManageTab(current, me) || !canWrite(viewer());
+  editButton.onclick = () => { if (current) openChatTabDialog(current); };
+  // 送り先はメインのときも出しておく（全員に届くことが分かるように）。
+  const target = byId("composer-target");
+  target.hidden = false;
+  target.dataset.main = String(!current);
+  const preparing = pendingTabName ? `（新しいタブ「${pendingTabName}」を準備しています）` : "";
+  target.textContent = current ? `送り先: ${current.name}` : `送り先: メイン（全員）${preparing}`;
+}
+/** 変えているタブ（作るときは null）。 */
+let editingTab: string | null = null;
+const openChatTabCreate = () => openChatTabDialog(null);
+function openChatTabDialog(tab: ChatTab | null) {
+  if (!state || !session) return;
+  const me = session.identity.player.id;
+  editingTab = tab?.id ?? null;
+  const picked = tab ? new Set(tab.viewerPlayerIds.filter((id) => id !== me)) : defaultViewers(state.participants, me);
+  byId("bd-chat-tab-title").textContent = tab ? "チャットのタブを変える" : "チャットのタブを作る";
+  byId("chat-tab-ok").textContent = tab ? "変える" : "作る";
+  byId("chat-tab-delete").hidden = !tab;
+  resetDeleteConfirm();
+  byId<HTMLInputElement>("chat-tab-name").value = tab?.name ?? "";
+  showTabNameError(null);
+  const people = selectableViewers(state.participants, me);
+  byId("chat-tab-people").replaceChildren(...(people.length ? people.map((p) => {
+    const box = h("input", { type: "checkbox", value: p.id, checked: picked.has(p.id) });
+    return h("li", {}, h("label", { className: "bd-check" }, box, `${p.displayName}${p.role === "kp" ? "（KP）" : ""}`));
+  }) : [h("li", { className: "bd-muted", textContent: "ほかの参加者はまだいません。" })]));
+  byId<HTMLDialogElement>("chat-tab-create").showModal();
+  byId("chat-tab-name").focus();
+}
+function showTabNameError(text: string | null) {
+  const error = byId("chat-tab-name-error");
+  error.hidden = !text;
+  error.textContent = text ?? "";
+  const input = byId<HTMLInputElement>("chat-tab-name");
+  if (text) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+}
+async function createChatTab(event: Event) {
+  event.preventDefault();
+  if (!state || !session || !connection) return;
+  const name = byId<HTMLInputElement>("chat-tab-name").value;
+  const problem = tabNameProblem(name, state.chatTabs, editingTab ?? undefined);
+  if (problem) { showTabNameError(problem); byId("chat-tab-name").focus(); return; }
+  const picked = Array.from(byId("chat-tab-people").querySelectorAll<HTMLInputElement>("input:checked")).map((b) => b.value);
+  const ok = byId<HTMLButtonElement>("chat-tab-ok");
+  ok.disabled = true;
+  const viewerPlayerIds = tabViewerIds(session.identity.player.id, picked);
+  try {
+    if (editingTab) {
+      await connection.send({ kind: "chat-tab:update", tab: { id: editingTab, name: name.trim(), viewerPlayerIds } });
+      byId<HTMLDialogElement>("chat-tab-create").close();
+      renderLog();
+      return;
+    }
+    const id = crypto.randomUUID();
+    await connection.send({ kind: "chat-tab:create", tab: { id, name: name.trim(), viewerPlayerIds } });
+    pendingTab = id;
+    pendingTabName = name.trim();
+    byId<HTMLDialogElement>("chat-tab-create").close();
+    renderLog();
+  } catch (error) {
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : editingTab ? "タブを変えられませんでした。" : "タブを作れませんでした。");
+  } finally {
+    ok.disabled = false;
+  }
+}
+/** 消すボタンは2回押しで消す（1回目は確認の文を出す）。 */
+let deleteArmed = false;
+/** 自分で消しているタブ（消えても「見られなくなった」と知らせない）。 */
+let deletingTab: string | null = null;
+function resetDeleteConfirm() {
+  deleteArmed = false;
+  byId("chat-tab-delete-note").hidden = true;
+  byId("chat-tab-delete").textContent = "このタブを消す";
+}
+async function deleteChatTab() {
+  if (!editingTab || !connection) return;
+  if (!deleteArmed) {
+    deleteArmed = true;
+    byId("chat-tab-delete-note").hidden = false;
+    byId("chat-tab-delete").textContent = "本当に消す";
+    return;
+  }
+  const button = byId<HTMLButtonElement>("chat-tab-delete");
+  button.disabled = true;
+  deletingTab = editingTab;
+  try {
+    await connection.send({ kind: "chat-tab:delete", tabId: editingTab });
+    if (activeTab === editingTab) { activeTab = MAIN_TAB; activeTabName = ""; }
+    byId<HTMLDialogElement>("chat-tab-create").close();
+    renderLog();
+  } catch (error) {
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "タブを消せませんでした。");
+  } finally {
+    button.disabled = false;
+    deletingTab = null;
+    resetDeleteConfirm();
+  }
+}
+function setupChatTabs() {
+  byId<HTMLFormElement>("chat-tab-form").onsubmit = (e) => void createChatTab(e);
+  byId("chat-tab-delete").onclick = () => void deleteChatTab();
+  byId<HTMLDialogElement>("chat-tab-create").addEventListener("close", () => { editingTab = null; resetDeleteConfirm(); });
+  byId("chat-tab-cancel").onclick = () => byId<HTMLDialogElement>("chat-tab-create").close();
+  byId<HTMLInputElement>("chat-tab-name").oninput = () => showTabNameError(null);
+  byId<HTMLInputElement>("chat-tab-name").maxLength = TAB_NAME_MAX * 2; // 絵文字なども入るよう少し広く。数え方は tabNameProblem
+}
+
+// ---------- PC のチャットをしまうタブ ----------
+let chatOpen = true;
+const wide = () => typeof matchMedia !== "function" || !matchMedia("(max-width: 760px)").matches;
+function setChatOpen(open: boolean) {
+  chatOpen = open;
+  const fold = byId("chat-fold");
+  if (!open && byId("chat").contains(document.activeElement) && document.activeElement !== fold) fold.focus();
+  document.body.classList.toggle("bd-chat-closed", !open);
+  fold.setAttribute("aria-expanded", String(open));
+  byId("chat-fold-label").textContent = open ? "チャットをしまう" : "チャット";
+  fold.title = open ? "チャットを右へしまう" : "チャットを出す";
+  applyChatInert();
+  if (open) setPalette(false);
+  try { localStorage.setItem(CHAT_OPEN_KEY, open ? "open" : "closed"); } catch { /* 覚えられなくても切り替えはする */ }
+  markUnread();
+  if (open) { const list = byId("log"); list.scrollTop = list.scrollHeight; }
+}
+/** しまっている間は画面の外のチャットに Tab で入らないようにする（スマホではタブで切り替えるので外す）。 */
+function applyChatInert() {
+  const off = !chatOpen && wide();
+  for (const child of Array.from(byId("chat").children)) if (child.id !== "chat-fold") (child as HTMLElement).toggleAttribute("inert", off);
+}
+function setupChatFold() {
+  byId("chat-fold").onclick = () => setChatOpen(!chatOpen);
+  if (typeof matchMedia === "function") matchMedia("(max-width: 760px)").addEventListener?.("change", () => { applyChatInert(); markUnread(); });
+  setChatOpen((() => { try { return localStorage.getItem(CHAT_OPEN_KEY) !== "closed"; } catch { return true; } })());
+}
+
+// ---------- スマホの発言欄の開け閉め ----------
+let composerOpen = true;
+function setComposerOpen(open: boolean) {
+  composerOpen = open;
+  document.body.classList.toggle("bd-composer-closed", !open);
+  const fold = byId("composer-fold");
+  fold.setAttribute("aria-expanded", String(open));
+  renderFoldLabel();
+  if (!open) {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== fold && byId("composer").contains(active)) { active.blur(); fold.focus(); }
+    setPalette(false);
+  }
+  try { localStorage.setItem(COMPOSER_KEY, open ? "open" : "closed"); } catch { /* 覚えられなくても切り替えはする */ }
+}
+function renderFoldLabel() {
+  byId("composer-fold-label").textContent = foldLabel(composerOpen, byId<HTMLTextAreaElement>("text").value);
+}
+function setupComposerFold() {
+  const fold = byId<HTMLButtonElement>("composer-fold");
+  const composer = byId<HTMLFormElement>("composer");
+  let drag: { id: number; y: number; closedH: number; openH: number; last: number } | null = null;
+  let dragged = false;
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const clearDragStyle = () => {
+    composer.style.maxHeight = "";
+    document.body.classList.remove("bd-composer-dragging", "bd-composer-settling");
+  };
+  fold.addEventListener("pointerdown", (e) => {
+    clearTimeout(settle);
+    clearDragStyle();
+    // 閉じた高さ（つまみだけ）と開いた高さを測ってから、指の動きに合わせて高さを変える。
+    const closedH = (() => {
+      const was = composerOpen;
+      document.body.classList.add("bd-composer-closed");
+      const hgt = composer.getBoundingClientRect().height;
+      document.body.classList.toggle("bd-composer-closed", !was);
+      return hgt;
+    })();
+    document.body.classList.remove("bd-composer-closed");
+    const openH = composer.scrollHeight;
+    document.body.classList.toggle("bd-composer-closed", !composerOpen);
+    drag = { id: e.pointerId, y: e.clientY, closedH, openH: Math.max(openH, closedH), last: 0 };
+    dragged = false;
+    fold.setPointerCapture?.(e.pointerId);
+  });
+  fold.addEventListener("pointermove", (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const dy = e.clientY - drag.y;
+    drag.last = dy;
+    if (!document.body.classList.contains("bd-composer-dragging")) {
+      if (Math.abs(dy) < 4) return; // 押しただけの小さなぶれでは動かさない
+      // 中身を出したまま高さで切る（閉じていたときも、引き上げた分だけ見える）。
+      document.body.classList.remove("bd-composer-closed");
+      document.body.classList.add("bd-composer-dragging");
+    }
+    composer.style.maxHeight = `${foldDragHeight(composerOpen, dy, drag.closedH, drag.openH)}px`;
+  });
+  const finish = (e: PointerEvent, cancelled: boolean) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const { closedH, openH } = drag;
+    const dy = cancelled ? 0 : (Number.isFinite(e.clientY) ? e.clientY - drag.y : drag.last);
+    const wasDragging = document.body.classList.contains("bd-composer-dragging");
+    drag = null;
+    const next = foldAfterDrag(composerOpen, dy);
+    if (next === null && !wasDragging) return; // 押しただけ: click で切り替える
+    dragged = true;
+    const target = next ?? composerOpen;
+    if (!wasDragging || reduced()) { clearDragStyle(); if (target !== composerOpen) setComposerOpen(target); else document.body.classList.toggle("bd-composer-closed", !composerOpen); return; }
+    // 指を離したら、開く・閉じるの高さまで滑らかに動かしてから状態を切り替える。
+    document.body.classList.remove("bd-composer-dragging");
+    document.body.classList.add("bd-composer-settling");
+    composer.style.maxHeight = `${target ? openH : closedH}px`;
+    settle = setTimeout(() => {
+      clearDragStyle();
+      if (target !== composerOpen) setComposerOpen(target);
+      else document.body.classList.toggle("bd-composer-closed", !composerOpen);
+    }, 180);
+  };
+  fold.addEventListener("pointerup", (e) => finish(e, false));
+  fold.addEventListener("pointercancel", (e) => finish(e, true));
+  fold.onclick = () => {
+    if (dragged) { dragged = false; return; }
+    setComposerOpen(!composerOpen);
+  };
+  byId<HTMLTextAreaElement>("text").addEventListener("input", renderFoldLabel);
+  setComposerOpen((() => { try { return localStorage.getItem(COMPOSER_KEY) !== "closed"; } catch { return true; } })());
+}
+
+// ---------- 自分だけのメモ ----------
+/** PC: 盤面とチャットの間にメモの列を開く・閉じる。 */
+function setMemoOpen(open: boolean, focus = true) {
+  document.body.classList.toggle("bd-memo-open", open);
+  byId("memo-toggle").setAttribute("aria-pressed", String(open));
+  try { localStorage.setItem(MEMO_OPEN_KEY, open ? "open" : "closed"); } catch { /* 覚えられなくても切り替えはする */ }
+  if (open && focus && typeof matchMedia === "function" && !matchMedia("(max-width:760px)").matches) byId<HTMLTextAreaElement>("memo-text").focus({ preventScroll: true });
+}
+
+/** 退出の前に保存を待つ時間。過ぎたら確認を出す（保存が止まっても退出できるように）。 */
+const LEAVE_FLUSH_WAIT_MS = 4000;
+/** 退出する前に、保存できていないメモを送る。送れなければ確かめる（契約 §15）。 */
+async function leave() {
+  const current = notes;
+  if (current?.hasUnsaved()) {
+    const logout = byId<HTMLButtonElement>("logout");
+    logout.disabled = true;
+    // 保存が止まっていても退出の確認まで進めるよう、待つのは決まった時間まで。
+    const saved = await Promise.race([
+      current.flush(),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), LEAVE_FLUSH_WAIT_MS)),
+    ]).finally(() => { logout.disabled = false; });
+    if (!saved && notes === current && current.hasUnsaved()) {
+      byId("memo-leave-text").textContent = leaveText(current.view());
+      byId<HTMLDialogElement>("memo-leave").showModal();
+      return;
+    }
+  }
+  showLogin("退出しました。");
 }
 
 // ---------- スマホのタブ ----------
@@ -1603,16 +1999,26 @@ function selectTab(tab: string) {
 // ---------- 起動 ----------
 export interface BoardBoot {
   otherRooms?: OtherRoomsSource;
+  /** メモの保存を待つ時間（確認ページ・テスト用。既定は契約の 800ms）。 */
+  notesDelay?: number;
+  /** チャットのタブを出す。サーバー側（chat-tab:create など）ができるまで既定は false。 */
+  chatTabs?: boolean;
   /** 盤面の値の変更と見せ方の切り替え（2-5）、盤面表示ステータス（2-3）を出す。サーバー側（#72・#77）ができたので、既定で出す。 */
   valueEvents?: boolean;
 }
 export function boot(options: BoardBoot = {}) {
   if (options.otherRooms) { otherRooms = options.otherRooms; otherRoomsInjected = true; }
   valueEvents = options.valueEvents ?? true;
+  notesDelay = options.notesDelay;
+  chatTabsOn = options.chatTabs ?? false;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
   setupComposer();
   setupPalette();
+  setupComposerFold();
+  setupChatFold();
+  setupChatTabs();
+  setupDiceExamples();
   setupHeightMenu();
   setupViewport();
   const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");
@@ -1664,7 +2070,16 @@ export function boot(options: BoardBoot = {}) {
   presentationDialog().addEventListener("close", () => { if (switching && !switching.sending) switching = null; });
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>(".bd-tabs button"))) b.onclick = () => selectTab(b.dataset.tab!);
   selectTab("stage");
-  byId("logout").onclick = () => showLogin("退出しました。");
+  byId("logout").onclick = () => void leave();
+  byId("memo-toggle").onclick = () => setMemoOpen(!document.body.classList.contains("bd-memo-open"));
+  byId("memo-close").onclick = () => { setMemoOpen(false); byId("memo-toggle").focus(); };
+  setMemoOpen((() => { try { return localStorage.getItem(MEMO_OPEN_KEY) === "open"; } catch { return false; } })(), false);
+  byId("memo-leave-cancel").onclick = () => byId<HTMLDialogElement>("memo-leave").close();
+  byId("memo-leave-ok").onclick = () => showLogin("退出しました。");
+  // ページを離れるときは待たずに送る（keepalive）。送れていない編集があればブラウザの確認を出す。
+  addEventListener("pagehide", () => { void notes?.flush({ keepalive: true }); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void notes?.flush({ keepalive: true }); });
+  addEventListener("beforeunload", (event) => { if (notes?.hasUnsaved()) event.preventDefault(); });
 
   // 招待トークンはフラグメントから受け取り、すぐ URL から消す。
   const invite = new URLSearchParams(location.hash.slice(1)).get("invite");

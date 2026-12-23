@@ -35,7 +35,13 @@ type PreviewRequest = Pick<SyncReview, "boardCharacterId" | "direction"> & { kin
 export type OutgoingEvent = Exclude<ClientRoomEvent, {kind:"board-character:sync-preview" | "board-character:sync"}> | BoardValuesEvent
   | { kind:"board-character:sync"; boardCharacterId:string; direction:SyncDirection; categories:SyncCategory[];
       expectedBoardRevision:number; expectedLibraryRevision:number }
-  | {kind:"dice:roll"; expression:string; boardCharacterId:string|null}
+  | {kind:"dice:roll"; expression:string; boardCharacterId:string|null; chatTabId?:string}
+  /** チャットのタブ（提案。サーバーはまだない、chat-tabs.ts）。 */
+  | {kind:"chat-tab:create"; tab:{id:string; name:string; viewerPlayerIds:string[]}}
+  /** タブの名前・参加者を変える／消す（閑 12-23「あり」）。できるのは作った人だけ（夏目 12-23）。消したときのログの扱いはサーバー側で決める。 */
+  | {kind:"chat-tab:update"; tab:{id:string; name:string; viewerPlayerIds:string[]}}
+  | {kind:"chat-tab:delete"; tabId:string}
+  | {kind:"log:append"; log:Extract<ClientRoomEvent,{kind:"log:append"}>["log"] & {chatTabId?:string}}
   | {kind:"dice:publish"; rollId:string; previewId:string};
 export interface Connection {
   refreshSnapshot(): void;
