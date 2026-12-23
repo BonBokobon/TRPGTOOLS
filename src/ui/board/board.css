@@ -338,6 +338,7 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-memo .bd-warning .bd-muted{font-size:13px}
 .bd-memo-choices{display:flex;flex-wrap:wrap;gap:6px}
 .bd-memo-latest{font-size:13px;width:100%}
+.bd-memo-long{margin:0;font-size:12px;color:var(--ce-warn)}
 .bd-memo-latest summary{cursor:pointer;font-weight:700;color:var(--ce-accent)}
 .bd-memo-latest ul{margin:4px 0;padding-left:0;list-style:none}
 .bd-memo-latest-text{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow-y:auto;color:var(--ce-ink)}

@@ -23,6 +23,8 @@ export interface NotesView {
   latest: PrivateRoomNotes | null;
   /** 送れなかった・取れなかったときのコード（NETWORK、NOTES_TOO_LARGE など）。 */
   errorCode: string | null;
+  /** ページを閉じるときの送り方（keepalive、本文 64 KiB まで）に収まらない長さか。 */
+  tooLongForKeepalive: boolean;
 }
 export interface NotesDeps {
   load: () => Promise<PrivateRoomNotes>;
@@ -35,6 +37,12 @@ export interface NotesDeps {
 }
 export const NOTES_SAVE_DELAY = 800;
 export const CONFLICT_CODE = "NOTES_REVISION_CONFLICT";
+/** fetch の keepalive は本文 64 KiB まで。余裕を見て少し小さく取る。 */
+export const KEEPALIVE_BODY_LIMIT = 63 * 1024;
+/** 送り直しても通らない失敗。退出・ページを離れるときにも送り直さない。 */
+const PERMANENT_CODES = new Set(["NOTES_TOO_LARGE", "INVALID_INPUT", "FORBIDDEN"]);
+export const isPermanentFailure = (code: string | null) => code !== null && PERMANENT_CODES.has(code);
+export const fitsKeepalive = (notes: PrivateRoomNotes) => new TextEncoder().encode(JSON.stringify(notes)).length <= KEEPALIVE_BODY_LIMIT;
 
 const codeOf = (error: unknown) =>
   error && typeof error === "object" && "code" in error && typeof (error as { code: unknown }).code === "string" ? (error as { code: string }).code : "UNKNOWN";
@@ -54,13 +62,26 @@ export function createNotesSync(deps: NotesDeps) {
   let errorCode: string | null = null;
   let timer: unknown = null;
   let inFlight: Promise<void> | null = null;
+  /** 送っている最中の内容。応答が来るまでは保存できたとは言えない。 */
+  let sendingContent: NotesContent | null = null;
   let disposed = false;
   let loadToken = 0;
   /** flush を待っている人。送り終わるたびに起こす。 */
   let waiters: (() => void)[] = [];
 
   const dirty = () => !sameContent(local, base);
-  const view = (): NotesView => ({ phase, content: copy(local), dirty: phase !== "loading" && phase !== "load-failed" && dirty(), latest, errorCode });
+  /** まだ保存を確かめられていない変更があるか。送信中は、手元が保存済みと同じに戻っていても未保存として扱う（送信中の内容が後から着地するため）。 */
+  const unsaved = () => dirty() || inFlight !== null;
+  const view = (): NotesView => ({
+    phase, content: copy(local), dirty: phase !== "loading" && phase !== "load-failed" && unsaved(), latest, errorCode,
+    tooLongForKeepalive: !fitsKeepalive({ revision: base.revision, ...local }),
+  });
+  /** 届いた保存結果を受け入れる。追い越して先に届いた新しい revision を古い応答で戻さない。 */
+  const accept = (saved: PrivateRoomNotes) => {
+    if (saved.revision < base.revision) return false;
+    base = { revision: saved.revision, ...copy(saved) };
+    return true;
+  };
   const emit = () => { if (!disposed) deps.onChange(view()); };
   const wake = () => { const list = waiters; waiters = []; for (const w of list) w(); };
   const cancelTimer = () => { if (timer !== null) { clearTimer(timer); timer = null; } };
@@ -71,10 +92,12 @@ export function createNotesSync(deps: NotesDeps) {
     if (!dirty()) { phase = "saved"; errorCode = null; emit(); return; }
     const sending: PrivateRoomNotes = { revision: base.revision, ...copy(local) };
     phase = "saving";
+    sendingContent = copy(local);
     emit();
-    inFlight = deps.save(sending, { keepalive }).then((saved) => {
+    // 64 KiB を超えると keepalive では送れないので、ふつうに送る（ページが閉じきる前に届けば保存される）。
+    inFlight = deps.save(sending, { keepalive: keepalive && fitsKeepalive(sending) }).then((saved) => {
       if (disposed) return;
-      base = { revision: saved.revision, ...copy(saved) };
+      accept(saved);
       errorCode = null;
       phase = dirty() ? (timer !== null ? "waiting" : "saving") : "saved";
     }, (error) => {
@@ -90,6 +113,7 @@ export function createNotesSync(deps: NotesDeps) {
       }
     }).finally(() => {
       inFlight = null;
+      sendingContent = null;
       if (disposed) { wake(); return; }
       // 送っている間に増えた変更は、メモの入力待ちでなければすぐ続けて送る（前の応答の revision で）。
       if (phase === "saving") pump();
@@ -105,6 +129,14 @@ export function createNotesSync(deps: NotesDeps) {
     try {
       const fresh = await deps.load();
       if (disposed || token !== loadToken || phase !== "conflict") return;
+      // 応答だけ失われて送り直した、など、先に保存された内容が手元と同じなら選ばせずにそのまま保存済みにする。
+      if (sameContent(fresh, local)) {
+        base = { revision: fresh.revision, ...copy(fresh) };
+        phase = "saved";
+        errorCode = null;
+        emit();
+        return;
+      }
       latest = fresh;
     } catch (error) {
       if (disposed || token !== loadToken) return;
@@ -200,7 +232,20 @@ export function createNotesSync(deps: NotesDeps) {
     async flush(options: { keepalive?: boolean } = {}): Promise<boolean> {
       if (disposed) return false;
       cancelTimer();
-      if (phase === "failed") phase = "saved";
+      // 大きすぎるなど、送り直しても通らない失敗はそのまま（送り直さない）。
+      if (phase === "failed" && !isPermanentFailure(errorCode)) phase = "saved";
+      if (options.keepalive && inFlight) {
+        // ページを閉じるときは送信中の応答を待てない。送信中より新しい手元の内容があれば、
+        // 送信中のものが先に保存される（revision が 1 進む）前提で、その次の revision で keepalive で送っておく。
+        if (sendingContent && !sameContent(local, sendingContent) && phase !== "conflict") {
+          const next: PrivateRoomNotes = { revision: base.revision + 1, ...copy(local) };
+          deps.save(next, { keepalive: fitsKeepalive(next) }).then((saved) => {
+            if (disposed || !accept(saved)) return;
+            if (!inFlight) { phase = dirty() ? "waiting" : "saved"; emit(); }
+          }, () => { /* 届かなかった・ぶつかったときは、ふつうの送信の流れに任せる */ });
+        }
+        return false;
+      }
       // pump と応答が phase を変えるので、読むたびに今の値を取る。
       const now = (): NotesPhase => phase;
       const stopped = () => ["conflict", "failed", "loading", "load-failed"].includes(now());
@@ -214,7 +259,7 @@ export function createNotesSync(deps: NotesDeps) {
       return !dirty() && now() !== "conflict" && now() !== "failed";
     },
     /** 送っていない変更が残っているか（退出・ページを離れる前の確認に使う）。 */
-    hasUnsaved: () => !disposed && editable() && (dirty() || phase === "conflict"),
+    hasUnsaved: () => !disposed && editable() && (unsaved() || phase === "conflict"),
     /** 部屋・アカウントを切り替えた。以後の応答は捨て、何も送らない。 */
     dispose() {
       disposed = true;

@@ -4,6 +4,7 @@
 // サーバー側はまだない（提案の形）: snapshot の chatTabs / participants、log の chatTabId、操作 chat-tab:create。
 // 本番ではサーバーができるまで出さない（boot の chatTabs）。確認ページはにせサーバーで動かす。
 import type { Log } from "../../shared/models";
+import type { BoardState } from "./state";
 
 export interface ChatTab { id: string; name: string; viewerPlayerIds: string[]; createdByPlayerId: string }
 export interface Participant { id: string; displayName: string; role: "kp" | "player" | "spectator" }
@@ -46,4 +47,23 @@ export function unreadByTab(logs: Log[], seen: Record<string, number>, tabIds: s
   const out: Record<string, number> = {};
   for (const id of tabIds) out[id] = Math.max(0, logsInTab(logs, id).length - (seen[id] ?? 0));
   return out;
+}
+
+/**
+ * 自分が見られるタブだけ（KP も同じ）。「メイン」と同じ id のタブは受け付けない。
+ * 本来はサーバーが見られない人に送らない（非配信）。画面側でも、見られないタブとその発言は持たない。
+ */
+export const visibleTabs = (tabs: ChatTab[], me: string) =>
+  tabs.filter((t) => t.id !== MAIN_TAB && t.viewerPlayerIds.includes(me));
+
+/**
+ * 画面が使う盤面の状態を、自分が見られる範囲に絞る。見られないタブの発言・ダイスは、ログだけでなく
+ * ダイスの吹き出しと音・成長チェック・未読・発言者の強調にも使われないよう、ここで落とす。
+ */
+export function scopeToViewer(state: BoardState, me: string): BoardState {
+  const tabs = visibleTabs(state.chatTabs, me);
+  const ids = new Set([MAIN_TAB, ...tabs.map((t) => t.id)]);
+  const logs = state.logs.filter((log) => ids.has(logTabId(log)));
+  if (logs.length === state.logs.length && tabs.length === state.chatTabs.length) return state;
+  return { ...state, chatTabs: tabs, logs };
 }

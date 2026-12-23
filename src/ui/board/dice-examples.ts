@@ -9,7 +9,7 @@ export const DICE_EXAMPLES: DiceExampleGroup[] = [
     { command: "CCB<=65 目星", note: "1〜5 ：決定的成功　96〜100：致命的失敗" },
     { command: "CCB<={SAN} SANチェック", note: "{変数}を使用可能" },
     { command: "RESB(12-10)", note: "対抗ロール" },
-    { command: "CBR(50,70)", note: "組み合わせロール" },
+    { command: "CBRB(50,70)", note: "組み合わせロール" },
   ] },
   { title: "ダイス", items: [
     { command: "1D100", note: "100面ダイスを1個" },

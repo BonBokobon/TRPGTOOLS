@@ -41,7 +41,7 @@ import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
 import { soundIcon } from "./sound-icon";
 import { DICE_EXAMPLES } from "./dice-examples";
 import { portraitIcon } from "./portrait-icon";
-import { defaultViewers, logsInTab, MAIN_TAB, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, TAB_NAME_MAX } from "./chat-tabs";
+import { defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, TAB_NAME_MAX } from "./chat-tabs";
 import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
@@ -84,6 +84,9 @@ let notesDelay: number | undefined;
 /** チャットのタブ（サーバー側ができるまで本番では false。確認ページだけ true）。 */
 let chatTabsOn = false;
 let activeTab = MAIN_TAB;
+/** 開いているタブの名前（消えたときの知らせに使う）と、作って届くのを待っているタブの名前。 */
+let activeTabName = "";
+let pendingTabName = "";
 /** タブごとに前に見た発言の数（まだ読んでいない数を出す）。 */
 let seenByTab: Record<string, number> = {};
 /** 作ったばかりで、まだスナップショットに来ていないタブ。来たらそのタブを開く。 */
@@ -101,7 +104,7 @@ function showLogin(text: string) {
   session?.urls.clear(); session = null;
   // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
   notes?.dispose(); notes = null;
-  activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null;
+  activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = "";
   clearNotesPanel();
   byId<HTMLDialogElement>("memo-leave").close();
   document.body.classList.remove("bd-has-memo");
@@ -155,7 +158,8 @@ async function open(base: string, token: string) {
       }
     },
     onDiceNotice: (id, text) => notify(text, id),
-    onState: (next) => { state = next; manualSync.refresh(); render(); },
+    // 見られないチャットのタブとその発言は、画面のどこにも使わない（ぼんレビュー #91）。
+    onState: (next) => { state = scopeToViewer(next, identity.player.id); manualSync.refresh(); render(); },
     onStatus: (next, detail) => {
       status = next;
       if (next !== "open") {
@@ -1596,7 +1600,9 @@ function setupDiceExamples() {
         use.setAttribute("aria-label", item.note ? `${item.command} を発言欄に入れる（${item.note}）` : `${item.command} を発言欄に入れる`);
         use.onclick = () => {
           const input = byId<HTMLTextAreaElement>("text");
-          input.value = item.command;
+          // 打ちかけの文は消さない。ダイスは文の頭で読むので、コマンドを頭に入れ、打ちかけの文はうしろに残す。
+          const typed = input.value.trim();
+          input.value = typed ? `${item.command} ${typed}` : item.command;
           fitText();
           updateDiceCounts();
           renderFoldLabel();
@@ -1612,24 +1618,31 @@ function setupDiceExamples() {
 
 // ---------- チャットのタブ（夏目 12-22） ----------
 /** 送る発言・ダイスに付けるタブ。メインのときは何も付けない（今のサーバーと同じ形）。 */
-const tabField = (): { chatTabId?: string } => chatTabsOn && activeTab !== MAIN_TAB ? { chatTabId: activeTab } : {};
+const tabField = (): { chatTabId?: string } =>
+  chatTabsOn && activeTab !== MAIN_TAB && state?.chatTabs.some((t) => t.id === activeTab) ? { chatTabId: activeTab } : {};
 function renderChatTabs() {
   const bar = byId("chat-tabs");
   bar.hidden = !chatTabsOn || !state;
   if (!chatTabsOn || !state || !session) { byId("chat-tab-viewers").hidden = true; byId("composer-target").hidden = true; return; }
   const tabs = state.chatTabs;
-  if (pendingTab && tabs.some((t) => t.id === pendingTab)) { activeTab = pendingTab; pendingTab = null; }
-  if (activeTab !== MAIN_TAB && !tabs.some((t) => t.id === activeTab)) activeTab = MAIN_TAB; // 消えた・見られなくなったタブ
+  if (pendingTab && tabs.some((t) => t.id === pendingTab)) { activeTab = pendingTab; pendingTab = null; pendingTabName = ""; }
+  if (activeTab !== MAIN_TAB && !tabs.some((t) => t.id === activeTab)) {
+    // 消えた・見られなくなったタブ。送り先が黙って全員に変わらないよう知らせる。
+    notify(`開いていたタブ${activeTabName ? `「${activeTabName}」` : ""}が見られなくなったので、送り先をメイン（全員）に戻しました。`);
+    activeTab = MAIN_TAB;
+  }
   const ids = [MAIN_TAB, ...tabs.map((t) => t.id)];
   if (chatVisible()) seenByTab[activeTab] = logsInTab(state.logs, activeTab).length;
   for (const id of ids) seenByTab[id] ??= logsInTab(state.logs, id).length; // 初めて見るタブは今までの発言を読んだことにする
   const unread = unreadByTab(state.logs, seenByTab, ids);
   const me = session.identity.player.id;
+  const hadFocus = bar.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.tabId ?? "add" : null;
   const tabButton = (id: string, name: string, title: string) => {
     const b = h("button", { type: "button", role: "tab", className: "bd-chat-tab", title },
       h("span", { className: "bd-chat-tab-name", textContent: name }),
       unread[id] ? h("span", { className: "bd-chat-tab-unread", textContent: String(unread[id]) }) : null);
     b.setAttribute("aria-selected", String(id === activeTab));
+    b.dataset.tabId = id;
     if (unread[id]) b.setAttribute("aria-label", `${name}（新しい発言 ${unread[id]} 件）`);
     b.onclick = () => { activeTab = id; renderLog(); const list = byId("log"); list.scrollTop = list.scrollHeight; };
     return b;
@@ -1640,13 +1653,19 @@ function renderChatTabs() {
   add.disabled = tabs.length >= MAX_CHAT_TABS || !canWrite(viewer());
   bar.replaceChildren(tabButton(MAIN_TAB, "メイン", "全員が見られるタブ"),
     ...tabs.map((t) => tabButton(t.id, t.name, `参加者: ${viewerNames(t, state!.participants, me).join("、")}`)), add);
+  // 描き直してもフォーカスを同じタブ（または＋）に戻す。
+  if (hadFocus) (hadFocus === "add" ? add : Array.from(bar.querySelectorAll<HTMLElement>("[data-tab-id]")).find((el) => el.dataset.tabId === hadFocus))?.focus({ preventScroll: true });
   const current = tabs.find((t) => t.id === activeTab);
+  activeTabName = current?.name ?? "";
   const viewersLine = byId("chat-tab-viewers");
   viewersLine.hidden = !current;
   viewersLine.textContent = current ? `参加者: ${viewerNames(current, state.participants, me).join("、")}` : "";
+  // 送り先はメインのときも出しておく（全員に届くことが分かるように）。
   const target = byId("composer-target");
-  target.hidden = !current;
-  target.textContent = current ? `送り先: ${current.name}` : "";
+  target.hidden = false;
+  target.dataset.main = String(!current);
+  const preparing = pendingTabName ? `（新しいタブ「${pendingTabName}」を準備しています）` : "";
+  target.textContent = current ? `送り先: ${current.name}` : `送り先: メイン（全員）${preparing}`;
 }
 function openChatTabCreate() {
   if (!state || !session) return;
@@ -1682,6 +1701,7 @@ async function createChatTab(event: Event) {
   try {
     await connection.send({ kind: "chat-tab:create", tab: { id, name: name.trim(), viewerPlayerIds: tabViewerIds(session.identity.player.id, picked) } });
     pendingTab = id;
+    pendingTabName = name.trim();
     byId<HTMLDialogElement>("chat-tab-create").close();
     renderLog();
   } catch (error) {
@@ -1824,14 +1844,20 @@ function setMemoOpen(open: boolean, focus = true) {
   if (open && focus && typeof matchMedia === "function" && !matchMedia("(max-width:760px)").matches) byId<HTMLTextAreaElement>("memo-text").focus({ preventScroll: true });
 }
 
+/** 退出の前に保存を待つ時間。過ぎたら確認を出す（保存が止まっても退出できるように）。 */
+const LEAVE_FLUSH_WAIT_MS = 4000;
 /** 退出する前に、保存できていないメモを送る。送れなければ確かめる（契約 §15）。 */
 async function leave() {
   const current = notes;
   if (current?.hasUnsaved()) {
     const logout = byId<HTMLButtonElement>("logout");
     logout.disabled = true;
-    const saved = await current.flush().finally(() => { logout.disabled = false; });
-    if (!saved && notes === current) {
+    // 保存が止まっていても退出の確認まで進めるよう、待つのは決まった時間まで。
+    const saved = await Promise.race([
+      current.flush(),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), LEAVE_FLUSH_WAIT_MS)),
+    ]).finally(() => { logout.disabled = false; });
+    if (!saved && notes === current && current.hasUnsaved()) {
       byId("memo-leave-text").textContent = leaveText(current.view());
       byId<HTMLDialogElement>("memo-leave").showModal();
       return;

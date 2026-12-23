@@ -45,6 +45,10 @@ export function clearNotesPanel() {
   byId("memo-state").textContent = "";
   byId("memo-problem").hidden = true;
   byId("memo-problem").replaceChildren();
+  // 競合の見比べ用に覚えていた内容（全文を含む）も残さない。
+  delete byId("memo-problem").dataset.key;
+  byId("memo-long").hidden = true;
+  document.querySelector(".bd-memo-toasts")?.remove();
 }
 
 function renderPanel(v: NotesView, sync: NotesSync) {
@@ -58,6 +62,15 @@ function renderPanel(v: NotesView, sync: NotesSync) {
   // メモ: 打っている最中は手元の値と同じなので触らない。最新に切り替えたときだけ入れ替わる。
   const text = byId<HTMLTextAreaElement>("memo-text");
   if (text.value !== v.content.memo) text.value = v.content.memo;
+
+  // ページを閉じるときの保存（keepalive）は 64 KiB まで。長いときは閉じる前に保存を待つよう知らせる。
+  byId("memo-long").hidden = !v.tooLongForKeepalive || locked;
+
+  // 描き直すとチェックボックスなどが入れ替わるので、押していた行の同じ場所にフォーカスを戻す。
+  const list = byId("memo-steps");
+  const active = document.activeElement;
+  const focusRow = active && list.contains(active) ? Array.from(list.children).findIndex((li) => li.contains(active)) : -1;
+  const focusPart = focusRow < 0 || !active ? "" : active.matches("input") ? "input" : active.matches(".bd-memo-remove") ? ".bd-memo-remove" : ".bd-memo-step-text";
 
   const steps = v.content.steps;
   const done = steps.filter((s) => s.d).length;
@@ -82,6 +95,7 @@ function renderPanel(v: NotesView, sync: NotesSync) {
     return h("li", { className: step.d ? "bd-memo-step bd-memo-done" : "bd-memo-step" },
       h("label", { className: "bd-memo-check" }, check), copy, remove);
   }) : [h("li", { className: "bd-memo-empty", textContent: locked ? "" : "まだありません。下の欄から足せます。" })]));
+  if (focusPart) list.children[focusRow]?.querySelector<HTMLElement>(focusPart)?.focus({ preventScroll: true });
 
   renderProblem(v, sync);
 }

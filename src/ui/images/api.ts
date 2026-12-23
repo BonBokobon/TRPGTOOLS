@@ -6,6 +6,8 @@ export interface AssetMeta {
   id: string; filename: string; contentType: string; sizeBytes: number;
   originalSizeBytes: number; optimized: boolean; createdAt: string;
 }
+/** ノートの読み込み・保存を打ち切るまでの時間。 */
+export const NOTES_TIMEOUT_MS = 15000;
 export class ApiFailure extends Error {
   constructor(readonly code: string, message: string, readonly fields: ApiFieldError[] = []) { super(message); }
 }
@@ -48,6 +50,19 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     }
   };
   const json = async <T>(path: string, init?: RequestInit): Promise<T> => (await full<T>(path, init)).data;
+  /** 決まった時間で打ち切る。止まった通信で退出などが待ち続けないように（ノートで使う）。打ち切ったら TIMEOUT。 */
+  const timed = async <T>(path: string, init: RequestInit, ms: number): Promise<T> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    try {
+      return await json<T>(path, { ...init, signal: controller.signal });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") throw new ApiFailure("TIMEOUT", "通信が時間内に終わりませんでした。");
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const sendJson = (method: string, body: unknown): RequestInit =>
     ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const characterPath = (id: string) => `/api/characters/${encodeURIComponent(id)}`;
@@ -98,10 +113,10 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
       json<{previewId:string; speaker:string; dice:number[]; outcome:string}>(
         `/api/rooms/${encodeURIComponent(roomId)}/dice/preview?id=${encodeURIComponent(id)}`, {method:"POST"}),
     /** 自分だけのメモとチェックリスト（契約 M2 §15）。部屋と本人は認証済みセッションで決まる。 */
-    privateNotes: (roomId: string) => json<PrivateRoomNotes>(`/api/rooms/${encodeURIComponent(roomId)}/private-notes`),
-    /** keepalive はページを離れるときだけ（本文 64 KiB まで。超えると送れない）。 */
+    privateNotes: (roomId: string) => timed<PrivateRoomNotes>(`/api/rooms/${encodeURIComponent(roomId)}/private-notes`, {}, NOTES_TIMEOUT_MS),
+    /** keepalive はページを離れるときだけ（本文 64 KiB まで。超えると送れない。大きさは notes.ts で見る）。 */
     savePrivateNotes: (roomId: string, notes: PrivateRoomNotes, keepalive = false) =>
-      json<PrivateRoomNotes>(`/api/rooms/${encodeURIComponent(roomId)}/private-notes`, { ...sendJson("PATCH", notes), keepalive }),
+      timed<PrivateRoomNotes>(`/api/rooms/${encodeURIComponent(roomId)}/private-notes`, { ...sendJson("PATCH", notes), keepalive }, NOTES_TIMEOUT_MS),
     socketTicket: (roomId: string) =>
       json<{ ticket: string; expiresAt: string }>(`/api/rooms/${encodeURIComponent(roomId)}/socket-ticket`, { method: "POST" }),
   };
