@@ -227,14 +227,7 @@ function statusRow(c: PresentedCharacter): HTMLElement {
   icon.setAttribute("aria-haspopup", "dialog");
   icon.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
   if (view.note) icon.appendChild(h("span", { className: "bd-st-mark", textContent: "？" }));
-  if (editable) {
-    const badge = syncBadge(c,true);
-    if (badge) {
-      icon.title += "・" + badge.title + "が未反映";
-      icon.setAttribute("aria-label", icon.title + "（開く）");
-      icon.appendChild(badge);
-    }
-  }
+  // 未反映の変更バッジはキャラクター管理画面の編集画面にだけ出し、盤面のアイコンには付けない（夏目さんの指定 2026-12-23）。
   icon.onclick = () => openCharacter(c.id);
   const bars = view.values
     ? h("div", { className: "bd-bars" }, ...view.values.map((v) => {

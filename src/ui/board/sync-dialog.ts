@@ -3,12 +3,12 @@ import { button, h } from "../characters/dom";
 import { RoomCommandError, type Connection, type SyncDirection } from "./connection";
 import { applyReview, categories, categoryLabels, changeRows, pendingCategories, reviewMatches } from "./manual-sync";
 
-export function syncBadge(c: BoardCharacter, compact = false) {
+export function syncBadge(c: BoardCharacter) {
   const pending = pendingCategories(c);
   if (!pending.length) return null;
   const both = pending.some(key => c.syncSummary?.categories[key].bothChanged);
   const title = pending.map(key => categoryLabels[key]).join("、") + (both ? "（両側で変更）" : "");
-  const textContent = compact ? (both ? "両側変更" : "未反映") : (both ? "未反映・両側で変更" : "未反映 " + pending.length);
+  const textContent = both ? "未反映・両側で変更" : "未反映 " + pending.length;
   return h("span", { className: "sync-badge", title, textContent });
 }
 
