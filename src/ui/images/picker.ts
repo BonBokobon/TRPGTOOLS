@@ -18,6 +18,7 @@ export interface PickerOptions {
   canSelect(): boolean;
   /** 「この画像を立ち絵にする」。portraitAssetId の更新は呼び出し側が行う。 */
   onSelect(asset: AssetMeta): void;
+  selectLabel?: string;
   timeoutMs?: number;
   /** 指定すると、追加する前にこの縦横比（幅/高さ）で切り抜く工程を挟む（立ち絵は 1/2・夏目さんの指定）。 */
   cropAspect?: number;
@@ -92,7 +93,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
     }
   }
   const selectButton = (asset: AssetMeta) => {
-    const element = button("この画像を立ち絵にする", () => { if (options.canSelect()) options.onSelect(asset); }, true);
+    const element = button(options.selectLabel ?? "この画像を立ち絵にする", () => { if (options.canSelect()) options.onSelect(asset); }, true);
     element.dataset.needs = "select";
     return element;
   };
