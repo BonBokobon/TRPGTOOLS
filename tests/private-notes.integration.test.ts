@@ -16,7 +16,7 @@ async function call(url:string,token="",body?:unknown,method=body===undefined?"G
 async function join(role:"player"|"spectator"){
   const {data}=await call("/api/rooms/"+roomId+"/invites",kp,{role:"player",displayName:"PL"});
   if(role==="spectator")await env.DB.prepare("UPDATE room_players SET role='spectator' WHERE player_id=?").bind(data.invite.playerId).run();
-  const result=await call("/api/invites/consume","",{token:decodeURIComponent(data.url.split("#invite=")[1])});
+  const result=await call("/api/invites/consume","",{token:new URLSearchParams(new URL(data.url).hash.slice(1)).get("invite")!});
   return result.data.sessionToken as string;
 }
 beforeEach(async()=>{

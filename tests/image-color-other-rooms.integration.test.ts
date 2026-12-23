@@ -76,7 +76,7 @@ describe("board image color and other-room count (contract 12)", () => {
     const invite = await call(`/api/rooms/${roomId}/invites`, kpToken, { method: "POST", headers: json, body: JSON.stringify({ displayName: "PL", role: "player" }) });
     expect(invite.status).toBe(201);
     const consumed = await worker.fetch(new Request(BASE + "/api/invites/consume", {
-      method: "POST", headers: json, body: JSON.stringify({ token: decodeURIComponent(invite.body.data.url.split("#invite=")[1]) }),
+      method: "POST", headers: json, body: JSON.stringify({ token: new URLSearchParams(new URL(invite.body.data.url).hash.slice(1)).get("invite")! }),
     }), env, {} as ExecutionContext);
     plToken = (await consumed.json() as any).data.sessionToken;
   });

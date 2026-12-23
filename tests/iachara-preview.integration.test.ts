@@ -78,7 +78,7 @@ describe("いあきゃら preview API", () => {
     });
     characterId = created.body.data.id;
     const invite = await call(`/api/rooms/${roomId}/invites`, { method: "POST", body: JSON.stringify({ displayName: "PL", role: "player" }) });
-    const consumed = await call("/api/invites/consume", { method: "POST", body: JSON.stringify({ token: decodeURIComponent(invite.body.data.url.split("#invite=")[1]) }) }, false);
+    const consumed = await call("/api/invites/consume", { method: "POST", body: JSON.stringify({ token: new URLSearchParams(new URL(invite.body.data.url).hash.slice(1)).get("invite")! }) }, false);
     nonOwnerToken = consumed.body.data.sessionToken;
     quickAction = vi.fn().mockResolvedValue(Response.json({
       success: true, result: SHEET_HTML,

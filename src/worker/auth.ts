@@ -23,6 +23,11 @@ const fail=(status:number,code:string,message:string)=>new Response(JSON.stringi
 const ok=<T>(data:T,status=200)=>new Response(JSON.stringify({ok:true,data}),{status,headers:{"content-type":"application/json; charset=utf-8"}});
 const id=()=>crypto.randomUUID(), now=()=>new Date().toISOString();
 const randomToken=()=>b64url(crypto.getRandomValues(new Uint8Array(32)));
+// The landing page routes #invite= links to the board. Keep the token first.
+function inviteUrl(appOrigin:string,requestUrl:URL,token:string):string{
+ const fragment=new URLSearchParams({invite:token,api:requestUrl.origin});
+ return `${appOrigin.replace(/\/$/,"")}/#${fragment}`;
+}
 async function digest(value:string):Promise<string>{
  const hash=await crypto.subtle.digest("SHA-256",encoder.encode(value));
  return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -146,7 +151,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   statements.push(env.DB.prepare("INSERT OR IGNORE INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'player',?)").bind(roomInvites[1],playerId,timestamp));
   statements.push(env.DB.prepare("INSERT INTO invites(id,player_id,token_hash,version,expires_at,created_at,updated_at) VALUES(?,?,?,1,?,?,?)").bind(inviteId,playerId,await digest(token),expiresAt,timestamp,timestamp));
   await env.DB.batch(statements);
-  return ok({invite:{id:inviteId,playerId,tokenHash:"",version:1,revokedAt:null,expiresAt,createdAt:timestamp,updatedAt:timestamp},url:`${env.APP_ORIGIN.replace(/\/$/,"")}/#invite=${encodeURIComponent(token)}`},201);
+  return ok({invite:{id:inviteId,playerId,tokenHash:"",version:1,revokedAt:null,expiresAt,createdAt:timestamp,updatedAt:timestamp},url:inviteUrl(env.APP_ORIGIN,url,token)},201);
  }
  const socketTicket=path.match(/^\/api\/rooms\/([^/]+)\/socket-ticket$/);
  if(socketTicket&&method==="POST"){
@@ -172,7 +177,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const token=randomToken(),nextVersion=current.version+1;
   await env.DB.prepare("UPDATE invites SET token_hash=?,version=?,revoked_at=NULL,expires_at=NULL,updated_at=? WHERE id=?").bind(await digest(token),nextVersion,timestamp,inviteId).run();
   await invalidatePlayerSockets(env,current.player_id,inviteId);
-  return ok({invite:{id:current.id,playerId:current.player_id,tokenHash:"",version:nextVersion,revokedAt:null,expiresAt:null,createdAt:current.created_at,updatedAt:timestamp},url:`${env.APP_ORIGIN.replace(/\/$/,"")}/#invite=${encodeURIComponent(token)}`});
+  return ok({invite:{id:current.id,playerId:current.player_id,tokenHash:"",version:nextVersion,revokedAt:null,expiresAt:null,createdAt:current.created_at,updatedAt:timestamp},url:inviteUrl(env.APP_ORIGIN,url,token)});
  }
  return null;
 }

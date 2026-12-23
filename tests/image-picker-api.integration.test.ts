@@ -28,7 +28,7 @@ describe("image picker against the real Worker", () => {
       method: "POST", headers: { authorization: `Bearer ${kpToken}`, "content-type": "application/json" },
       body: JSON.stringify({ displayName: name, role }),
     });
-    return { token: decodeURIComponent(data.url.split("#invite=")[1]), playerId: data.invite.playerId as string };
+    return { token: new URLSearchParams(new URL(data.url).hash.slice(1)).get("invite")!, playerId: data.invite.playerId as string };
   };
   const references = async () => (await env.DB.prepare(
     "SELECT asset_id FROM asset_references WHERE target_type='library_character' AND target_id=?",

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
+import { initialApiUrl } from "../src/ui/login-api";
 import worker from "../src/worker/index";
 import { RoomHub } from "../src/worker/room-hub";
 import { handleAssets } from "../src/worker/assets";
@@ -245,6 +246,36 @@ describe("D1-backed authentication integration", () => {
     expect(duplicate.status).toBe(409);
     expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM players").first<{ count: number }>())
       .toMatchObject({ count: 1 });
+  });
+
+  it("prefills the issuing API on a fresh device for new and reissued invites", async () => {
+    const kp = await bootstrap();
+    const invite = await issueInvite(kp.token, kp.roomId);
+    const first = new URL(invite.url);
+    expect(first.origin).toBe(env.APP_ORIGIN);
+    expect(first.pathname).toBe("/");
+    expect(first.search).toBe("");
+    expect(first.hash.startsWith("#invite=")).toBe(true);
+    expect(initialApiUrl(first.search, first.hash, "", "")).toEqual({
+      value: "https://api.example.test", fromLink: true,
+    });
+    expect(initialApiUrl("", first.hash, "", "https://api.example.test").fromLink).toBe(false);
+
+    const response = await handleAuth(new Request(
+      `https://worker.example.test:8443/api/invites/${invite.invite.id}/reissue?api=https://ignored.example`,
+      { method: "POST", headers: { authorization: `Bearer ${kp.token}`, origin: env.APP_ORIGIN } },
+    ), env);
+    expect(response?.status).toBe(200);
+    const renewed = new URL((await response!.json() as { data: { url: string } }).data.url);
+    expect(renewed.origin).toBe(env.APP_ORIGIN);
+    expect(renewed.search).toBe("");
+    expect(renewed.hash.startsWith("#invite=")).toBe(true);
+    expect(initialApiUrl("", renewed.hash, "", "")).toEqual({
+      value: "https://worker.example.test:8443", fromLink: true,
+    });
+    const token = new URLSearchParams(renewed.hash.slice(1)).get("invite");
+    expect(token).not.toBe(invite.token);
+    expect((await send("/api/invites/consume", { method: "POST", body: { token } })).status).toBe(200);
   });
 
   it("stores only an invite token hash and consumes the invite into a D1-backed session", async () => {

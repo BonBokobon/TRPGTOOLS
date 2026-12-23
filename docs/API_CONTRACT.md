@@ -18,7 +18,8 @@ Not implemented yet: `GET /api/rooms`, `POST /api/rooms`, `GET /api/rooms/:roomI
 - `GET /api/session` → `SessionIdentity`; `PATCH /api/me` — `{ displayName }` → `Player`.
 - `POST /api/rooms/:roomId/invites` — `{ displayName?: string; playerId?: string; role: "player" }` creates a new Player when playerId is omitted, or issues another invite to an existing Player when playerId is supplied. The room membership is inserted independently in `room_players`.
 - `POST /api/invites/:inviteId/reissue` rotates the token/version and clears expiry; `POST /api/invites/:inviteId/revoke` invalidates outstanding sessions for that invite.
-- Invite URLs carry the token in the URL fragment (`#invite=...`), not the query string. The browser reads the fragment and POSTs the token to the consume endpoint; fragments are not sent in HTTP requests or referrer headers.
+- New and reissued invite URLs use `APP_ORIGIN/#invite=<token>&api=<encoded API origin>`. The API origin comes from the issuing request URL and includes any non-default port. Both values stay in the fragment. Read the token with `URLSearchParams` and POST only the token and optional room ID to the consume endpoint.
+- The board, character library and image library use the API hint to prefill the login form. An unfamiliar origin opens the settings and shows a warning. Joining still requires an explicit action. Older links without the hint continue to use the existing login defaults.
 
 ## Library and board
 - `LibraryCharacter.revision` is the monotonically increasing revision of the library source and is copied into `BoardCharacter.libraryRevision`.
