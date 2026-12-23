@@ -1721,7 +1721,7 @@ function renderChatTabs() {
   activeTabName = current?.name ?? "";
   byId("chat-tab-info").hidden = !current;
   byId("chat-tab-viewers").textContent = current ? `参加者: ${viewerNames(current, state.participants, me).join("、")}` : "";
-  // タブを変える・消すのは、いまは作った人だけ（canManageTab）。
+  // タブを変える・消すのは作った人だけ（canManageTab、夏目 12-23）。
   const editButton = byId<HTMLButtonElement>("chat-tab-edit");
   editButton.hidden = !current || !canManageTab(current, me) || !canWrite(viewer());
   editButton.onclick = () => { if (current) openChatTabDialog(current); };

@@ -51,7 +51,7 @@ it("見られないタブとその発言・ダイスは画面の状態から落�
   expect(scopeToViewer(plain, "me")).toBe(plain);
 });
 
-it("タブを変えるときは自分の名前と比べない。変える・消すのは作った人だけ（権限は閑さんと決めるまでの仮）", () => {
+it("タブを変えるときは自分の名前と比べない。変える・消すのは作った人だけ", () => {
   expect(tabNameProblem("相談", [tab], "t1")).toBeNull();
   expect(tabNameProblem("相談", [tab], "t2")).toContain("同じ");
   expect(canManageTab(tab, "me")).toBe(true);

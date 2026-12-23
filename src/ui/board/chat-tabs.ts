@@ -31,8 +31,8 @@ export function defaultViewers(participants: Participant[], me: string): Set<str
 }
 
 /**
- * タブを変えたり消したりできるか。閑 12-23 で「変更・削除はあり」と決まり、誰ができるかはこれから決める。
- * それまでは作った人だけにしておく（KP でも、ほかの人が作ったタブは変えられない）。
+ * タブを変えたり消したりできるか。閑 12-23 で「変更・削除はあり」と決まり、
+ * 夏目 12-23「タブ削除は作成者のみのままでいいよ」で作った人だけに決まった（KP でも、ほかの人が作ったタブは変えられない）。
  */
 export const canManageTab = (tab: ChatTab, me: string) => tab.createdByPlayerId === me;
 
