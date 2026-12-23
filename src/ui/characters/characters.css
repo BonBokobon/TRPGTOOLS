@@ -208,6 +208,8 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-fold>summary>h3{font-size:16px;margin:0}
 .ce-basic-top{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
 .ce-portrait{display:grid;gap:8px}
+.ce-portrait-library{color:var(--ce-accent);font-weight:700;text-decoration:none;font-size:13px;padding:10px 0;justify-self:start}
+.ce-portrait-library:hover{text-decoration:underline}
 /* 立ち絵の枠は 横1:縦2。選ぶボタンは枠の右下に丸く重ねる */
 .ce-portrait-frame{position:relative;aspect-ratio:1/2;border-radius:0;clip-path:polygon(var(--ce-cut) 0,calc(100% - var(--ce-cut)) 0,100% var(--ce-cut),100% calc(100% - var(--ce-cut)),calc(100% - var(--ce-cut)) 100%,var(--ce-cut) 100%,0 calc(100% - var(--ce-cut)),0 var(--ce-cut));background:var(--ce-soft);display:grid;place-items:center;overflow:hidden;text-align:center}
 .ce-portrait-frame img{width:100%;height:100%;object-fit:contain}

@@ -42,21 +42,27 @@ async function open(base: string, session: string) {
 
   const lock = createLock();
   const urls = createUrlCache(api.content);
+  // キャラ編集の「画像ライブラリで変える」から開いたときだけ、そのキャラの立ち絵を付け替えられる（夏目さんの案 2026-12-24）。
+  // キャラIDを手で打つ欄は出さない。新しく追加する画像は、キャラ編集と同じく 1:2 に切り抜く。
+  if (!characterId) {
+    const picker = createImagePicker(byId("picker"), { api, urls, lock });
+    close = () => picker.destroy();
+    return;
+  }
   let portrait: Portrait;
-  const view = createPortraitView(urls, () => portrait);
+  const view = createPortraitView(urls, () => portrait, characterId);
   let picker: ReturnType<typeof createImagePicker> | null = null;
   const render = () => { view.render(portrait.state, lock.busy); picker?.sync(); };
   portrait = createPortrait(api, lock, render);
-  lock.subscribe(render);
+  const unsubscribe = lock.subscribe(render);
   picker = createImagePicker(byId("picker"), {
-    api, urls, lock,
+    api, urls, lock, cropAspect: 1 / 2,
     canSelect: () => portrait.canSave(),
     onSelect: (asset) => void portrait.save(asset.id),
   });
   render();
-  const character = byId("character-id").value;
-  if (character) void portrait.load(character);
-  close = () => { picker?.destroy(); byId("character-id").value = ""; };
+  void portrait.load(characterId);
+  close = () => { unsubscribe(); picker?.destroy(); };
 }
 
 // 招待トークンはフラグメントから受け取り、すぐ URL から消す。
@@ -64,8 +70,9 @@ const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
 setupApiField(byId<HTMLInputElement>("api"), byId<HTMLDetailsElement>("api-field"), initialApiUrl(location.search, location.hash));
 if (location.hash) history.replaceState(null, "", location.pathname + location.search);
 const query = new URLSearchParams(location.search);
-byId("character-id").value = query.get("character") ?? "";
 byId("room").value = query.get("room") ?? "";
+/** キャラ編集から開いたときの対象キャラ。 */
+const characterId = query.get("character")?.trim() ?? "";
 
 byId<HTMLFormElement>("login").onsubmit = async (event) => {
   event.preventDefault();

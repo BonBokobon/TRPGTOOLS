@@ -293,8 +293,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const choose = button("＋", openPicker, "ce-portrait-add");
     choose.setAttribute("aria-label", "立ち絵を選ぶ");
     choose.title = "立ち絵を選ぶ";
+    // 画像ライブラリをこのキャラの立ち絵を変える画面として開く（夏目さんの案 2026-12-24）。同じタブで開く。
+    const library = h("a", { className: "ce-portrait-library", href: `images.html?character=${encodeURIComponent(characterId)}`,
+      textContent: "画像ライブラリで変える", hidden: readOnly });
     return h("div", { className: "ce-portrait" }, h("div", { className: "ce-portrait-frame" }, img, none, choose),
-      actions);
+      actions, library);
     // 立ち絵の下の「保存を押すと反映」の説明は出さない（夏目さんの指定 2026-12-15）。
   }
   function visibilityBlock(): HTMLElement {

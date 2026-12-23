@@ -115,7 +115,7 @@ Record the result, browser pair, and any console/network errors before treating 
 ## Current scope and limitations
 
 - `/qa.html` is a temporary backend smoke-test harness, not the final TRPG session UI.
-- `/images/images.html` is the image library UI (task 0-5). It takes a character ID by hand until a character list screen exists.
+- `/images/images.html` is the image library UI (task 0-5). Opened from the character editor (`?character=`), it changes that character's portrait.
 - The root `index.html` remains the legacy prototype and is not yet wired to the new API.
 - The API covers bootstrap, invite lifecycle, session identity, socket tickets, realtime room events, the player-scoped image library, character reads, and the portrait-only character update. Full character CRUD and the final player-facing UI remain later tasks.
 - Image uploads accept PNG, JPEG, WebP and GIF up to 10 MB. Oversized PNGs must be optimized in the browser with the shared OxiPNG helper before upload; the Worker never optimizes and rejects all files over 10 MB. The Worker enforces 8192 px maximum edge, 40 megapixels maximum, and a 1 GB per-player quota. Image metadata is in D1 and binary objects are in R2. No R2 bucket creation, remote D1 migration, or production deployment is performed by this task.
