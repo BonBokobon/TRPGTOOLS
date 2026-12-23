@@ -23,3 +23,35 @@ it.each([["player", false], ["spectator", true]])("キャラ編集に「画像�
     editor.destroy?.();
   }
 });
+
+it("保存していない変更があるときは、リンクを押すと確認を出す", async () => {
+  const data = normalizeLegacyCharacterData({}, "test");
+  const character = { id: "c1", name: "東雲", template: { type: "general" }, status: "alive", tags: [],
+    creatorPlayerId: "me", ownerPlayerId: "me", revision: 1, visibility: "everyone", data };
+  const editor = openEditor(document.body, "c1", { api: { character: async () => character, patchCharacter: vi.fn() },
+    urls: { get: async () => "blob:test" }, identity: { player: { id: "me" }, role: "player" } });
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  try {
+    await vi.waitFor(() => expect(document.querySelector(".ce-portrait-library")).toBeTruthy());
+    const link = document.querySelector(".ce-portrait-library");
+    const click = () => { const e = new MouseEvent("click", { cancelable: true, bubbles: true }); link.dispatchEvent(e); return e.defaultPrevented; };
+    // 変更なし: 確認なしでそのまま移る（jsdom は移動しない）
+    expect(click()).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+    // 変更あり: 確認を出し、やめたら移らない
+    const name = [...document.querySelectorAll("input")].find((i) => i.value === "東雲");
+    name.value = "東雲 晴"; name.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(editor.dirty).toBe(true));
+    expect(click()).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(editor.dirty).toBe(true);
+    // 破棄して移ると決めたら、ブラウザの離れる前の確認は重ねない
+    confirm.mockReturnValue(true);
+    expect(click()).toBe(false);
+    expect(editor.dirty).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+    editor.destroy?.();
+  }
+});
