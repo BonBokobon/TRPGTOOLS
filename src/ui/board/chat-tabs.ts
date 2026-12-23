@@ -1,29 +1,14 @@
 // チャットのタブ（夏目 12-22: 「チャットも複数タブ作成できるようにして。閲覧可能なユーザーも作成時に選択できるようにしたい。」）。
 // 「メイン」は全員のタブ。ほかのタブは作るときに見られる人を選ぶ。作った人はいつも入る。
 // KP も、選ばれたタブだけを見られる（夏目 12-23「選ばれたタブだけ」）。
-// サーバー側はまだない（提案の形）: snapshot の chatTabs / participants、log の chatTabId、操作 chat-tab:create。
-// 本番ではサーバーができるまで出さない（boot の chatTabs）。確認ページはにせサーバーで動かす。
 import type { Log } from "../../shared/models";
 import type { BoardState } from "./state";
+import type { ChatTab, Participant } from "../../shared/chat-tabs";
+export { MAX_CHAT_TABS, TAB_NAME_MAX, tabNameProblem, type ChatTab, type Participant } from "../../shared/chat-tabs";
 
-export interface ChatTab { id: string; name: string; viewerPlayerIds: string[]; createdByPlayerId: string }
-export interface Participant { id: string; displayName: string; role: "kp" | "player" | "spectator" }
-/** 「メイン」タブの id。サーバーのログでは chatTabId が null（または無い）。 */
 export const MAIN_TAB = "main";
-export const TAB_NAME_MAX = 20;
-export const MAX_CHAT_TABS = 10;
-
-export const logTabId = (log: Log): string => (log as Log & { chatTabId?: string | null }).chatTabId ?? MAIN_TAB;
-export const logsInTab = (logs: Log[], tabId: string) => logs.filter((log) => logTabId(log) === tabId);
-
-/** タブ名の問題（なければ null）。文字数は見た目の1文字で数える。変えるときは selfId のタブ自身とは比べない。 */
-export function tabNameProblem(name: string, tabs: ChatTab[], selfId?: string): string | null {
-  const trimmed = name.trim();
-  if (!trimmed) return "タブの名前を入れてください。";
-  if (Array.from(trimmed).length > TAB_NAME_MAX) return `タブの名前は${TAB_NAME_MAX}文字までです。`;
-  if (trimmed === "メイン" || tabs.some((t) => t.id !== selfId && t.name === trimmed)) return "同じ名前のタブがあります。";
-  return null;
-}
+export const logTabId = (log: Log): string => log.chatTabId ?? MAIN_TAB;
+export const logsInTab = (logs: Log[], tabId: string) => logs.filter(log => logTabId(log) === tabId);
 
 /** 作る画面で最初に選んでおく人。KP は最初から入れておく（外せる）。作った人は別に必ず入る。 */
 export function defaultViewers(participants: Participant[], me: string): Set<string> {

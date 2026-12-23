@@ -1,3 +1,4 @@
+import { chatScope, tabAccess } from "./chat-tabs";
 import { evaluate, expand, RollError } from "./dice-engine";
 import { diceAudience, notifyRestriction } from "./dice-notices";
 import { project, publicationOwner, rollLog, selectRoll, type Receipt, type RollData } from "./dice-history";
@@ -62,10 +63,16 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
     .bind(roomId).all<{id:string;display_name:string;role:RoomRole;dice_system:string}>();
   const member=members.results.find(m=>m.id===playerId);
   if (!member || member.role!==actor.role || member.role==="spectator") return error("FORBIDDEN");
-  const ids=new Set(members.results.map(m=>m.id));
+  let ids=new Set(members.results.map(m=>m.id));
   const key=[roomId,playerId,commandId];
   const lookup=()=>db.prepare("SELECT * FROM dice_commands WHERE room_id=? AND actor=? AND command_id=?").bind(...key).first<Receipt>();
-  const reply=(receipt:Receipt|null)=>{
+  type Prior = Pick<Receipt,"fingerprint"|"revision"> & {state:Receipt["state"]|"processed"};
+  // RoomHub serializes acceptance against tab deletion. A retired key can only
+  // acknowledge a retry, never resume evaluation or disclose the old roll.
+  const prior=()=>db.prepare(`SELECT fingerprint,revision,state FROM dice_commands WHERE room_id=? AND actor=? AND command_id=?
+    UNION ALL SELECT fingerprint,revision,result FROM retired_dice_keys WHERE room_id=? AND actor=? AND command_id=?`)
+    .bind(...key,...key).first<Prior>();
+  const reply=(receipt:Prior|null)=>{
     if (!receipt || receipt.state==="pending" || receipt.state==="skipped") {
       send(sender,{type:"dice:status",commandId,state:receipt?.state??"unknown",
         retryAfterMs:receipt?.state==="pending"?1000:undefined});
@@ -75,11 +82,11 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
     send(sender,{type:"room:ack",commandId,revision:receipt.revision,result});
   };
 
-  if (message.type==="dice:status:get") return reply(await lookup());
+  if (message.type==="dice:status:get") return reply(await prior());
   if (message.type!=="room:command" || !isRecord(event) ||
       !allowed(message,["type","commandId","expectedRevision","event"])) return error("INVALID_MESSAGE");
   const fingerprint=await ctx.digest(event);
-  const previous=await lookup();
+  const previous=await prior();
   if (previous) return previous.fingerprint===fingerprint ? reply(previous) : error("COMMAND_ID_REUSE");
   const room=await ctx.room();
   const revision=room.revision;
@@ -90,7 +97,7 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
   if (event.kind==="dice:publish") {
     if (!validId(event.rollId) || !validId(event.previewId) || !allowed(event,["kind","rollId","previewId"])) return error("INVALID_MESSAGE");
     const row=await load(event.rollId);
-    if (!row || row.state!=="success" || publicationOwner(row,JSON.parse(row.data))!==playerId || !project(row,playerId)) return error("FORBIDDEN");
+    if (!row || !row.data || row.state!=="success" || publicationOwner(row,JSON.parse(row.data))!==playerId || !project(row,playerId)) return error("FORBIDDEN");
     const token=await db.prepare("SELECT 1 FROM dice_tokens WHERE token=? AND room_id=? AND actor=? AND purpose='preview' AND value=? AND expires>?")
       .bind(event.previewId,roomId,playerId,row.id,Date.now()).first();
     if (!token) return error("PREVIEW_EXPIRED");
@@ -103,8 +110,8 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
       const [,receipt]=await db.batch([
         db.prepare("UPDATE dice_commands SET published_by=? WHERE id=? AND room_id=? AND state='success' AND published_by IS NULL AND "+guard)
           .bind(id,row.id,roomId,...guardArgs),
-        db.prepare(`INSERT INTO dice_commands(id,room_id,actor,command_id,fingerprint,revision,state,created_at)
-          SELECT ?,?,?,?,?,?,CASE WHEN published_by=? THEN 'changed' ELSE 'noop' END,? FROM dice_commands WHERE id=? AND ${guard}`)
+        db.prepare(`INSERT INTO dice_commands(id,room_id,actor,command_id,fingerprint,revision,state,created_at,chat_tab_id)
+          SELECT ?,?,?,?,?,?,CASE WHEN published_by=? THEN 'changed' ELSE 'noop' END,?,chat_tab_id FROM dice_commands WHERE id=? AND ${guard}`)
           .bind(id,...key,fingerprint,revision,id,created,row.id,...guardArgs)
       ]);
       if (!receipt.meta.changes) return error("PREVIEW_EXPIRED");
@@ -116,9 +123,15 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
     if (published?.state==="changed" && published.id===id) await deliverDice(db,peers,roomId,row.id,commandId);
     return reply(published);
   }
-  if (event.kind!=="dice:roll" || !allowed(event,["kind","expression","boardCharacterId"]) ||
+  if (event.kind!=="dice:roll" || !allowed(event,["kind","expression","boardCharacterId","chatTabId"]) ||
       typeof event.expression!=="string" || !event.expression.trim() || new TextEncoder().encode(event.expression).length>4096 ||
       (event.boardCharacterId!==null && !validId(event.boardCharacterId))) return error("INVALID_MESSAGE");
+  const tabId=event.chatTabId??null;
+  if (tabId!==null) {
+    const scope=await chatScope(db,roomId);
+    if (!tabAccess(scope,tabId,actor)) return error("FORBIDDEN");
+    ids=new Set(scope.chatTabs.find(t=>t.id===tabId)!.viewerPlayerIds);
+  }
   const characterId=event.boardCharacterId;
   let character:BoardCharacter|undefined;
   if (characterId!==null) {
@@ -145,9 +158,9 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
   const deadline=Date.now()+lease;
   await ctx.schedule(roomId,deadline);
   const insert=await db.prepare(`INSERT OR IGNORE INTO dice_commands
-    (id,room_id,actor,command_id,fingerprint,revision,state,generation,deadline,created_at,data)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(id,...key,fingerprint,revision,viewers.size?"pending":"skipped",
-      viewers.size?generation:null,viewers.size?deadline:null,created,viewers.size?JSON.stringify(data):null).run();
+    (id,room_id,actor,command_id,fingerprint,revision,state,generation,deadline,created_at,data,chat_tab_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,...key,fingerprint,revision,viewers.size?"pending":"skipped",
+      viewers.size?generation:null,viewers.size?deadline:null,created,viewers.size?JSON.stringify(data):null,tabId).run();
   if (!insert.meta.changes) {
     const winner=await lookup();
     return winner?.fingerprint===fingerprint?reply(winner):error("COMMAND_ID_REUSE");
@@ -204,8 +217,8 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
     WHERE id=? AND generation=? AND state='pending' AND deadline>? AND stage=?`)
     .bind(terminal,payload,id,generation,Date.now(),stage)];
     // Empty, invisible placeholder. Only the recipient projection can supply its contents.
-    if (!data.code) statements.push(db.prepare(`INSERT INTO logs(id,room_id,sequence,type,content,visibility,created_at,speaker_display_name)
-      SELECT id,room_id,(SELECT COALESCE(MAX(sequence),0)+1 FROM logs WHERE room_id=?),'dice','','players',created_at,''
+    if (!data.code) statements.push(db.prepare(`INSERT INTO logs(id,room_id,sequence,type,content,visibility,created_at,speaker_display_name,chat_tab_id)
+      SELECT id,room_id,(SELECT COALESCE(MAX(sequence),0)+1 FROM logs WHERE room_id=?),'dice','','players',created_at,'',chat_tab_id
       FROM dice_commands WHERE id=? AND state='success' AND changes()=1`).bind(roomId,id));
     const [done]=await db.batch(statements);
     return done.meta.changes===1;

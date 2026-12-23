@@ -1,3 +1,4 @@
+import type { Log } from "../src/shared/models";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
@@ -64,6 +65,127 @@ describe("RoomHub character protocol against D1",()=>{
     const payload=await response.json() as {data:{id:string;revision:number}};
     return payload.data;
   }
+
+  it("isolates #96 chat and dice across delivery, refresh, audience changes, publication and deletion",async()=>{
+    async function api(path:string,session:string,body?:object){
+      const response=await worker.fetch(new Request("https://api.example.test/api/"+path,{
+        method:body?"POST":"GET",headers:{authorization:"Bearer "+session,"content-type":"application/json"},
+        body:body?JSON.stringify(body):undefined
+      }),env,{} as ExecutionContext);
+      return {status:response.status,data:(await response.json() as SocketMessage).data};
+    }
+    const invite=(await api("rooms/"+roomId+"/invites",creatorToken,{displayName:"PL",role:"player"})).data;
+    const token=new URLSearchParams(new URL(invite.url).hash.slice(1)).get("invite");
+    const pl=(await api("invites/consume",creatorToken,{token})).data;
+    const plId=invite.invite.playerId;
+    const owner=socket(plId,roomId,"player"), kp=socket(creatorId,roomId,"kp"), guest=socket("guest",roomId,"spectator");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO players VALUES('guest','Guest',0,'now','now')"),
+      env.DB.prepare("INSERT INTO room_players VALUES(?,'guest','spectator','now')").bind(roomId)
+    ]);
+    const storage=new Map<string,unknown>();
+    const state={storage:{get:async(k:string)=>storage.get(k),put:async(k:string,v:unknown)=>storage.set(k,v),
+      getAlarm:async()=>null,setAlarm:async()=>{}},getWebSockets:()=>[owner,kp,guest]} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    const send=async(peer:typeof owner,event:object,commandId=String(crypto.randomUUID()))=>{
+      const expectedRevision=await env.DB.prepare("SELECT revision FROM rooms WHERE id=?").bind(roomId).first("revision");
+      await hub.webSocketMessage(peer as unknown as WebSocket,JSON.stringify({type:"room:command",commandId,expectedRevision,event}));
+      return peer.messages.at(-1)!;
+    };
+    const snap=async(peer:typeof owner)=>{
+      const {playerId,role}=peer.deserializeAttachment();
+      return hub["snapshot"](await hub["getRoom"](roomId),playerId,role);
+    };
+    const id=crypto.randomUUID();
+    const create=(name:string,viewerPlayerIds:string[]=[],tabId:string=id)=>({kind:"chat-tab:create",tab:{id:tabId,name,viewerPlayerIds}});
+    const edit=(viewerPlayerIds:string[])=>({kind:"chat-tab:update",tab:{id,name:"限定",viewerPlayerIds}});
+    const del={kind:"chat-tab:delete",tabId:id};
+    const chat=(chatTabId:string|null)=>({kind:"log:append",log:{id:crypto.randomUUID(),type:"chat",boardCharacterId:null,
+      chatTabId,content:"相談内容",visibility:"everyone",visibleToPlayerIds:[],payload:{}}});
+    const roll=(expression:string)=>({kind:"dice:roll",chatTabId:id,boardCharacterId:null,expression});
+    const dice="rooms/"+roomId+"/dice/";
+    const history=async(session:string)=>(await api(dice+"history",session)).data.items;
+    expect((await send(guest,create("不可"))).code).toBe("FORBIDDEN");
+    guest.messages.length=0;
+    for(const bad of [create("メイン"),create("  "),create("あ".repeat(21)),create("他",["guest"]),create("他",["missing"]),create("他",[],"main")])
+      expect((await send(owner,bad)).code).toBe("INVALID_CHAT_TAB");
+    expect((await send(owner,create(" 限定 "))).type).toBe("room:ack");
+    expect((await snap(owner)).chatTabs).toEqual([{id,name:"限定",createdByPlayerId:plId,viewerPlayerIds:[plId]}]);
+    expect((await send(owner,chat(id))).event.log.chatTabId).toBe(id);
+    expect((await send(owner,roll("1D1"),"once")).result).toBe("processed");
+    expect(owner.messages.at(-2)?.event.log.chatTabId).toBe(id);
+    await send(owner,roll("S0D6"));
+    await send(owner,roll("S1D1"));
+    const secret=owner.messages.at(-2)?.event.roll.id;
+    const preview=async()=>(await api(dice+"preview?id="+secret,pl.sessionToken,{})).data.previewId;
+    const publish=(previewId:string)=>({kind:"dice:publish",rollId:secret,previewId});
+    const stale=await preview();
+    expect(kp.messages).toEqual([]);
+    expect(guest.messages).toEqual([]);
+    expect((await snap(kp)).chatTabs).toEqual([]);
+    expect((await snap(kp)).logs).toEqual([]);
+    expect(await history(creatorToken)).toEqual([]);
+    expect((await send(kp,chat(id))).code).toBe("FORBIDDEN");
+    expect((await send(kp,roll("1D1"))).code).toBe("FORBIDDEN");
+    expect((await send(kp,create("限定",[],crypto.randomUUID()))).code).toBe("INVALID_CHAT_TAB");
+    expect((await send(owner,chat(crypto.randomUUID()))).code).toBe("FORBIDDEN");
+    expect((await send(owner,edit([creatorId]))).type).toBe("room:ack");
+    expect(kp.messages.at(-1)?.state.logs.map((l:Log)=>l.type)).toEqual(["chat","dice"]);
+    expect((await send(kp,edit([]))).code).toBe("FORBIDDEN");
+    expect((await send(kp,del)).code).toBe("FORBIDDEN");
+    expect((await send(owner,publish(stale))).code).toBe("PREVIEW_EXPIRED");
+    expect((await send(owner,publish(await preview()))).result).toBe("changed");
+    expect(kp.messages.at(-1)?.event.log.chatTabId).toBe(id);
+    expect(kp.messages.at(-1)?.event.roll.detail).toBeUndefined();
+    expect((await history(creatorToken))[0].visibility).toBe("published");
+    const cursor=(await api(dice+"history?limit=1",creatorToken)).data.nextCursor;
+    expect(cursor).toBeTruthy();
+    await send(owner,edit([]));
+    expect((await api(dice+"history?limit=1&before="+cursor,creatorToken)).data.items).toEqual([]);
+    expect(kp.messages.at(-1)?.state.logs).toEqual([]);
+    expect(await history(creatorToken)).toEqual([]);
+    const count=kp.messages.length;
+    await send(owner,roll("1D1"));
+    await send(owner,roll("0D6"));
+    expect(kp.messages).toHaveLength(count);
+    expect(guest.messages).toEqual([]);
+    await send(owner,edit([creatorId]));
+    expect((await history(creatorToken)).some((r:SocketMessage)=>r.visibility==="published")).toBe(true);
+    await send(owner,chat(null));
+    // A failed cleanup must leave the tab, history and original receipts together.
+    await env.DB.prepare("CREATE TRIGGER fail_cleanup BEFORE DELETE ON dice_commands BEGIN SELECT RAISE(ABORT,'test'); END").run();
+    expect((await send(owner,del)).code).toBe("PERSISTENCE_ERROR");
+    expect((await snap(owner)).chatTabs).toHaveLength(1);
+    expect((await history(pl.sessionToken)).length).toBeGreaterThan(0);
+    expect(await env.DB.prepare("SELECT * FROM retired_dice_keys").first()).toBeNull();
+    await env.DB.prepare("DROP TRIGGER fail_cleanup").run();
+    await send(owner,del);
+    expect((await snap(owner)).logs.map(l=>l.type)).toEqual(["chat"]);
+    expect(await history(pl.sessionToken)).toEqual([]);
+    expect(await env.DB.prepare("SELECT id FROM logs WHERE chat_tab_id IS NOT NULL").first()).toBeNull();
+    expect(await env.DB.prepare("SELECT id FROM dice_commands").first()).toBeNull();
+    expect(await env.DB.prepare("SELECT result FROM retired_dice_keys WHERE command_id='once'").first("result")).toBe("processed");
+    expect((await api(dice+"preview?id="+secret,pl.sessionToken,{})).status).toBe(403);
+    await hub.webSocketMessage(owner as unknown as WebSocket,JSON.stringify({type:"dice:status:get",commandId:"once"}));
+    expect(owner.messages.at(-1)?.result).toBe("processed");
+    expect((await send(owner,roll("1D1"),"once")).result).toBe("processed");
+    expect((await send(owner,roll("1D6"),"once")).code).toBe("COMMAND_ID_REUSE");
+    expect((await snap(owner)).logs.map(l=>l.type)).toEqual(["chat"]);
+    expect((await send(owner,chat(id))).code).toBe("FORBIDDEN");
+    expect((await send(owner,create("復活"))).code).toBe("INVALID_CHAT_TAB");
+    for(let n=0;n<10;n++)expect((await send(owner,create("組"+n,[],crypto.randomUUID()))).type).toBe("room:ack");
+    expect((await send(kp,create("11",[],crypto.randomUUID()))).code).toBe("CHAT_TAB_LIMIT");
+  },15000);
+
+  it("applies the snapshot limit after excluding other tabs",async()=>{
+    const hub=new RoomHub({storage:{get:async()=>undefined}} as unknown as DurableObjectState,env);
+    await env.DB.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5001)
+      INSERT INTO logs(id,room_id,sequence,type,content,created_at,chat_tab_id)
+      SELECT 'line'||i,?,i,'chat','text'||i,'now',CASE WHEN i=1 THEN NULL ELSE 'other' END FROM n`)
+      .bind(roomId).run();
+    const view=await hub["snapshot"](await hub["getRoom"](roomId),creatorId,"kp");
+    expect(view.logs.map(l=>l.content)).toEqual(["text1"]);
+  });
 
   it("keeps mixed commands ordered across lost D1 responses and replaces recipients before delivery",async()=>{
     const creator=socket(creatorId,roomId,"kp");

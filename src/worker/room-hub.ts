@@ -1,3 +1,4 @@
+import { changeTab, chatScope, tabAccess, type ChatScope } from "./chat-tabs";
 import { diceCommand, deliverDice } from "./dice-command";
 import { expireDice, rollLog, selectRoll, type Receipt } from "./dice-history";
 import { readScene, saveScene } from "./scene";
@@ -25,6 +26,7 @@ interface BoardRow {
 }
 interface VariableRow { id:string; room_id:string; name:string; expression:string; updated_by_player_id:string; updated_at:string; }
 interface LogRow {
+ chat_tab_id:string|null;
  id:string; room_id:string; sequence:number; type:Log["type"]; player_id:string|null;
  board_character_id:string|null; content:string; visibility:Log["visibility"];
  visible_to_player_ids_json:string; payload_json:string; created_at:string; speaker_display_name:string; is_anonymous:number;
@@ -91,6 +93,7 @@ function variableFromRow(row:VariableRow):RoomVariable {
 }
 function logFromRow(row:LogRow):Log {
  return {
+  ...(row.chat_tab_id!=null?{chatTabId:row.chat_tab_id}:{}),
   id:row.id,roomId:row.room_id,sequence:Number(row.sequence),type:row.type,playerId:row.player_id,
   boardCharacterId:row.board_character_id,content:row.content,visibility:row.visibility,
   visibleToPlayerIds:parseJson(row.visible_to_player_ids_json,[] as string[]),
@@ -104,23 +107,33 @@ export class RoomHub {
  private env:RoomHubEnv;
  constructor(state:DurableObjectState,env:RoomHubEnv){this.state=state;this.env=env;}
 
- private async snapshot(room:StoredRoomState,playerId:string,role:RoomRole){
-   const view=snapshotOf(room,playerId,role);
-   if(room.logs.some(log=>log.type==="dice")){
+ private async snapshot(room:StoredRoomState,playerId:string,role:RoomRole,scope?:ChatScope){
+   const audience=scope??await chatScope(this.env.DB,room.roomId);
+   const chatTabs=audience.chatTabs.filter(t=>tabAccess(audience,t.id,{playerId,role}));
+   const visible=new Set(chatTabs.map(t=>t.id));
+   // Limit after tab filtering. Traffic in other tabs must not push main chat off screen.
+   const windowSql=`FROM logs WHERE room_id=? AND (chat_tab_id IS NULL OR
+     chat_tab_id IN (SELECT value FROM json_each(?))) ORDER BY sequence DESC LIMIT 5000`;
+   const tabIds=JSON.stringify([...visible]);
+   const lines=await this.env.DB.prepare(`SELECT * FROM (SELECT * ${windowSql}) ORDER BY sequence`)
+     .bind(room.roomId,tabIds).all<LogRow>();
+   const logs=lines.results.map(logFromRow);
+   const view=snapshotOf({...room,logs},playerId,role,visible);
+   if(logs.some(log=>log.type==="dice")){
      const rows=await this.env.DB.prepare(selectRoll+
-       " WHERE d.room_id=? AND d.state='success' AND d.id IN (SELECT id FROM logs WHERE room_id=? ORDER BY sequence DESC LIMIT 5000)")
-       .bind(room.roomId,room.roomId).all<Receipt>();
-     const positions=new Map(room.logs.map(log=>[log.id,log.sequence]));
+       ` WHERE d.room_id=? AND d.state='success' AND d.id IN (SELECT id ${windowSql})`)
+       .bind(room.roomId,room.roomId,tabIds).all<Receipt>();
+     const positions=new Map(logs.map(log=>[log.id,log.sequence]));
      for(const row of rows.results){
        const position=positions.get(row.id);
        if(position===undefined)continue;
        const log=rollLog(row,playerId,position);
-       if(log)view.logs.push(log);
+       if(log&&(log.chatTabId==null||visible.has(log.chatTabId)))view.logs.push(log);
      }
      view.logs.sort((a,b)=>a.sequence-b.sequence);
    }
    view.logs=view.logs.map((log,i)=>({...log,sequence:i+1}));
-   return view;
+   return {...view,chatTabs,participants:audience.participants};
  }
 
  private async scheduleDice(roomId:string,deadline:number){
@@ -182,11 +195,12 @@ export class RoomHub {
     const pair=new WebSocketPair(),socketClient=pair[0],server=pair[1];
     this.state.acceptWebSocket(server);
     server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role:role as RoomRole,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
-    server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:await this.snapshot(room,playerId,role as RoomRole)}));
+    const state=await this.snapshot(room,playerId,role as RoomRole);
+    server.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state}));
+    await this.broadcastPresence(state.participants);
     return socketClient;
    });
   }catch{return new Response("Room not found or unavailable",{status:404});}
-  await this.broadcastPresence();
   return new Response(null,{status:101,webSocket:client});
  }
 
@@ -248,7 +262,14 @@ export class RoomHub {
    socket.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:await this.snapshot(room,identity.playerId,identity.role)}));return;
   }
   let event:RoomEvent|null;
-  try{event=await this.persistEvent(command.event,identity,room);}
+  let affected:Set<string>|undefined;
+  try{
+   const input=command.event;
+   if(input.kind==="chat-tab:create"||input.kind==="chat-tab:update"||input.kind==="chat-tab:delete"){
+    affected=await changeTab(this.env.DB,identity.roomId,identity,input);
+    event=null;
+   }else event=await this.persistEvent(input,identity,room);
+  }
   catch(error){
    const code=error instanceof Error&&error.message.startsWith("ROOMHUB:")?error.message.slice(8)
     :error instanceof Error&&error.message.includes("PORTRAIT_ASSET_NOT_FOUND")?"ASSET_NOT_FOUND"
@@ -273,6 +294,22 @@ export class RoomHub {
     :"The room change could not be saved.";
    socket.send(this.error(code,message,command.commandId));return;
   }
+  if(affected){
+   const next=await this.getRoom(identity.roomId);
+   const scope=await chatScope(this.env.DB,identity.roomId);
+   await this.state.storage.put("recentCommandIds",[...recent,command.commandId].slice(-500));
+   // Replace the whole projection, including on sockets that just lost access.
+   const snapshots=new Map<string,string>();
+   for(const [peer,who] of this.dicePeers()){
+    if(who.roomId!==identity.roomId||!affected.has(who.playerId))continue;
+    const key=who.role+":"+who.playerId;
+    if(!snapshots.has(key))snapshots.set(key,JSON.stringify({type:"room:snapshot",revision:next.revision,
+      state:await this.snapshot(next,who.playerId,who.role,scope)}));
+    try{peer.send(snapshots.get(key)!);}catch{}
+   }
+   socket.send(JSON.stringify({type:"room:ack",commandId:command.commandId,revision:next.revision}));
+   return;
+  }
   if(event===null){
    const nextRecent=[...recent,command.commandId].slice(-500);
    await this.state.storage.put("recentCommandIds",nextRecent);
@@ -284,8 +321,12 @@ export class RoomHub {
   await this.state.storage.put("recentCommandIds",nextRecent);
   next.recentCommandIds=nextRecent;
   const eventId=crypto.randomUUID();
+  const tab=event.kind==="log:append"?event.log.chatTabId:null;
+  const scope=tab==null?null:await chatScope(this.env.DB,identity.roomId);
   for(const peer of this.state.getWebSockets()){
-   const recipient=this.identity(peer);if(!recipient||!eventVisibleTo(event,recipient.playerId,recipient.role))continue;
+   const recipient=this.identity(peer);
+   if(!recipient||recipient.roomId!==identity.roomId||
+      !eventVisibleTo(event,recipient.playerId,recipient.role,!!scope&&tabAccess(scope,tab,recipient)))continue;
    try{peer.send(JSON.stringify({type:"room:event",revision:next.revision,commandId:command.commandId,event:presentEvent(event.kind==="log:append"?{...event,log:{...event.log,sequence:0}}:event,recipient.playerId,{eventId,roomId:next.roomId,roomRevision:next.revision})}));}catch{}
   }
  }
@@ -639,6 +680,8 @@ export class RoomHub {
   switch(input.kind){
    case "log:append":{
     const clientLog=input.log;
+    if(clientLog.chatTabId!=null&&!tabAccess(await chatScope(db,roomId),clientLog.chatTabId,identity))
+      throw new Error("ROOMHUB:FORBIDDEN");
     let speakerDisplayName="？？？";
     let isAnonymous=false;
     if(clientLog.boardCharacterId){
@@ -665,8 +708,8 @@ export class RoomHub {
     const logInput=isAnonymous?{...clientLog,payload:{}}:clientLog;
     const log:Log={...withServerOwnedLogFields(logInput,roomId,identity.playerId,sequence,timestamp),speakerDisplayName,isAnonymous};
     await db.batch([
-     db.prepare("INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at,speaker_display_name,is_anonymous) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(log.id,roomId,sequence,log.type,identity.playerId,log.boardCharacterId,log.content,log.visibility,JSON.stringify(log.visibleToPlayerIds),JSON.stringify(log.payload),timestamp,speakerDisplayName,isAnonymous?1:0),
+     db.prepare("INSERT INTO logs(id,room_id,sequence,type,player_id,board_character_id,content,visibility,visible_to_player_ids_json,payload_json,created_at,speaker_display_name,is_anonymous,chat_tab_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(log.id,roomId,sequence,log.type,identity.playerId,log.boardCharacterId,log.content,log.visibility,JSON.stringify(log.visibleToPlayerIds),JSON.stringify(log.payload),timestamp,speakerDisplayName,isAnonymous?1:0,log.chatTabId??null),
      db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
     ]);
     return {kind:"log:append",log,actorPlayerId:identity.playerId};
@@ -830,10 +873,9 @@ export class RoomHub {
  private async getRoom(roomId:string):Promise<StoredRoomState>{
   const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json,scene_validated FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
-  const [boardRows,variableRows,logRows,recent]=await Promise.all([
+  const [boardRows,variableRows,recent]=await Promise.all([
    this.env.DB.prepare("SELECT bc.*,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
    this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY name").bind(roomId).all<VariableRow>(),
-   this.env.DB.prepare("SELECT * FROM (SELECT * FROM logs WHERE room_id=? ORDER BY sequence DESC LIMIT 5000) ORDER BY sequence ASC").bind(roomId).all<LogRow>(),
    this.state.storage.get<string[]>("recentCommandIds")
   ]);
   const state=initialRoomState(roomId);
@@ -852,14 +894,18 @@ export class RoomHub {
    state.boardCharacters[character.id]=character;
   }
   for(const row of variableRows.results??[]){const variable=variableFromRow(row);state.variables[variable.id]=variable;}
-  state.logs=(logRows.results??[]).map(logFromRow);
   state.recentCommandIds=recent??[];
   return state;
  }
- private async broadcastPresence():Promise<void>{
-  const playerIds=[...new Set(this.state.getWebSockets().map(s=>this.identity(s)?.playerId).filter((v):v is string=>!!v))];
-  const payload=JSON.stringify({type:"room:presence",playerIds});
-  for(const socket of this.state.getWebSockets()){try{socket.send(payload);}catch{}}
+ private async broadcastPresence(participants?:ChatScope["participants"]):Promise<void>{
+  const peers=this.dicePeers();
+  const first=peers.values().next().value;
+  if(!first)return;
+  const playerIds=[...new Set([...peers.values()].map(p=>p.playerId))];
+  const payload=JSON.stringify({type:"room:presence",playerIds,participants});
+  for(const [socket,who] of peers){
+   if(who.roomId===first.roomId)try{socket.send(payload);}catch{}
+  }
  }
  private error(code:string,message:string,commandId?:string):string{
   return JSON.stringify({type:"room:error",code,message,...(commandId?{commandId}:{})});
