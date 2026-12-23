@@ -3,10 +3,22 @@ import { describe, expect, it } from "vitest";
 
 // 画面の名前は「キャラクター管理画面」（夏目さんの指定 2026-12-15。以前は「キャラ庫」）。
 const files = ["src/ui/characters/characters.html", "src/ui/characters/list.ts", "src/ui/characters/editor.ts", "src/ui/images/images.html"];
+// 盤面の手動反映の画面（ボタン・確認ダイアログ・差分の項目名）。「修整値」も「補正値」に統一済み（夏目さんの指定）。
+const boardFiles = ["src/ui/board/sync-dialog.ts", "src/ui/board/manual-sync.ts"];
+/** 注記（// や /* の行、HTML のコメント）を除いた、画面に出うる文字だけ。 */
+const visible = (f: string) => readFileSync(f, "utf8").split("\n")
+  .filter((line) => !/^\s*(\/\/|\*|\/\*|<!--)/.test(line)).join("\n");
 
 describe("画面の名前", () => {
   it("画面に出る文字に「キャラ庫」が残っていない", () => {
     for (const f of files) expect(readFileSync(f, "utf8"), f).not.toContain("キャラ庫");
+  });
+  it("盤面の手動反映の画面にも「キャラ庫」「修整値」が残っていない", () => {
+    for (const f of [...boardFiles, "src/ui/board/board.ts", "src/ui/board/board.html"]) {
+      expect(visible(f), f).not.toContain("キャラ庫");
+      expect(visible(f), f).not.toContain("修整値");
+    }
+    expect(readFileSync("src/ui/board/board.ts", "utf8")).toContain('button("キャラクター管理画面へ反映…"');
   });
   it("タイトル・見出し・戻るボタン・画像ライブラリからのリンクが「キャラクター管理画面」", () => {
     const html = readFileSync("src/ui/characters/characters.html", "utf8");
