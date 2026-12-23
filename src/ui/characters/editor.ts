@@ -589,7 +589,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         current(key, label),
         shown("最大値（自動）", () => preview()[`${key}Max`]),
         field("最大値増減", modifier(() => max().modifier, (v) => { max().modifier = v; }, `${label}の最大値増減`)),
-        shown("最終ステータス", () => effective()[`${key}Max`]));
+        shown("合計", () => effective()[`${key}Max`]));
     };
     const number = (key: "idea" | "luck" | "knowledge", label: string) => {
       const n = () => D().derived[key];
@@ -597,7 +597,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("strong", { textContent: label }),
         shown("自動", () => preview()[key]),
         field("補正値", modifier(() => n().modifier, (v) => { n().modifier = v; }, `${label}の補正値（派生値）`)),
-        shown("最終ステータス（99まで）", () => effective()[key]));
+        shown("合計（99まで）", () => effective()[key]));
     };
     // 説明は常には出さず、見出しの横のインフォアイコンから開く（夏目さんの依頼 2026-12-17）。
     return sectionWithInfo("派生値", DERIVED_INFO,
@@ -650,7 +650,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("strong", { textContent: "ダメージボーナス" }),
       shown("自動", () => previewDamageBonus(D()).automatic),
       field("補正値", input),
-      shown("最終ステータス", () => previewDamageBonus(D()).used),
+      shown("合計", () => previewDamageBonus(D()).used),
       legacy);
   }
 
@@ -1016,7 +1016,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     url.id = uid("ia-url");
     url.setAttribute("autocomplete", "off");
     // 立ち絵も取り込むかは選べて、最初は外しておく（夏目さんの指定）。
-    const portraitBox = h("input", { type: "checkbox", checked: false });
+    // 立ち絵の連携ができるまでは押せない状態にして「（準備中）」と添える（夏目さんの指定 2026-12-23）。つないだら disabled を外す。
+    const portraitBox = h("input", { type: "checkbox", checked: false, disabled: true });
     const preview = h("div", { className: "sk-ia-preview" });
     const apply = button("確定して上書き保存", () => confirmImport(), "ce-primary");
     apply.disabled = true;
@@ -1205,9 +1206,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("div", { className: "sk-dialog-body" },
         notice,
         h("div", { className: "sk-ia-row" }, h("div", { className: "ce-field sk-ia-url" }, h("label", { for: url.id, textContent: "いあきゃらの閲覧リンク" }), url), read),
-        h("label", { className: "ce-check" }, portraitBox, "立ち絵も取り込む"),
-        // 立ち絵の連携ができるまでは、未対応だと画面ではっきり示す（TASKS 1-2）。チェックは選べるまま、最初は外しておく。
-        h("p", { className: "sk-ia-note warn", textContent: "立ち絵の取り込みは、いまは未対応です。チェックを入れても立ち絵は取り込まれず、キャラクター情報だけを取り込みます。" }),
+        h("label", { className: "ce-check" }, portraitBox, "立ち絵も取り込む（準備中）"),
         preview),
       h("div", { className: "sk-dialog-foot" }, button("やめる", close), apply));
     iaDialog.showModal();

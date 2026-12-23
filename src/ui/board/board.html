@@ -9,11 +9,11 @@
 <body>
 <form id="login" class="ce-login">
   <h1>盤面</h1>
-  <p>招待リンクの <code>#invite=</code> より後ろを入力します。</p>
-  <label>APIのURL<input id="api" type="url" required></label>
   <label>招待トークン<input id="token" type="password" required autocomplete="off"></label>
   <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
     <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
+  <details id="api-field"><summary>詳しい設定</summary>
+    <label>APIのURL<input id="api" type="url" required></label></details>
   <button id="enter" class="ce-primary">入室</button>
   <p id="message" role="alert"></p>
 </form>

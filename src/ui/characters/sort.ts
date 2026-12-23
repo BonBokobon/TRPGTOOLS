@@ -11,25 +11,38 @@ export interface SortOrder { key: SortKey; direction: SortDirection; }
 
 export const DEFAULT_SORT: SortOrder = { key: "updated", direction: "desc" };
 
-/** 並び順の選択肢。値は「key:direction」。 */
-export const SORT_OPTIONS: { value: string; label: string }[] = [
-  { value: "updated:desc", label: "更新が新しい順" },
-  { value: "updated:asc", label: "更新が古い順" },
-  { value: "lastUsed:desc", label: "最終使用が新しい順" },
-  { value: "lastUsed:asc", label: "最終使用が古い順" },
-  { value: "name:asc", label: "名前順（あ→ん）" },
-  { value: "name:desc", label: "名前順（ん→あ）" },
-  { value: "age:asc", label: "年齢が若い順" },
-  { value: "age:desc", label: "年齢が上の順" },
-  { value: "height:asc", label: "身長が低い順" },
-  { value: "height:desc", label: "身長が高い順" },
-  { value: "birthday:asc", label: "誕生日順（1月→12月）" },
-  { value: "birthday:desc", label: "誕生日順（12月→1月）" },
+/**
+ * 並び順の項目（6つ）と、向きごとの言い方。向きは「↑↓」ボタン1つで切り替える（夏目さんの指定 2026-12-23）。
+ * ↑ は昇順（小さい・古い・あ・1月が先）、↓ は降順。項目を選び直したときは、その項目のふだんの向き（first）に戻す。
+ */
+export const SORT_KEYS: { key: SortKey; label: string; asc: string; desc: string; first: SortDirection }[] = [
+  { key: "updated", label: "更新", asc: "古い順", desc: "新しい順", first: "desc" },
+  { key: "lastUsed", label: "最終使用", asc: "古い順", desc: "新しい順", first: "desc" },
+  { key: "name", label: "名前", asc: "あ→ん", desc: "ん→あ", first: "asc" },
+  { key: "age", label: "年齢", asc: "若い順", desc: "上の順", first: "asc" },
+  { key: "height", label: "身長", asc: "低い順", desc: "高い順", first: "asc" },
+  { key: "birthday", label: "誕生日", asc: "1月→12月", desc: "12月→1月", first: "asc" },
 ];
+
+const sortKeyInfo = (key: SortKey) => SORT_KEYS.find((k) => k.key === key) ?? SORT_KEYS[0];
+/** 項目を選び直したときの並び順（その項目のふだんの向き）。 */
+export const sortOrderForKey = (key: SortKey): SortOrder => ({ key, direction: sortKeyInfo(key).first });
+/** 向きだけを入れ替える。 */
+export const flipSortDirection = (order: SortOrder): SortOrder => ({ key: order.key, direction: order.direction === "asc" ? "desc" : "asc" });
+/** 向きのボタンの矢印。 */
+export const sortDirectionArrow = (direction: SortDirection) => direction === "asc" ? "↑" : "↓";
+/** 向きの言い方（「新しい順」「あ→ん」など）。 */
+export const sortDirectionText = (order: SortOrder) => sortKeyInfo(order.key)[order.direction];
+/** 向きのボタンの読み上げとツールチップ。いまの向きと、押すとどうなるか。 */
+export function sortDirectionLabel(order: SortOrder): string {
+  const info = sortKeyInfo(order.key);
+  return `並びの向き: ${info[order.direction]}（押すと${info[order.direction === "asc" ? "desc" : "asc"]}）`;
+}
 
 export function parseSortOrder(value: string | null | undefined): SortOrder {
   const [key, direction] = String(value ?? "").split(":");
-  return SORT_OPTIONS.some((o) => o.value === `${key}:${direction}`) ? { key: key as SortKey, direction: direction as SortDirection } : DEFAULT_SORT;
+  return SORT_KEYS.some((k) => k.key === key) && (direction === "asc" || direction === "desc")
+    ? { key: key as SortKey, direction } : DEFAULT_SORT;
 }
 export const sortOrderValue = (order: SortOrder) => `${order.key}:${order.direction}`;
 

@@ -1,3 +1,4 @@
+import { initialApiUrl, rememberApiUrl, setupApiField } from "../login-api";
 import type { SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { createLock } from "../images/lock";
@@ -84,6 +85,7 @@ async function open(base: string, token: string) {
 
 // 招待トークンはフラグメントから受け取り、すぐ URL から消す。
 const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+setupApiField(byId<HTMLInputElement>("api"), byId<HTMLDetailsElement>("api-field"), initialApiUrl(location.search, location.hash));
 if (invite) history.replaceState(null, "", location.pathname + location.search);
 const query = new URLSearchParams(location.search);
 byId("room").value = query.get("room") ?? "";
@@ -99,6 +101,7 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
   try {
     const { sessionToken } = await consumeInvite(base, byId("token").value.trim(), byId("room").value.trim() || undefined);
     sessionStorage.setItem(SESSION_KEY, JSON.stringify({ api: base, session: sessionToken }));
+    rememberApiUrl(base);
     byId("token").value = "";
     byId("message").textContent = "";
     await open(base, sessionToken);

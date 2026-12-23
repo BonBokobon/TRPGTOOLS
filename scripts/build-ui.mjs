@@ -8,6 +8,8 @@ await rm(output, { recursive: true, force: true });
 await build({
   entryPoints: ["src/ui/images/main.ts", "src/ui/images/optimize.worker.ts", "src/ui/characters/characters.ts", "src/ui/board/board.ts"],
   bundle: true, format: "esm", target: "es2022", minify: true,
+  // 入室フォームの「APIのURL」に最初に入れておく値（src/ui/login-api.ts）。ビルドのときに TRPGTOOLS_API_URL があれば使い、なければ空。
+  define: { __TRPGTOOLS_API_URL__: JSON.stringify(process.env.TRPGTOOLS_API_URL ?? "") },
   outdir: "dist-ui", entryNames: "[name]", loader: { ".wasm": "file", ".woff2": "file", ".webp": "file", ".mp3": "file", ".svg": "dataurl", ".png": "file" }, logLevel: "info",
 });
 await cp(new URL("../src/ui/images/images.html", import.meta.url), new URL("images.html", output));

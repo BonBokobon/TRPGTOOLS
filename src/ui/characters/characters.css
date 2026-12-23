@@ -81,7 +81,9 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 /* 並べ替え（夏目さんの指定）。見出しの「並び順」と選択肢を横に並べる。 */
 .cl-sort{display:flex;align-items:center;gap:8px;margin-left:auto}
 .cl-sort label{white-space:nowrap;font-size:.875rem;color:var(--ce-sub)}
-.cl-sort select{width:auto;min-width:12em}
+.cl-sort select{width:auto;min-width:8em}
+/* 並びの向き（↑↓）。四角いボタンにして、矢印だけを出す（言い方は読み上げとツールチップ）。 */
+.cl-sort-dir{flex:none;width:44px;min-height:44px;padding:0;font-size:1.1rem;line-height:1}
 /* 「分類」「状態」をまとめて開け閉めするボタン（夏目さんの指定 2026-12-17）。開いているあいだは色を付ける。 */
 .cl-filter-toggle{white-space:nowrap}
 .cl-filter-toggle::before{content:"▸";display:inline-block;margin-right:6px;transition:transform .15s}
@@ -184,6 +186,8 @@ main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 .ce-notice{margin:0;padding:10px 12px;border-radius:var(--ce-radius);background:var(--ce-soft)}
 .ce-warn{margin:0;color:var(--ce-bad);font-weight:700}
 .ce-radio,.ce-check{display:flex;align-items:center;gap:8px;min-height:40px}
+/* 押せない欄（いあきゃらの「立ち絵も取り込む（準備中）」など）は文字も薄くする。 */
+.ce-check:has(input:disabled){color:var(--ce-sub);cursor:default}
 .ce-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px 12px}
 /* 隠す項目の切り替え（夏目さんの指定）。丸いつまみがオフで左、オンで右に動くスイッチで、オンのときは左側に「非表示」と出る。
    複数を別々にオン・オフできるよう中身はチェックボックスのまま。 */
