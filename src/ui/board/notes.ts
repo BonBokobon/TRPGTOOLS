@@ -42,7 +42,13 @@ export const KEEPALIVE_BODY_LIMIT = 63 * 1024;
 /** 送り直しても通らない失敗。退出・ページを離れるときにも送り直さない。 */
 const PERMANENT_CODES = new Set(["NOTES_TOO_LARGE", "INVALID_INPUT", "FORBIDDEN"]);
 export const isPermanentFailure = (code: string | null) => code !== null && PERMANENT_CODES.has(code);
-export const fitsKeepalive = (notes: PrivateRoomNotes) => new TextEncoder().encode(JSON.stringify(notes)).length <= KEEPALIVE_BODY_LIMIT;
+export function fitsKeepalive(notes: PrivateRoomNotes): boolean {
+  const body = JSON.stringify(notes);
+  // 1文字は UTF-8 で 1〜3 バイト（サロゲートの組は 2文字で 4 バイト）。打つたびに呼ばれるので、明らかなときは数えない。
+  if (body.length * 3 <= KEEPALIVE_BODY_LIMIT) return true;
+  if (body.length > KEEPALIVE_BODY_LIMIT) return false;
+  return new TextEncoder().encode(body).length <= KEEPALIVE_BODY_LIMIT;
+}
 
 const codeOf = (error: unknown) =>
   error && typeof error === "object" && "code" in error && typeof (error as { code: unknown }).code === "string" ? (error as { code: string }).code : "UNKNOWN";
