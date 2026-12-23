@@ -322,7 +322,7 @@ describe("Library character contract API",()=>{
   expect(invite.status).toBe(201);
   const player=invite.body.data.invite.playerId as string;
   await env.DB.prepare("UPDATE room_players SET role='spectator' WHERE room_id=? AND player_id=?").bind(roomId,player).run();
-  const consumed=await worker.fetch(new Request(BASE+"/api/invites/consume",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token:decodeURIComponent(invite.body.data.url.split("#invite=")[1])})}),env,{} as ExecutionContext);
+  const consumed=await worker.fetch(new Request(BASE+"/api/invites/consume",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token:new URLSearchParams(new URL(invite.body.data.url).hash.slice(1)).get("invite")!})}),env,{} as ExecutionContext);
   expect(consumed.status).toBe(200);
   const session=await consumed.json() as {data:{sessionToken:string}};
   const write=async(path:string,init:RequestInit={})=>{

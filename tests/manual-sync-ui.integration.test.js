@@ -47,7 +47,7 @@ async function withRoom(run) {
         body:JSON.stringify({displayName:"PL",role:"player"})});
       const {data:{url,invite}}=await response.json();
       const consumed=await fetch("/api/invites/consume",{method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({token:new URL(url).hash.slice(8)})});
+        body:JSON.stringify({token:new URLSearchParams(new URL(url).hash.slice(1)).get("invite")})});
       const {data}=await consumed.json();
       return {sessionToken:data.sessionToken,playerId:invite.playerId,role:"player",inviteId:invite.id};
     }

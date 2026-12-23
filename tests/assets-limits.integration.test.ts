@@ -57,7 +57,7 @@ describe("image asset limits and delivery", () => {
       method: "POST", body: JSON.stringify({ displayName: "PL", role: "player" }),
     })).json() as any).data;
     plToken = (await (await call("/api/invites/consume", null, {
-      method: "POST", body: JSON.stringify({ token: decodeURIComponent(invite.url.split("#invite=")[1]) }),
+      method: "POST", body: JSON.stringify({ token: new URLSearchParams(new URL(invite.url).hash.slice(1)).get("invite")! }),
     })).json() as any).data.sessionToken;
   });
   afterEach(async () => { await miniflare.dispose(); });
