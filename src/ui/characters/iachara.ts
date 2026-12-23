@@ -25,13 +25,13 @@ export interface IacharaSheet {
   abilities: Record<AbilityKey, number>;
   derived: { san: number; hp: number; mp: number; damageBonus: string; idea: number; luck: number; knowledge: number };
   skills: IacharaSkill[];
-  /** 立ち絵の画像の場所（なければ null）。 */
+  /** 立ち絵の一時データURI（なければ null）。 */
   portraitUrl: string | null;
-  /** 読み取りの注意（例: 立ち絵を取り込めなかったときの "portrait-not-imported"）。古い形では無いことがある。 */
+  /** 読み取りの注意（例: 立ち絵を取り込めなかったときの "portrait-unavailable"）。古い形では無いことがある。 */
   warnings?: string[];
 }
 
-/** 立ち絵を選んだが、サーバーがまだ立ち絵を取り込めないときの注意。 */
+/** 旧サーバーの未対応警告も安全側で扱う。 */
 export const PORTRAIT_NOT_IMPORTED = "portrait-not-imported";
 
 const VIEW_LINK = /^(?:https?:\/\/)?(www\.)?iachara\.com\/view\/(\d+)\/?(?:[?#].*)?$/i;
@@ -44,7 +44,8 @@ const VIEW_LINK = /^(?:https?:\/\/)?(www\.)?iachara\.com\/view\/(\d+)\/?(?:[?#].
 export type PortraitPreview = { kind: "none" } | { kind: "unavailable" } | { kind: "show"; url: string };
 export function portraitPreview(sheet: IacharaSheet, includePortrait: boolean): PortraitPreview {
   if (!includePortrait) return { kind: "none" };
-  if (!sheet.portraitUrl || (sheet.warnings ?? []).includes(PORTRAIT_NOT_IMPORTED)) return { kind: "unavailable" };
+  if (!sheet.portraitUrl || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(sheet.portraitUrl) ||
+      sheet.warnings?.some(w => w === PORTRAIT_NOT_IMPORTED || w === "portrait-unavailable")) return { kind: "unavailable" };
   return { kind: "show", url: sheet.portraitUrl };
 }
 

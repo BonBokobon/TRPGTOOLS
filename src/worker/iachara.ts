@@ -1,3 +1,4 @@
+import { readIacharaPortrait } from "./iachara-portrait";
 import { authenticate, type Env } from "./auth";
 
 type BrowserContentResult = {
@@ -247,7 +248,7 @@ function parseIacharaHtml(html: string) {
     abilities,
     derived,
     skills: parseSkills(tables),
-    portraitUrl: null,
+    portraitUrl: null as string | null,
     warnings,
   };
 }
@@ -374,7 +375,10 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
 
   try {
     const preview = parseIacharaHtml(result.result);
-    if (input.includePortrait === true) preview.warnings.push("portrait-not-imported");
+    if (input.includePortrait === true) {
+      preview.portraitUrl = await readIacharaPortrait(result.result, result.meta.finalUrl);
+      if (!preview.portraitUrl) preview.warnings.push("portrait-unavailable");
+    }
     return ok(preview);
   } catch {
     return fail(422, "IACHARA_PARSE_FAILED", "The character sheet structure could not be read. No character data was changed.");

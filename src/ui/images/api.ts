@@ -94,8 +94,16 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     iacharaPreview: (id: string, url: string, includePortrait: boolean) =>
       json<IacharaSheet>(`${characterPath(id)}/iachara-preview`, sendJson("POST", { url, includePortrait })),
     /** creator 以外が「作成者のみ」へ切り替えたときは data が { id, visibility } だけになる（契約 5.6）。 */
-    patchCharacter: (id: string, revision: number, patch: unknown) =>
-      full<LibraryCharacter | { id: string; visibility: "creator" }>(characterPath(id), sendJson("PATCH", { revision, patch })),
+    patchCharacter: (id: string, revision: number, patch: unknown, portrait?: File) => {
+      let init = sendJson("PATCH", { revision, patch });
+      if (portrait) {
+        const form = new FormData();
+        form.append("character", JSON.stringify({ revision, patch }));
+        form.append("image", portrait);
+        init = { method: "PATCH", body: form };
+      }
+      return full<LibraryCharacter | { id: string; visibility: "creator" }>(characterPath(id), init);
+    },
     deleteCharacter: (id: string) => json<{ id: string; deleted: true }>(characterPath(id), { method: "DELETE" }),
     setPortrait: async (id: string, portraitAssetId: string | null, revision: number) => {
       return json<LibraryCharacter>(characterPath(id), {
