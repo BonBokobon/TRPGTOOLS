@@ -1,3 +1,4 @@
+import { portraitPanel } from "./iachara-portrait";
 import { connectRoom } from "../board/connection";
 import { canEditValues } from "../board/values";
 import { createSyncDialog, syncBadge } from "../board/sync-dialog";
@@ -1025,8 +1026,20 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const session = iacharaImportSession((link, includePortrait) => readSheet(W().id, link, includePortrait));
     // リンクや立ち絵の指定を変えたら、いまのプレビューと確定を無効にして、読み込み直してもらう。
     // 変えただけでは読み込まない（取得は「読み込む」か Enter のときだけ）。読み込み中の結果も使わない。
+    let panel: ReturnType<typeof portraitPanel> | undefined;
+    let busy = false;
+    const active = () => !destroyed && iaDialog.open && iaDialog.contains(agree) && !!work && !readOnly;
+    const refreshApply = () => { apply.disabled = busy || !agree.checked || !sheet || !panel?.ready; };
+    const clearPanel = () => { panel?.destroy(); panel = undefined; apply.disabled = true; };
+    iaDialog.onclose = () => {
+      if (iaDialog.open) return;
+      clearPanel();
+      iaDialog.replaceChildren();
+      iaDialog.onclose = null;
+    };
     const invalidatePreview = (what: string) => {
-      read.disabled = !agree.checked;
+      clearPanel();
+      read.disabled = busy || !agree.checked;
       if (!sheet && !preview.childElementCount) return;
       sheet = null; apply.disabled = true;
       preview.replaceChildren(h("p", { className: "sk-ia-note", role: "status", textContent: `${what}を変えました。もう一度「読み込む」を押してください。` }));
@@ -1034,20 +1047,25 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     portraitBox.onchange = () => { if (session.setIncludePortrait(portraitBox.checked)) invalidatePreview("立ち絵の指定"); };
     url.oninput = () => { if (session.setUrl(url.value)) invalidatePreview("リンク"); };
     read.disabled = true;
-    agree.onchange = () => { read.disabled = !agree.checked; };
-    url.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); if (agree.checked) void load(); } };
-    const close = () => { if (iaDialog.open) iaDialog.close(); };
+    agree.onchange = () => { refreshApply(); if (!busy) read.disabled = !agree.checked; };
+    url.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); if (!read.disabled) void load(); } };
+    const close = () => { clearPanel(); if (iaDialog.open) iaDialog.close(); };
     async function load() {
-      sheet = null; apply.disabled = true; categories.clear(); rangeAccepted = false; adjustmentChecked = false;
+      if (!active() || read.disabled || busy) return;
+      clearPanel();
+      sheet = null; categories.clear(); rangeAccepted = false; adjustmentChecked = false;
       session.setUrl(url.value); session.setIncludePortrait(portraitBox.checked);
       // サーバーは https で ? や # の付かない閲覧リンクだけ受け付けるので、送る前にその形にそろえる（PR #45）。
       if (!iacharaViewUrl(url.value)) return showError(characterMessage("IACHARA_URL_INVALID", ""));
       preview.replaceChildren(h("p", { className: "sk-ia-note", textContent: "読み込んでいます…" }));
       read.disabled = true;
+      busy = true;
       const result = await session.load();
+      busy = false;
+      if (!active()) return;
       // 読み込み中にリンクやチェックを変えたら、この結果は使わない（変えたときに「読み込む」はもう押せるようにしてある）。
-      if (result.status === "stale") return;
       read.disabled = !agree.checked;
+      if (result.status === "stale") return;
       if (result.status === "invalid-link") return showError(characterMessage("IACHARA_URL_INVALID", ""));
       // 失敗の理由ごとに文言を分ける（リンク違い・ページを読めない・表を読めない・権限がない など）。
       if (result.status === "failed") {
@@ -1061,7 +1079,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     function showError(message: string) { preview.replaceChildren(h("p", { className: "sk-ia-err", role: "alert", textContent: message })); }
     function render() {
       const s = sheet!;
-      apply.disabled = false;
+
       const dl = (pairs: [string, string][]) => h("dl", { className: "sk-ia-dl" }, ...pairs.flatMap(([k, v]) => [h("dt", { textContent: k }), h("dd", { textContent: v })]));
       // 戸鈴は職業に何が書かれていても「学生」にする（夏目さんの指定）。
       const info: [string, string][] = [["名前", s.name], ...s.info.map(([k, v]): [string, string] => [k, tosuzu && k === "職業" ? `${TOSUZU_OCCUPATION}（いあきゃら: ${v}）` : v])];
@@ -1151,18 +1169,15 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           return h("div", { className: "sk-ia-cat" }, h("label", { for: choose.id, textContent: `${item.label}（初期値 ${item.source.base}）` }), choose);
         }), catLeft);
       }
-      // 立ち絵の取り込み（画像ライブラリへの追加）はサーバー側がまだ。そのときは「なし」ではなく、まだ使えないことを書く。
       const portrait = portraitPreview(s, session.loaded?.includePortrait ?? false);
-      if (portrait.kind !== "none") {
-        parts.push(h("h3", { textContent: "立ち絵" }), portrait.kind === "unavailable"
-          ? h("p", { className: "sk-ia-note warn", textContent: "立ち絵の取り込みはまだ使えません。立ち絵は、基本タブで画像ライブラリから選べます。" })
-          : h("div", { className: "sk-ia-portrait" }, h("img", { className: "sk-ia-thumb", src: portrait.url, alt: "" })));
-      }
+      panel = portraitPanel(portrait, refreshApply);
+      if (portrait.kind !== "none") parts.push(h("h3", { textContent: "立ち絵" }), panel.element);
+      refreshApply();
       preview.replaceChildren(...parts);
       const focusOn = (el: HTMLElement | null) => { el?.scrollIntoView?.({ block: "center" }); el?.focus(); };
-      confirmImport = () => {
+      confirmImport = async () => {
         // リンクや立ち絵の指定を変えたあとは、読み込み直すまで確定しない。
-        if (!session.canConfirm || session.loaded?.sheet !== s) return;
+        if (!active() || apply.disabled || !panel?.ready || !session.canConfirm || session.loaded?.sheet !== s) return;
         const blocker = importBlocker(items, categories, outOfRange, rangeAccepted, adjustmentChecked);
         if (blocker?.kind === "range") {
           rangeLeft.textContent = "範囲外の能力値があります";
@@ -1189,15 +1204,36 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           focusOn(preview.querySelector(wrong ? `#ia-adj-${blocker.index}` : "#ia-adjust-ok") as HTMLElement | null);
           return;
         }
-        applyIacharaImport(W(), s, categories, tosuzu, newId, items);
+        const current = panel;
+        const original = W();
+        busy = true;
+        const body = iaDialog.querySelector<HTMLElement>(".sk-dialog-body")!;
+        body.inert = true;
+        apply.textContent = "保存の準備中…";
+        refreshApply();
+        const file = await current.exportFile();
+        busy = false;
+        if (!iaDialog.contains(agree)) return;
+        body.inert = false;
+        apply.textContent = "確定して上書き保存";
+        refreshApply();
+        if (!active() || file === null || panel !== current || apply.disabled || W() !== original) return;
+        const target = clone(original);
+        applyIacharaImport(target, s, categories, tosuzu, newId, items);
+        work = target;
         close();
         renderAll();
-        // 「確定して上書き保存」: 取り込みに続けて保存も走らせる（夏目さんの指定）。
-        void save().then((saved) => {
-          if (!saved) return;
-          showToast(h("span", { className: "ce-toast-text", textContent: `いあきゃらから${items.length}技能を取り込みました` }));
-          // 立ち絵の保存（画像ライブラリへの追加と 1:2 の切り抜き）は、サーバー側が立ち絵を返すようになってからつなぐ。
-        });
+        const saved = await save(file, true);
+        if (!saved) {
+          if (!destroyed && work === target) {
+            const message = status.textContent;
+            work = original;
+            renderAll();
+            if (message) setStatus(message, "error");
+          }
+          return;
+        }
+        showToast(h("span", { className: "ce-toast-text", textContent: `いあきゃらから${items.length}技能を取り込みました` }));
       };
     }
     iaDialog.replaceChildren(
@@ -1206,8 +1242,6 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         notice,
         h("div", { className: "sk-ia-row" }, h("div", { className: "ce-field sk-ia-url" }, h("label", { for: url.id, textContent: "いあきゃらの閲覧リンク" }), url), read),
         h("label", { className: "ce-check" }, portraitBox, "立ち絵も取り込む"),
-        // 立ち絵の連携ができるまでは、未対応だと画面ではっきり示す（TASKS 1-2）。チェックは選べるまま、最初は外しておく。
-        h("p", { className: "sk-ia-note warn", textContent: "立ち絵の取り込みは、いまは未対応です。チェックを入れても立ち絵は取り込まれず、キャラクター情報だけを取り込みます。" }),
         preview),
       h("div", { className: "sk-dialog-foot" }, button("やめる", close), apply));
     iaDialog.showModal();
@@ -1435,7 +1469,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     for (const panel of Array.from(panels.children)) (panel as HTMLElement).hidden = panel.id !== `panel-${id}`;
   }
 
-  async function save(): Promise<boolean> {
+  async function save(portrait?: File, importing = false): Promise<boolean> {
     if (!base || !work || saving || readOnly) return false;
     // 能力値で決まる技能の初期値（回避・母国語）と、戸鈴の職業・固定の +15 をそろえてから送る。
     const tosuzu = isTosuzu(W());
@@ -1455,8 +1489,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       }
       return false;
     }
-    const patch = buildPatch(base, W());
-    if (!patch) return false;
+    const patch = buildPatch(base, W()) ?? (portrait ? {} : null);
+    if (!patch) {
+      if (importing) setStatus("取り込みによる変更はありません。");
+      return false;
+    }
     if (patch.visibility === "creator" && W().creatorPlayerId !== identity.player.id &&
       !confirm("作成者だけが見られる設定にすると、保存したあと、あなたはこのキャラを見たり編集したりできなくなります。保存しますか？")) return false;
     saving = true;
@@ -1464,7 +1501,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     setStatus("保存しています…");
     changed();
     try {
-      const { data, meta } = await api.patchCharacter(base.id, base.revision, patch);
+      const { data, meta } = await api.patchCharacter(base.id, base.revision, patch, portrait);
       if (destroyed) return false;
       const warning = meta?.visibilityUpdate?.warning === "FOREIGN_ASSET_WILL_BE_HIDDEN"
         ? "立ち絵に他の人の画像を使っています。画像の持ち主はこのキャラを見られなくなるため、あとで立ち絵を外すことがあります。" : "";
@@ -1489,6 +1526,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         conflict = true;
         conflictBox.hidden = false;
         setStatus("保存できませんでした。他の人が先に保存しています。", "error");
+      } else if (importing && (failure.code === "NETWORK" || failure.code === "IMPORT_SAVE_FAILED")) {
+        setStatus("取り込みの保存を確認できませんでした。再読み込みして保存内容を確認してください。", "error");
       } else if (failure.code === "NETWORK") {
         setStatus("通信に失敗し、保存できたか確認できません。もう一度「保存」を押してください（保存済みなら、他の人が先に保存したと表示されます）。", "error");
       } else {

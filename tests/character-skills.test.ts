@@ -322,7 +322,9 @@ describe("いあきゃらのプレビューの立ち絵", () => {
   it("読み込みで送った includePortrait の値どおりに立ち絵の欄を出す", () => {
     expect(portraitPreview(sheet(null), false)).toEqual({ kind: "none" });
     expect(portraitPreview(sheet(null, [PORTRAIT_NOT_IMPORTED]), true)).toEqual({ kind: "unavailable" });
-    expect(portraitPreview(sheet("https://example.test/a.png"), true)).toEqual({ kind: "show", url: "https://example.test/a.png" });
+    expect(portraitPreview(sheet("https://example.test/a.png"), true)).toEqual({ kind: "unavailable" });
+    const url = "data:image/png;base64,YQ==";
+    expect(portraitPreview(sheet(url), true)).toEqual({ kind: "show", url });
     expect(portraitPreview(sheet("https://example.test/a.png"), false)).toEqual({ kind: "none" });
     expect(portraitPreview(sheet("https://example.test/a.png", [PORTRAIT_NOT_IMPORTED]), true)).toEqual({ kind: "unavailable" });
   });

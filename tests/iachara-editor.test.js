@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from "vitest";
+import { openEditor } from "../src/ui/characters/editor";
+import { normalizeLegacyCharacterData } from "../src/worker/characters";
+
+vi.mock("../src/ui/board/connection", () => ({ connectRoom: () => ({ close() {} }) }));
+vi.mock("../src/ui/images/crop", () => ({
+  createCropper: async (file, aspect) => {
+    if (aspect !== 0.5 || file.type !== "image/png") throw new Error("crop");
+    return { element: document.createElement("canvas"), toFile: async () => file, destroy() {} };
+  },
+}));
+vi.mock("../src/ui/images/optimize-client", () => ({ optimizeInWorker: async file => file }));
+
+it.each([false, true])("requires consent and explicit fallback, sends one preview and one patch (image %s)", async present => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; this.onclose?.(); };
+  const data = normalizeLegacyCharacterData({}, "test");
+  data.portraitAssetId = "existing";
+  const character = { id: "one", name: "元", template: { type: "general" }, status: "alive", tags: [],
+    creatorPlayerId: "me", ownerPlayerId: "me", revision: 1, visibility: "creator", data };
+  const readIachara = vi.fn(async () => ({
+    name: "新", info: [], abilities: { str: 10, con: 10, pow: 10, dex: 10, app: 10, siz: 10, int: 10, edu: 10 },
+    derived: { san: 50, hp: 10, mp: 10, damageBonus: "0", idea: 50, luck: 50, knowledge: 50 },
+    skills: [], portraitUrl: present ? "data:image/png;base64,YQ==" : null,
+  }));
+  const patchCharacter = vi.fn(async () => ({ data: character }));
+  const root = document.body;
+  const editor = openEditor(root, "one", { api: { character: async () => character, patchCharacter },
+    urls: { get: async () => "blob:test" }, identity: { player: { id: "me" }, role: "player" }, readIachara });
+  const btn = text => [...root.querySelectorAll("button")].find(b => b.textContent === text);
+  try {
+    await vi.waitFor(() => expect(btn("いあきゃらから取り込む"), root.querySelector(".ce-status")?.textContent).toBeTruthy());
+    btn("いあきゃらから取り込む").click();
+    const [agree, check] = root.querySelectorAll(".sk-ia input[type=checkbox]");
+    expect(check.checked).toBe(false);
+    expect(btn("読み込む").disabled).toBe(true);
+    agree.click();
+    check.click();
+    const input = root.querySelector(".sk-ia input[type=url]");
+    input.value = "https://iachara.com/view/123";
+    input.dispatchEvent(new Event("input"));
+    btn("読み込む").click();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    const apply = btn("確定して上書き保存");
+    if (!present) {
+      await vi.waitFor(() => expect(btn("立ち絵なしで続ける")).toBeTruthy());
+      expect(apply.disabled).toBe(true);
+      btn("立ち絵なしで続ける").click();
+    }
+    await vi.waitFor(() => expect(apply.disabled).toBe(false));
+    agree.click();
+    expect(apply.disabled).toBe(true);
+    agree.click();
+    apply.click();
+    await vi.waitFor(() => expect(patchCharacter).toHaveBeenCalledTimes(1));
+    expect(readIachara).toHaveBeenCalledTimes(1);
+    const [, , patch, file] = patchCharacter.mock.calls[0];
+    expect(patch.name).toBe("新");
+    expect(patch.data?.portraitAssetId).toBeUndefined();
+    expect(!!file).toBe(present);
+  } finally { editor.destroy(); root.replaceChildren(); }
+});

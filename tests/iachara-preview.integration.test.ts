@@ -40,7 +40,7 @@ describe("いあきゃら preview API", () => {
       ...init,
       headers: {
         Origin: ORIGIN,
-        "content-type": "application/json",
+        ...(init.body instanceof FormData ? {} : { "content-type": "application/json" }),
         ...(withAuth && token ? { authorization: `Bearer ${token}` } : {}),
         ...(init.headers ?? {}),
       },
@@ -153,14 +153,63 @@ describe("いあきゃら preview API", () => {
     expect(current.body.data.name).toBe("変更前の探索者");
   });
 
-  it("returns the character preview with an explicit warning when portrait import is selected but not yet wired", async () => {
+  it("returns the character preview with an explicit warning when portrait import is selected but absent", async () => {
     const response = await call(`/api/characters/${characterId}/iachara-preview`, {
       method: "POST", body: JSON.stringify({ url: VIEW_URL, includePortrait: true }),
     });
     expect(response.status).toBe(200);
     expect(response.body.data.portraitUrl).toBeNull();
-    expect(response.body.data.warnings).toContain("portrait-not-imported");
+    expect(response.body.data.warnings).toContain("portrait-unavailable");
     expect(quickAction).toHaveBeenCalledTimes(1);
+  });
+
+  const characterUpload = (revision = 1, patch = { name: "取り込み後" }) => {
+    const form = new FormData();
+    form.append("character", JSON.stringify({ revision, patch }));
+    const png = atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+    form.append("image", new File([Uint8Array.from(png, c => c.charCodeAt(0))], "portrait.png", { type: "image/png" }));
+    return form;
+  };
+
+  it("registers one library image with the patch and keeps it on subsequent text-only imports", async () => {
+    const path = `/api/characters/${characterId}`;
+    const result = await call(path, { method: "PATCH", body: characterUpload() });
+    expect(result.status, JSON.stringify(result.body.error)).toBe(200);
+    const id = result.body.data.data.portraitAssetId;
+    expect(id).toBeTruthy();
+    expect(result.body.data).toMatchObject({ revision: 2, name: "取り込み後" });
+    expect(await env.DB.prepare("SELECT id FROM player_assets").first("id")).toBe(id);
+    const next = await call(path, { method: "PATCH", body: JSON.stringify({ revision: 2, patch: { name: "次" } }) });
+    expect(next.body.data.data.portraitAssetId).toBe(id);
+    expect((await call(path, { method: "PATCH", body: characterUpload() })).status).toBe(409);
+    expect((await env.ASSETS.list()).objects).toHaveLength(1);
+    expect(quickAction).not.toHaveBeenCalled();
+  });
+
+  it("discards the staged object when a concurrent edit wins after the initial revision check", async () => {
+    const bucket = env.ASSETS;
+    env.ASSETS = {
+      async put(...args: Parameters<R2Bucket["put"]>) {
+        const object = await bucket.put(...args);
+        await env.DB.prepare("UPDATE library_characters SET revision=revision+1 WHERE id=?").bind(characterId).run();
+        return object;
+      },
+      delete: (key: string) => bucket.delete(key),
+    } as R2Bucket;
+    const result = await call(`/api/characters/${characterId}`, { method: "PATCH", body: characterUpload() });
+    expect(result.status).toBe(409);
+    expect(await env.DB.prepare("SELECT id FROM player_assets").first()).toBeNull();
+    expect((await bucket.list()).objects).toHaveLength(0);
+  });
+
+  it("rejects non-owners and rolls back the image and character together if the update fails", async () => {
+    const path = `/api/characters/${characterId}`;
+    expect((await call(path, { method: "PATCH", body: characterUpload(), headers: { authorization: `Bearer ${nonOwnerToken}` } })).status).toBe(404);
+    await env.DB.prepare("CREATE TRIGGER blocked BEFORE UPDATE ON library_characters BEGIN SELECT RAISE(ABORT,'blocked'); END").run();
+    expect((await call(path, { method: "PATCH", body: characterUpload() })).status).toBe(503);
+    expect(await env.DB.prepare("SELECT COUNT(*) FROM player_assets").first("COUNT(*)")).toBe(0);
+    expect((await env.ASSETS.list()).objects).toHaveLength(0);
+    expect((await call(path)).body.data).toMatchObject({ revision: 1, name: "変更前の探索者" });
   });
 
   it("distinguishes CON (体力) from HP (耐久力), and excludes skill-table headers from basic information", async () => {
