@@ -18,3 +18,21 @@ it("ダイスの例はどれもサーバーの BCDice で振れる", async () =>
     await expect(evaluate(detail, /^s/i.test(command), async () => {}), command).resolves.toBeTruthy();
   }
 });
+
+it("入れ子の乗除算の例は、1D6を1回だけ振って3倍した数だけD3を振る（#86）", async () => {
+  const command = "((1D6)×3)D3";
+  expect(DICE_EXAMPLES.flatMap((group) => group.items).some((item) => item.command === command)).toBe(true);
+  const { detail } = expand(command, []);
+  await evaluate(detail, false, async () => {});
+  expect(detail.steps).toHaveLength(2);
+  expect(detail.steps[0]!.expression).toBe("1D6");
+  expect(detail.steps[1]!.dice).toHaveLength(detail.steps[0]!.total! * 3);
+});
+
+it("括弧の中を先に計算する例は、BCDiceを1回だけ呼んで1D9を振る（#86）", async () => {
+  const { detail } = expand("1D(3×3)", []);
+  await evaluate(detail, false, async () => {});
+  expect(detail.steps).toHaveLength(1);
+  expect(detail.steps[0]!.dice).toHaveLength(1);
+  expect(detail.steps[0]!.dice[0]).toBeLessThanOrEqual(9);
+});
