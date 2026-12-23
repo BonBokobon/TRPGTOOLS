@@ -7,7 +7,7 @@ import {
   filterToggleLabel,
 } from "../src/ui/characters/filter";
 import { foldForSearch, matchesQuery } from "../src/ui/characters/logic";
-import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "../src/ui/characters/sort";
+import { SORT_KEYS, flipSortDirection, parseSortOrder, sortCharacters, sortDirectionArrow, sortDirectionLabel, sortOrderForKey, sortOrderValue } from "../src/ui/characters/sort";
 
 // Issue #48（1-3）: 状態の絞り込み・既存の分類との併用・検索・最終使用順・設定の保存。
 const ME = "me";
@@ -280,16 +280,28 @@ describe("最終使用順", () => {
     make("未使用・更新古", { lastUsedAt: null, updatedAt: "2026-01-01T00:00:00Z" }),
     make("先週", { lastUsedAt: "2026-12-09T00:00:00Z" }),
   ];
-  it("並び順の選択肢に新しい順・古い順がある。ほかの並べ替えも残っている", () => {
-    const values = SORT_OPTIONS.map((o) => o.value);
-    expect(values).toContain("lastUsed:desc");
-    expect(values).toContain("lastUsed:asc");
-    for (const key of ["updated", "name", "age", "height", "birthday"]) {
-      expect(values).toContain(`${key}:asc`);
-      expect(values).toContain(`${key}:desc`);
-    }
-    expect(SORT_OPTIONS.find((o) => o.value === "lastUsed:desc")?.label).toBe("最終使用が新しい順");
-    expect(SORT_OPTIONS.find((o) => o.value === "lastUsed:asc")?.label).toBe("最終使用が古い順");
+  it("並び順は項目6つと向きの↑↓に分かれる（夏目さんの指定 2026-12-23）", () => {
+    expect(SORT_KEYS.map((k) => k.label)).toEqual(["更新", "最終使用", "名前", "年齢", "身長", "誕生日"]);
+    // 項目を選び直すと、その項目のふだんの向きになる。
+    expect(sortOrderForKey("updated")).toEqual({ key: "updated", direction: "desc" });
+    expect(sortOrderForKey("lastUsed")).toEqual({ key: "lastUsed", direction: "desc" });
+    for (const key of ["name", "age", "height", "birthday"] as const) expect(sortOrderForKey(key).direction).toBe("asc");
+    expect(flipSortDirection({ key: "lastUsed", direction: "desc" })).toEqual({ key: "lastUsed", direction: "asc" });
+    expect(sortDirectionArrow("asc")).toBe("↑");
+    expect(sortDirectionArrow("desc")).toBe("↓");
+    expect(sortDirectionLabel({ key: "lastUsed", direction: "desc" })).toBe("並びの向き: 新しい順（押すと古い順）");
+    expect(sortDirectionLabel({ key: "name", direction: "asc" })).toBe("並びの向き: あ→ん（押すとん→あ）");
+  });
+  it("前に保存した「key:direction」はそのまま読める。読めない値は更新の新しい順", () => {
+    expect(parseSortOrder("height:desc")).toEqual({ key: "height", direction: "desc" });
+    expect(parseSortOrder("height:up")).toEqual({ key: "updated", direction: "desc" });
+    expect(parseSortOrder("weight:asc")).toEqual({ key: "updated", direction: "desc" });
+  });
+  it("向きを変えても、未入力は一番後ろ（夏目さんの指定）", () => {
+    const tall = (name: string, height: string) => { const c = make(name); c.data.height = height; return c; };
+    const people = [make("未入力"), tall("低い", "150cm"), tall("高い", "180")];
+    expect(names(sortCharacters(people, { key: "height", direction: "asc" }))).toEqual(["低い", "高い", "未入力"]);
+    expect(names(sortCharacters(people, flipSortDirection({ key: "height", direction: "asc" })))).toEqual(["高い", "低い", "未入力"]);
   });
   it("新しい順・古い順のどちらでも、まだ使っていないキャラは一番後ろ", () => {
     expect(names(sortCharacters(list, { key: "lastUsed", direction: "desc" }))).toEqual(["昨日", "先週", "先月", "未使用・更新新", "未使用・更新古"]);

@@ -590,7 +590,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         current(key, label),
         shown("最大値（自動）", () => preview()[`${key}Max`]),
         field("最大値増減", modifier(() => max().modifier, (v) => { max().modifier = v; }, `${label}の最大値増減`)),
-        shown("最終ステータス", () => effective()[`${key}Max`]));
+        shown("合計", () => effective()[`${key}Max`]));
     };
     const number = (key: "idea" | "luck" | "knowledge", label: string) => {
       const n = () => D().derived[key];
@@ -598,7 +598,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         h("strong", { textContent: label }),
         shown("自動", () => preview()[key]),
         field("補正値", modifier(() => n().modifier, (v) => { n().modifier = v; }, `${label}の補正値（派生値）`)),
-        shown("最終ステータス（99まで）", () => effective()[key]));
+        shown("合計（99まで）", () => effective()[key]));
     };
     // 説明は常には出さず、見出しの横のインフォアイコンから開く（夏目さんの依頼 2026-12-17）。
     return sectionWithInfo("派生値", DERIVED_INFO,
@@ -651,7 +651,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("strong", { textContent: "ダメージボーナス" }),
       shown("自動", () => previewDamageBonus(D()).automatic),
       field("補正値", input),
-      shown("最終ステータス", () => previewDamageBonus(D()).used),
+      shown("合計", () => previewDamageBonus(D()).used),
       legacy);
   }
 

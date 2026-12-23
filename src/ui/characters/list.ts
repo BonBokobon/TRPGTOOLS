@@ -6,7 +6,7 @@ import { STATUS_LABELS, characterMessage, statusBadgeClass, formatUpdated, nameP
 import type { CharacterTemplate } from "../../shared/models";
 import { TOSUZU_CLASSES, TOSUZU_GRADES } from "./skills";
 import { cardTintFor, normalizeImageColor } from "./image-color";
-import { SORT_OPTIONS, parseSortOrder, sortCharacters, sortOrderValue } from "./sort";
+import { SORT_KEYS, flipSortDirection, parseSortOrder, sortCharacters, sortDirectionArrow, sortDirectionLabel, sortOrderForKey, sortOrderValue, type SortKey } from "./sort";
 import noMatchArtUrl from "./images/no-match.webp";
 import noMatchMapUrl from "./images/no-match-map.webp";
 import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, filterToggleLabel, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter, type ListFilter } from "./filter";
@@ -87,14 +87,25 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
   // 読み上げるのは条件の文だけ（ボタンは status の外に置く）。0件のときもこの行の「条件を解除」で外せる。
   const conditionLine = h("p", { className: "cl-result", hidden: true }, conditionText, button("条件を解除", clearConditions));
   // 並べ替え（夏目さんの指定）。選んだ順は次に開いたときも使う。
+  // 項目を選ぶ欄（6つ）と、向きを切り替える「↑↓」ボタン1つに分ける（夏目さんの指定 2026-12-23）。
+  // 未入力はどちらの向きでも一番後ろ（sortCharacters の決まり）。
   const SORT_STORAGE = "trpgtools.characterList.sort";
   let order = parseSortOrder(readStored(SORT_STORAGE));
   const sortId = uid("sort");
   const sortSelect = h("select", { id: sortId, className: "cl-sort-select" },
-    ...SORT_OPTIONS.map((o) => h("option", { value: o.value, textContent: o.label })));
-  sortSelect.value = sortOrderValue(order);
-  sortSelect.onchange = () => { order = parseSortOrder(sortSelect.value); writeStored(SORT_STORAGE, sortOrderValue(order)); render(); };
-  const sortBox = h("div", { className: "cl-sort" }, h("label", { for: sortId, textContent: "並び順" }), sortSelect);
+    ...SORT_KEYS.map((k) => h("option", { value: k.key, textContent: k.label })));
+  const sortDirection = button("", () => setOrder(flipSortDirection(order)), "cl-sort-dir");
+  const showOrder = () => {
+    sortSelect.value = order.key;
+    sortDirection.textContent = sortDirectionArrow(order.direction);
+    const label = sortDirectionLabel(order);
+    sortDirection.setAttribute("aria-label", label);
+    sortDirection.title = label;
+  };
+  const setOrder = (next: typeof order) => { order = next; writeStored(SORT_STORAGE, sortOrderValue(order)); showOrder(); render(); };
+  sortSelect.onchange = () => setOrder(sortOrderForKey(sortSelect.value as SortKey));
+  showOrder();
+  const sortBox = h("div", { className: "cl-sort" }, h("label", { for: sortId, textContent: "並び順" }), sortSelect, sortDirection);
 
   // 新しく作る: 作成メニューで一般探索者か戸鈴高等学校探索者かを選ぶ（夏目さんの指定 2026-12-16）。名前だけで作れる（契約 5.1）。
   let kind: Kind = "general";
