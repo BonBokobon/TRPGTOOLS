@@ -1,3 +1,4 @@
+import { imageForm, insertImage, prepareImage, putImage, type PreparedImage } from "./assets";
 import { CHARACTER_CHANGE_PATH } from "./room-protocol";
 import { validResourceCurrent } from "../shared/resource-current";
 import { librarySnapshot, syncCategories, syncValue } from "./manual-sync";
@@ -717,7 +718,25 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   return ok({id:characterId,deleted:true,affectedRoomRevisions:revisions});
  }
  if(!visible)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
- const rawBody=await request.json().catch(()=>null);
+ let rawBody: unknown;
+ let imported: PreparedImage | undefined;
+ if(request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")){
+  if(existing.owner_player_id!==auth.player.id && existing.creator_player_id!==auth.player.id)
+   return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+  const form=await imageForm(request);
+  if(form instanceof Response)return form;
+  const payload=form.get("character");
+  if(typeof payload!=="string" || form.getAll("character").length!==1 || form.getAll("image").length!==1)
+   return fail(400,"INVALID_INPUT","One character and image are required.");
+  try{rawBody=JSON.parse(payload);}catch{return fail(400,"INVALID_INPUT","Invalid character JSON.");}
+  if(!isObject(rawBody)||!isObject(rawBody.patch))return fail(400,"INVALID_INPUT","Invalid patch.");
+  const image=await prepareImage(env,auth.player.id,form.get("image"));
+  if(image instanceof Response)return image;
+  imported=image;
+  const patch=rawBody.patch;
+  if(patch.data!==undefined&&!isObject(patch.data))return fail(422,"VALIDATION_ERROR","data must be an object.");
+  patch.data={...patch.data,portraitAssetId:image.id};
+ }else rawBody=await request.json().catch(()=>null);
  if(!isObject(rawBody)||!Number.isSafeInteger(rawBody.revision)||Number(rawBody.revision)<0||!isObject(rawBody.patch)||Object.keys(rawBody.patch).length===0)return fail(400,"INVALID_INPUT","revision and a non-empty patch object are required.");
  const body=rawBody as {revision:number;patch:Record<string,any>};
  for(const key of Object.keys(body.patch)){if(forbidden.has(key))return fail(400,"UNKNOWN_FIELD",`Field ${key} is server-managed.`);if(!allowedTop.has(key))return fail(400,"UNKNOWN_FIELD",`Unknown field: ${key}.`);}
@@ -758,7 +777,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const portraitChanged=next.data.portraitAssetId!==before.data.portraitAssetId;
  if(before.data.skills.some(skill=>skill.key==="cthulhuMythos")&&!next.data.skills.some(skill=>skill.key==="cthulhuMythos"))
   return fail(422,"VALIDATION_ERROR","The Cthulhu Mythos skill cannot be removed.",[{path:"data.skills",code:"REQUIRED_SKILL",message:"cthulhuMythos must be retained."}]);
- if(portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId as string,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
+ if(!imported&&portraitChanged&&next.data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(next.data.portraitAssetId as string,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
  const nextVisibility=next.visibility;
  const timestamp=uniqueTimestamp();
   const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
@@ -771,7 +790,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   return used?ok(fromRow(used)):fail(404,"CHARACTER_NOT_FOUND","Character not found.");
  }
  const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
-  !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first());
+  (imported ? imported.playerId!==existing.creator_player_id :
+   !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first()));
  const visibilityChanged=nextVisibility!==before.visibility;
   const imageColorChanged=next.data.imageColor!==before.data.imageColor;
   const boardPresentationChanged=visibilityChanged||portraitChanged||imageColorChanged;
@@ -782,8 +802,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const liveFilter=liveRowsOnly?" AND is_removed=0":"";
   const statements:any[]=[
    env.DB.prepare(`SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?${liveFilter}`).bind(characterId),
-   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)`)
-    .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,timestamp,characterId,Number(body.revision),auth.player.id)
+   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)${imported ? ' AND EXISTS(SELECT 1 FROM player_assets WHERE id=?) RETURNING '+columns : ''}`)
+    .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,timestamp,characterId,Number(body.revision),auth.player.id,...(imported?[imported.id]:[]))
   ];
   if(boardPresentationChanged){
    const assignments:string[]=[];
@@ -798,8 +818,26 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    ).bind(timestamp,characterId,timestamp,characterId,Number(body.revision)+1,timestamp));
   }
   // Read affected room IDs inside the same D1 batch as the Library and Board updates.
-  const batchResults=await env.DB.batch(statements);
-  const update=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
+  // The upload and character reference become visible together, only for the expected revision.
+  if(imported)statements.splice(1,0,insertImage(env.DB,imported,{characterId,revision:body.revision}));
+  let batchResults;
+  try {
+   if(imported)await putImage(env,imported);
+   batchResults=await env.DB.batch(statements);
+  } catch(error) {
+   if(!imported)throw error;
+   // A lost D1 response may follow a successful commit. Never delete a referenced object.
+   await discardUncommittedImage(env,imported);
+   if(error instanceof Error && error.message.includes("PLAYER_QUOTA_EXCEEDED"))
+    return fail(413,"PLAYER_QUOTA_EXCEEDED","Image quota exceeded.");
+   return fail(503,"IMPORT_SAVE_FAILED","Check the saved character before trying again.");
+  }
+  if(imported && !batchResults[2].results.length){
+   await discardUncommittedImage(env,imported);
+   return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
+  }
+  const update=imported ? batchResults[2].results[0] as Row | undefined :
+    await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
   if(!update||update.revision!==Number(body.revision)+1||update.updated_at!==timestamp)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
   const roomRows=(batchResults[0]?.results??[]) as Array<{room_id:string}>;
   const rooms=[...new Set(roomRows.map(row=>row.room_id))];
@@ -820,4 +858,11 @@ export function prepareSyncedCharacterData(data:LibraryCharacterData,previous:Li
   recompute(data,previous);
   return validateData(data)===null?data:null;
  }catch{return null;}
+}
+
+async function discardUncommittedImage(env:Env,image:PreparedImage){
+ try{
+  const found=await env.DB.prepare("SELECT id FROM player_assets WHERE id=?").bind(image.id).first();
+  if(!found)await env.ASSETS.delete(image.key);
+ }catch{console.error("[assets] verify uncommitted image",image.id);}
 }

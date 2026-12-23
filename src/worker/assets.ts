@@ -1,6 +1,6 @@
 import { authenticate, type Env } from "./auth";
 
-const MAX_BYTES = 10_000_000;
+export const MAX_BYTES = 10_000_000;
 const MAX_MULTIPART_BYTES = MAX_BYTES + 1024 * 1024;
 const PLAYER_QUOTA_BYTES = 1_000_000_000;
 const ASSET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -86,7 +86,7 @@ function dimensionsAreSafe(dimensions: Dimensions | null): boolean {
     dimensions.width * dimensions.height <= MAX_TOTAL_PIXELS;
 }
 
-async function readBoundedBody(request: Request): Promise<Uint8Array | null> {
+export async function readBoundedBody(request: Request | Response, limit = MAX_MULTIPART_BYTES): Promise<Uint8Array | null> {
   if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -96,7 +96,7 @@ async function readBoundedBody(request: Request): Promise<Uint8Array | null> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_MULTIPART_BYTES) {
+      if (total > limit) {
         await reader.cancel();
         return null;
       }
@@ -114,6 +114,80 @@ async function readBoundedBody(request: Request): Promise<Uint8Array | null> {
 function safeFilename(value: string): string {
   const name = value.split(/[\\/]/).pop()?.replace(/[\u0000-\u001f]/g, "").trim() ?? "";
   return (name || "image").slice(0, 180);
+}
+
+export function checkedImageType(bytes: Uint8Array) {
+  const type = detectType(bytes);
+  return type && dimensionsAreSafe(readDimensions(bytes, type)) ? type : null;
+}
+
+export async function imageForm(request: Request) {
+    const declaredLengthHeader = request.headers.get("content-length");
+    if (declaredLengthHeader !== null) {
+      const declaredLength = Number(declaredLengthHeader);
+      if (!Number.isSafeInteger(declaredLength) || declaredLength < 0 || declaredLength > MAX_MULTIPART_BYTES) {
+        return fail(413, "UPLOAD_TOO_LARGE", "Upload exceeds the 10 MB image processing limit.");
+      }
+    }
+    if (!request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) {
+      return fail(415, "UNSUPPORTED_MEDIA_TYPE", "Use multipart/form-data with an image field.");
+    }
+    const body = await readBoundedBody(request);
+    if (!body) return fail(413, "UPLOAD_TOO_LARGE", "Upload exceeds the 10 MB image processing limit.");
+    const parsedRequest = new Request(request.url, {
+      method: "POST",
+      headers: request.headers,
+      body: body as BodyInit,
+    });
+    const form = await parsedRequest.formData().catch(() => null);
+    return form ?? fail(400, "IMAGE_REQUIRED", "Invalid form.");
+}
+
+export async function prepareImage(env: Env, playerId: string, file: unknown) {
+    if (!(file instanceof File)) return fail(400, "IMAGE_REQUIRED", "An image file is required.");
+    if (file.size === 0) return fail(400, "EMPTY_FILE", "The image file is empty.");
+    if (file.size > MAX_BYTES) {
+      return fail(413, "IMAGE_TOO_LARGE", "Images must be optimized in the browser to 10 MB or less before upload.");
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const contentType = detectType(bytes);
+    if (!contentType) return fail(415, "UNSUPPORTED_IMAGE", "Only PNG, JPEG, WebP and GIF images are supported.");
+    if (!dimensionsAreSafe(readDimensions(bytes, contentType))) {
+      return fail(422, "IMAGE_DIMENSIONS_INVALID", "Image dimensions are invalid or exceed 8192 px per side / 40 megapixels.");
+    }
+
+    const usage = await env.DB.prepare(
+      "SELECT COALESCE(SUM(size_bytes),0) AS used_bytes FROM player_assets WHERE owner_player_id=?"
+    ).bind(playerId).first<{ used_bytes: number }>();
+    if (Number(usage?.used_bytes ?? 0) + bytes.byteLength > PLAYER_QUOTA_BYTES) {
+      return fail(413, "PLAYER_QUOTA_EXCEEDED", "Your image library has reached its 1 GB storage quota.");
+    }
+
+    const id = crypto.randomUUID();
+    const key = `players/${playerId}/assets/${id}`;
+    const createdAt = new Date().toISOString();
+    const filename = safeFilename(file.name);
+    return { id, key, filename, contentType, bytes, createdAt, playerId };
+}
+
+export type PreparedImage = Exclude<Awaited<ReturnType<typeof prepareImage>>, Response>;
+
+export async function putImage(env: Env, image: PreparedImage) {
+    const { key, bytes, contentType, playerId, id } = image;
+    await env.ASSETS.put(key, bytes, {
+      httpMetadata: { contentType },
+      customMetadata: { ownerPlayerId: playerId, assetId: id },
+    });
+}
+
+export function insertImage(db: D1Database, image: PreparedImage, guard?: { characterId: string; revision: number }) {
+  const { id, playerId, key, filename, contentType, bytes, createdAt } = image;
+  const condition = guard ? ` WHERE EXISTS (SELECT 1 FROM library_characters WHERE id=? AND revision=?
+    AND (owner_player_id=? OR creator_player_id=?) AND (visibility='everyone' OR creator_player_id=?))` : "";
+  return db.prepare("INSERT INTO player_assets(id,owner_player_id,object_key,filename,content_type,size_bytes,original_size_bytes,optimized,created_at) SELECT ?,?,?,?,?,?,?,?,?" + condition)
+    .bind(id, playerId, key, filename, contentType, bytes.byteLength, bytes.byteLength, 0, createdAt,
+      ...(guard ? [guard.characterId, guard.revision, playerId, playerId, playerId] : []));
 }
 
 export async function handleAssets(request: Request, env: Env): Promise<Response | null> {
@@ -138,57 +212,14 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     const auth = await authenticate(request, env);
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
     if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
-    const declaredLengthHeader = request.headers.get("content-length");
-    if (declaredLengthHeader !== null) {
-      const declaredLength = Number(declaredLengthHeader);
-      if (!Number.isSafeInteger(declaredLength) || declaredLength < 0 || declaredLength > MAX_MULTIPART_BYTES) {
-        return fail(413, "UPLOAD_TOO_LARGE", "Upload exceeds the 10 MB image processing limit.");
-      }
-    }
-    if (!request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) {
-      return fail(415, "UNSUPPORTED_MEDIA_TYPE", "Use multipart/form-data with an image field.");
-    }
-    const body = await readBoundedBody(request);
-    if (!body) return fail(413, "UPLOAD_TOO_LARGE", "Upload exceeds the 10 MB image processing limit.");
-    const parsedRequest = new Request(request.url, {
-      method: "POST",
-      headers: request.headers,
-      body: body as BodyInit,
-    });
-    const form = await parsedRequest.formData().catch(() => null);
-    const file = form?.get("image");
-    if (!(file instanceof File)) return fail(400, "IMAGE_REQUIRED", "An image file is required.");
-    if (file.size === 0) return fail(400, "EMPTY_FILE", "The image file is empty.");
-    if (file.size > MAX_BYTES) {
-      return fail(413, "IMAGE_TOO_LARGE", "Images must be optimized in the browser to 10 MB or less before upload.");
-    }
-
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const contentType = detectType(bytes);
-    if (!contentType) return fail(415, "UNSUPPORTED_IMAGE", "Only PNG, JPEG, WebP and GIF images are supported.");
-    if (!dimensionsAreSafe(readDimensions(bytes, contentType))) {
-      return fail(422, "IMAGE_DIMENSIONS_INVALID", "Image dimensions are invalid or exceed 8192 px per side / 40 megapixels.");
-    }
-
-    const usage = await env.DB.prepare(
-      "SELECT COALESCE(SUM(size_bytes),0) AS used_bytes FROM player_assets WHERE owner_player_id=?"
-    ).bind(auth.player.id).first<{ used_bytes: number }>();
-    if (Number(usage?.used_bytes ?? 0) + bytes.byteLength > PLAYER_QUOTA_BYTES) {
-      return fail(413, "PLAYER_QUOTA_EXCEEDED", "Your image library has reached its 1 GB storage quota.");
-    }
-
-    const id = crypto.randomUUID();
-    const key = `players/${auth.player.id}/assets/${id}`;
-    const createdAt = new Date().toISOString();
-    const filename = safeFilename(file.name);
-    await env.ASSETS.put(key, bytes, {
-      httpMetadata: { contentType },
-      customMetadata: { ownerPlayerId: auth.player.id, assetId: id },
-    });
+    const form = await imageForm(request);
+    if (form instanceof Response) return form;
+    const image = await prepareImage(env, auth.player.id, form.get("image"));
+    if (image instanceof Response) return image;
+    const { id, key, filename, contentType, bytes, createdAt } = image;
+    await putImage(env, image);
     try {
-      await env.DB.prepare(
-        "INSERT INTO player_assets(id, owner_player_id, object_key, filename, content_type, size_bytes, original_size_bytes, optimized, created_at) VALUES(?,?,?,?,?,?,?,?,?)"
-      ).bind(id, auth.player.id, key, filename, contentType, bytes.byteLength, bytes.byteLength, 0, createdAt).run();
+      await insertImage(env.DB, image).run();
     } catch (error) {
       try { await env.ASSETS.delete(key); }
       catch (cleanupError) { console.error("[assets] orphan R2 object after D1 insert failure", { key, error, cleanupError }); }
