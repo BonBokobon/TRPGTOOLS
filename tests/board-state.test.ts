@@ -35,7 +35,7 @@ const log = (o: Partial<Log> = {}): Log => ({
   visibility: "everyone", visibleToPlayerIds: [], payload: {}, createdAt: "2026-12-18T01:02:00Z", speakerDisplayName: "夏目", isAnonymous: false, ...o,
 });
 const state = (characters: BoardState["characters"], logs: Log[] = []): BoardState =>
-  ({ roomId: "room-1", revision: 1, scene: {}, characters, variables: {}, logs });
+  ({ roomId: "room-1", revision: 1, scene: {}, characters, variables: {}, logs, chatTabs: [], participants: [] });
 const me: Viewer = { playerId: "p-1", role: "player" };
 const other: Viewer = { playerId: "p-2", role: "player" };
 const spectator: Viewer = { playerId: "p-3", role: "spectator" };

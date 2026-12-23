@@ -149,6 +149,8 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     expect(board(".bd-st-icon").title).not.toContain("未反映");
     expect(await stored()).toEqual([47,60]);
     board(".bd-st-icon").click();
+    // 盤面側も未反映を受けたことは、盤面でキャラを開いた画面のバッジで待つ。
+    await wait(()=>expect(board("#values-menu .sync-badge")).toBeTruthy());
     board(".sync-open").click();
     await wait(()=>expect(board(".sync-actions button")?.disabled).toBe(false));
     expect(board(".sync-content").textContent).toContain("SAN6047");
@@ -186,10 +188,13 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     await wait(()=>expect(library(".sync-badge")).toBeTruthy());
     expect(library(san).value).toBe("49");
     board(".bd-st-icon").click();
+    await wait(()=>expect(board("#values-menu .sync-badge")).toBeTruthy());
     board(".sync-open").click();
     await wait(()=>expect(board(".sync-actions button")?.disabled).toBe(false));
     const stale = board(".sync-actions button");
     library(".ce-head-actions button").click();
+    // 盤面とキャラ庫は別々に知らせを受ける。盤面の反映画面が閉じたこと（キャラ庫の版が変わったのを盤面が受けた）も待つ。
+    // 盤面のアイコンには変更バッジを出さない（夏目さんの指定 2026-12-23）。
     await wait(()=>{expect(board(".sync-dialog")).toBeNull();expect(library(".sync-badge")?.textContent).toContain("両側");});
     expect(board(".bd-st-icon .sync-badge")).toBeNull();
     stale.click();
@@ -202,6 +207,7 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     board("#values-ok").click();
     await wait(()=>expect(library(".sync-badge")?.title).toContain("傷跡"));
     board(".bd-st-icon").click();
+    await wait(()=>expect(board("#values-menu .sync-badge")?.title).toContain("傷跡"));
     board(".sync-open").click();
     await wait(()=>expect(board(".sync-content strong")?.textContent).toBe("両側で変更"));
     board('.sync-content input[value="status"]').click();
