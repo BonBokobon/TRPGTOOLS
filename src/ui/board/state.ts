@@ -1,6 +1,7 @@
 // 盤面の状態と、画面に出す形への変換（Issue #55 の初回実装）。DOM を使わない部分だけをここに置き、テストする。
 // サーバーは受け取る人ごとにキャラを隠して送る（room-protocol の presentCharacter・presentEvent）。この画面はその結果をそのまま使い、
 // 隠された情報を推測で埋めない。
+import type { ChatTab, Participant } from "./chat-tabs";
 import type { BoardAdditionalStatus, BoardCharacter, BoardCharacterStatusSettings, BuiltinStatusId, LibraryCharacter, Log, RoomRole, RoomVariable } from "../../shared/models";
 import { pendingCategories, categoryLabels } from "./manual-sync";
 import { previewEffective, STATUS_LABELS } from "../characters/logic";
@@ -26,11 +27,20 @@ export interface BoardState {
   characters: PresentedCharacter[];
   variables: Record<string, RoomVariable>;
   logs: Log[];
+  /** チャットのタブ（サーバーはまだない。提案の形、chat-tabs.ts）。サーバーが送らないときは空。 */
+  chatTabs: ChatTab[];
+  /** 部屋の参加者（タブの見られる人を選ぶのに使う。提案の形）。 */
+  participants: Participant[];
 }
 export interface SnapshotMessage {
   roomId: string; revision: number; scene: Record<string, unknown>;
   boardCharacters: Record<string, unknown>; variables: Record<string, RoomVariable>; logs: Log[];
+  chatTabs?: unknown; participants?: unknown;
 }
+const asChatTabs = (v: unknown): ChatTab[] => Array.isArray(v) ? v.filter((t): t is ChatTab =>
+  !!t && typeof t === "object" && typeof t.id === "string" && typeof t.name === "string" && Array.isArray(t.viewerPlayerIds)) : [];
+const asParticipants = (v: unknown): Participant[] => Array.isArray(v) ? v.filter((p): p is Participant =>
+  !!p && typeof p === "object" && typeof p.id === "string" && typeof p.displayName === "string") : [];
 
 const looksLikeCharacter = (value: unknown): value is PresentedCharacter =>
   !!value && typeof value === "object" && typeof (value as { id?: unknown }).id === "string";
@@ -43,6 +53,8 @@ export function fromSnapshot(snapshot: SnapshotMessage, revision: number): Board
     characters: Object.values(snapshot.boardCharacters).filter(looksLikeCharacter),
     variables: { ...snapshot.variables },
     logs: [...snapshot.logs].sort((a, b) => a.sequence - b.sequence),
+    chatTabs: asChatTabs(snapshot.chatTabs),
+    participants: asParticipants(snapshot.participants),
   };
 }
 

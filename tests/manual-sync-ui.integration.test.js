@@ -187,8 +187,9 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     await wait(()=>expect(board(".sync-actions button")?.disabled).toBe(false));
     const stale = board(".sync-actions button");
     library(".ce-head-actions button").click();
-    await wait(()=>{expect(board(".sync-dialog")).toBeNull();expect(library(".sync-badge")?.textContent).toContain("両側");});
-    expect(board(".bd-st-icon .sync-badge").textContent).toBe("両側変更");
+    // 盤面とキャラ庫は別々に知らせを受けるので、盤面のバッジが変わるのも待つ。
+    await wait(()=>{expect(board(".sync-dialog")).toBeNull();expect(library(".sync-badge")?.textContent).toContain("両側");
+      expect(board(".bd-st-icon .sync-badge")?.textContent).toBe("両側変更");});
     stale.click();
     expect(await stored()).toEqual([45,49]);
     board("#values-close").click();
