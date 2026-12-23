@@ -95,7 +95,7 @@ it("shows only local dice messages without acknowledging, resyncing or advancing
   receive({ kind: "dice:error", code: "private", message: "secret" });
   expect(notice.mock.calls).toEqual([
     [commandId, "ダイスロールの公開範囲が制限されました。"],
-    [commandId, "ダイスの個数が範囲外です。"],
+    [commandId, "ダイスの個数は1〜200にしてください。割り算は割るたびに端数を切り捨てます。"],
     [commandId, "ダイスロールに失敗しました。"],
     [commandId, "ダイスロールに失敗しました。"],
   ]);
