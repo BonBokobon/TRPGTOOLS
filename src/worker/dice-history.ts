@@ -83,10 +83,15 @@ export function rollLog(row:Receipt, player:string, sequence:number):Log|null {
   const data:RollData=JSON.parse(row.data);
   const boardCharacterId=!data.isAnonymous && view.detail ? data.characterId : null;
   const command=view.detail?.original ?? "ダイス";
+  // 公開後も本人のcontentには元式が残る。配布用の結果は公開確認と同じ範囲に限る。
+  const sharedDice=view.visibility==="restricted" ? {} :
+    view.visibility==="public" && !data.isAnonymous && !data.referenced
+      ? {shareFullDice:true}
+      : {sharedDiceResult:[...view.dice,view.outcome].filter(String).join(" ・ ")};
   return {...(row.chat_tab_id?{chatTabId:row.chat_tab_id}:{}),id:row.id,roomId:row.room_id,createdAt:row.created_at,sequence,type:"dice",playerId:null,boardCharacterId,
     visibility:view.visibility==="restricted"?"players":"everyone",visibleToPlayerIds:[],
     content:command+"\n"+result,speakerDisplayName:view.speakerDisplayName!,isAnonymous:!!view.isAnonymous,
-    payload:{canPublish:view.canPublish,dice:{rolls:view.dice}}};
+    payload:{...sharedDice,canPublish:view.canPublish,dice:{rolls:view.dice}}};
 }
 
 export async function expireDice(db:D1Database, roomId:string) {

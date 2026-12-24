@@ -537,3 +537,9 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 /* ステータスの欄では名前を1行目に出すので、現在値の行は1列にする。 */
 .bd-status-row .bd-value-row{grid-template-columns:minmax(0,1fr)}
 .bd-status-row .bd-field-error,.bd-status-add .bd-field-error{grid-column:auto}
+
+.bd-chat-head h2{white-space:nowrap}
+#log-save svg{display:block;margin:auto}
+#log-export label{display:block;margin:12px 0;line-height:1.6}
+#log-range{display:block;max-width:100%;width:100%;margin-top:4px}
+#log-tab-warning{font-weight:700}

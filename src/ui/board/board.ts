@@ -35,6 +35,7 @@ import {
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
 import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./initiative";
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
+import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
 import { chatPalette, filterPalette } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
@@ -103,6 +104,7 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 // ---------- ログイン ----------
 function showLogin(text: string) {
   scenePanel?.destroy(); scenePanel = null;
+  exportDialog().close();
   orderDialog().close();
   byId("order-list").replaceChildren();
   byId("characters").replaceChildren();
@@ -167,6 +169,7 @@ async function open(base: string, token: string) {
       check.onclick=retry;
     },
     onDiceInvalidate: ()=>{
+      exportDialog().close();
       document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
       byId("dice-pops").replaceChildren();
       if (state) {
@@ -180,6 +183,7 @@ async function open(base: string, token: string) {
     onStatus: (next, detail) => {
       status = next;
       if (next !== "open") {
+        exportDialog().close();
         manualSync.close();
         const sync = valuesDialog().querySelector<HTMLButtonElement>(".sync-open");
         if (sync) sync.disabled = true;
@@ -226,6 +230,7 @@ function renderStatus(detail?: string) {
     : "接続しています…";
   byId("status").textContent = detail ? `${text}（${detail}）` : text;
   byId("status").dataset.state = status;
+  byId<HTMLButtonElement>("log-save").disabled = status !== "open" || !state?.logs.length;
   const writable = !!session && canWrite(viewer());
   byId<HTMLButtonElement>("send").disabled = sending || !writable || status !== "open";
 }
@@ -640,6 +645,55 @@ function renderDiceSoundToggle() {
   toggle.replaceChildren(soundIcon(on));
 }
 
+const exportDialog = () => byId<HTMLDialogElement>("log-export");
+let refreshExport: (() => void) | undefined;
+function setupLogExport() {
+  const dialog = exportDialog();
+  const range = byId<HTMLSelectElement>("log-range");
+  const personal = byId<HTMLInputElement>("log-personal");
+  const download = byId<HTMLButtonElement>("log-download");
+  const count = byId("log-count-save");
+  closeOnBackdrop(dialog);
+  const update = () => {
+    if (!dialog.open || !session || !state || status !== "open") return [];
+    const all = range.value === "all";
+    const lines = exportRows(state.logs, state.chatTabs, viewer().playerId, all ? null : activeTab, personal.checked);
+    byId("log-tab-warning").hidden = all ? !state.chatTabs.length : activeTab === MAIN_TAB;
+    download.disabled = !lines.length;
+    count.textContent = lines.length ? `${personal.checked ? "自分用" : "共有用"}・${lines.length}件` : "保存できる発言がありません。";
+    return lines;
+  };
+  byId("log-save").onclick = () => {
+    if (!state || status !== "open") return;
+    range.value = "current";
+    range.options[0].textContent = `今のタブ（${activeTabName || "メイン"}）`;
+    range.disabled = !state.chatTabs.length;
+    personal.checked = false;
+    const openedTab = activeTab;
+    const openedTabs = JSON.stringify(state.chatTabs);
+    refreshExport = () => {
+      if (!dialog.open) return;
+      if (activeTab !== openedTab || JSON.stringify(state?.chatTabs) !== openedTabs) dialog.close();
+      else update();
+    };
+    dialog.showModal();
+    update();
+  };
+  dialog.onclose = () => { refreshExport = undefined; };
+  range.onchange = personal.onchange = update;
+  byId("log-cancel").onclick = () => dialog.close();
+  download.onclick = () => {
+    const lines = update();
+    if (!lines.length) return;
+    try {
+      downloadLog(exportText(lines));
+      dialog.close();
+    } catch {
+      count.textContent = "ログを保存できませんでした。ブラウザのダウンロード設定をご確認ください。";
+    }
+  };
+}
+
 function renderLog() {
   if (state) {
     const { seen, fresh, ids } = freshDiceLogs(seenLogs, state.logs);
@@ -648,6 +702,7 @@ function renderLog() {
     for (const id of ids) { const log = state.logs.find((l) => l.id === id); if (log) popDice(log); }
   }
   renderChatTabs();
+  refreshExport?.();
   const list = byId("log");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   const shown = state ? (chatTabsOn ? logsInTab(state.logs, activeTab) : state.logs) : [];
@@ -2045,6 +2100,7 @@ export function boot(options: BoardBoot = {}) {
   valuesDialog().addEventListener("close", () => { if (!editing?.sending) { editing = null; openCharId = null; } });
   byId("growth-open").onclick = openGrowth;
   renderDiceSoundToggle();
+  setupLogExport();
   byId("dice-history").onclick = showDiceHistory;
   byId("dice-sound").onclick = () => {
     try { localStorage.setItem(DICE_SOUND_KEY, diceSoundOn() ? "off" : "on"); } catch { /* 覚えられなくても切り替えはする */ }
