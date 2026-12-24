@@ -557,6 +557,14 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 
 #roll-san{flex:none;min-height:36px;padding-inline:7px}
 .bd-composer-who select{min-width:0;flex:1}
+/* 正気度判定のボタンが出ていて発言欄が狭いとき（スマホと、ふつうの幅のチャット欄）は、
+   1行目をアイコンと発言者だけにしてキャラ名を読めるようにし、ボタン2つは2行目に回す（Issue #107）。 */
+.bd-composer{container:bd-composer/inline-size}
+@container bd-composer (max-width:480px){
+  .bd-composer-who:has(#roll-san:not([hidden])){flex-wrap:wrap;row-gap:6px}
+  .bd-composer-who:has(#roll-san:not([hidden])) select{flex:1 1 calc(100% - 40px)}
+  .bd-composer-who:has(#roll-san:not([hidden])) #roll-san{margin-left:40px}
+}
 .bd-star[aria-pressed=true]{color:var(--ce-accent)}
 .bd-palette-list li{display:flex;align-items:center}
 .bd-palette-list .bd-palette-line{min-width:0}

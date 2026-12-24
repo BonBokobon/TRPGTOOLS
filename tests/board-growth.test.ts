@@ -16,6 +16,10 @@ describe("成長チェック", () => {
     expect(normalizeSkill("POW × 5")).toBe("POW");
     expect(normalizeSkill("SANチェック")).toBe("SAN");
     expect(normalizeSkill("正気度ロール")).toBe("正気度");
+    // 盤面の即振り・パレットの名前（Issue #107）も成長の対象外になる。
+    expect(normalizeSkill("正気度判定")).toBe("正気度");
+    expect(excluded.has(normalizeSkill("正気度判定"))).toBe(true);
+    expect(skillLabel("CCB<=60 【正気度判定】")).toBe("正気度");
     expect(skillLabel("CCB<=70 【目星】")).toBe("目星");
     expect(skillLabel("CCB<=65 聞き耳 物音")).toBe("聞き耳");
     expect(skillLabel("CCB<=65")).toBeNull();

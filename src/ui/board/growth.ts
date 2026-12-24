@@ -12,13 +12,13 @@ export const DEFAULT_GROWTH_EXCLUDED = "SAN, 正気度, アイデア, 幸運, �
 const fold = (text: string) => text.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
 
 /**
- * 技能名をそろえる。「STR×5」「POW × 5」「STR*5」は STR、「SANチェック」は SAN、「正気度ロール」は 正気度 として扱う。
+ * 技能名をそろえる。「STR×5」「POW × 5」「STR*5」は STR、「SANチェック」は SAN、「正気度判定」「正気度ロール」は 正気度 として扱う。
  * かっこ（【】「」『』［］[]）は外す。
  */
 export function normalizeSkill(label: string): string {
   let name = label.trim().replace(/^[【「『［\[]+|[】」』］\]]+$/g, "").trim();
   name = name.replace(/\s*[×xX*＊✕]\s*\d+$/u, "");
-  name = name.replace(/チェック$/u, "").replace(/ロール$/u, "");
+  name = name.replace(/チェック$/u, "").replace(/ロール$/u, "").replace(/判定(・出目のみ)?$/u, "");
   return name.trim();
 }
 

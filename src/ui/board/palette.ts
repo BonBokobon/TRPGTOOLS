@@ -10,12 +10,16 @@ export interface PaletteLine {
   target: string;
 }
 
+/** 即振りのボタン・パレット・ログで同じ名前にする（閑 12-25、Issue #107。秘匿のときも同じ）。 */
+export const SAN_CHECK_LABEL = "正気度判定";
+export const sanCheckLabel = (current: number) => current <= 0 ? SAN_CHECK_LABEL + "・出目のみ" : SAN_CHECK_LABEL;
+
 export function sanCheck(current: number | null, secret: boolean) {
   if (current == null) return null;
   const prefix = secret ? "S" : "";
   return current <= 0
-    ? `${prefix}1D100 【正気度ロール・出目のみ】`
-    : `${prefix}CCB<=${current} 【正気度ロール】`;
+    ? `${prefix}1D100 【${sanCheckLabel(current)}】`
+    : `${prefix}CCB<=${current} 【${sanCheckLabel(current)}】`;
 }
 
 /** 現在の盤面だけから組み立てる。技能の名前や値を式から逆算しない。 */
@@ -32,7 +36,7 @@ export function chatPalette(snapshot: BoardCharacterSnapshot, secret = false): P
       const current = snapshot.derived.san.current;
       const command = sanCheck(current, secret);
       if (command && current != null) lines.push({
-        id: row.id, label: current <= 0 ? "正気度ロール・出目のみ" : row.label,
+        id: row.id, label: sanCheckLabel(current),
         target: current <= 0 ? "1D100" : String(current), command,
       });
       continue;

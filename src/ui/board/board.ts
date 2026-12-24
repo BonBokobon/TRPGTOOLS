@@ -39,7 +39,7 @@ import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./init
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
-import { chatPalette, favoriteKey, favoritesFirst, filterPalette, readFavorites, sanCheck } from "./palette";
+import { chatPalette, favoriteKey, favoritesFirst, filterPalette, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
@@ -1681,7 +1681,7 @@ function clearSanButton() {
   const button = byId<HTMLButtonElement>("roll-san");
   button.hidden = true;
   button.title = "";
-  button.textContent = "正気度判定";
+  button.textContent = SAN_CHECK_LABEL;
   button.onclick = null;
   button.removeAttribute("aria-label");
 }
@@ -1698,8 +1698,9 @@ function renderPalette() {
     const roll = byId<HTMLButtonElement>("roll-san");
     roll.hidden = false;
     const onlyDice = currentSan <= 0;
-    roll.textContent = onlyDice ? (secret ? "秘匿SAN" : "SAN") + "・出目のみ" : secret ? "秘匿SAN" : "正気度判定";
-    roll.title = "すぐ振る · " + command;
+    // 名前は秘匿でも同じ（Issue #107）。秘匿かどうかは送ったあとの公開ボタンで分かる。式の S は変えない。
+    roll.textContent = sanCheckLabel(currentSan);
+    roll.title = `すぐ振る${secret ? "（秘匿）" : ""} · ${command}`;
     roll.setAttribute("aria-label", `正気度判定を${secret ? "秘匿で" : ""}すぐ振る${onlyDice ? "・出目のみ" : ""}（SAN ${currentSan}）`);
     roll.onclick = event => {
       if (byId<HTMLSelectElement>("speaker").value === id) void sendMessage(event, command);

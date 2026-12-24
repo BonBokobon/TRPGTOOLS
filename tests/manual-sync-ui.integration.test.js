@@ -585,7 +585,7 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
   first.click();
   first.click();
   await wait(()=>{
-    expect(pl("#log").textContent).toContain("CCB<=60 【正気度ロール】");
+    expect(pl("#log").textContent).toContain("CCB<=60 【正気度判定】");
     expect(board("#send").disabled).toBe(false);
   });
   expect(pl("#log").querySelectorAll('[data-type="dice"]')).toHaveLength(1);
@@ -595,11 +595,13 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
   board("#chat-tab-ok").click();
   await wait(()=>expect(board("#composer-target").textContent).toContain("ひとり"));
   board("#roll-san").click();
-  await wait(()=>expect(board("#log").textContent).toContain("正気度ロール"));
+  await wait(()=>expect(board("#log").textContent).toContain("正気度判定"));
   expect(pl("#log").querySelectorAll('[data-type="dice"]')).toHaveLength(1);
   board('[data-tab-id="main"]').click();
   await send("hide-quick",{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:1,secretPresentation:"anonymous"});
-  await wait(()=>expect(board("#roll-san")?.title).toContain("SCCB<=60 【正気度ロール】"));
+  await wait(()=>expect(board("#roll-san")?.title).toContain("SCCB<=60 【正気度判定】"));
+  // 秘匿でもボタンの名前は同じ（Issue #107）。秘匿かどうかは送ったあとの公開ボタンで分かる。
+  expect(board("#roll-san").textContent).toBe("正気度判定");
   await wait(()=>expect(board("#roll-san").disabled).toBe(false));
   board("#roll-san").click();
   await wait(()=>expect(board("#log").textContent).toContain("SCCB<=60"));
@@ -626,7 +628,7 @@ it("盤面SANを0・負数・1000へ変えると即振りと開いたパレッ�
   for (const san of [0,-5,1000]) {
     await send("san-"+san,{kind:"board-character:update-values",boardCharacterId:boardId,
       expectedBoardRevision:revision++,patch:{currentValues:{san}},logValues:false});
-    const expression=san<=0 ? "1D100 【正気度ロール・出目のみ】" : "CCB<=1000 【正気度ロール】";
+    const expression=san<=0 ? "1D100 【正気度判定・出目のみ】" : "CCB<=1000 【正気度判定】";
     await wait(()=>{
       expect(board("#roll-san").title).toContain(expression);
       expect(board(".bd-palette-line").title).toBe(expression);
