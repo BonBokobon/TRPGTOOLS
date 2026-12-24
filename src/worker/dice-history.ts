@@ -18,6 +18,8 @@ export interface RollData {
   code?:DiceFailure;
 }
 export interface Receipt {
+  chat_tab_id?:string|null;
+  tab_viewers?:string|null;
   id:string;
   room_id:string;
   actor:string;
@@ -38,7 +40,10 @@ export interface Receipt {
 
 // Use the library authority, not the cached visibility on a board row.
 export const selectRoll = `SELECT d.*,bc.is_removed AS removed,lc.creator_player_id AS creator,
- (bc.is_removed=0 AND lc.visibility='everyone' AND bc.secret_presentation='name-and-portrait') AS open_values
+ (bc.is_removed=0 AND lc.visibility='everyone' AND bc.secret_presentation='name-and-portrait') AS open_values,
+ (SELECT json_group_array(m.player_id) FROM chat_tabs t
+    JOIN json_each(t.viewers) v JOIN room_players m ON m.room_id=t.room_id AND m.player_id=v.value
+    WHERE t.room_id=d.room_id AND t.id=d.chat_tab_id AND t.deleted=0 AND m.role!='spectator') AS tab_viewers
  FROM dice_commands d LEFT JOIN board_characters bc
  ON bc.room_id=d.room_id AND bc.id=json_extract(d.data,'$.characterId')
  LEFT JOIN library_characters lc ON lc.id=bc.library_character_id`;
@@ -49,16 +54,17 @@ export function publicationOwner(row:Receipt, data:RollData) {
 }
 
 export function project(row:Receipt, player:string) {
+  if (!row.data || (row.chat_tab_id!=null && !JSON.parse(row.tab_viewers??"[]").includes(player))) return null;
   const data:RollData=JSON.parse(row.data);
   const originalCreator=data.creator===player && row.creator===player;
   const removedReference=data.referenced && row.removed===1;
-  const authorized=removedReference ? originalCreator : ((!data.restricted && row.state==="success") || data.viewers.includes(player)) &&
+  const authorized=removedReference ? originalCreator : ((!data.restricted && (row.state==="success" || !!row.chat_tab_id)) || data.viewers.includes(player)) &&
     (!data.referenced || row.open_values===1 || originalCreator);
-  const common={id:row.id,createdAt:row.created_at,speakerDisplayName:data.speakerDisplayName,isAnonymous:data.isAnonymous};
+  const common={...(row.chat_tab_id?{chatTabId:row.chat_tab_id}:{}),id:row.id,createdAt:row.created_at,speakerDisplayName:data.speakerDisplayName,isAnonymous:data.isAnonymous};
   const identified=!data.isAnonymous || originalCreator;
   const detail=authorized && identified ? data.detail : undefined;
   if (row.state!=="success") {
-    if (!data.members.includes(player)) return null;
+    if (!row.chat_tab_id && !data.members.includes(player)) return null;
     if (!authorized || !identified) return {code:"DICE_ROLL_FAILED"};
     return {...common,state:row.state,detail,code:data.code ?? "DICE_EVALUATION_FAILED",stage:row.stage,
       stageExpression:detail?.activeExpression ?? detail?.expanded,
@@ -77,7 +83,7 @@ export function rollLog(row:Receipt, player:string, sequence:number):Log|null {
   const data:RollData=JSON.parse(row.data);
   const boardCharacterId=!data.isAnonymous && view.detail ? data.characterId : null;
   const command=view.detail?.original ?? "ダイス";
-  return {id:row.id,roomId:row.room_id,createdAt:row.created_at,sequence,type:"dice",playerId:null,boardCharacterId,
+  return {...(row.chat_tab_id?{chatTabId:row.chat_tab_id}:{}),id:row.id,roomId:row.room_id,createdAt:row.created_at,sequence,type:"dice",playerId:null,boardCharacterId,
     visibility:view.visibility==="restricted"?"players":"everyone",visibleToPlayerIds:[],
     content:command+"\n"+result,speakerDisplayName:view.speakerDisplayName!,isAnonymous:!!view.isAnonymous,
     payload:{canPublish:view.canPublish,dice:{rolls:view.dice}}};
@@ -89,13 +95,20 @@ export async function expireDice(db:D1Database, roomId:string) {
     .all<{id:string;command_id:string}>();
 }
 
-export async function token(db:D1Database,room:string,actor:string,purpose:string,value:string) {
+export async function token(db:D1Database,room:string,actor:string,purpose:string,value:string,tabViewers?:string|null) {
   const id=crypto.randomUUID();
-  await db.batch([
+  // A tab edit may commit between the REST read and issuing the confirmation.
+  const args=[id,room,actor,purpose,value,Date.now()+300000];
+  const insert=tabViewers==null
+    ? db.prepare("INSERT INTO dice_tokens VALUES(?,?,?,?,?,?)").bind(...args)
+    : db.prepare(`INSERT INTO dice_tokens SELECT ?,?,?,?,?,?
+        WHERE EXISTS (SELECT 1 FROM (${selectRoll} WHERE d.room_id=? AND d.id=?) WHERE tab_viewers=?)`)
+        .bind(...args,room,value,tabViewers);
+  const [,issued]=await db.batch([
     db.prepare("DELETE FROM dice_tokens WHERE expires<=?").bind(Date.now()),
-    db.prepare("INSERT INTO dice_tokens VALUES(?,?,?,?,?,?)").bind(id,room,actor,purpose,value,Date.now()+300000)
+    insert
   ]);
-  return id;
+  return issued.meta.changes===1 ? id : null;
 }
 
 export async function handleDice(request:Request,env:Env) {
@@ -117,8 +130,9 @@ export async function handleDice(request:Request,env:Env) {
       .bind(roomId,url.searchParams.get("id")).first<Receipt>();
     const view=row && project(row,sub);
     if (!row || !view || !("canPublish" in view) || !view.canPublish) return denied();
-    const previewId=await token(db,roomId,sub,"preview",row.id);
-    return reply({ok:true,data:{previewId,speaker:view.speakerDisplayName,dice:view.dice,outcome:view.outcome}});
+    const previewId=await token(db,roomId,sub,"preview",row.id,row.chat_tab_id ? row.tab_viewers : null);
+    if (!previewId) return denied();
+    return reply({ok:true,data:{previewId,...(row.chat_tab_id?{chatTabId:row.chat_tab_id}:{}),speaker:view.speakerDisplayName,dice:view.dice,outcome:view.outcome}});
   }
   if (request.method!=="GET") return invalid();
   const raw=url.searchParams.get("limit")??"50";
@@ -137,8 +151,10 @@ export async function handleDice(request:Request,env:Env) {
   let boundary=before;
   while (items.length<=limit) {
     const rows=await db.prepare(selectRoll.replace("SELECT d.*","SELECT d.rowid AS position,d.*")+
-      " WHERE d.room_id=? AND d.rowid<? AND d.data IS NOT NULL AND d.state IN ('success','failed','interrupted') ORDER BY d.rowid DESC LIMIT 100")
-      .bind(roomId,before).all<Receipt & {position:number}>();
+      ` WHERE d.room_id=? AND d.rowid<? AND d.data IS NOT NULL AND d.state IN ('success','failed','interrupted')
+        AND (d.chat_tab_id IS NULL OR EXISTS (SELECT 1 FROM json_each(tab_viewers) WHERE value=?))
+        ORDER BY d.rowid DESC LIMIT 100`)
+      .bind(roomId,before,sub).all<Receipt & {position:number}>();
     for (const row of rows.results) {
       before=row.position;
       const item=project(row,sub);

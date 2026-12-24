@@ -246,7 +246,7 @@
 <dialog id="chat-tab-create" class="ce-dialog bd-remove bd-chat-tab-dialog" aria-labelledby="bd-chat-tab-title">
   <form id="chat-tab-form" method="dialog">
     <h2 id="bd-chat-tab-title">チャットのタブを作る</h2>
-    <label class="bd-chat-tab-name">タブの名前<input id="chat-tab-name" type="text" autocomplete="off" maxlength="40" placeholder="例: KPと相談" aria-describedby="chat-tab-name-error"></label>
+    <label class="bd-chat-tab-name">タブの名前<input id="chat-tab-name" type="text" autocomplete="off" placeholder="例: KPと相談" aria-describedby="chat-tab-name-error"></label>
     <p id="chat-tab-name-error" class="bd-field-error" role="alert" hidden></p>
     <fieldset class="bd-chat-tab-viewers-pick">
       <legend>参加者</legend>
@@ -258,7 +258,7 @@
       <button type="button" id="chat-tab-cancel">やめる</button>
       <button type="submit" id="chat-tab-ok" class="ce-primary">作る</button>
     </div>
-    <p id="chat-tab-delete-note" class="bd-field-error" role="alert" hidden>もう一度押すと消えます。中の発言はだれも見られなくなります。</p>
+    <p id="chat-tab-delete-note" class="bd-field-error" role="alert" hidden>もう一度押すと、このタブの発言とダイス履歴も消えます。元に戻せません。</p>
   </form>
 </dialog>
 <!-- 退出の前に、保存できていないメモを確かめる（契約 M2 §15）。 -->

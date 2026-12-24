@@ -45,7 +45,7 @@ import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
 import { soundIcon } from "./sound-icon";
 import { DICE_EXAMPLES } from "./dice-examples";
 import { portraitIcon } from "./portrait-icon";
-import { canManageTab, defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, type ChatTab, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, TAB_NAME_MAX } from "./chat-tabs";
+import { canManageTab, defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, type ChatTab, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames } from "./chat-tabs";
 import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
@@ -176,7 +176,7 @@ async function open(base: string, token: string) {
     },
     onDiceNotice: (id, text) => notify(text, id),
     // 見られないチャットのタブとその発言は、画面のどこにも使わない（ぼんレビュー #91）。
-    onState: (next) => { state = scopeToViewer(next, identity.player.id); manualSync.refresh(); render(); },
+    onState: (next) => { state = scopeToViewer(chatTabsOn ? next : {...next, chatTabs: []}, identity.player.id); manualSync.refresh(); render(); },
     onStatus: (next, detail) => {
       status = next;
       if (next !== "open") {
@@ -512,7 +512,9 @@ function logItem(log: BoardState["logs"][number]): HTMLElement {
         const preview = await current.api.dicePreview(current.identity.roomId,log.id);
         if (session !== current || !item.isConnected) return;
         const visible = [preview.speaker,...preview.dice,preview.outcome].filter(String).join(" ・ ");
-        if (await confirmPublication(visible) && session === current) {
+        const tab = log.chatTabId ? state?.chatTabs.find(t=>t.id===log.chatTabId) : undefined;
+        if (log.chatTabId && !tab) return;
+        if (await confirmPublication(visible,tab?.name) && session === current) {
           await connection.send({kind:"dice:publish",rollId:log.id,previewId:preview.previewId});
         }
       } catch { notify("公開できませんでした。権限と公開内容を再確認してください。"); }
@@ -531,9 +533,9 @@ function diceDialog(title:string, closable=false) {
   return dialog;
 }
 
-function confirmPublication(visible:string) {
+function confirmPublication(visible:string,tabName?:string) {
   return new Promise<boolean>(resolve=>{
-    const dialog=diceDialog("この結果を部屋に公開しますか？");
+    const dialog=diceDialog(tabName ? `この結果を「${tabName}」の参加者に公開しますか？` : "この結果を部屋に公開しますか？");
     dialog.appendChild(h("p",{textContent:visible}));
     dialog.appendChild(h("p",{textContent:"後から参加する人にも見えます。出目や成否から秘匿値が推測される場合があります。"}));
     dialog.appendChild(h("div",{className:"bd-dialog-actions"},
@@ -1830,7 +1832,6 @@ function setupChatTabs() {
   byId<HTMLDialogElement>("chat-tab-create").addEventListener("close", () => { editingTab = null; resetDeleteConfirm(); });
   byId("chat-tab-cancel").onclick = () => byId<HTMLDialogElement>("chat-tab-create").close();
   byId<HTMLInputElement>("chat-tab-name").oninput = () => showTabNameError(null);
-  byId<HTMLInputElement>("chat-tab-name").maxLength = TAB_NAME_MAX * 2; // 絵文字なども入るよう少し広く。数え方は tabNameProblem
 }
 
 // ---------- PC のチャットをしまうタブ ----------
@@ -1995,7 +1996,7 @@ export interface BoardBoot {
   otherRooms?: OtherRoomsSource;
   /** メモの保存を待つ時間（確認ページ・テスト用。既定は契約の 800ms）。 */
   notesDelay?: number;
-  /** チャットのタブを出す。サーバー側（chat-tab:create など）ができるまで既定は false。 */
+  /** チャットのタブを出す。通常起動での有効化は #96 の画面側で行う。 */
   chatTabs?: boolean;
   /** 盤面の値の変更と見せ方の切り替え（2-5）、盤面表示ステータス（2-3）を出す。サーバー側（#72・#77）ができたので、既定で出す。 */
   valueEvents?: boolean;

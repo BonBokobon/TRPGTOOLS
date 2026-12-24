@@ -51,7 +51,7 @@ async function withRoom(run) {
       const {data}=await consumed.json();
       return {sessionToken:data.sessionToken,playerId:invite.playerId,role:"player",inviteId:invite.id};
     }
-    function page(name,actor={sessionToken,playerId,role:"kp",inviteId:null}){
+    function page(name,actor={sessionToken,playerId,role:"kp",inviteId:null},chatTabs=false){
       const transport = {};
       class LocalSocket {
         static OPEN=1;
@@ -90,7 +90,9 @@ async function withRoom(run) {
       w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
       w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event("close"));};
       w.sessionStorage.setItem("trpgtools.images.session",JSON.stringify({api:base,session:actor.sessionToken}));
-      const bundle = buildSync({entryPoints:[path+".ts"],bundle:true,write:false,outdir:"dist",format:"iife",
+      const entry=chatTabs ? {stdin:{contents:'import { boot } from "./src/ui/board/board"; boot({chatTabs:true});',resolveDir:process.cwd()}} : {entryPoints:[path+".ts"]};
+      if (chatTabs) w.__BOARD_NO_BOOT__=true;
+      const bundle = buildSync({...entry,bundle:true,write:false,outdir:"dist",format:"iife",
         loader:{".css":"empty",".webp":"dataurl",".mp3":"dataurl",".svg":"dataurl",".png":"dataurl"}});
       w.eval(bundle.outputFiles[0].text);
       return Object.assign(selector=>w.document.querySelector(selector),{transport});
@@ -415,3 +417,42 @@ it("盤面のキャラをDEX順で表示し、並び順を開いたまま秘匿�
     expect(board("#order").open).toBe(false);
     expect(board("#order-list").childElementCount).toBe(0);
   }),30000);
+
+it("限定タブの発言はKPにも配信せず、参加者変更と削除で両画面の履歴を入れ替える",()=>withRoom(async({page,invitePlayer,wait,edit})=>{
+  const player=await invitePlayer();
+  const kp=page("board",undefined,true), pl=page("board",player,true);
+  await wait(()=>{expect(kp(".bd-chat-tab-add")).toBeTruthy();expect(pl(".bd-chat-tab-add")).toBeTruthy();});
+  const kpCheckbox="#chat-tab-people input";
+  const tab='#chat-tabs [data-tab-id]:not([data-tab-id="main"])';
+  pl(".bd-chat-tab-add").click();
+  expect(pl(kpCheckbox).checked).toBe(true);
+  pl(kpCheckbox).click();
+  edit(pl("#chat-tab-name"),"相談");
+  pl("#chat-tab-ok").click();
+  await wait(()=>expect(pl(tab)?.getAttribute("aria-selected")).toBe("true"));
+  edit(pl("#text"),"内緒の会話");
+  pl("#send").click();
+  await wait(()=>expect(pl("#log").textContent).toContain("内緒の会話"));
+  expect(kp(tab)).toBeNull();
+  expect(kp("#log").textContent).not.toContain("内緒の会話");
+  const toggle=()=>{
+    pl("#chat-tab-edit").click();
+    pl(kpCheckbox).click();
+    pl("#chat-tab-ok").click();
+  };
+  toggle();
+  await wait(()=>expect(kp(tab)).toBeTruthy());
+  kp(tab).click();
+  expect(kp("#log").textContent).toContain("内緒の会話");
+  expect(kp("#chat-tab-edit").hidden).toBe(true);
+  await wait(()=>expect(pl("#chat-tab-create").open).toBe(false));
+  toggle();
+  await wait(()=>expect(kp(tab)).toBeNull());
+  expect(kp("#log").textContent).not.toContain("内緒の会話");
+  await wait(()=>expect(pl("#chat-tab-create").open).toBe(false));
+  pl("#chat-tab-edit").click();
+  pl("#chat-tab-delete").click();
+  pl("#chat-tab-delete").click();
+  await wait(()=>expect(pl(tab)).toBeNull());
+  expect(pl("#log").textContent).not.toContain("内緒の会話");
+}),15000);

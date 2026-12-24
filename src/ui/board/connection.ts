@@ -7,7 +7,7 @@ import type { ManualSyncPreview } from "../../worker/manual-sync";
 import type { SyncCategory } from "../../shared/models";
 import type { ClientRoomEvent } from "../../worker/room-protocol";
 import type { BoardValuesEvent } from "./values";
-import { applyRoomEvent, fromSnapshot, type BoardState, type SnapshotMessage } from "./state";
+import { applyRoomEvent, asParticipants, fromSnapshot, type BoardState, type SnapshotMessage } from "./state";
 
 export type ConnectionStatus = "connecting" | "open" | "reconnecting" | "closed";
 export class RoomCommandError extends Error {
@@ -36,12 +36,6 @@ export type OutgoingEvent = Exclude<ClientRoomEvent, {kind:"board-character:sync
   | { kind:"board-character:sync"; boardCharacterId:string; direction:SyncDirection; categories:SyncCategory[];
       expectedBoardRevision:number; expectedLibraryRevision:number }
   | {kind:"dice:roll"; expression:string; boardCharacterId:string|null; chatTabId?:string}
-  /** チャットのタブ（提案。サーバーはまだない、chat-tabs.ts）。 */
-  | {kind:"chat-tab:create"; tab:{id:string; name:string; viewerPlayerIds:string[]}}
-  /** タブの名前・参加者を変える／消す（閑 12-23「あり」）。できるのは作った人だけ（夏目 12-23）。消したときのログの扱いはサーバー側で決める。 */
-  | {kind:"chat-tab:update"; tab:{id:string; name:string; viewerPlayerIds:string[]}}
-  | {kind:"chat-tab:delete"; tabId:string}
-  | {kind:"log:append"; log:Extract<ClientRoomEvent,{kind:"log:append"}>["log"] & {chatTabId?:string}}
   | {kind:"dice:publish"; rollId:string; previewId:string};
 export interface Connection {
   refreshSnapshot(): void;
@@ -130,6 +124,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
       switch (data.type) {
         case "room:snapshot":
           retry = 0;
+          if (state?.chatTabs.length) handlers.onDiceInvalidate?.();
           state = fromSnapshot(data.state as SnapshotMessage, Number(data.revision));
           handlers.onStatus("open");
           handlers.onState(state);
@@ -239,6 +234,10 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
           break;
         }
         case "room:presence":
+          if (state && Array.isArray(data.participants)) {
+            state = { ...state, participants: asParticipants(data.participants) };
+            handlers.onState(state);
+          }
           handlers.onPresence(Array.isArray(data.playerIds) ? data.playerIds.map(String) : []);
           break;
       }

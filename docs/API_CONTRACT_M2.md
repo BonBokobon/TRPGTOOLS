@@ -705,3 +705,44 @@ KPとPLは部屋ごとに自分専用のメモとチェックリストを持つ�
 成功時は両方とも `{ok:true,data:PrivateRoomNotes}` で返す。保存ごとに個人メモのrevisionが1進む。全消去も空のmemoとstepsを保存し、revisionを戻さない。未認証は401、別室・観戦者は403、未知キーや型違いは400、UTF-8のJSON本文が512 KiBを超えれば413とする。
 
 編集時は800msの遅延保存とチェック変更を同じ送信待ち行列に入れ、前回応答のrevisionで次の保存を行う。409 `NOTES_REVISION_CONFLICT` では自動上書きを止め、手元の編集を残して再取得する。部屋のrevisionは変えない。scene、共有ログ、履歴、WebSocket配信には含めない。応答は `private, no-store` とし、部屋やアカウント切替前に未保存の編集を確認する。切替後は旧セッションの内容を表示せず、保存待ちの内容を新しいセッションで送信しない。
+
+## 16. 参加者を限定するチャットタブ（M2 2-4・#96）
+
+### 16.1 部屋と参加者
+
+`room:snapshot.state` に以下を追加する。メインは全員が見られる固定の送り先で、配列には含めない。観戦者はメインの閲覧のみ。KPも選ばれたタブだけを見る。
+
+```ts
+interface ChatTab {
+  id: string;
+  name: string;
+  viewerPlayerIds: string[];
+  createdByPlayerId: string;
+}
+interface Participant { id: string; displayName: string; role: "kp" | "player" | "spectator" }
+interface ChatState { chatTabs: ChatTab[]; participants: Participant[] }
+```
+
+参加者一覧は部屋の所属者を表す。新規接続時の `room:presence.participants` でも更新する。各タブの名前・ID・参加者一覧はそのタブの現在の参加者に限って返す。履歴を読み直す場合も同じ条件で絞る。
+
+### 16.2 操作
+
+通常の `room:command` に `commandId` と `expectedRevision` を添える。
+
+```ts
+type TabCommand =
+  | { kind: "chat-tab:create" | "chat-tab:update"; tab: { id: string; name: string; viewerPlayerIds: string[] } }
+  | { kind: "chat-tab:delete"; tabId: string };
+```
+
+- タブIDは画面が作るUUID。部屋内で削除済みIDも再利用できない。タブはメインを除き部屋全体で10個まで。名前は前後の空白を除いた書記素クラスタで1〜20文字。制御文字、「メイン」、同じ部屋の有効なタブ名との重複を拒否する。
+- 作成者は認証情報から決め、参加者に必ず含める。指定できるのは同じ部屋のKPとPL。作成画面ではKPを初期選択し、外すこともできる。変更・削除は作成者だけが行える。
+- 権限不足・不明な送り先は `FORBIDDEN`、不正な名前・ID・参加者は `INVALID_CHAT_TAB`、個数超過は `CHAT_TAB_LIMIT`。非公開のタブ情報をエラーに含めない。
+- 成功時は部屋のrevisionを1進める。変更前後の参加者それぞれに現在の権限で作り直したsnapshotを送信し、操作元にACKを返す。外された人にはそのタブもログも返さない。
+
+### 16.3 ログとダイス
+
+- 発言は `log:append.log.chatTabId`、ダイスは `dice:roll.chatTabId` で指定する。省略またはnullはメイン。指定したタブが存在しない場合や権限がない場合は拒否し、メインに送り直さない。限定タブのログには `chatTabId` を保存・配信する。
+- 参加者は追加前の分も閲覧できる。除外中は過去分も含めて非表示、再追加で再表示する。snapshotの直近5,000件は見られないタブを除いてから選ぶ。検索・全件閲覧は4-2に残す。
+- ライブ配信・中断通知・履歴・公開確認・公開結果に同じタブ制限を適用する。既存のログ個別指定とダイスの秘匿・匿名規則も適用する。タブ外へは一般的な失敗通知も送らない。秘匿結果の公開先は元のタブの参加者に限り、後から参加した人も公開済みの範囲だけ見られる。タブ更新・削除で既発行の公開確認を無効にする。
+- 削除はタブ名・作成者・参加者の消去、発言・ダイス履歴・公開確認の削除、再送判定用の受付記録への移行を同じD1バッチで行う。削除済みタブIDは再利用防止用。部屋削除まで保持するダイスの受付記録は部屋・実行者・コマンドID・指紋・ACK用revisionと応答区分だけで、式・途中経過・出目・判定・タブIDを含めない。
