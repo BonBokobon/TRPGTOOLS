@@ -62,3 +62,47 @@ it("returns to the original position when pointer capture is lost, without savin
   key("ArrowDown");
   expect(send.mock.calls[0][0].position).toEqual({x:250, y:210});
 });
+
+it.each([
+  [-10000, -10000, -680, -498.75],
+  [10000, -10000, 1680, -498.75],
+  [-10000, 10000, -680, 1061.25],
+  [10000, 10000, 1680, 1061.25],
+])("keeps the whole token inside the world during a zoomed drag to (%i, %i)", (px, py, x, y) => {
+  const { pointer, token, send } = setup();
+  pointer("down", 400, 450);
+  pointer("move", px, py);
+  expect([token.style.left, token.style.top]).toEqual([x+"px", y+"px"]);
+  expect(send).not.toHaveBeenCalled();
+  pointer("up", px, py);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0].position).toEqual({x, y});
+});
+
+it("allows the margin outside the map and stops a Shift step at the world edge", () => {
+  const { key, send, token } = setup({x: 1650, y: -250});
+  expect(token.style.left).toBe("1650px");
+  key("ArrowRight", true);
+  expect(send.mock.calls[0][0].position).toEqual({x:1680, y:-250});
+});
+
+it("projects old coordinates for all viewers without saving a click, cancellation or outward step", () => {
+  const saved = Object.freeze({x:-900, y:123.125});
+  const { key, send, token, pointer } = setup(saved);
+  const readonly = setup(saved, false);
+  for (const t of [token, readonly.token]) {
+    expect([t.style.left,t.style.top]).toEqual(["-680px","123.125px"]);
+  }
+  pointer("down", 10, 10);
+  pointer("up", 10, 10);
+  pointer("down", 10, 10);
+  pointer("move", 100, 100);
+  pointer("cancel", 100, 100);
+  expect(token.style.left).toBe("-680px");
+  key("ArrowLeft");
+  expect(send).not.toHaveBeenCalled();
+  expect(readonly.send).not.toHaveBeenCalled();
+  pointer("down", 10, 10);
+  pointer("up", 50, 10);
+  expect(send.mock.calls[0][0].position).toEqual({x:-660, y:123.125});
+});

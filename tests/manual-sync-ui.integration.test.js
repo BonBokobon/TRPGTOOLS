@@ -723,3 +723,21 @@ it("filters anonymous placements and guards moves, revisions, z order and histor
     expect((await room()).placements[boardId]).toEqual({position:{x:60,y:110},zIndex:100,positionRevision:0});
   });
 },15000);
+
+it("keeps an old off-board position in D1 until the first move from its displayed edge", async () => {
+  await withRoom(async ({ DB, boardId, page, wait }) => {
+    await DB.prepare("UPDATE board_placements SET x=9000,y=-8000 WHERE board_id=?").bind(boardId).run();
+    const stored = () => DB.prepare("SELECT x,y,position_revision FROM board_placements WHERE board_id=?").bind(boardId).first();
+    const board = page("board");
+    await wait(() => expect(board("button.bd-token")).toBeTruthy());
+    const token = board("button.bd-token");
+    expect([token.style.left, token.style.top]).toEqual(["1680px", "-498.75px"]);
+    expect(await stored()).toEqual({x:9000, y:-8000, position_revision:0});
+    token.dispatchEvent(new token.ownerDocument.defaultView.KeyboardEvent("keydown", {key:"ArrowDown", shiftKey:true}));
+    await wait(() => expect(board("button.bd-token")?.style.top).toBe("-448.75px"));
+    await wait(() => expect(board("button.bd-token")).not.toBe(token));
+    expect(await stored()).toEqual({x:1680, y:-448.75, position_revision:1});
+    await board.transport.socket.snapshot();
+    expect(board("button.bd-token").style.top).toBe("-448.75px");
+  });
+}, 15000);
