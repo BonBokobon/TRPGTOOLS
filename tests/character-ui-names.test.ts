@@ -29,7 +29,8 @@ describe("画面の名前", () => {
     const editor = readFileSync("src/ui/characters/editor.ts", "utf8");
     expect(editor).toContain('"← キャラクター管理画面"');
     expect(editor).toContain('"キャラクター管理画面へ戻る"');
-    expect(readFileSync("src/ui/images/images.html", "utf8")).toContain(">キャラクター管理画面へ<");
+    // 画像ライブラリの上の帯は、盤面の帯と同じ「キャラクター管理画面」（夏目さんの指定 2026-12-24）。
+    expect(readFileSync("src/ui/images/images.html", "utf8")).toContain(">キャラクター管理画面</a>");
   });
   it("上の帯は盤面へのリンクと画像ライブラリ、退出は小さいボタン（盤面の帯にそろえる。夏目さんの指定 2026-12-19）", () => {
     const html = readFileSync("src/ui/characters/characters.html", "utf8");
