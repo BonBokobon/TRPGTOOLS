@@ -94,7 +94,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
    文字は2枚重ね。下の段は暗い地の上の文字（赤のときの数字は赤）。上の段（.bd-bar-fill）は塗った幅だけ切り抜いて、
    白い帯の上は黒、赤い帯の上は白の文字にする。最大値なし・0以下・現在値が空は帯なし（data-tone=none）で数字だけ。 */
 .bd-bar{position:relative;display:block;height:19px;background:#282726;font-size:11px;line-height:19px;font-weight:700;overflow:hidden}
-.bd-bar-words{display:flex;justify-content:space-between;gap:4px;padding:0 4px;color:#FFFCF0;white-space:nowrap}
+.bd-bar-words{display:flex;justify-content:space-between;align-items:center;gap:4px;box-sizing:border-box;height:100%;padding:0 4px;line-height:19px;color:#FFFCF0;white-space:nowrap}
 .bd-bar-words>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .bd-bar-value{flex:none;display:flex;gap:.3em}
 .bd-bar-cur{min-width:3ch;text-align:right}
@@ -280,7 +280,10 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-dialog-actions{display:flex;justify-content:flex-end;gap:8px}
 
 /* 盤面の値（2-5）。帯を押すと開く。 */
-button.bd-bar-edit{width:100%;min-height:0;border:0;border-radius:0;clip-path:none;cursor:pointer;text-align:left;font:inherit;font-size:11px;font-weight:700;color:inherit}
+/* 帯の文字のずれ（夏目 12-24「ステータスバーの上に載せている文字がよく表示位置崩れてる」）: ボタンの共通の余白（上下3px・左右14px）と
+   font:inherit で戻る行の高さ（1.6）が、下の段の文字だけにかかり、塗った幅の上の段（.bd-bar-fill、余白なしで inset:0）とずれていた。
+   余白を0、行の高さを帯の高さにそろえて、2枚の文字を同じ位置に重ねる。 */
+button.bd-bar-edit{width:100%;min-height:0;padding:0;border:0;border-radius:0;clip-path:none;cursor:pointer;text-align:left;font:inherit;font-size:11px;font-weight:700;line-height:19px;color:inherit}
 button.bd-bar-edit::after{content:none}
 button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
 .bd-values{width:min(560px,calc(100vw - 24px))}
