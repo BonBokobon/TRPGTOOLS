@@ -55,3 +55,30 @@ it("保存していない変更があるときは、リンクを押すと確認�
     editor.destroy?.();
   }
 });
+
+it("別タブで開くときは確認せず、戻ってきたら未保存の確認がまた効く", async () => {
+  const data = normalizeLegacyCharacterData({}, "test");
+  const character = { id: "c2", name: "東雲", template: { type: "general" }, status: "alive", tags: [],
+    creatorPlayerId: "me", ownerPlayerId: "me", revision: 1, visibility: "everyone", data };
+  const editor = openEditor(document.body, "c2", { api: { character: async () => character, patchCharacter: vi.fn() },
+    urls: { get: async () => "blob:test" }, identity: { player: { id: "me" }, role: "player" } });
+  const confirm = vi.fn(() => true);
+  vi.stubGlobal("confirm", confirm);
+  try {
+    await vi.waitFor(() => expect(document.querySelector(".ce-portrait-library")).toBeTruthy());
+    const link = document.querySelector(".ce-portrait-library");
+    const name = [...document.querySelectorAll("input")].find((i) => i.value === "東雲");
+    name.value = "東雲 晴"; name.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(editor.dirty).toBe(true));
+    link.dispatchEvent(new MouseEvent("click", { cancelable: true, bubbles: true, ctrlKey: true }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(editor.dirty).toBe(true);
+    link.dispatchEvent(new MouseEvent("click", { cancelable: true, bubbles: true }));
+    expect(editor.dirty).toBe(false);
+    window.dispatchEvent(new Event("pageshow"));
+    expect(editor.dirty).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+    editor.destroy?.();
+  }
+});
