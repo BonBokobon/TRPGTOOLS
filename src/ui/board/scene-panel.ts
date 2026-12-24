@@ -43,7 +43,9 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
   const error = h("p", { role: "alert", className: "scene-error" });
   const reload = button("最新の場面を読み直す", edit, "ce-small");
   const save = button("盤面に反映", () => void apply(), "ce-primary");
-  const cancel = button("キャンセル", () => editor.close());
+  const cancel = button("やめる", () => editor.close());
+  // 見出しの右上の「閉じる」と、ボタンの言葉はほかの画面とそろえる（2026-12-24 盤面の見直し）。
+  const close = button("閉じる", () => editor.close(), "ce-small");
   const controls = h("fieldset");
   const draft: Record<Layer, string | null> = { backgroundAssetId: null, mapAssetId: null };
   const previews = h("div", { className: "scene-previews" });
@@ -126,7 +128,8 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
     if (!editor.open) return;
     controls.disabled = sending;
     cancel.disabled = sending && connected;
-    cancel.textContent = sending ? "閉じる" : "キャンセル";
+    cancel.textContent = sending ? "閉じる" : "やめる";
+    close.disabled = sending && connected;
     const invalid = Array.from(input.value.trim()).length > 100;
     if (!sending && stale()) invalidated = true;
     const changed = invalidated;
@@ -190,10 +193,10 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
     library.onclose = () => { if (!library.open) closePicker(); };
     controls.appendChild(h("label", { htmlFor: input.id }, "場面名", input));
     controls.appendChild(previews);
-    editor.appendChild(h("div", {}, h("h2", {}, "場面設定"),
+    editor.appendChild(h("div", {}, h("div", { className: "ce-dialog-head" }, h("h2", {}, "場面設定"), close),
       h("p", { className: "bd-muted" }, "反映すると観戦者を含む全員に表示されます。画像を外してもライブラリには残ります。"),
       controls, error, reload, h("div", { className: "bd-dialog-actions" }, cancel, save)));
-    library.appendChild(h("div", { className: "ce-dialog-head" }, pickerTitle, button("戻る", closePicker, "ce-small")));
+    library.appendChild(h("div", { className: "ce-dialog-head" }, pickerTitle, button("閉じる", closePicker, "ce-small")));
     library.appendChild(pickerRoot);
     document.body.appendChild(editor);
     document.body.appendChild(library);

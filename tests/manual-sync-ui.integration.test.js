@@ -451,7 +451,7 @@ it("限定タブの発言はKPにも配信せず、参加者変更と削除で�
   const win=kp("#log").ownerDocument.defaultView;
   const saved=[];
   win.URL.createObjectURL=blob=>{saved.push(blob);return "blob:test";};
-  win.HTMLAnchorElement.prototype.click=function(){expect(this.download).toBe("session-log.txt");};
+  win.HTMLAnchorElement.prototype.click=function(){expect(this.download).toMatch(/^session-log_\d{4}-\d{2}-\d{2}_\d{4}\.txt$/);};
   const read=blob=>new Promise(resolve=>{
     const reader=new win.FileReader();
     reader.onload=()=>resolve(reader.result);

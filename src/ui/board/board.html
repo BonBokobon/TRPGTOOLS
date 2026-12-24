@@ -122,7 +122,7 @@
           <button type="button" id="memo-toggle" class="ce-small bd-memo-toggle" aria-pressed="false" aria-controls="memo">ノート</button>
         </div>
       </div>
-      <!-- チャットのタブ（夏目 12-22）。「メイン」は全員、ほかは作るときに見られる人を選ぶ。サーバー側ができるまで本番では出さない。 -->
+      <!-- チャットのタブ（夏目 12-22）。「メイン」は全員、ほかは作るときに見られる人を選ぶ。サーバー側（#100）ができたので既定で出す（12-24）。 -->
       <div id="chat-tabs" class="bd-chat-tabs" role="tablist" aria-label="チャットのタブ" hidden></div>
       <div id="chat-tab-info" class="bd-chat-tab-info" hidden>
         <p id="chat-tab-viewers" class="bd-chat-tab-viewers"></p>
@@ -206,7 +206,8 @@
     <button type="button" id="values-close" class="ce-small">閉じる</button>
   </div>
   <p id="values-note" class="bd-st-note" hidden></p>
-  <p id="values-intro" class="bd-muted">ここで変えるのは盤面の値だけです。「変える」で確定したあと、「キャラクター管理画面へ反映…」で差分を確認できます。最大値と追加ステータスは盤面だけのもので、盤面から外すと消えます。</p>
+  <!-- 説明は短く（2026-12-24 盤面の見直し）。キャラクター管理画面への反映は下の「キャラクター管理画面へ反映…」で分かる。外すときの警告は差分があるときだけ出るので、最大値と追加ステータスが消えることはここに残す（ぼんさんのレビュー #104）。 -->
+  <p id="values-intro" class="bd-muted">ここで変えるのは盤面の値だけです。最大値と追加ステータスは、盤面から外すと消えます。</p>
   <div id="values-stale" class="bd-warning" role="alert" hidden>
     <p>ほかの人がこのキャラの値を変えました。</p>
     <button type="button" id="values-reload" class="ce-small">今の値で開き直す（入れた変更は消えます）</button>
@@ -264,8 +265,12 @@
   </form>
 </dialog>
 <dialog id="log-export" class="ce-dialog bd-remove" aria-labelledby="log-export-title">
-  <h2 id="log-export-title">ログをテキストで保存</h2>
-  <p>読み込み済みの発言を、日時・タブ名・発言者付きで保存します。</p>
+  <!-- ログの保存（#101）。説明は短く、詳しいことはマニュアルへ（2026-12-24 盤面の見直し）。 -->
+  <div class="ce-dialog-head">
+    <h2 id="log-export-title">ログをテキストで保存</h2>
+    <button type="button" id="log-close" class="ce-small">閉じる</button>
+  </div>
+  <p class="bd-muted">共有用では、一部の人だけに見える発言と、公開していない秘匿ダイスは除いて保存します。</p>
   <label>保存する範囲
     <select id="log-range">
       <option value="current"></option>
@@ -273,8 +278,7 @@
     </select>
   </label>
   <p id="log-tab-warning">限定タブの会話が含まれます。渡す相手にご注意ください。</p>
-  <p>共有用では一部の人だけに見える発言や秘匿結果を除き、公開済みの秘匿ダイスは公開した結果だけを残します。</p>
-  <label><input type="checkbox" id="log-personal"> 自分用に、私に見える秘匿結果や元式、限定発言も含める</label>
+  <label class="bd-check"><input type="checkbox" id="log-personal"> 自分用（自分に見えるものは全部入れる）</label>
   <p id="log-count-save" role="status"></p>
   <div class="bd-dialog-actions">
     <button type="button" id="log-cancel">やめる</button>

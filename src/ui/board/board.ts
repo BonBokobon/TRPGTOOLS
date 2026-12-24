@@ -340,6 +340,8 @@ function statusBar(v: ResourceValue): HTMLButtonElement {
     bar.appendChild(fill);
   }
   bar.setAttribute("aria-haspopup", "dialog");
+  // 帯は2列で狭いので、長い名前は「…」で省略する（CSS の text-overflow）。マウスを載せると名前と値を全部出す（夏目 12-24「省略をかける形式でいいよ」）。
+  bar.title = `${v.label} ${text}`;
   return bar;
 }
 
@@ -697,7 +699,7 @@ function setupLogExport() {
   };
   dialog.onclose = () => { refreshExport = undefined; };
   range.onchange = personal.onchange = update;
-  byId("log-cancel").onclick = () => dialog.close();
+  byId("log-cancel").onclick = byId("log-close").onclick = () => dialog.close();
   download.onclick = () => {
     const lines = update();
     if (!lines.length) return;
@@ -1206,7 +1208,7 @@ function buildValues(focus?: CurrentKey, openGrowth = false) {
   logBox.disabled = !loggable;
   logBox.checked = loggable;
   byId("values-log-note").textContent = loggable
-    ? "HP・MP・SAN・追加ステータスの今の値と、状態の変化を、このキャラの発言として残します。最大値・ステータスの追加や名前・帯の表示は残りません。"
+    ? "今の値と状態の変化を、このキャラの発言として残します。"
     : c.secretPresentation === "anonymous"
       ? "？？？で出しているので、値はチャットに残しません。"
       : "作成者のみ公開のキャラなので、値はチャットに残しません。";
@@ -1858,12 +1860,13 @@ function renderChatTabs() {
   const editButton = byId<HTMLButtonElement>("chat-tab-edit");
   editButton.hidden = !current || !canManageTab(current, me) || !canWrite(viewer());
   editButton.onclick = () => { if (current) openChatTabDialog(current); };
-  // 送り先はメインのときも出しておく（全員に届くことが分かるように）。
+  // 送り先はメインのときも出しておく（どこへ届くか、いつも分かるように。Issue #96）。
+  // メインのときの「（全員）」は省く（夏目 12-24「(全員)は省略して」）。
   const target = byId("composer-target");
   target.hidden = false;
   target.dataset.main = String(!current);
   const preparing = pendingTabName ? `（新しいタブ「${pendingTabName}」を準備しています）` : "";
-  target.textContent = current ? `送り先: ${current.name}` : `送り先: メイン（全員）${preparing}`;
+  target.textContent = current ? `送り先: ${current.name}` : `送り先: メイン${preparing}`;
 }
 /** 変えているタブ（作るときは null）。 */
 let editingTab: string | null = null;
@@ -2135,7 +2138,7 @@ export interface BoardBoot {
   otherRooms?: OtherRoomsSource;
   /** メモの保存を待つ時間（確認ページ・テスト用。既定は契約の 800ms）。 */
   notesDelay?: number;
-  /** チャットのタブを出す。通常起動での有効化は #96 の画面側で行う。 */
+  /** チャットのタブを出す。サーバー側（#100）ができたので、既定で出す（2026-12-24 盤面の見直し）。テストや確認ページでは false で隠せる。 */
   chatTabs?: boolean;
   /** 盤面の値の変更と見せ方の切り替え（2-5）、盤面表示ステータス（2-3）を出す。サーバー側（#72・#77）ができたので、既定で出す。 */
   valueEvents?: boolean;
@@ -2144,7 +2147,7 @@ export function boot(options: BoardBoot = {}) {
   if (options.otherRooms) { otherRooms = options.otherRooms; otherRoomsInjected = true; }
   valueEvents = options.valueEvents ?? true;
   notesDelay = options.notesDelay;
-  chatTabsOn = options.chatTabs ?? false;
+  chatTabsOn = options.chatTabs ?? true;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
   setupComposer();
