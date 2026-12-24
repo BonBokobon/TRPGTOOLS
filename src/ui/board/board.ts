@@ -38,7 +38,7 @@ import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./init
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
-import { chatPalette, filterPalette } from "./palette";
+import { chatPalette, favoriteKey, favoritesFirst, filterPalette, readFavorites, sanCheck } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
@@ -123,6 +123,10 @@ function showLogin(text: string) {
   session?.urls.clear(); session = null;
   // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
   notes?.dispose(); notes = null;
+  clearSanButton();
+  byId<HTMLInputElement>("palette-search").value = "";
+  setPalette(false);
+  favoriteCache.clear();
   activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = "";
   clearNotesPanel();
   byId<HTMLDialogElement>("memo-leave").close();
@@ -249,6 +253,7 @@ function renderStatus(detail?: string) {
   byId<HTMLButtonElement>("log-save").disabled = status !== "open" || !state?.logs.length;
   const writable = !!session && canWrite(viewer());
   byId<HTMLButtonElement>("send").disabled = sending || !writable || status !== "open";
+  updateSanDisabled();
 }
 
 function render() {
@@ -720,6 +725,7 @@ function renderLog() {
     for (const id of ids) { const log = state.logs.find((l) => l.id === id); if (log) popDice(log); }
   }
   renderChatTabs();
+  updateSanDisabled();
   refreshExport?.();
   const list = byId("log");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
@@ -831,18 +837,26 @@ function renderSpeakers() {
 }
 
 // ---------- 発言 ----------
-async function sendMessage(event: Event) {
+async function sendMessage(event: Event, instant?: string) {
   event.preventDefault();
   if (!session || !state || !connection) return;
   const input = byId<HTMLTextAreaElement>("text");
   if (byId<HTMLButtonElement>("send").disabled) return;
-  const text = input.value;
+  const text = instant ?? input.value;
   if (!text.trim()) return;
+  if (pendingTab || (activeTab !== MAIN_TAB && !state.chatTabs.some(t => t.id === activeTab))) {
+    notify("送り先を確認できません。タブを選び直してください。");
+    return;
+  }
   const boardCharacterId = byId<HTMLSelectElement>("speaker").value || null;
   const dice = diceInput(text);
   if (dice && "error" in dice) { notify(dice.error); return; }
+  if (instant && !dice) { notify("この式は振れません。"); return; }
+  const origin = session;
+  const tab = activeTab;
   const send = byId<HTMLButtonElement>("send");
   sending=true;
+  updateSanDisabled();
   send.disabled = true;
   try {
     if (dice) {
@@ -851,15 +865,20 @@ async function sendMessage(event: Event) {
       await connection.send({kind:"log:append",log:{id:crypto.randomUUID(),boardCharacterId,
         visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{},...tabField()}});
     }
-    if (input.value===text) input.value = "";
+    if (!instant && input.value===text) input.value = "";
     fitText();
   } catch (error) {
+    if (session !== origin) return;
+    if (instant && !input.value && tab === activeTab && (byId<HTMLSelectElement>("speaker").value || null) === boardCharacterId) {
+      input.value = instant;
+      fitText();
+    }
     if (!(error instanceof RoomCommandError && error.code==="DICE_NOT_ROLLED"))
       notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "送れませんでした。");
   } finally {
     sending=false;
     renderStatus();
-    input.focus();
+    if (!instant && session === origin) input.focus();
   }
 }
 
@@ -1604,31 +1623,91 @@ function setPalette(open: boolean) {
   byId("palette").hidden = !open;
   byId("palette-open").setAttribute("aria-expanded", String(open));
   if (open) { renderPalette(); byId<HTMLInputElement>("palette-search").focus(); }
+  else { paletteView = null; byId("palette-list").replaceChildren(); }
 }
+let paletteView: { character?: BoardCharacter; query: string } | null = null;
+const favoriteCache = new Map<string, Set<string>>();
+function favorites(key: string) {
+  const cached = favoriteCache.get(key);
+  if (cached) return cached;
+  let raw = null;
+  try { raw = localStorage.getItem(key); } catch { /* この画面でだけ覚える */ }
+  const stars = readFavorites(raw);
+  favoriteCache.set(key, stars);
+  return stars;
+}
+
+function updateSanDisabled() {
+  const disabled = sending || !!pendingTab || status !== "open" || !session || !canWrite(viewer());
+  byId<HTMLButtonElement>("roll-san").disabled = disabled;
+}
+
+function clearSanButton() {
+  const button = byId<HTMLButtonElement>("roll-san");
+  button.hidden = true;
+  button.title = "";
+  button.textContent = "正気度判定";
+  button.onclick = null;
+  button.removeAttribute("aria-label");
+}
+
 function renderPalette() {
-  if (!state || !paletteOpen()) return;
+  if (!state || !session) return;
   const id = byId<HTMLSelectElement>("speaker").value;
-  const found = id ? state.characters.find((x) => x.id === id) : undefined;
+  const found = id ? state.characters.find(x => x.id === id) : undefined;
   const c = found && !isHidden(found) ? found : undefined;
-  const lc = c ? libraryLookup(c.libraryCharacterId) : undefined;
+  const secret = !!c && (c.libraryVisibility === "creator" || c.secretPresentation === "anonymous");
+  const command = c && canWrite(viewer()) ? sanCheck(c.snapshot.derived.san.current, secret) : null;
+  if (c && command) {
+    const roll = byId<HTMLButtonElement>("roll-san");
+    roll.hidden = false;
+    roll.textContent = secret ? "秘匿SAN" : "正気度判定";
+    roll.title = "すぐ振る · " + command;
+    roll.setAttribute("aria-label", `正気度判定を${secret ? "秘匿で" : ""}すぐ振る（SAN ${c.snapshot.derived.san.current}）`);
+    roll.onclick = event => {
+      if (byId<HTMLSelectElement>("speaker").value === id) void sendMessage(event, command);
+    };
+    updateSanDisabled();
+  } else clearSanButton();
+
   const list = byId("palette-list");
+  if (!paletteOpen()) return;
+  const query = byId<HTMLInputElement>("palette-search").value;
+  // 新着ログや接続人数の変化で、操作中の行とフォーカスを失わないようにする。
+  if (paletteView && paletteView.character === c && paletteView.query === query) return;
+  const scroll = paletteView?.character?.id === id && paletteView.query === query ? list.scrollTop : 0;
+  paletteView = { character: c, query };
+  const key = c ? favoriteKey(state.roomId, viewer().playerId, c.libraryCharacterId) : "";
+  const stars = key ? favorites(key) : new Set<string>();
+  const lines = c ? favoritesFirst(chatPalette(c.snapshot, secret), stars) : [];
+  list.replaceChildren();
+  const filtered = filterPalette(lines, query);
   const empty = byId("palette-empty");
-  if (!c || !lc) {
-    list.replaceChildren();
-    empty.hidden = false;
-    empty.textContent = found ? "このキャラの技能は読めません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
-    return;
-  }
-  const lines = filterPalette(chatPalette(lc, c.snapshot), byId<HTMLInputElement>("palette-search").value);
-  empty.hidden = lines.length > 0;
-  empty.textContent = "当てはまる技能はありません。";
-  list.replaceChildren(...lines.map((line) => {
-    const target = line.command.split(" ")[0]!.replace(/^CCB?<=/i, "");
+  empty.hidden = filtered.length > 0;
+  empty.textContent = c ? "当てはまる技能はありません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
+  for (const line of filtered) {
     const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
-      h("b", { textContent: line.label }), h("span", { textContent: target }));
+      h("b", { textContent: line.label }), h("span", { textContent: line.target }));
     row.onclick = () => usePaletteLine(line.command);
-    return h("li", {}, row);
-  }));
+    const starred = stars.has(line.id);
+    const star = h("button", { type: "button", className: "bd-star", textContent: starred ? "★" : "☆",
+      title: starred ? "よく使うから外す" : "よく使うに追加" });
+    star.setAttribute("aria-pressed", String(starred));
+    star.setAttribute("aria-label", line.label + "をよく使う");
+    star.dataset.id = line.id;
+    star.onclick = () => {
+      if (starred) stars.delete(line.id); else stars.add(line.id);
+      try {
+        if (stars.size) localStorage.setItem(key, JSON.stringify([...stars]));
+        else localStorage.removeItem(key);
+      } catch { notify("★はこの画面を開いている間だけ有効です。"); }
+      paletteView = null;
+      renderPalette();
+      Array.from(list.querySelectorAll<HTMLButtonElement>(".bd-star")).find(b => b.dataset.id === line.id)?.focus();
+    };
+    list.appendChild(h("li", {}, row, star));
+  }
+  list.scrollTop = scroll;
 }
 function usePaletteLine(command: string) {
   const input = byId<HTMLTextAreaElement>("text");
@@ -1645,7 +1724,7 @@ function setupPalette() {
   search.onkeydown = (event) => {
     if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
-    byId("palette-list").querySelector<HTMLButtonElement>("button")?.click();
+    byId("palette-list").querySelector<HTMLButtonElement>(".bd-palette-line")?.click();
   };
   byId("palette").onkeydown = (event) => {
     if (event.key !== "Escape") return;

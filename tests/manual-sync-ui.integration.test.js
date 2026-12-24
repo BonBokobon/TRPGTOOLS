@@ -9,7 +9,7 @@ import { applyMigrations } from "./helpers/migrations";
 
 // Run both page entry points. Only the WebSocket transport and native dialog
 // methods are replaced. Commands, snapshots, HTTP reads/writes and D1 are real.
-async function withRoom(run) {
+async function withRoom(run, extraData={}) {
   const mf = new Miniflare({modules:true,script:"export default {fetch(){return new Response()}}",d1Databases:{DB:"sync-ui"}});
   const pages = [], peers = new Set(), errors = [];
   const pending = new Set();
@@ -32,10 +32,10 @@ async function withRoom(run) {
     const created = await fetch("/api/characters",{method:"POST",headers,body:JSON.stringify({name:"探索者"})});
     const {data:{id,revision:initial}} = await created.json();
     const seeded = await fetch("/api/characters/"+id,{method:"PATCH",headers,
-      body:JSON.stringify({revision:initial,patch:{data:{derived:{san:{current:60}}}}})});
+      body:JSON.stringify({revision:initial,patch:{data:{...extraData,derived:{san:{current:60}}}}})});
     expect(seeded.status).toBe(200);
     const {data:{revision}} = await seeded.json();
-    const hub = new RoomHub({getWebSockets:()=>[...peers],storage:{get:async()=>undefined,put:async()=>{}}},env);
+    const hub = new RoomHub({getWebSockets:()=>[...peers],storage:{get:async()=>undefined,put:async()=>{},getAlarm:async()=>null,setAlarm:async()=>{}}},env);
     env.ROOM_HUB = {idFromName:x=>x,get:()=>({fetch:(url,init)=>hub.fetch(new Request(url,init))})};
     const peer = {deserializeAttachment:()=>({v:2,roomId,playerId,role:"kp",inviteId:null}),send(){}};
     const boardId = crypto.randomUUID();
@@ -545,3 +545,65 @@ it("本人の変更を他端末と編集中の参加者一覧へ同期し、再�
   const denied=await hub.fetch(new Request("https://internal/internal/refresh-participants",{method:"POST",headers:{"x-room-id":roomId}}));
   expect(denied.status).toBe(403);
 }),15000);
+
+it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反映する",()=>withRoom(async({page,wait,edit,invitePlayer,send,boardId})=>{
+  const actor=await invitePlayer();
+  const board=page("board"), pl=page("board",actor);
+  await wait(()=>{
+    expect(board("#send").disabled).toBe(false);
+    expect(pl("#send").disabled).toBe(false);
+  });
+  const win=board("#speaker").ownerDocument.defaultView;
+  win.localStorage.setItem("trpgtools.board.diceSound","off");
+  pl("#log").ownerDocument.defaultView.localStorage.setItem("trpgtools.board.diceSound","off");
+  const choose=id=>{
+    board("#speaker").value=id;
+    board("#speaker").dispatchEvent(new win.Event("change"));
+  };
+  expect(board("#roll-san").hidden).toBe(true);
+  choose(boardId);
+  expect(board("#roll-san").title).toContain("CCB<=60");
+  expect(board("#roll-san").hidden).toBe(false);
+  board("#palette-open").click();
+  edit(board("#palette-search"),"見張り");
+  board(".bd-star").click();
+  expect(board("#roll-san").textContent).toBe("正気度判定");
+  const key=Object.keys(win.localStorage).find(k=>k.startsWith("trpgtools.board.favorites."));
+  expect(win.localStorage.getItem(key)).not.toContain("見張り");
+  edit(board("#palette-search"),"");
+  expect(board(".bd-palette-line b").textContent).toBe("見張り");
+  board(".bd-palette-line").click();
+  expect(board("#text").value).toBe("CCB<=35 【見張り】");
+  board("#palette-close").click();
+  edit(board("#text"),"書きかけ");
+  const first=board("#roll-san");
+  first.click();
+  first.click();
+  await wait(()=>{
+    expect(pl("#log").textContent).toContain("CCB<=60 【正気度ロール】");
+    expect(board("#send").disabled).toBe(false);
+  });
+  expect(pl("#log").querySelectorAll('[data-type="dice"]')).toHaveLength(1);
+  expect(board("#text").value).toBe("書きかけ");
+  board(".bd-chat-tab-add").click();
+  edit(board("#chat-tab-name"),"ひとり");
+  board("#chat-tab-ok").click();
+  await wait(()=>expect(board("#composer-target").textContent).toContain("ひとり"));
+  board("#roll-san").click();
+  await wait(()=>expect(board("#log").textContent).toContain("正気度ロール"));
+  expect(pl("#log").querySelectorAll('[data-type="dice"]')).toHaveLength(1);
+  board('[data-tab-id="main"]').click();
+  await send("hide-quick",{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:1,secretPresentation:"anonymous"});
+  await wait(()=>expect(board("#roll-san")?.title).toContain("SCCB<=60 【正気度ロール】"));
+  await wait(()=>expect(board("#roll-san").disabled).toBe(false));
+  board("#roll-san").click();
+  await wait(()=>expect(board("#log").textContent).toContain("SCCB<=60"));
+  expect(pl("#log").textContent).not.toContain("SCCB");
+  choose("");
+  expect(board("#roll-san").hidden).toBe(true);
+  choose(boardId);
+  board("#palette-open").click();
+  board(".bd-star").click();
+  expect(win.localStorage.getItem(key)).toBeNull();
+},{skills:[{id:crypto.randomUUID(),key:null,name:"見張り",specialty:null,category:"exploration",isCustom:true,
+  baseValue:25,baseValueAdjustment:-5,occupationPoints:15,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false}]}),15000);

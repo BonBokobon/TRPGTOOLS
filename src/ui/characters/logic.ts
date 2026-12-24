@@ -1,3 +1,4 @@
+import { skillCurrentValue } from "../../shared/skills";
 import { calculateDamageBonusExpression, isValidDamageBonusModifier } from "../../shared/damage-bonus";
 import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../../shared/derived-values";
 import type {
@@ -54,7 +55,8 @@ export interface DerivedPreview {
   hpMax: number | null; mpMax: number | null; sanMax: number | null;
   idea: number | null; luck: number | null; knowledge: number | null; damageBonus: string | null;
 }
-export function previewDerived(data: LibraryCharacterData): DerivedPreview {
+type RollValues = Pick<LibraryCharacterData, "abilities" | "derived" | "skills">;
+export function previewDerived(data: RollValues): DerivedPreview {
   const e = (key: AbilityKey) => effectiveAbility(data.abilities[key]);
   const str = e("str"), con = e("con"), pow = e("pow"), siz = e("siz"), int = e("int"), edu = e("edu");
   const mythos = data.skills.find((skill) => skill.key === "cthulhuMythos");
@@ -104,7 +106,7 @@ export function damageBonusModifierProblem(value: string): string | null {
  * ダメージボーナスの「自動」と「合計」の見込み。組み立ては共有の calculateDamageBonusExpression に任せる。
  * 補正値が空で旧い手入力の値（legacyOverride）があるあいだは、その値をそのまま使う（契約 3.2）。
  */
-export function previewDamageBonus(data: LibraryCharacterData): { automatic: string | null; used: string | null } {
+export function previewDamageBonus(data: RollValues): { automatic: string | null; used: string | null } {
   const automatic = previewDerived(data).damageBonus;
   const { modifier, legacyOverride } = data.derived.damageBonus;
   if (automatic === null && !modifier.trim() && legacyOverride === null) return { automatic, used: null };
@@ -120,7 +122,7 @@ export function derivedEffective(automatic: number | null, modifier: number, cap
   }
 }
 /** 画面に出す「合計」の見込み。HP・MP 最大は上限なし、アイデア・幸運・知識は 0〜99、SAN 最大は固定値。 */
-export function previewEffective(data: LibraryCharacterData): Omit<DerivedPreview, "damageBonus"> {
+export function previewEffective(data: RollValues): Omit<DerivedPreview, "damageBonus"> {
   const p = previewDerived(data);
   const d = data.derived;
   return {
@@ -147,8 +149,7 @@ export function resetCurrentValues(data: LibraryCharacterData): void {
   if (pow !== null && e.sanMax !== null) d.san.current = Math.min(pow * 5, e.sanMax);
 }
 
-export const skillValue = (s: LibraryCharacterData["skills"][number]) =>
-  s.baseValue + s.occupationPoints + s.interestPoints + s.growthPoints + s.otherPoints;
+export const skillValue = skillCurrentValue;
 
 export function occupationTotal(data: LibraryCharacterData): number | null {
   const p = (key: AbilityKey) => permanentAbility(data.abilities[key]);

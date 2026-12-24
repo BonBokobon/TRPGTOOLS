@@ -2,7 +2,7 @@
 // 形式は公式のクリップボードAPI（https://docs.ccfolia.com/developer-api/clipboard-api）に合わせる:
 //   { kind: "character", data: { name, initiative, status[{label,value,max}], params[{label,value}], commands, ... } }
 // data の項目はすべて省略できる。立ち絵（iconUrl）は外部の画像を入れられないので含めない。
-import type { AbilityKey, LibraryCharacter } from "../../shared/models";
+import type { AbilityKey, LibraryCharacter, LibraryCharacterData } from "../../shared/models";
 import { calculateDamageBonusExpression, isValidDamageBonusModifier } from "../../shared/damage-bonus";
 import { normalizeImageColor } from "./image-color";
 import { ABILITY_KEYS, ABILITY_LABELS, derivedEffective, effectiveAbility, previewDamageBonus, previewDerived, previewEffective, skillValue } from "./logic";
@@ -50,8 +50,8 @@ export function legacyDamageBonus(db: string): string | null {
 export const skillLabel = (name: string, specialty: string | null) =>
   specialty && specialty.trim() ? `${name}（${specialty.trim()}）` : name;
 
-export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
-  const data = character.data;
+/** 盤面でも使う。キャラ庫や表示名・立ち絵の取得に依存しない。 */
+export function rollCommands(data: Pick<LibraryCharacterData, "abilities" | "derived" | "skills">) {
   const preview = previewDerived(data);
   const effective = previewEffective(data);
   const derived = data.derived;
@@ -98,29 +98,33 @@ export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
   if (db) params.push({ label: "DB", value: dbSigned ?? db });
 
   // チャットパレット。能力値・SAN・幸運は {ラベル} で参照し、ココフォリア側で値を変えても追従させる。
-  const lines: string[] = [];
-  if (status.some((s) => s.label === "SAN")) lines.push("CCB<={SAN} 【正気度ロール】");
-  if (idea !== null) lines.push(`CCB<=${idea} 【アイデア】`);
-  if (luck !== null) lines.push("CCB<={幸運} 【幸運】");
-  if (knowledge !== null) lines.push(`CCB<=${knowledge} 【知識】`);
-  for (const skill of data.skills) lines.push(`CCB<=${skillValue(skill)} 【${skillLabel(skill.name, skill.specialty)}】`);
-  // 基本攻撃のダメージ。DB は符号付き（+1D4 / -1D4 / +0 / +1D4+({STR}-10)/2）で持つので「1d3{DB}」のまま式になる。
-  // 補正値の中の変数（{STR} など）はそのまま残す。前の版の値が式として読めないとき（「なし」等）は DB を付けずに書く。
-  for (const [label, dice] of UNARMED_ATTACKS) lines.push(`${dice}${dbSigned ? "{DB}" : ""} 【${label}ダメージ】`);
+  const lines: { id: string; head: string; label: string }[] = [];
+  if (status.some((s) => s.label === "SAN")) lines.push({ id: "san", head: "CCB<={SAN}", label: "正気度ロール" });
+  if (idea !== null) lines.push({ id: "idea", head: `CCB<=${idea}`, label: "アイデア" });
+  if (luck !== null) lines.push({ id: "luck", head: "CCB<={幸運}", label: "幸運" });
+  if (knowledge !== null) lines.push({ id: "knowledge", head: `CCB<=${knowledge}`, label: "知識" });
+  for (const skill of data.skills) lines.push({
+    id: "skill:" + skill.id, head: `CCB<=${skillValue(skill)}`, label: skillLabel(skill.name, skill.specialty),
+  });
+  for (const [label, dice] of UNARMED_ATTACKS) lines.push({
+    id: "attack:" + dice, head: dice + (dbSigned ? "{DB}" : ""), label: label + "ダメージ",
+  });
   for (const key of ABILITY_KEYS) {
-    if (ability(key) === null) continue;
-    const label = ABILITY_LABELS[key];
-    lines.push(`CCB<={${label}}*5 【${label} × 5】`);
+    if (ability(key) !== null) lines.push({ id: key, head: `CCB<={${ABILITY_LABELS[key]}}*5`, label: `${ABILITY_LABELS[key]} × 5` });
   }
+  return { status, params, lines, initiative: ability("dex") ?? 0 };
+}
 
+export function toCcfoliaPiece(character: LibraryCharacter): CcfoliaPiece {
+  const { status, params, lines, initiative } = rollCommands(character.data);
   const color = normalizeImageColor(character.data.imageColor ?? "");
   return {
     kind: "character",
     data: {
       name: character.name,
-      initiative: ability("dex") ?? 0,
+      initiative,
       status, params,
-      commands: lines.join("\n"),
+      commands: lines.map(line => `${line.head} 【${line.label}】`).join("\n"),
       ...(color ? { color } : {}),
     },
   };
