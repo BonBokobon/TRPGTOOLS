@@ -15,7 +15,10 @@ body{--bd-chat-w:clamp(320px,26vw,380px);--bd-chat:var(--bd-chat-w);--bd-bar-whi
 .bd-status[data-state=closed]::before{background:var(--ce-bad)}
 .bd-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-left:auto}
 .bd-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;font-size:13px}
-.bd-nav .ce-who{margin-left:0;font-size:13px}
+#rename-open{display:flex;align-items:center;gap:5px;min-height:34px;text-decoration:none}
+#rename-open:hover .ce-who{text-decoration:underline}
+.bd-nav .ce-who{margin-left:0;font-size:13px;max-width:min(18em,40vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rename .bd-dialog-actions{margin-top:16px}
 .bd-notice{position:fixed;z-index:20;left:50%;top:12px;transform:translateX(-50%);width:min(560px,calc(100vw - 24px));margin:0;padding:10px 14px;
   background:var(--ce-soft);border:1px solid var(--ce-warn);color:var(--ce-ink);border-radius:12px} /* 吹き出しは丸いまま */
 

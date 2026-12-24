@@ -175,6 +175,18 @@ export class RoomHub {
    });
    return new Response(null,{status:204});
   }
+  if(url.pathname==="/internal/refresh-participants"&&request.method==="POST"){
+   if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
+   const roomId=request.headers.get("x-room-id");
+   if(!roomId)return new Response("Bad request",{status:400});
+   await this.enqueue(async()=>{
+    const first=this.dicePeers().values().next().value;
+    if(first?.roomId!==roomId)return;
+    const {participants}=await chatScope(this.env.DB,roomId);
+    await this.broadcastPresence(participants);
+   });
+   return new Response(null,{status:204});
+  }
   if(url.pathname==="/internal/revoke-player"&&request.method==="POST"){
    if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
    const body=await request.json().catch(()=>null) as {playerId?:string;inviteId?:string}|null;

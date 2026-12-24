@@ -3,6 +3,7 @@
 // 並びは CCFOLIA に寄せる（2026-12-18 夏目さん）。PC は 盤面 | チャット の2列で、盤面の左上にキャラのステータス、下に立ち絵。
 // スマホは上のタブで 盤面 / ログ を切り替え、発言欄はどちらでも画面の下に置く（2026-12-15 閑要望）。
 // 盤面の値の変更と見せ方の切り替え（TASKS 2-5）と盤面表示ステータス（2-3）。サーバー側（#72・#77）ができたので本番でも出す（boot の valueEvents）。
+import { playerName } from "../../shared/player-name";
 import { initialApiUrl, rememberApiUrl, setupApiField } from "../login-api";
 import type { BoardCharacter, CharacterStatus, LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
@@ -103,6 +104,10 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 
 // ---------- ログイン ----------
 function showLogin(text: string) {
+  byId<HTMLDialogElement>("rename").close();
+  byId<HTMLInputElement>("rename-input").value = "";
+  byId("who").textContent = "";
+  byId("rename-open").title = "自分の表示名を変更";
   scenePanel?.destroy(); scenePanel = null;
   exportDialog().close();
   orderDialog().close();
@@ -148,7 +153,7 @@ async function open(base: string, token: string) {
   catch { manualOrder = null; orderStorageError = true; }
   previousOrder = [];
   session = { api, identity, urls: createUrlCache(api.content), base };
-  byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : identity.role === "kp" ? "（KP）" : ""}`;
+  renderPlayerName(identity);
   byId("login").hidden = true;
   byId("app").hidden = false;
   document.body.classList.toggle("bd-spectator", identity.role === "spectator");
@@ -179,7 +184,18 @@ async function open(base: string, token: string) {
     },
     onDiceNotice: (id, text) => notify(text, id),
     // 見られないチャットのタブとその発言は、画面のどこにも使わない（ぼんレビュー #91）。
-    onState: (next) => { state = scopeToViewer(chatTabsOn ? next : {...next, chatTabs: []}, identity.player.id); manualSync.refresh(); render(); },
+    onState: (next) => {
+      const changed = state?.participants !== next.participants;
+      state = scopeToViewer(chatTabsOn ? next : {...next, chatTabs: []}, identity.player.id);
+      if (changed) {
+        const me = state.participants.find(p => p.id === identity.player.id);
+        if (me) identity.player.displayName = me.displayName;
+        renderPlayerName(identity);
+        refreshParticipantLabels();
+      }
+      manualSync.refresh();
+      render();
+    },
     onStatus: (next, detail) => {
       status = next;
       if (next !== "open") {
@@ -741,6 +757,65 @@ function renderSpeakerIcon() {
   const color = colorOf(view.imageColor);
   if (color) box.style.setProperty("--bd-color", color);
   box.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
+}
+
+function renderPlayerName(identity: SessionIdentity) {
+  byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : identity.role === "kp" ? "（KP）" : ""}`;
+  byId("rename-open").title = `${identity.player.displayName} の表示名を変更`;
+}
+
+function setupPlayerName() {
+  const dialog = byId<HTMLDialogElement>("rename");
+  const input = byId<HTMLInputElement>("rename-input");
+  const save = byId<HTMLButtonElement>("rename-save");
+  const cancel = byId<HTMLButtonElement>("rename-cancel");
+  const error = byId("rename-error");
+  const busy = (pending: boolean) => {
+    input.disabled = save.disabled = cancel.disabled = pending;
+    save.textContent = pending ? "変更中…" : "変更する";
+  };
+  closeOnBackdrop(dialog, () => !save.disabled);
+  byId("rename-open").onclick = () => {
+    if (!session) return;
+    busy(false);
+    input.value = session.identity.player.displayName;
+    error.textContent = "";
+    dialog.showModal();
+    input.select();
+  };
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (save.disabled) event.preventDefault(); };
+  byId<HTMLFormElement>("rename-form").onsubmit = async event => {
+    event.preventDefault();
+    if (!session || save.disabled || !dialog.open) return;
+    const current = session;
+    const player = current.identity.player;
+    const previous = player.displayName;
+    const name = playerName(input.value);
+    if (!name) {
+      error.textContent = "表示名は空白だけにせず、改行なしで1〜40文字にしてください。";
+      input.focus();
+      return;
+    }
+    if (name === previous) { dialog.close(); return; }
+    busy(true);
+    error.textContent = "";
+    try {
+      const saved = await current.api.renameMe(name);
+      if (session !== current) return;
+      // 通知が先に届いた場合、別端末での新しい変更をHTTP応答で巻き戻さない。
+      if (player.displayName === previous) {
+        player.displayName = saved.displayName;
+        renderPlayerName(current.identity);
+        renderSpeakers();
+      }
+      dialog.close();
+    } catch {
+      if (session === current) error.textContent = "変更結果を確認できませんでした。接続と表示名を確認してください。";
+    } finally {
+      if (session === current) busy(false);
+    }
+  };
 }
 
 function renderSpeakers() {
@@ -1684,7 +1759,7 @@ function setupViewport() {
 
 // ---------- 立ち絵の表示 ----------
 /** ダイアログの枠の外を押したら閉じる。枠の中から押し始めて外で離したとき（文字を選ぶときなど）は閉じない。 */
-function closeOnBackdrop(dialog: HTMLDialogElement) {
+function closeOnBackdrop(dialog: HTMLDialogElement, canClose = () => true) {
   const outside = (e: MouseEvent) => {
     const r = dialog.getBoundingClientRect();
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
@@ -1692,7 +1767,7 @@ function closeOnBackdrop(dialog: HTMLDialogElement) {
   let downOutside = false;
   dialog.addEventListener("pointerdown", (e) => { downOutside = e.target === dialog && outside(e); });
   dialog.addEventListener("click", (e) => {
-    if (downOutside && e.target === dialog && outside(e)) dialog.close();
+    if (downOutside && e.target === dialog && outside(e) && canClose()) dialog.close();
     downOutside = false;
   });
 }
@@ -1793,6 +1868,15 @@ function renderChatTabs() {
 /** 変えているタブ（作るときは null）。 */
 let editingTab: string | null = null;
 const openChatTabCreate = () => openChatTabDialog(null);
+const participantLabel = (p: BoardState["participants"][number]) => p.displayName + (p.role === "kp" ? "（KP）" : "");
+function refreshParticipantLabels() {
+  if (!state || !byId<HTMLDialogElement>("chat-tab-create").open) return;
+  const names = new Map(state.participants.map(p => [p.id, participantLabel(p)]));
+  byId("chat-tab-people").querySelectorAll<HTMLInputElement>("input").forEach(box => {
+    const label = box.nextElementSibling;
+    if (label && names.has(box.value)) label.textContent = names.get(box.value)!;
+  });
+}
 function openChatTabDialog(tab: ChatTab | null) {
   if (!state || !session) return;
   const me = session.identity.player.id;
@@ -1807,7 +1891,7 @@ function openChatTabDialog(tab: ChatTab | null) {
   const people = selectableViewers(state.participants, me);
   byId("chat-tab-people").replaceChildren(...(people.length ? people.map((p) => {
     const box = h("input", { type: "checkbox", value: p.id, checked: picked.has(p.id) });
-    return h("li", {}, h("label", { className: "bd-check" }, box, `${p.displayName}${p.role === "kp" ? "（KP）" : ""}`));
+    return h("li", {}, h("label", { className: "bd-check" }, box, h("span", { textContent: participantLabel(p) })));
   }) : [h("li", { className: "bd-muted", textContent: "ほかの参加者はまだいません。" })]));
   byId<HTMLDialogElement>("chat-tab-create").showModal();
   byId("chat-tab-name").focus();
@@ -2100,6 +2184,7 @@ export function boot(options: BoardBoot = {}) {
   valuesDialog().addEventListener("close", () => { if (!editing?.sending) { editing = null; openCharId = null; } });
   byId("growth-open").onclick = openGrowth;
   renderDiceSoundToggle();
+  setupPlayerName();
   setupLogExport();
   byId("dice-history").onclick = showDiceHistory;
   byId("dice-sound").onclick = () => {

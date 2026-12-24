@@ -68,6 +68,7 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
   const characterPath = (id: string) => `/api/characters/${encodeURIComponent(id)}`;
   return {
     session: () => json<SessionIdentity>("/api/session"),
+    renameMe: (displayName: string) => timed<SessionIdentity["player"]>("/api/me", sendJson("PATCH", { displayName }), 15000),
     list: () => json<AssetMeta[]>("/api/assets"),
     upload: (file: File, signal?: AbortSignal) => {
       const form = new FormData();
