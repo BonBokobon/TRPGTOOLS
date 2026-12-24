@@ -262,6 +262,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
 
   /** 「画像ライブラリで変える」で破棄して移ると決めたあとは、未保存として扱わない。 */
   let leaving = false;
+  // 戻る操作でこの画面がそのまま戻ってきたときは、未保存の確認をまた出す（ぼんさんのレビュー）。
+  const onPageShow = () => { leaving = false; };
+  window.addEventListener("pageshow", onPageShow);
   const isDirty = () => !!base && !!work && !!buildPatch(base, work);
   // ---------- タブ: 基本 ----------
   function portraitBlock(): HTMLElement {
@@ -302,6 +305,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     // 保存していない変更があるときは、部屋の中の移動と同じ確認を出す（iPhone の Safari は離れる前の確認を出さないため）。
     library.onclick = (event) => {
       if (!isDirty()) return;
+      // 別のタブで開くとき（修飾キー・中ボタン）は、この画面はそのまま残るので確認しない（ぼんさんのレビュー）。
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if (!confirm("保存していない変更があります。破棄して移動しますか？")) { event.preventDefault(); return; }
       leaving = true; // ブラウザの離れる前の確認を重ねて出さない
     };
@@ -1647,6 +1652,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   void reload(false);
 
   function destroy() {
+    window.removeEventListener("pageshow", onPageShow);
     if (destroyed) return;
     destroyed = true;
     window.removeEventListener("focus",checkAccess);
