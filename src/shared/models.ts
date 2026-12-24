@@ -111,6 +111,7 @@ export interface RoomVariable {
   id: Id; roomId: Id; name: string; expression: string; updatedByPlayerId: Id; updatedAt: ISODateTime;
 }
 export interface Log {
+  chatTabId?: Id | null;
   id: Id; roomId: Id; sequence: number; type: "chat" | "dice" | "status" | "system";
   playerId: Id | null; boardCharacterId: Id | null; content: string;
   visibility: "everyone" | "kp" | "players"; visibleToPlayerIds: Id[];

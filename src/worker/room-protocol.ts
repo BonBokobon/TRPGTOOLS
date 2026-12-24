@@ -2,8 +2,12 @@ import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
 
 export const CHARACTER_CHANGE_PATH = "/internal/character-change";
 
-export type ClientLogInput = Pick<Log,"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
+export type ClientLogInput = Pick<Log,"chatTabId"|"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
+export type TabCommand =
+ | { kind:"chat-tab:create"|"chat-tab:update"; tab:{id:string;name:string;viewerPlayerIds:string[]} }
+ | { kind:"chat-tab:delete"; tabId:string };
 export type ClientRoomEvent =
+ | TabCommand
  | { kind:"log:append"; log:ClientLogInput }
  | { kind:"board-character:upsert"; character:{id:string;roomId:string;libraryCharacterId:string;secretPresentation?:"name-and-portrait"|"anonymous";displayNameOverride:string|null;revision:number} }
  | { kind:"board-character:remove"; boardCharacterId:string }
@@ -71,7 +75,7 @@ function sanitizePrivatePayload(value:unknown,depth=0):unknown{
 function shortString(v:unknown,max=200):v is string{return typeof v==="string"&&v.length>0&&v.length<=max;}
 function validLog(v:unknown):v is ClientLogInput{
  if(!isRecord(v)||"playerId" in v||"roomId" in v||"sequence" in v||"createdAt" in v)return false;
- return shortString(v.id,100)&&
+ return (v.chatTabId==null||shortString(v.chatTabId,100))&&shortString(v.id,100)&&
   ["chat","status","system"].includes(String(v.type))&&
   (v.boardCharacterId===null||shortString(v.boardCharacterId,100))&&
   typeof v.content==="string"&&v.content.length<=8000&&
@@ -94,7 +98,13 @@ export function parseCommand(raw:string):ClientCommand|null{
    !Number.isSafeInteger(v.expectedRevision)||Number(v.expectedRevision)<0||!isRecord(v.event))return null;
   const e=v.event;
   switch(e.kind){
-   case "log:append": if(!validLog(e.log))return null;break;
+   case "chat-tab:create":
+   case "chat-tab:update":
+    if(!isRecord(e.tab)||!shortString(e.tab.id,100)||typeof e.tab.name!=="string"||
+      !Array.isArray(e.tab.viewerPlayerIds)||!e.tab.viewerPlayerIds.every(id=>shortString(id,100)))return null;
+    break;
+   case "chat-tab:delete": if(!shortString(e.tabId,100))return null;break;
+   case "log:append": if("chatTabId" in e||!validLog(e.log))return null;break;
    case "board-character:upsert": if(!validBoardCharacter(e.character))return null;break;
    case "board-character:remove": if(!shortString(e.boardCharacterId,100))return null;break;
    // Detailed validation follows authorization in RoomHub to avoid exposing target information.
@@ -143,12 +153,13 @@ function presentCharacter(c:BoardCharacter,playerId:string):unknown{
  if(c.libraryVisibility==="creator")return {id:c.id,secret:true,displayName:c.displayNameOverride??c.name,portraitAssetId:c.portraitAssetId,imageColor:c.imageColor};
  return c;
 }
-export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"player"|"spectator"):RoomSnapshot{
+export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"player"|"spectator",tabs:ReadonlySet<string>=new Set()):RoomSnapshot{
  const boardCharacters:Record<string,unknown>={};
  for(const [id,value] of Object.entries(state.boardCharacters)){
   boardCharacters[id]=presentCharacter(value as BoardCharacter,playerId);
  }
  const logs=state.logs.filter(log=>{
+  if(log.chatTabId!=null&&!tabs.has(log.chatTabId))return false;
   if(log.visibility==="everyone")return true;
   if(log.visibility==="kp")return role==="kp";
   return log.visibleToPlayerIds.includes(playerId);
@@ -156,9 +167,10 @@ export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"play
  const presentedLogs=logs.map(log=>log.isAnonymous?({...log,playerId:null,boardCharacterId:null,payload:{}}):log);
  return {roomId:state.roomId,revision:state.revision,scene:state.scene,boardCharacters,variables:state.variables,logs:presentedLogs};
 }
-export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player"|"spectator"):boolean{
+export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player"|"spectator",tabAllowed=false):boolean{
  if(event.kind==="log:append"){
   const log=event.log;
+  if(log.chatTabId!=null&&!tabAllowed)return false;
   return log.visibility==="everyone"||(log.visibility==="kp"&&role==="kp")||
    (log.visibility==="players"&&log.visibleToPlayerIds.includes(playerId));
  }

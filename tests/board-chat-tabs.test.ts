@@ -21,6 +21,8 @@ it("タブ名は空・20文字超・重複・「メイン」を断る", () => {
   expect(tabNameProblem("  ", [])).toContain("名前");
   expect(tabNameProblem("あ".repeat(21), [])).toContain("20");
   expect(tabNameProblem("😀".repeat(20), [])).toBeNull();
+  expect(tabNameProblem("👩‍🚀".repeat(20), [])).toBeNull();
+  expect(tabNameProblem("か\u3099".repeat(21), [])).toContain("20");
   expect(tabNameProblem("相談", [tab])).toContain("同じ");
   expect(tabNameProblem("メイン", [])).toContain("同じ");
 });

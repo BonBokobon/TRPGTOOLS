@@ -39,7 +39,7 @@ export interface SnapshotMessage {
 }
 const asChatTabs = (v: unknown): ChatTab[] => Array.isArray(v) ? v.filter((t): t is ChatTab =>
   !!t && typeof t === "object" && typeof t.id === "string" && typeof t.name === "string" && Array.isArray(t.viewerPlayerIds)) : [];
-const asParticipants = (v: unknown): Participant[] => Array.isArray(v) ? v.filter((p): p is Participant =>
+export const asParticipants = (v: unknown): Participant[] => Array.isArray(v) ? v.filter((p): p is Participant =>
   !!p && typeof p === "object" && typeof p.id === "string" && typeof p.displayName === "string") : [];
 
 const looksLikeCharacter = (value: unknown): value is PresentedCharacter =>
@@ -325,6 +325,8 @@ export function upsertEvent(character: LibraryCharacter, roomId: string, present
 
 export const ROOM_ERROR_MESSAGES: Record<string, string> = {
   FORBIDDEN: "この操作はできません。",
+  INVALID_CHAT_TAB: "タブを保存できません。名前の重複や参加者を確認してください。",
+  CHAT_TAB_LIMIT: "この部屋のチャットタブはメインのほかに10個までです。",
   BOARD_CHARACTER_NOT_FOUND: "そのキャラはもう盤面にいません。",
   CHARACTER_NOT_FOUND: "キャラクター管理画面にそのキャラが見つかりません。",
   CHARACTER_REVISION_CONFLICT: "キャラクター管理画面のキャラが変わりました。一覧を読み直してから、もう一度連れてきてください。",
