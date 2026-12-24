@@ -206,8 +206,8 @@
     <button type="button" id="values-close" class="ce-small">閉じる</button>
   </div>
   <p id="values-note" class="bd-st-note" hidden></p>
-  <!-- 説明は1文に（2026-12-24 盤面の見直し）。キャラクター管理画面への反映は下の「キャラクター管理画面へ反映…」、最大値と追加ステータスが外すと消えることは「盤面から外す」の確認で伝える。 -->
-  <p id="values-intro" class="bd-muted">ここで変えるのは盤面の値だけです。</p>
+  <!-- 説明は短く（2026-12-24 盤面の見直し）。キャラクター管理画面への反映は下の「キャラクター管理画面へ反映…」で分かる。外すときの警告は差分があるときだけ出るので、最大値と追加ステータスが消えることはここに残す（ぼんさんのレビュー #104）。 -->
+  <p id="values-intro" class="bd-muted">ここで変えるのは盤面の値だけです。最大値と追加ステータスは、盤面から外すと消えます。</p>
   <div id="values-stale" class="bd-warning" role="alert" hidden>
     <p>ほかの人がこのキャラの値を変えました。</p>
     <button type="button" id="values-reload" class="ce-small">今の値で開き直す（入れた変更は消えます）</button>
@@ -270,7 +270,7 @@
     <h2 id="log-export-title">ログをテキストで保存</h2>
     <button type="button" id="log-close" class="ce-small">閉じる</button>
   </div>
-  <p class="bd-muted">一部の人だけに見える発言と、公開していない秘匿ダイスは除いて保存します。</p>
+  <p class="bd-muted">共有用では、一部の人だけに見える発言と、公開していない秘匿ダイスは除いて保存します。</p>
   <label>保存する範囲
     <select id="log-range">
       <option value="current"></option>
