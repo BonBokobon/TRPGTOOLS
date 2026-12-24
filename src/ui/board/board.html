@@ -110,6 +110,9 @@
       <div class="bd-chat-head">
         <h2 id="bd-log-title">チャット</h2>
         <div class="bd-chat-tools">
+          <button type="button" id="log-save" class="ce-small" aria-label="ログを保存" title="ログを保存" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+          </button>
           <button type="button" id="dice-history" class="ce-small">ダイス履歴</button>
           <button type="button" id="growth-open" class="ce-small">成長チェック</button>
           <button type="button" id="memo-toggle" class="ce-small bd-memo-toggle" aria-pressed="false" aria-controls="memo">ノート</button>
@@ -242,6 +245,25 @@
   <p class="bd-muted">押すと発言欄に入ります。送るのは「送信」を押したときです。</p>
   <div id="dice-examples-list" class="bd-dice-examples-list"></div>
 </dialog>
+<dialog id="log-export" class="ce-dialog bd-remove" aria-labelledby="log-export-title">
+  <h2 id="log-export-title">ログをテキストで保存</h2>
+  <p>読み込み済みの発言を、日時・タブ名・発言者付きで保存します。</p>
+  <label>保存する範囲
+    <select id="log-range">
+      <option value="current"></option>
+      <option value="all">見られる全タブ</option>
+    </select>
+  </label>
+  <p id="log-tab-warning">限定タブの会話が含まれます。渡す相手にご注意ください。</p>
+  <p>共有用では一部の人だけに見える発言や秘匿結果を除き、公開済みの秘匿ダイスは公開した結果だけを残します。</p>
+  <label><input type="checkbox" id="log-personal"> 自分用に、私に見える秘匿結果や元式、限定発言も含める</label>
+  <p id="log-count-save" role="status"></p>
+  <div class="bd-dialog-actions">
+    <button type="button" id="log-cancel">やめる</button>
+    <button type="button" id="log-download" class="ce-primary">保存する</button>
+  </div>
+</dialog>
+
 <!-- チャットのタブを作る（夏目 12-22）。見られる人を選ぶ。作った人はいつも入る。 -->
 <dialog id="chat-tab-create" class="ce-dialog bd-remove bd-chat-tab-dialog" aria-labelledby="bd-chat-tab-title">
   <form id="chat-tab-form" method="dialog">
