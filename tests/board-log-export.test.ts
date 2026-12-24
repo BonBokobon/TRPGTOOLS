@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Log } from "../src/shared/models";
-import { exportRows, exportText } from "../src/ui/board/log-export";
+import { exportRows, exportText, logFileName } from "../src/ui/board/log-export";
 
 const log: Log = {
   id: "line", roomId: "room", sequence: 1, createdAt: "2026-12-24T00:00:00Z",
@@ -32,4 +32,8 @@ it("公開済みでも元式を漏らさず、共有範囲が不明な旧ログ�
   expect(save([dice], true)).toContain("秘密");
   expect(save([{ ...dice, payload: {} }])).toContain("詳細非表示");
   expect(save([{ ...dice, content: "1D6\n3", payload: { shareFullDice: true } }])).toContain("1D6\n3");
+});
+
+it("保存するファイルの名前に、保存した日時を入れる", () => {
+  expect(logFileName(new Date(2026, 11, 24, 9, 5))).toBe("session-log_2026-12-24_0905.txt");
 });

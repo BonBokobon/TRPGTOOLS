@@ -456,7 +456,9 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
    チャットタブはログを画面いっぱいに出す。発言欄はどちらのタブでも画面のいちばん下（2026-12-18 夏目さん）。 */
 @media (max-width:760px){
   .bd-header{padding:6px 12px}
-  .bd-nav a{display:none}
+  /* スマホでもキャラクター管理画面・画像ライブラリへ行けるよう、リンクは小さくして2行目に残す（2026-12-24 盤面の見直し）。 */
+  .bd-nav{gap:4px 10px;width:100%;justify-content:flex-end}
+  .bd-nav a,.bd-nav .ce-who{font-size:12px}
   .bd-tabs{display:grid;grid-template-columns:repeat(2,1fr);flex:none;border-bottom:1px solid var(--ce-line)}
   .bd-tabs button{clip-path:none;border:0;border-bottom:2px solid transparent;min-height:40px;font-weight:700;color:var(--ce-sub);background:none}
   .bd-tabs button::after{content:none}
@@ -544,5 +546,8 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-chat-head h2{white-space:nowrap}
 #log-save svg{display:block;margin:auto}
 #log-export label{display:block;margin:12px 0;line-height:1.6}
+#log-export label.bd-check{display:flex;align-items:flex-start;gap:6px}
+#log-export label.bd-check input{margin-top:.35em}
+#log-export > .bd-muted{margin:0 0 4px}
 #log-range{display:block;max-width:100%;width:100%;margin-top:4px}
 #log-tab-warning{font-weight:700}

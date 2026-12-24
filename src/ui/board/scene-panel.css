@@ -6,6 +6,7 @@
 .scene-retry{position:relative;pointer-events:auto;z-index:3}
 .scene-editor{width:min(560px,calc(100vw - 24px))}
 .scene-editor h2,.scene-editor h3{margin:0 0 8px;font-size:16px}
+.scene-editor .ce-dialog-head h2{margin:0}
 .scene-editor h3{font-size:14px}
 .scene-editor fieldset{border:none;min-width:0;margin:16px 0 0;padding:0}
 .scene-editor input{display:block;width:100%;margin:6px 0 16px;font-size:16px}

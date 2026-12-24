@@ -36,13 +36,19 @@ export function exportText(rows: ReturnType<typeof exportRows>): string {
   return rows.map(({ log, tab, text }) => logLine(log, tab, text)).join("\n");
 }
 
-export function downloadLog(text: string): void {
+/** 保存するファイルの名前。保存した日時を入れて、何回か保存しても見分けられるようにする（2026-12-24 盤面の見直し）。 */
+export function logFileName(now: Date = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `session-log_${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}_${two(now.getHours())}${two(now.getMinutes())}.txt`;
+}
+
+export function downloadLog(text: string, name: string = logFileName()): void {
   const link = document.createElement("a");
   const file = new Blob([text], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(file);
   try {
     link.href = url;
-    link.download = "session-log.txt";
+    link.download = name;
     document.body.appendChild(link);
     link.click();
   } finally {
