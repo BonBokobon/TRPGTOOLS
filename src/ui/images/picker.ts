@@ -15,9 +15,10 @@ export interface PickerOptions {
   /** 立ち絵の保存と削除が共有する排他。 */
   lock: Lock;
   /** 対象キャラがあり、保存できる状態か。 */
-  canSelect(): boolean;
-  /** 「この画像を立ち絵にする」。portraitAssetId の更新は呼び出し側が行う。 */
-  onSelect(asset: AssetMeta): void;
+  canSelect?(): boolean;
+  /** 「この画像を立ち絵にする」。portraitAssetId の更新は呼び出し側が行う。
+   *  渡さないと選ぶボタンを出さない（画像ライブラリの画面は整理だけ。立ち絵はキャラ編集で付ける・夏目さんの指定）。 */
+  onSelect?(asset: AssetMeta): void;
   selectLabel?: string;
   timeoutMs?: number;
   /** 指定すると、追加する前にこの縦横比（幅/高さ）で切り抜く工程を挟む（立ち絵は 1/2・夏目さんの指定）。 */
@@ -89,13 +90,17 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
   }
   function sync() {
     for (const element of Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-needs]"))) {
-      element.disabled = element.dataset.needs === "select" ? !options.canSelect() : lock.busy;
+      element.disabled = element.dataset.needs === "select" ? !canSelect() : lock.busy;
     }
   }
-  const selectButton = (asset: AssetMeta) => {
-    const element = button(options.selectLabel ?? "この画像を立ち絵にする", () => { if (options.canSelect()) options.onSelect(asset); }, true);
+  const canSelect = () => !!options.onSelect && (options.canSelect?.() ?? true);
+  /** 選ぶ先がない画面（画像ライブラリ）では出さない。 */
+  const selectButtons = (asset: AssetMeta): HTMLButtonElement[] => {
+    const onSelect = options.onSelect;
+    if (!onSelect) return [];
+    const element = button(options.selectLabel ?? "この画像を立ち絵にする", () => { if (canSelect()) onSelect(asset); }, true);
     element.dataset.needs = "select";
-    return element;
+    return [element];
   };
   const idle = () => show("idle");
   const title = (text: string, error = false) => h("strong", { textContent: text, className: error ? "ip-error" : "" });
@@ -191,7 +196,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
       selected = asset.id;
       await refresh();
       show("done", title("追加しました"), h("p", { textContent: `${asset.filename}　${formatBytes(asset.sizeBytes)}` }),
-        actions(selectButton(asset), button("閉じる", idle)));
+        actions(...selectButtons(asset), button("閉じる", idle)));
     } catch (error) {
       abort = null;
       if (destroyed) return;
@@ -274,7 +279,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
       });
     });
     remove.dataset.needs = "delete";
-    detail.replaceChildren(preview, h("p", { textContent: asset.filename }), actions(selectButton(asset), remove), note);
+    detail.replaceChildren(preview, h("p", { textContent: asset.filename }), actions(...selectButtons(asset), remove), note);
     sync();
   }
 
