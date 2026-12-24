@@ -1657,13 +1657,15 @@ function renderPalette() {
   const found = id ? state.characters.find(x => x.id === id) : undefined;
   const c = found && !isHidden(found) ? found : undefined;
   const secret = !!c && (c.libraryVisibility === "creator" || c.secretPresentation === "anonymous");
-  const command = c && canWrite(viewer()) ? sanCheck(c.snapshot.derived.san.current, secret) : null;
-  if (c && command) {
+  const currentSan = c?.snapshot.derived.san.current ?? null;
+  const command = canWrite(viewer()) ? sanCheck(currentSan, secret) : null;
+  if (currentSan !== null && command) {
     const roll = byId<HTMLButtonElement>("roll-san");
     roll.hidden = false;
-    roll.textContent = secret ? "秘匿SAN" : "正気度判定";
+    const onlyDice = currentSan <= 0;
+    roll.textContent = onlyDice ? (secret ? "秘匿SAN" : "SAN") + "・出目のみ" : secret ? "秘匿SAN" : "正気度判定";
     roll.title = "すぐ振る · " + command;
-    roll.setAttribute("aria-label", `正気度判定を${secret ? "秘匿で" : ""}すぐ振る（SAN ${c.snapshot.derived.san.current}）`);
+    roll.setAttribute("aria-label", `正気度判定を${secret ? "秘匿で" : ""}すぐ振る${onlyDice ? "・出目のみ" : ""}（SAN ${currentSan}）`);
     roll.onclick = event => {
       if (byId<HTMLSelectElement>("speaker").value === id) void sendMessage(event, command);
     };

@@ -607,3 +607,31 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
   expect(win.localStorage.getItem(key)).toBeNull();
 },{skills:[{id:crypto.randomUUID(),key:null,name:"見張り",specialty:null,category:"exploration",isCustom:true,
   baseValue:25,baseValueAdjustment:-5,occupationPoints:15,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false}]}),15000);
+
+it("盤面SANを0・負数・1000へ変えると即振りと開いたパレットが一緒に切り替わる",()=>withRoom(async({page,wait,send,boardId})=>{
+  const board=page("board");
+  await wait(()=>expect(board("#send").disabled).toBe(false));
+  const speaker=board("#speaker");
+  const win=speaker.ownerDocument.defaultView;
+  win.localStorage.setItem("trpgtools.board.diceSound","off");
+  speaker.value=boardId;
+  speaker.dispatchEvent(new win.Event("change"));
+  board("#palette-open").click();
+  let revision=1;
+  for (const san of [0,-5,1000]) {
+    await send("san-"+san,{kind:"board-character:update-values",boardCharacterId:boardId,
+      expectedBoardRevision:revision++,patch:{currentValues:{san}},logValues:false});
+    const expression=san<=0 ? "1D100 【正気度ロール・出目のみ】" : "CCB<=1000 【正気度ロール】";
+    await wait(()=>{
+      expect(board("#roll-san").title).toContain(expression);
+      expect(board(".bd-palette-line").title).toBe(expression);
+    });
+    expect(board("#roll-san").textContent.includes("出目のみ")).toBe(san<=0);
+    if (san===-5) {
+      await wait(()=>expect(board("#roll-san").disabled).toBe(false));
+      board("#roll-san").click();
+      await wait(()=>expect(board("#log").textContent).toContain(expression));
+      expect(board("#log").textContent).not.toMatch(/成功|失敗/);
+    }
+  }
+}),15000);

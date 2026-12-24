@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { BoardCharacterSnapshot, LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
-import { chatPalette, filterPalette, favoriteKey, favoritesFirst, readFavorites } from "../src/ui/board/palette";
+import { expand, evaluate } from "../src/worker/dice-engine";
+import { diceInput } from "../src/ui/board/dice";
+import { chatPalette, sanCheck, filterPalette, favoriteKey, favoritesFirst, readFavorites } from "../src/ui/board/palette";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 function emptyData(): LibraryCharacterData {
@@ -89,12 +91,43 @@ describe("即振りと★", () => {
     expect(board.skills[0]!.specialty).toBeNull();
   });
 
-  it("SAN未設定をPOWで埋めず、現在値0は判定に使う", () => {
+  it.each([1, 999, 1000, 1_000_000_000])("SAN %i の即振り・パレットで同じ式を送り、BCDiceで成否が付く", async current => {
+    const board = snapshotOf(filled());
+    board.derived.san.current = current;
+    for (const secret of [false, true]) {
+      const command = `${secret ? "S" : ""}CCB<=${current} 【正気度ロール】`;
+      expect(sanCheck(current, secret)).toBe(command);
+      expect(chatPalette(board, secret).find(l => l.id === "san")?.command).toBe(command);
+      expect(diceInput(command)).toEqual({ expression: command });
+      const { detail } = expand(command, []);
+      const result = await evaluate(detail, secret, async () => {});
+      expect(result.dice).toHaveLength(1);
+      expect(result.outcome).not.toBe("");
+    }
+  });
+
+  it("SAN未設定なら即振りもパレットも出さない", () => {
     const board = snapshotOf(filled());
     board.derived.san.current = null;
+    expect(sanCheck(null, false)).toBeNull();
     expect(chatPalette(board).some(l => l.id === "san")).toBe(false);
-    board.derived.san.current = 0;
-    expect(chatPalette(board).find(l => l.id === "san")?.command).toBe("CCB<=0 【正気度ロール】");
+  });
+
+  it.each([-1_000_000_000, -5, 0])("SAN %i では公開・秘匿ともに1D100の出目だけを返す", async current => {
+    const board = snapshotOf(filled());
+    board.derived.san.current = current;
+    for (const secret of [false, true]) {
+      const command = `${secret ? "S" : ""}1D100 【正気度ロール・出目のみ】`;
+      expect(sanCheck(current, secret)).toBe(command);
+      expect(chatPalette(board, secret).find(l => l.id === "san")).toMatchObject({
+        command, label: "正気度ロール・出目のみ", target: "1D100",
+      });
+      expect(diceInput(command)).toEqual({ expression: command });
+      const { detail } = expand(command, []);
+      const result = await evaluate(detail, secret, async () => {});
+      expect(result.dice).toHaveLength(1);
+      expect(result.outcome).toBe("");
+    }
   });
 
   it("★は名前や数値の変更で外れず、消えた技能を復元しない", () => {

@@ -11,7 +11,11 @@ export interface PaletteLine {
 }
 
 export function sanCheck(current: number | null, secret: boolean) {
-  return current == null ? null : `${secret ? "S" : ""}CCB<=${current} 【正気度ロール】`;
+  if (current == null) return null;
+  const prefix = secret ? "S" : "";
+  return current <= 0
+    ? `${prefix}1D100 【正気度ロール・出目のみ】`
+    : `${prefix}CCB<=${current} 【正気度ロール】`;
 }
 
 /** 現在の盤面だけから組み立てる。技能の名前や値を式から逆算しない。 */
@@ -24,11 +28,19 @@ export function chatPalette(snapshot: BoardCharacterSnapshot, secret = false): P
   const lines: PaletteLine[] = [];
   for (const row of piece.lines) {
     // 外部書き出し用の初期値で未設定のSANを補わない。
+    if (row.id === "san") {
+      const current = snapshot.derived.san.current;
+      const command = sanCheck(current, secret);
+      if (command && current != null) lines.push({
+        id: row.id, label: current <= 0 ? "正気度ロール・出目のみ" : row.label,
+        target: current <= 0 ? "1D100" : String(current), command,
+      });
+      continue;
+    }
     const label = (names.get(row.id) ?? row.label).replace(/[\r\n]+/g, " ");
     let head = row.head.replace(/\{([^}]+)\}/g, (ref, name: string) => vars.get(name) ?? ref);
     head = head.replace(/^(CCB?<=)(\d+)\*(\d+)$/i, (_, op: string, a: string, b: string) => op + String(Number(a) * Number(b)));
-    const command = row.id === "san" ? sanCheck(snapshot.derived.san.current, secret) : `${secret ? "S" : ""}${head} 【${label}】`;
-    if (!command) continue;
+    const command = `${secret ? "S" : ""}${head} 【${label}】`;
     const dice = diceInput(command);
     if (!dice || "error" in dice) continue;
     lines.push({ id: row.id, label, command, target: head.replace(/^CCB?<=/i, "") });
