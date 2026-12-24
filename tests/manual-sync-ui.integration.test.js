@@ -86,7 +86,7 @@ async function withRoom(run) {
         runScripts:"outside-only",pretendToBeVisual:true});
       const w = dom.window;
       pages.push(w);
-      Object.assign(w,{fetch,WebSocket:LocalSocket,structuredClone,scrollTo:()=>{},TextEncoder,TextDecoder});
+      Object.assign(w,{fetch,AbortController,WebSocket:LocalSocket,structuredClone,scrollTo:()=>{},TextEncoder,TextDecoder});
       w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
       w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event("close"));};
       w.sessionStorage.setItem("trpgtools.images.session",JSON.stringify({api:base,session:actor.sessionToken}));
@@ -109,7 +109,7 @@ async function withRoom(run) {
     };
     const send=async(commandId,event)=>hub.webSocketMessage(peer,JSON.stringify({type:"room:command",commandId,expectedRevision:0,event}));
     const patch=async patch=>fetch("/api/characters/"+id,{method:"PATCH",headers,body:JSON.stringify({revision,patch})});
-    await run({page,wait,edit,stored,invitePlayer,send,patch,boardId,san,hub,roomId,playerId,peers,
+    await run({page,wait,edit,stored,invitePlayer,send,patch,boardId,san,hub,roomId,playerId,peers,fetch,headers,
       revoke:inviteId=>fetch("/api/invites/"+inviteId+"/revoke",{method:"POST",headers}),
       remove:()=>fetch("/api/characters/"+id,{method:"DELETE",headers})});
   } finally {
@@ -486,4 +486,62 @@ it("限定タブの発言はKPにも配信せず、参加者変更と削除で�
   pl("#chat-tab-delete").click();
   await wait(()=>expect(pl(tab)).toBeNull());
   expect(pl("#log").textContent).not.toContain("内緒の会話");
+}),15000);
+
+it("本人の変更を他端末と編集中の参加者一覧へ同期し、再入室後も投稿時の名前を残す",()=>withRoom(async({page,wait,edit,invitePlayer,hub,roomId,fetch,headers})=>{
+  const actor=await invitePlayer();
+  const kp=page("board",undefined,true), pl=page("board",actor), second=page("board",actor);
+  await wait(()=>{
+    expect(kp(".bd-chat-tab-add")).toBeTruthy();
+    expect(pl("#send").disabled).toBe(false);
+    expect(second("#speaker").textContent).toContain("PL（キャラなし）");
+  });
+  edit(pl("#text"),"変更前");
+  pl("#send").click();
+  await wait(()=>expect(kp("#log").textContent).toContain("変更前"));
+  const revision=(await hub.getRoom(roomId)).revision;
+  kp(".bd-chat-tab-add").click();
+  const picked=kp("#chat-tab-people input");
+  picked.click();
+  expect(picked.checked).toBe(true);
+  edit(kp("#chat-tab-name"),"相談");
+  edit(second("#text"),"書きかけ");
+  pl("#rename-open").click();
+  edit(pl("#rename-input"),"   ");
+  pl("#rename-save").click();
+  expect(pl("#rename-error").textContent).toContain("1〜40");
+  pl("#rename-cancel").click();
+  pl("#rename-open").click();
+  expect(pl("#rename-input").value).toBe("PL");
+  edit(pl("#rename-input"),"  夏目  ");
+  pl("#rename-save").click();
+  await wait(()=>{
+    expect(pl("#rename").open).toBe(false);
+    expect(pl("#who").textContent).toBe("夏目");
+    expect(second("#speaker").textContent).toContain("夏目（キャラなし）");
+    expect(kp("#chat-tab-people").textContent).toContain("夏目");
+  });
+  expect(kp("#chat-tab-name").value).toBe("相談");
+  expect(kp("#chat-tab-people input").checked).toBe(true);
+  expect(second("#text").value).toBe("書きかけ");
+  expect((await hub.getRoom(roomId)).revision).toBe(revision);
+  kp("#chat-tab-cancel").click();
+  edit(pl("#text"),"変更後");
+  pl("#send").click();
+  await wait(()=>expect(kp("#log").textContent).toContain("変更後"));
+  const again=page("board",actor);
+  await wait(()=>{
+    expect(again("#who").textContent).toBe("夏目");
+    expect(again("#log").textContent).toMatch(/PL.*変更前.*夏目.*変更後/);
+  });
+  for (const displayName of [123,"a\nb","あ".repeat(41)," "]) {
+    const bad=await fetch("/api/me",{method:"PATCH",headers,body:JSON.stringify({displayName})});
+    expect(bad.status).toBe(400);
+  }
+  const own=await fetch("/api/me",{method:"PATCH",headers,body:JSON.stringify({displayName:"進行役",playerId:actor.playerId})});
+  expect(own.status).toBe(200);
+  expect(kp("#who").textContent).toBe("進行役（KP）");
+  expect(again("#who").textContent).toBe("夏目");
+  const denied=await hub.fetch(new Request("https://internal/internal/refresh-participants",{method:"POST",headers:{"x-room-id":roomId}}));
+  expect(denied.status).toBe(403);
 }),15000);

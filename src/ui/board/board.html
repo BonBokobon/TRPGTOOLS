@@ -24,7 +24,11 @@
     <nav class="bd-nav" aria-label="ページ">
       <a href="characters.html" target="_blank" rel="noopener">キャラクター管理画面</a>
       <a href="images.html" target="_blank" rel="noopener">画像ライブラリ</a>
-      <span id="who" class="ce-who"></span>
+      <button type="button" id="rename-open" class="ce-link-btn" aria-haspopup="dialog" title="自分の表示名を変更">
+        <span id="who" class="ce-who"></span>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>
+        <span class="ce-visually-hidden">表示名を変更</span>
+      </button>
       <button type="button" id="logout" class="ce-small">退出</button>
     </nav>
   </header>
@@ -244,6 +248,20 @@
   </div>
   <p class="bd-muted">押すと発言欄に入ります。送るのは「送信」を押したときです。</p>
   <div id="dice-examples-list" class="bd-dice-examples-list"></div>
+</dialog>
+<dialog id="rename" class="ce-dialog bd-remove" aria-labelledby="rename-title">
+  <form id="rename-form">
+    <h2 id="rename-title">自分の表示名を変更</h2>
+    <p>同じプレイヤーで参加しているすべての部屋に反映されます。過去の発言の名前は変わりません。</p>
+    <label class="bd-chat-tab-name">表示名（40文字まで）
+      <input id="rename-input" type="text" autocomplete="off" aria-describedby="rename-error" autofocus>
+    </label>
+    <p id="rename-error" class="bd-field-error" role="alert"></p>
+    <div class="bd-dialog-actions">
+      <button type="button" id="rename-cancel">やめる</button>
+      <button type="submit" id="rename-save" class="ce-primary">変更する</button>
+    </div>
+  </form>
 </dialog>
 <dialog id="log-export" class="ce-dialog bd-remove" aria-labelledby="log-export-title">
   <h2 id="log-export-title">ログをテキストで保存</h2>

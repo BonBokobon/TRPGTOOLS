@@ -323,6 +323,37 @@ describe("D1-backed authentication integration", () => {
       .toMatchObject({ count: 1 });
   });
 
+  it("refreshes only rooms of the authenticated player, without sending names between hubs", async () => {
+    const kp = await bootstrap();
+    const otherRoomId = crypto.randomUUID();
+    const timestamp = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES(?,?,?,?,?)")
+        .bind(otherRoomId, "Other Room", kp.playerId, timestamp, timestamp),
+      env.DB.prepare("INSERT INTO room_players(room_id,player_id,role,joined_at) VALUES(?,?,'kp',?)")
+        .bind(otherRoomId, kp.playerId, timestamp),
+    ]);
+    const calls: string[] = [];
+    env.ROOM_HUB = {
+      idFromName: (name: string) => name,
+      get: (room: string) => ({
+        fetch: async (url: string, init: RequestInit) => {
+          const request = new Request(url, init);
+          if (request.headers.get("x-internal-secret") === env.SESSION_SECRET &&
+              request.headers.get("x-room-id") === room && !request.body &&
+              new URL(request.url).pathname === "/internal/refresh-participants") calls.push(room);
+          return new Response(null, {status:204});
+        },
+      }),
+    } as unknown as DurableObjectNamespace;
+    const body = {displayName:"  新しい名前 "};
+    expect((await send("/api/me", {method:"PATCH",body})).status).toBe(401);
+    expect(calls).toEqual([]);
+    const result = await send("/api/me", {method:"PATCH",token:kp.token,body});
+    expect(await result.json()).toMatchObject({ok:true,data:{id:kp.playerId,displayName:"新しい名前"}});
+    expect(calls.sort()).toEqual([kp.roomId,otherRoomId].sort());
+  });
+
   it("rejects invite management against a different room", async () => {
     const kp = await bootstrap();
     const otherRoomId = crypto.randomUUID();

@@ -1,3 +1,4 @@
+import { playerName } from "../shared/player-name";
 import type { Player, RoomRole, SessionIdentity } from "../shared/models";
 
 export interface BrowserRunBinding {
@@ -65,6 +66,22 @@ export async function authenticate(request:Request,env:Env):Promise<{claims:Sess
  if(!membership||membership.role!==claims.role)return null;
  return {claims,player:{id:row.id,displayName:row.display_name,isKp:!!row.is_kp,createdAt:row.created_at,updatedAt:row.updated_at}};
 }
+// A player name is shared by every room the player belongs to. Hubs read
+// current names inside their queue so late notifications cannot undo a rename.
+async function refreshPlayerNames(env:Env,rooms:{room_id:string}[]){
+ await Promise.all(rooms.map(async ({room_id})=>{
+  try{
+   const hub=env.ROOM_HUB.get(env.ROOM_HUB.idFromName(room_id));
+   const res=await hub.fetch("https://internal/internal/refresh-participants",{
+    method:"POST",headers:{"x-internal-secret":env.SESSION_SECRET,"x-room-id":room_id}
+   });
+   if(res.ok)return;
+  }catch{}
+  // Already committed. The next room snapshot will also carry the latest name.
+  console.error("[auth] Participant refresh failed",{roomId:room_id});
+ }));
+}
+
 async function invalidatePlayerSockets(env:Env,playerId:string,inviteId:string):Promise<void>{
  const rows=await env.DB.prepare("SELECT room_id FROM room_players WHERE player_id=?").bind(playerId).all<{room_id:string}>();
  await Promise.all((rows.results??[]).map(async row=>{
@@ -130,9 +147,15 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
  }
  if(path==="/api/me"&&method==="PATCH"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
-  const body=await request.json().catch(()=>null) as {displayName?:string}|null,displayName=body?.displayName?.trim();
-  if(!displayName||displayName.length>40)return fail(400,"INVALID_INPUT","displayName must be 1–40 characters.");
-  const updatedAt=now();await env.DB.prepare("UPDATE players SET display_name=?,updated_at=? WHERE id=?").bind(displayName,updatedAt,auth.player.id).run();
+  const body=await request.json().catch(()=>null) as {displayName?:unknown}|null;
+  const displayName=playerName(body?.displayName);
+  if(!displayName)return fail(400,"INVALID_INPUT","displayName must be 1–40 characters.");
+  const updatedAt=now();
+  const [,rooms]=await env.DB.batch([
+   env.DB.prepare("UPDATE players SET display_name=?,updated_at=? WHERE id=?").bind(displayName,updatedAt,auth.player.id),
+   env.DB.prepare("SELECT room_id FROM room_players WHERE player_id=?").bind(auth.player.id)
+  ]);
+  await refreshPlayerNames(env,rooms.results as {room_id:string}[]);
   return ok({...auth.player,displayName,updatedAt});
  }
  const roomInvites=path.match(/^\/api\/rooms\/([^/]+)\/invites$/);
