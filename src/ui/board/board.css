@@ -554,3 +554,11 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 #log-export > .bd-muted{margin:0 0 4px}
 #log-range{display:block;max-width:100%;width:100%;margin-top:4px}
 #log-tab-warning{font-weight:700}
+
+#roll-san{flex:none;min-height:36px;padding-inline:7px}
+.bd-composer-who select{min-width:0;flex:1}
+.bd-star[aria-pressed=true]{color:var(--ce-accent)}
+.bd-palette-list li{display:flex;align-items:center}
+.bd-palette-list .bd-palette-line{min-width:0}
+.bd-palette-list .bd-star{flex:none;min-width:36px;min-height:36px;background:none;border:none;clip-path:none;padding:0;font-size:18px}
+.bd-palette-list .bd-star::after{content:none}

@@ -1,44 +1,67 @@
-// チャットパレット（夏目 12-19「キャラクターが持っている技能を参照し、チャットパレットで入力できるようにして」）。
-// ココフォリアのチャットパレットと同じく、1行が1つのダイス。中身はココフォリア書き出しと同じ並びで作り、
-// 盤面のキャラの今の値（盤面で変えた HP・SAN や技能）で {SAN} などの変数を数字に置き換える。
-import type { BoardCharacterSnapshot, LibraryCharacter } from "../../shared/models";
-import { toCcfoliaPiece } from "../characters/ccfolia";
-import { parseDice } from "./dice";
+import type { BoardCharacterSnapshot } from "../../shared/models";
+import { rollCommands } from "../characters/ccfolia";
+import { diceInput } from "./dice";
+import { skillName } from "./values";
 
 export interface PaletteLine {
-  /** 【】の中の名前（目星、正気度ロール など）。 */
+  id: string;
   label: string;
-  /** 発言欄に入れる1行（CCB<=65 【目星】）。 */
   command: string;
+  target: string;
 }
 
-/** 盤面のキャラの値で作ったチャットパレット。いまのダイスで振れない行（古い DB の式など）は出さない。 */
-export function chatPalette(character: LibraryCharacter, snapshot: BoardCharacterSnapshot): PaletteLine[] {
-  const data = { ...character.data, abilities: snapshot.abilities, derived: snapshot.derived, skills: snapshot.skills };
-  const piece = toCcfoliaPiece({ ...character, data }).data;
+export function sanCheck(current: number | null, secret: boolean) {
+  if (current == null) return null;
+  const prefix = secret ? "S" : "";
+  return current <= 0
+    ? `${prefix}1D100 【正気度ロール・出目のみ】`
+    : `${prefix}CCB<=${current} 【正気度ロール】`;
+}
+
+/** 現在の盤面だけから組み立てる。技能の名前や値を式から逆算しない。 */
+export function chatPalette(snapshot: BoardCharacterSnapshot, secret = false): PaletteLine[] {
+  const piece = rollCommands(snapshot);
   const vars = new Map<string, string>();
   for (const s of piece.status) vars.set(s.label, String(s.value));
   for (const p of piece.params) vars.set(p.label, p.value);
-
+  const names = new Map(snapshot.skills.map(s => ["skill:" + s.id, skillName(s, snapshot.nativeLanguageName)]));
   const lines: PaletteLine[] = [];
-  for (const raw of piece.commands.split("\n")) {
-    const match = raw.match(/^(\S+) 【(.+)】$/);
-    if (!match) continue;
-    let missing = false;
-    let head = match[1]!.replace(/\{([^}]+)\}/g, (_, name: string) => {
-      const value = vars.get(name);
-      if (value === undefined) missing = true;
-      return value ?? "";
-    });
-    if (missing) continue;
-    // 「CCB<=12*5」のような掛け算は、いまのダイスが読めないので先に数字にする。
-    head = head.replace(/^(CCB?<=)(\d+)\*(\d+)$/i, (_, op: string, a: string, b: string) => `${op}${Number(a) * Number(b)}`);
-    // DB が「+0」「-1D4」のとき、「1d3+0」「1d3-1D4」になるので式としてそのまま振れる。
-    const command = `${head} 【${match[2]!}】`;
-    if (parseDice(command, () => 0).kind !== "roll") continue;
-    lines.push({ label: match[2]!, command });
+  for (const row of piece.lines) {
+    // 外部書き出し用の初期値で未設定のSANを補わない。
+    if (row.id === "san") {
+      const current = snapshot.derived.san.current;
+      const command = sanCheck(current, secret);
+      if (command && current != null) lines.push({
+        id: row.id, label: current <= 0 ? "正気度ロール・出目のみ" : row.label,
+        target: current <= 0 ? "1D100" : String(current), command,
+      });
+      continue;
+    }
+    const label = (names.get(row.id) ?? row.label).replace(/[\r\n]+/g, " ");
+    let head = row.head.replace(/\{([^}]+)\}/g, (ref, name: string) => vars.get(name) ?? ref);
+    head = head.replace(/^(CCB?<=)(\d+)\*(\d+)$/i, (_, op: string, a: string, b: string) => op + String(Number(a) * Number(b)));
+    const command = `${secret ? "S" : ""}${head} 【${label}】`;
+    const dice = diceInput(command);
+    if (!dice || "error" in dice) continue;
+    lines.push({ id: row.id, label, command, target: head.replace(/^CCB?<=/i, "") });
   }
   return lines;
+}
+
+export function favoriteKey(room: string, player: string, character: string): string {
+  return "trpgtools.board.favorites." + JSON.stringify([room, player, character]);
+}
+
+export function readFavorites(raw: string | null): Set<string> {
+  try {
+    const values: unknown = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(values) && values.every(x => typeof x === "string")) return new Set(values);
+  } catch { /* 壊れた設定は空として開く */ }
+  return new Set();
+}
+
+export function favoritesFirst(lines: PaletteLine[], stars: Set<string>): PaletteLine[] {
+  return [...lines.filter(l => stars.has(l.id)), ...lines.filter(l => !stars.has(l.id))];
 }
 
 /** 絞り込み: 名前かコマンドに入っている行だけ（ひらがな・カタカナ・全角半角は区別しない）。 */

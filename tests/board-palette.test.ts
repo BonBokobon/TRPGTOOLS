@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { BoardCharacterSnapshot, LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
-import { chatPalette, filterPalette } from "../src/ui/board/palette";
+import { expand, evaluate } from "../src/worker/dice-engine";
+import { diceInput } from "../src/ui/board/dice";
+import { chatPalette, sanCheck, filterPalette, favoriteKey, favoritesFirst, readFavorites } from "../src/ui/board/palette";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 function emptyData(): LibraryCharacterData {
@@ -35,7 +37,7 @@ function filled(): LibraryCharacter {
   const set = { str: 10, con: 12, pow: 14, dex: 13, app: 9, siz: 15, int: 16, edu: 18 } as const;
   for (const [key, value] of Object.entries(set)) data.abilities[key as keyof typeof set].base = value;
   data.derived.san.current = 70;
-  data.skills = [skill("目星", 65), skill("聞き耳", 25)];
+  data.skills = [skill("目星", 65), skill("聞き耳", 25, { id: "listen" })];
   return character(data);
 }
 const snapshotOf = (c: LibraryCharacter): BoardCharacterSnapshot => ({
@@ -46,7 +48,7 @@ const snapshotOf = (c: LibraryCharacter): BoardCharacterSnapshot => ({
 describe("チャットパレット", () => {
   it("技能・正気度・幸運・能力値×5 を、そのまま振れる1行ずつにする", () => {
     const c = filled();
-    const lines = chatPalette(c, snapshotOf(c));
+    const lines = chatPalette(snapshotOf(c));
     const commands = lines.map((l) => l.command);
     expect(commands).toContain("CCB<=70 【正気度ロール】");
     expect(commands).toContain("CCB<=65 【目星】");
@@ -60,17 +62,88 @@ describe("チャットパレット", () => {
     const c = filled();
     const snap = snapshotOf(c);
     const board = { ...snap, derived: { ...snap.derived, san: { ...snap.derived.san, current: 52 } }, skills: [skill("目星", 80)] };
-    const commands = chatPalette(c, board).map((l) => l.command);
+    const commands = chatPalette(board).map((l) => l.command);
     expect(commands).toContain("CCB<=52 【正気度ロール】");
     expect(commands).toContain("CCB<=80 【目星】");
     expect(commands.some((x) => x.includes("聞き耳"))).toBe(false);
   });
   it("名前で絞り込める（カタカナとひらがなは区別しない）", () => {
     const c = filled();
-    const lines = chatPalette(c, snapshotOf(c));
+    const lines = chatPalette(snapshotOf(c));
     expect(filterPalette(lines, "めぼし").length).toBe(0);
     expect(filterPalette(lines, "目星").map((l) => l.label)).toEqual(["目星"]);
     expect(filterPalette(lines, "str").map((l) => l.label)).toEqual(["STR × 5"]);
     expect(filterPalette(lines, "").length).toBe(lines.length);
+  });
+});
+
+describe("即振りと★", () => {
+  it("初期値を補正してからポイントを足し、母国語と専門を表示する", () => {
+    const board = snapshotOf(filled());
+    board.nativeLanguageName = "英語";
+    board.skills = [
+      skill("母国語", 70, { key: "nativeLanguage", baseValueAdjustment: -5 }),
+      skill("運転", 20, {id: "driving", specialty: "自動車", baseValueAdjustment: -30, growthPoints: 8 }),
+    ];
+    const lines = chatPalette(board, true);
+    expect(lines.map(l => l.command)).toEqual(expect.arrayContaining(["SCCB<=65 【母国語（英語）】", "SCCB<=8 【運転（自動車）】"]));
+    expect(lines.every(l => l.command.startsWith("S"))).toBe(true);
+    expect(board.skills[0]!.specialty).toBeNull();
+  });
+
+  it.each([1, 999, 1000, 1_000_000_000])("SAN %i の即振り・パレットで同じ式を送り、BCDiceで成否が付く", async current => {
+    const board = snapshotOf(filled());
+    board.derived.san.current = current;
+    for (const secret of [false, true]) {
+      const command = `${secret ? "S" : ""}CCB<=${current} 【正気度ロール】`;
+      expect(sanCheck(current, secret)).toBe(command);
+      expect(chatPalette(board, secret).find(l => l.id === "san")?.command).toBe(command);
+      expect(diceInput(command)).toEqual({ expression: command });
+      const { detail } = expand(command, []);
+      const result = await evaluate(detail, secret, async () => {});
+      expect(result.dice).toHaveLength(1);
+      expect(result.outcome).not.toBe("");
+    }
+  });
+
+  it("SAN未設定なら即振りもパレットも出さない", () => {
+    const board = snapshotOf(filled());
+    board.derived.san.current = null;
+    expect(sanCheck(null, false)).toBeNull();
+    expect(chatPalette(board).some(l => l.id === "san")).toBe(false);
+  });
+
+  it.each([-1_000_000_000, -5, 0])("SAN %i では公開・秘匿ともに1D100の出目だけを返す", async current => {
+    const board = snapshotOf(filled());
+    board.derived.san.current = current;
+    for (const secret of [false, true]) {
+      const command = `${secret ? "S" : ""}1D100 【正気度ロール・出目のみ】`;
+      expect(sanCheck(current, secret)).toBe(command);
+      expect(chatPalette(board, secret).find(l => l.id === "san")).toMatchObject({
+        command, label: "正気度ロール・出目のみ", target: "1D100",
+      });
+      expect(diceInput(command)).toEqual({ expression: command });
+      const { detail } = expand(command, []);
+      const result = await evaluate(detail, secret, async () => {});
+      expect(result.dice).toHaveLength(1);
+      expect(result.outcome).toBe("");
+    }
+  });
+
+  it("★は名前や数値の変更で外れず、消えた技能を復元しない", () => {
+    const board = snapshotOf(filled());
+    const stars = readFavorites('["skill:listen","luck","skill:removed"]');
+    const quick = () => favoritesFirst(chatPalette(board), stars).filter(l => l.id.startsWith("skill:") || l.id === "san" || l.id === "luck");
+    expect(quick().map(l => l.label)).toEqual(["幸運","聞き耳","正気度ロール","目星"]);
+    board.skills[1]!.growthPoints = 10;
+    expect(quick()[1]?.target).toBe("35");
+    board.skills.pop();
+    expect(quick().map(l => l.label)).toEqual(["幸運","正気度ロール","目星"]);
+  });
+
+  it("保存先は部屋・本人・キャラで分け、壊れた設定は無視する", () => {
+    const key = favoriteKey("r","p","c");
+    for (const other of [favoriteKey("s","p","c"),favoriteKey("r","q","c"),favoriteKey("r","p","d")]) expect(other).not.toBe(key);
+    for (const raw of [null, "broken", "{}", "[1]"]) expect(readFavorites(raw).size).toBe(0);
   });
 });
