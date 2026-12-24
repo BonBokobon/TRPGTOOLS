@@ -132,7 +132,7 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     const board=page("board"), library=page("characters");
     await wait(()=>{expect(board(".bd-st-icon")).toBeTruthy();expect(library(".sync-open")).toBeTruthy();});
     const token=board("button.bd-token");
-    token.dispatchEvent(new token.ownerDocument.defaultView.KeyboardEvent("keydown",{key:"ArrowRight",shiftKey:true}));
+    token.dispatchEvent(new token.ownerDocument.defaultView.KeyboardEvent("keydown",{key:"ArrowRight"}));
     await wait(()=>expect(board("button.bd-token")).not.toBe(token));
     expect(board(".bd-token").style.left).toBe("70px");
     board(".bd-st-icon").click();
@@ -690,7 +690,7 @@ it("filters anonymous placements and guards moves, revisions, z order and histor
     const move=async(peer,patch={})=>{
       const r=await room();
       return issue(peer,{kind:"board-character:move",boardCharacterId:boardId,expectedRoomRevision:r.revision,
-        expectedPositionRevision:r.placements[boardId].positionRevision,zIndex:0,...patch});
+        expectedPositionRevision:r.placements[boardId].positionRevision,zIndex:0,...patch},r.revision);
     };
     expect((await move(watch)).code).toBe("FORBIDDEN");
     await DB.prepare("UPDATE library_characters SET visibility='creator' WHERE id=?").bind(id).run();
@@ -722,4 +722,22 @@ it("filters anonymous placements and guards moves, revisions, z order and histor
     await issue(owner,{kind:"board-character:upsert",character:{id:boardId,roomId,libraryCharacterId:id,revision,displayNameOverride:null}});
     expect((await room()).placements[boardId]).toEqual({position:{x:60,y:110},zIndex:100,positionRevision:0});
   });
-});
+},15000);
+
+it("keeps an old off-board position in D1 until the first move from its displayed edge", async () => {
+  await withRoom(async ({ DB, boardId, page, wait }) => {
+    await DB.prepare("UPDATE board_placements SET x=9000,y=-8000 WHERE board_id=?").bind(boardId).run();
+    const stored = () => DB.prepare("SELECT x,y,position_revision FROM board_placements WHERE board_id=?").bind(boardId).first();
+    const board = page("board");
+    await wait(() => expect(board("button.bd-token")).toBeTruthy());
+    const token = board("button.bd-token");
+    expect([token.style.left, token.style.top]).toEqual(["1680px", "-498.75px"]);
+    expect(await stored()).toEqual({x:9000, y:-8000, position_revision:0});
+    token.dispatchEvent(new token.ownerDocument.defaultView.KeyboardEvent("keydown", {key:"ArrowDown", shiftKey:true}));
+    await wait(() => expect(board("button.bd-token")?.style.top).toBe("-448.75px"));
+    await wait(() => expect(board("button.bd-token")).not.toBe(token));
+    expect(await stored()).toEqual({x:1680, y:-448.75, position_revision:1});
+    await board.transport.socket.snapshot();
+    expect(board("button.bd-token").style.top).toBe("-448.75px");
+  });
+}, 15000);
