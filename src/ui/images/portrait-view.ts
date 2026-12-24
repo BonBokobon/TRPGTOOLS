@@ -3,29 +3,28 @@ import type { UrlCache } from "./url-cache";
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** 対象キャラと現在の立ち絵の表示。 */
-export function createPortraitView(urls: UrlCache, portrait: () => Portrait) {
-  const input = el<HTMLInputElement>("character-id");
-  const load = el<HTMLButtonElement>("character-load");
+/** キャラ編集から開いたときの、対象キャラと現在の立ち絵の表示（キャラIDは URL の ?character= で受け取る）。 */
+export function createPortraitView(urls: UrlCache, portrait: () => Portrait, characterId: string) {
+  const section = el("portrait");
+  const heading = el("portrait-heading");
   const image = el<HTMLImageElement>("portrait-image");
-  const label = el("portrait-label");
+  const none = el("portrait-none");
   const clear = el<HTMLButtonElement>("portrait-clear");
+  const back = el<HTMLAnchorElement>("portrait-back");
   const message = el("portrait-message");
-  let shown: string | null = null;
+  let shown: string | null | undefined;
 
-  el<HTMLFormElement>("character-form").onsubmit = (event) => {
-    event.preventDefault();
-    void portrait().load(input.value);
-  };
+  section.hidden = false;
+  el("library-note").hidden = true;
+  back.href = `characters.html#/c/${encodeURIComponent(characterId)}`;
   clear.onclick = () => void portrait().save(null);
 
   return {
     render(state: PortraitState, locked: boolean) {
-      load.disabled = input.disabled = state.phase === "saving";
-      clear.disabled = !state.characterId || state.phase !== "idle" || locked || (state.known && !state.assetId);
-      label.textContent = !state.characterId
-        ? (state.phase === "loading" ? "読み込んでいます…" : "キャラを指定すると、画像を立ち絵にできます。")
-        : `${state.characterName ?? state.characterId}：${!state.known ? "現在の立ち絵は不明" : state.assetId ? "現在の立ち絵" : "立ち絵なし"}`;
+      clear.disabled = !state.characterId || state.phase !== "idle" || locked || !state.known || !state.assetId;
+      heading.textContent = state.characterName ? `${state.characterName} の立ち絵` : "立ち絵を変えるキャラ";
+      none.hidden = !!(state.known && state.assetId);
+      none.textContent = state.phase === "loading" ? "読み込んでいます…" : !state.characterId ? "キャラを読み込めませんでした。" : "立ち絵はまだありません。";
       message.textContent = state.message;
       message.className = state.failed ? "ip-error" : "";
       const next = state.known ? state.assetId : null;
@@ -37,7 +36,7 @@ export function createPortraitView(urls: UrlCache, portrait: () => Portrait) {
         if (shown !== next) return;
         image.src = url;
         image.hidden = false;
-      }, () => { if (shown === next) message.textContent = "立ち絵の画像を読み込めません。"; });
+      }, () => { if (shown === next) { none.hidden = false; none.textContent = "立ち絵の画像を読み込めません。"; } });
     },
   };
 }

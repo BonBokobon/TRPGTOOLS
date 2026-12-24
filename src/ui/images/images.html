@@ -13,9 +13,7 @@ h1{font-size:18px}h2{font-size:14px;margin:0}
 header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 header p{margin:0;overflow-wrap:anywhere}
 header button,form button{font:inherit;min-height:44px;padding:6px 14px}
-#portrait{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #8886;border-radius:6px}
-#portrait p{margin:0;overflow-wrap:anywhere}
-#portrait-image{max-width:100%;max-height:280px;object-fit:contain;justify-self:start}
+.ip-note{margin:12px 0;color:#878580}
 [hidden]{display:none!important}
 </style>
 <link rel="stylesheet" href="main.css">
@@ -34,16 +32,19 @@ header button,form button{font:inherit;min-height:44px;padding:6px 14px}
 </form>
 <div id="app" hidden>
   <header><p id="who"></p><button type="button" id="logout">退出</button></header>
-  <section id="portrait" class="ip-portrait" aria-labelledby="portrait-heading">
-    <h2 id="portrait-heading">立ち絵を設定するキャラ</h2>
-    <form id="character-form">
-      <label>キャラID<input id="character-id" type="text" autocomplete="off"></label>
-      <button id="character-load">このキャラにする</button>
-    </form>
-    <p id="portrait-label"></p>
-    <img id="portrait-image" alt="現在の立ち絵" hidden>
-    <p><button type="button" id="portrait-clear" disabled>立ち絵を外す</button></p>
-    <p id="portrait-message" role="status"></p>
+  <p id="library-note" class="ip-note">立ち絵は、キャラ編集の「画像ライブラリで変える」から開くと、ここで付け替えられます。</p>
+  <!-- キャラ編集から開いたときだけ出す（?character=）。 -->
+  <section id="portrait" class="ip ip-target" aria-labelledby="portrait-heading" hidden>
+    <h2 id="portrait-heading">立ち絵を変えるキャラ</h2>
+    <div class="ip-target-body">
+      <div class="ip-target-frame"><img id="portrait-image" alt="現在の立ち絵" hidden><p id="portrait-none"></p></div>
+      <div class="ip-target-side">
+        <p>下の一覧で画像を選んで「この画像を立ち絵にする」を押すと、すぐ保存されます。新しく追加する画像は 1:2 に切り抜きます。</p>
+        <div class="ip-actions"><button type="button" id="portrait-clear" disabled>立ち絵を外す</button></div>
+        <p><a id="portrait-back" class="ip-back" href="characters.html">キャラ編集に戻る</a></p>
+        <p id="portrait-message" role="status"></p>
+      </div>
+    </div>
   </section>
   <div id="picker"></div>
 </div>

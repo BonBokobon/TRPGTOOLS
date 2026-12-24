@@ -260,6 +260,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   const newId = () => crypto.randomUUID();
   const show = (value: number | string | null | undefined) => value === null || value === undefined || value === "" ? "—" : String(value);
 
+  /** 「画像ライブラリで変える」で破棄して移ると決めたあとは、未保存として扱わない。 */
+  let leaving = false;
+  const isDirty = () => !!base && !!work && !!buildPatch(base, work);
   // ---------- タブ: 基本 ----------
   function portraitBlock(): HTMLElement {
     const img = h("img", { alt: "立ち絵", hidden: true });
@@ -293,8 +296,17 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const choose = button("＋", openPicker, "ce-portrait-add");
     choose.setAttribute("aria-label", "立ち絵を選ぶ");
     choose.title = "立ち絵を選ぶ";
+    // 画像ライブラリをこのキャラの立ち絵を変える画面として開く（夏目さんの案 2026-12-24）。同じタブで開く。
+    const library = h("a", { className: "ce-portrait-library", href: `images.html?character=${encodeURIComponent(characterId)}`,
+      textContent: "画像ライブラリで変える", hidden: readOnly });
+    // 保存していない変更があるときは、部屋の中の移動と同じ確認を出す（iPhone の Safari は離れる前の確認を出さないため）。
+    library.onclick = (event) => {
+      if (!isDirty()) return;
+      if (!confirm("保存していない変更があります。破棄して移動しますか？")) { event.preventDefault(); return; }
+      leaving = true; // ブラウザの離れる前の確認を重ねて出さない
+    };
     return h("div", { className: "ce-portrait" }, h("div", { className: "ce-portrait-frame" }, img, none, choose),
-      actions);
+      actions, library);
     // 立ち絵の下の「保存を押すと反映」の説明は出さない（夏目さんの指定 2026-12-15）。
   }
   function visibilityBlock(): HTMLElement {
@@ -1648,7 +1660,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     toasts.replaceChildren();
   }
   return {
-    get dirty() { return !!base && !!work && !!buildPatch(base, work); },
+    get dirty() { return !leaving && isDirty(); },
     destroy,
   };
 }
