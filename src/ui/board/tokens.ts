@@ -16,7 +16,7 @@ export function tokenElement(face: HTMLElement, name: string, id: string, placem
   draw(origin);
   if (!editable) return token;
   token.setAttribute("type","button");
-  token.setAttribute("aria-label",name+"の駒（ドラッグまたは矢印キーで移動）");
+  token.setAttribute("aria-label",name+"の駒（ドラッグまたは矢印キーで移動、Shiftと矢印キーで大きく移動）");
   let pending = false;
   let drag: { pointer: number; x: number; y: number; revision: number } | undefined;
   function commit(position: typeof origin, expectedRoomRevision: number) {
@@ -61,7 +61,7 @@ export function tokenElement(face: HTMLElement, name: string, id: string, placem
   token.addEventListener("pointercancel",cancel);
   token.addEventListener("lostpointercapture",cancel);
   token.onkeydown = e => {
-    const step = e.shiftKey ? 10 : 1;
+    const step = e.shiftKey ? 50 : 10;
     const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
     const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
     if (!dx && !dy) return;
