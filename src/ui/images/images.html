@@ -4,49 +4,44 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>画像ライブラリ</title>
-<style>
-/* 色は Flexoki（夏目さんの指定）。ダークモードのみ（夏目さんの指定 2026-12-15）。 */
-:root{color-scheme:dark}
-body{max-width:760px;margin:0 auto;padding:16px;font:14px/1.6 system-ui,sans-serif;background:#100F0F;color:#CECDC3}
-form{display:grid;gap:8px}input{font:inherit;padding:8px;width:100%;box-sizing:border-box;min-height:44px}
-h1{font-size:18px}h2{font-size:14px;margin:0}
-header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-header p{margin:0;overflow-wrap:anywhere}
-header button,form button{font:inherit;min-height:44px;padding:6px 14px}
-.ip-note{margin:12px 0;color:#878580}
-[hidden]{display:none!important}
-</style>
 <link rel="stylesheet" href="main.css">
 </head>
 <body>
-<h1>画像ライブラリ</h1>
-<p><a href="characters.html">キャラクター管理画面へ</a></p>
-<form id="login">
+<form id="login" class="ce-login">
+  <div class="ce-head-title"><p class="ce-kicker">画像ライブラリ</p><h1 class="ce-title ce-title-en" lang="en">IMAGE LIBRARY</h1></div>
   <label>招待トークン<input id="token" type="password" required autocomplete="off"></label>
   <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
     <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
   <details id="api-field"><summary>詳しい設定</summary>
     <label>APIのURL<input id="api" type="url" required></label></details>
-  <button id="enter">入室</button>
+  <button id="enter" class="ce-primary">入室</button>
   <p id="message" role="alert"></p>
 </form>
 <div id="app" hidden>
-  <header><p id="who"></p><button type="button" id="logout">退出</button></header>
-  <p id="library-note" class="ip-note">立ち絵は、キャラ編集の「画像ライブラリで変える」から開くと、ここで付け替えられます。</p>
-  <!-- キャラ編集から開いたときだけ出す（?character=）。 -->
-  <section id="portrait" class="ip ip-target" aria-labelledby="portrait-heading" hidden>
-    <h2 id="portrait-heading">立ち絵を変えるキャラ</h2>
-    <div class="ip-target-body">
-      <div class="ip-target-frame"><img id="portrait-image" alt="現在の立ち絵" hidden><p id="portrait-none"></p></div>
-      <div class="ip-target-side">
-        <p>下の一覧で画像を選んで「この画像を立ち絵にする」を押すと、すぐ保存されます。新しく追加する画像は 1:2 に切り抜きます。</p>
-        <div class="ip-actions"><button type="button" id="portrait-clear" disabled>立ち絵を外す</button></div>
-        <p><a id="portrait-back" class="ip-back" href="characters.html">キャラ編集に戻る</a></p>
-        <p id="portrait-message" role="status"></p>
+  <!-- 上の帯はキャラクター管理画面・盤面と同じ形。キャラ編集から開いたときは、キャラクター管理画面へのリンクが「キャラ編集に戻る」になる。 -->
+  <nav class="ce-nav" aria-label="ページ">
+    <a href="board.html">盤面</a>
+    <a id="nav-characters" href="characters.html">キャラクター管理画面</a>
+    <span id="who" class="ce-who"></span>
+    <button type="button" id="logout" class="ce-small">退出</button>
+  </nav>
+  <main class="ip-page">
+    <div class="ce-head-title"><p class="ce-kicker">画像ライブラリ</p><h1 class="ce-title ce-title-en" lang="en">IMAGE LIBRARY</h1></div>
+    <p id="library-note" class="ip-note">立ち絵は、キャラ編集の「画像ライブラリで変える」から開くと、ここで付け替えられます。</p>
+    <!-- キャラ編集から開いたときだけ出す（?character=）。 -->
+    <section id="portrait" class="ip ip-target" aria-labelledby="portrait-heading" hidden>
+      <h2 id="portrait-heading">立ち絵を変えるキャラ</h2>
+      <div class="ip-target-body">
+        <div class="ip-target-frame"><img id="portrait-image" alt="現在の立ち絵" hidden><p id="portrait-none"></p></div>
+        <div class="ip-target-side">
+          <p>下の一覧で画像を選んで「この画像を立ち絵にする」を押すと、すぐ保存されます。新しく追加する画像は 1:2 に切り抜きます。</p>
+          <div class="ip-actions"><button type="button" id="portrait-clear" disabled>立ち絵を外す</button></div>
+          <p id="portrait-message" role="status"></p>
+        </div>
       </div>
-    </div>
-  </section>
-  <div id="picker"></div>
+    </section>
+    <div id="picker"></div>
+  </main>
 </div>
 <script type="module" src="main.js"></script>
 </body>
