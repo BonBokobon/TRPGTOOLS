@@ -204,7 +204,11 @@ type ClientPanelEvent =
 - createでは`panelId`を指定せず、サーバーがIDを生成する。updateでは既存`panelId`と現在の`expectedPanelRevision`を必須とする。ID衝突はサーバー側の一意制約で拒否し、クライアントに再利用可能なIDを選ばせない。roomId/createdByPlayerIdは接続済みidentityから確定する。すべての作成・更新・削除で`expectedRoomRevision`と個別panel revisionの両方を検証する。
 - `panel:upsert` の入力では作成・更新とも `zIndex` を省略可能とする。新規作成時に省略された場合、サーバーが `scope="resident"` なら5、`scope="scene"` なら50を設定する。更新時に省略された場合は既存値を保持する。明示された値は整数として検証し、編集権限を持つactorの指定値として保存する。背景・前景・マップ自体のzIndexはそれぞれ0/1/2に固定し、クライアントから変更できない。パネルのzIndexは0/1/2を含む整数を指定できる。
 
-## 7. キャラ駒の位置契約予約
+## 7. キャラ駒の位置
+
+M2 では 0017_board_placements.sql で位置を独立保存する。初回配置と再投入時は左上から空きを探す。マップがなくても表示し、場面変更では位置を保つ。匿名駒は作成者ごとに別の行を使い、公開駒の配置に影響させない。
+
+room:snapshot の state.placements は盤面キャラ ID から配置への対応表。投入・移動イベントでは placement に確定した配置を返す。既存の「？？？」の札と発言の仕様は維持し、作成者以外には匿名駒の配置と移動イベントを送らない。移動の外側の expectedRevision と内側の expectedRoomRevision はどちらも操作開始時の部屋の版を渡す。
 
 現行BoardCharacterのsnapshotとは分離して、盤面上の位置を持つ。
 

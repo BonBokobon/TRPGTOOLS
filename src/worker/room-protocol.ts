@@ -1,3 +1,4 @@
+import type { BoardMove, BoardPlacement } from "../shared/placement";
 import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
 
 export const CHARACTER_CHANGE_PATH = "/internal/character-change";
@@ -7,6 +8,7 @@ export type TabCommand =
  | { kind:"chat-tab:create"|"chat-tab:update"; tab:{id:string;name:string;viewerPlayerIds:string[]} }
  | { kind:"chat-tab:delete"; tabId:string };
 export type ClientRoomEvent =
+ | BoardMove
  | TabCommand
  | { kind:"log:append"; log:ClientLogInput }
  | { kind:"board-character:upsert"; character:{id:string;roomId:string;libraryCharacterId:string;secretPresentation?:"name-and-portrait"|"anonymous";displayNameOverride:string|null;revision:number} }
@@ -20,8 +22,9 @@ export type ClientRoomEvent =
  | { kind:"room-variable:remove"; variableId:string };
 
 export type RoomEvent =
+ | { kind:"board-character:move"; boardCharacterId:string; placement:BoardPlacement }
  | { kind:"log:append"; log:Log; actorPlayerId:string }
- | { kind:"board-character:upsert"; character:BoardCharacter; actorPlayerId:string }
+ | { kind:"board-character:upsert"; character:BoardCharacter; placement?:BoardPlacement; actorPlayerId:string }
  | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string; secretPresentation:"name-and-portrait"|"anonymous"; libraryVisibility:"everyone"|"creator"; creatorPlayerId:string }
  | { kind:"room:patch"; patch:Record<string,unknown>; actorPlayerId:string }
  | { kind:"room-variable:upsert"; variable:RoomVariable; actorPlayerId:string }
@@ -29,7 +32,7 @@ export type RoomEvent =
 
 export interface RoomSnapshot {
  roomId:string; revision:number; scene:Record<string,unknown>;
- boardCharacters:Record<string,unknown>; variables:Record<string,RoomVariable>; logs:Log[];
+ placements?:Record<string,BoardPlacement>; boardCharacters:Record<string,unknown>; variables:Record<string,RoomVariable>; logs:Log[];
 }
 export interface StoredRoomState extends RoomSnapshot { recentCommandIds:string[]; }
 export interface ClientCommand { type:"room:command"; commandId:string; expectedRevision:number; event:ClientRoomEvent; }
@@ -106,6 +109,7 @@ export function parseCommand(raw:string):ClientCommand|null{
    case "chat-tab:delete": if(!shortString(e.tabId,100))return null;break;
    case "log:append": if("chatTabId" in e||!validLog(e.log))return null;break;
    case "board-character:upsert": if(!validBoardCharacter(e.character))return null;break;
+   case "board-character:move":
    case "board-character:remove": if(!shortString(e.boardCharacterId,100))return null;break;
    // Detailed validation follows authorization in RoomHub to avoid exposing target information.
    case "board-character:sync-preview": break;
@@ -132,8 +136,16 @@ export function applyEvent(state:StoredRoomState,event:RoomEvent):StoredRoomStat
  const next:StoredRoomState={...state,scene:{...state.scene},boardCharacters:{...state.boardCharacters},variables:{...state.variables},logs:[...state.logs],recentCommandIds:[...state.recentCommandIds]};
  switch(event.kind){
   case "log:append":next.logs.push(event.log);if(next.logs.length>5000)next.logs.splice(0,next.logs.length-5000);break;
-  case "board-character:upsert":next.boardCharacters[event.character.id]=event.character;break;
-  case "board-character:remove":delete next.boardCharacters[event.boardCharacterId];break;
+  case "board-character:move":next.placements={...state.placements,[event.boardCharacterId]:event.placement};break;
+  case "board-character:upsert":
+   next.boardCharacters[event.character.id]=event.character;
+   if(event.placement)next.placements={...state.placements,[event.character.id]:event.placement};
+   break;
+  case "board-character:remove":
+   delete next.boardCharacters[event.boardCharacterId];
+   next.placements={...state.placements};
+   delete next.placements[event.boardCharacterId];
+   break;
   case "room:patch":Object.assign(next.scene,event.patch);break;
   case "room-variable:upsert":next.variables[event.variable.id]=event.variable;break;
   case "room-variable:remove":delete next.variables[event.variableId];break;
@@ -155,8 +167,12 @@ function presentCharacter(c:BoardCharacter,playerId:string):unknown{
 }
 export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"player"|"spectator",tabs:ReadonlySet<string>=new Set()):RoomSnapshot{
  const boardCharacters:Record<string,unknown>={};
+ const placements:Record<string,BoardPlacement>={};
  for(const [id,value] of Object.entries(state.boardCharacters)){
-  boardCharacters[id]=presentCharacter(value as BoardCharacter,playerId);
+  const c=value as BoardCharacter;
+  boardCharacters[id]=presentCharacter(c,playerId);
+  const placement=state.placements?.[id];
+  if(placement&&(c.secretPresentation!=="anonymous"||c.creatorPlayerId===playerId))placements[id]=placement;
  }
  const logs=state.logs.filter(log=>{
   if(log.chatTabId!=null&&!tabs.has(log.chatTabId))return false;
@@ -165,7 +181,7 @@ export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"play
   return log.visibleToPlayerIds.includes(playerId);
  });
  const presentedLogs=logs.map(log=>log.isAnonymous?({...log,playerId:null,boardCharacterId:null,payload:{}}):log);
- return {roomId:state.roomId,revision:state.revision,scene:state.scene,boardCharacters,variables:state.variables,logs:presentedLogs};
+ return {roomId:state.roomId,revision:state.revision,scene:state.scene,boardCharacters,placements,variables:state.variables,logs:presentedLogs};
 }
 export function eventVisibleTo(event:RoomEvent,playerId:string,role:"kp"|"player"|"spectator",tabAllowed=false):boolean{
  if(event.kind==="log:append"){
@@ -183,7 +199,7 @@ export function presentEvent(event:RoomEvent,playerId:string,syncEnvelope?:{even
  }
  if(event.kind==="board-character:upsert"){
   const character=presentCharacter(event.character,playerId);
-  if(character!==event.character)return event.character.secretPresentation==="anonymous"?{kind:event.kind,character}:{kind:event.kind,actorPlayerId:event.actorPlayerId,character};
+  if(character!==event.character)return event.character.secretPresentation==="anonymous"?{kind:event.kind,character}:{...event,character};
  }
  if(event.kind==="board-character:remove"){
   if((event.secretPresentation==="anonymous"||event.libraryVisibility==="creator")&&event.creatorPlayerId!==playerId)return {

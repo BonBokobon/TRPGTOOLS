@@ -1,3 +1,4 @@
+import { moveToken, placeToken, placementOf, type PlacementRow } from "./placements";
 import { changeTab, chatScope, tabAccess, type ChatScope } from "./chat-tabs";
 import { diceCommand, deliverDice } from "./dice-command";
 import { expireDice, rollLog, selectRoll, type Receipt } from "./dice-history";
@@ -17,7 +18,7 @@ import type { SyncCategory } from "../shared/models";
 interface SocketIdentity { playerId:string; role:RoomRole; roomId:string; inviteId:string|null; }
 interface RoomHubEnv { SESSION_SECRET:string; DB:D1Database; ROOM_HUB?:DurableObjectNamespace; }
 interface RoomRow { id:string; revision:number; scene_json:string|null; scene_validated:number; }
-interface BoardRow {
+interface BoardRow extends PlacementRow {
  status_settings_json:string;
  id:string; room_id:string; library_character_id:string; name:string; snapshot_json:string;
  portrait_asset_id:string|null; display_name_override:string|null; secret_presentation:"name-and-portrait"|"anonymous";
@@ -333,12 +334,17 @@ export class RoomHub {
   await this.state.storage.put("recentCommandIds",nextRecent);
   next.recentCommandIds=nextRecent;
   const eventId=crypto.randomUUID();
+  if(event.kind==="board-character:upsert")event.placement=next.placements?.[event.character.id];
   const tab=event.kind==="log:append"?event.log.chatTabId:null;
   const scope=tab==null?null:await chatScope(this.env.DB,identity.roomId);
   for(const peer of this.state.getWebSockets()){
    const recipient=this.identity(peer);
    if(!recipient||recipient.roomId!==identity.roomId||
       !eventVisibleTo(event,recipient.playerId,recipient.role,!!scope&&tabAccess(scope,tab,recipient)))continue;
+   if(event.kind==="board-character:move"){
+    const c=next.boardCharacters[event.boardCharacterId] as BoardCharacter|undefined;
+    if(!c||(c.secretPresentation==="anonymous"&&c.creatorPlayerId!==recipient.playerId))continue;
+   }
    try{peer.send(JSON.stringify({type:"room:event",revision:next.revision,commandId:command.commandId,event:presentEvent(event.kind==="log:append"?{...event,log:{...event.log,sequence:0}}:event,recipient.playerId,{eventId,roomId:next.roomId,roomRevision:next.revision})}));}catch{}
   }
  }
@@ -690,6 +696,7 @@ export class RoomHub {
  private async persistEvent(input:NonNullable<ReturnType<typeof parseCommand>>["event"],identity:SocketIdentity,room:StoredRoomState):Promise<RoomEvent|null>{
   const db=this.env.DB,roomId=identity.roomId,timestamp=uniqueRoomTimestamp();
   switch(input.kind){
+   case "board-character:move":return moveToken(db,identity,input,room.revision,timestamp);
    case "log:append":{
     const clientLog=input.log;
     if(clientLog.chatTabId!=null&&!tabAccess(await chatScope(db,roomId),clientLog.chatTabId,identity))
@@ -821,6 +828,7 @@ export class RoomHub {
      const expectedBoardRevision=character.boardRevision;
      const batchResults=await db.batch([
       db.prepare(upsertSql).bind(...bindings),
+      ...(!existing||isTombstone?[placeToken(db,roomId,character.id,timestamp)]:[]),
       db.prepare("UPDATE board_characters SET sync_baseline_json=? WHERE id=? AND board_revision=? AND updated_at=? AND (sync_baseline_json IS NULL OR ?=1)")
        .bind(JSON.stringify(snapshot),character.id,expectedBoardRevision,timestamp,isTombstone?1:0),
       db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM board_characters WHERE room_id=? AND library_character_id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
@@ -886,14 +894,16 @@ export class RoomHub {
   const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json,scene_validated FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,recent]=await Promise.all([
-   this.env.DB.prepare("SELECT bc.*,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
+   this.env.DB.prepare("SELECT bc.*,bp.x,bp.y,bp.z_index,bp.position_revision,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc LEFT JOIN board_placements bp ON bp.board_id=bc.id JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
    this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY name").bind(roomId).all<VariableRow>(),
    this.state.storage.get<string[]>("recentCommandIds")
   ]);
   const state=initialRoomState(roomId);
   state.revision=Number(roomRow.revision);
   state.scene=readScene(parseJson(roomRow.scene_json,{}),roomRow.scene_validated===1);
+  state.placements={};
   for(const row of boardRows.results??[]){
+   if(row.position_revision!=null)state.placements[row.id]=placementOf(row);
    const character=boardFromRow(row);
    if(row.library_data_json&&row.library_status&&row.library_revision_current!==undefined){
     const data=normalizeLegacyCharacterData(parseJson(row.library_data_json,{}),row.library_character_id);
