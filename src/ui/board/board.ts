@@ -1,3 +1,4 @@
+import { tokenElement } from "./tokens";
 // 盤面の画面（Issue #55 / TASKS 2-1 の初回実装）。
 // 招待リンクで入った部屋をそのまま盤面として出す（当面1部屋。部屋の一覧・作成は 4-1）。
 // 並びは CCFOLIA に寄せる（2026-12-18 夏目さん）。PC は 盤面 | チャット の2列で、盤面の左上にキャラのステータス、下に立ち絵。
@@ -408,7 +409,41 @@ function renderCharacters() {
   byId("bring-open").hidden = !canWrite(viewer());
 }
 
+function renderTokens() {
+  const stage = document.querySelector<HTMLElement>(".scene-stage");
+  if (!stage || !state) return;
+  const old = new Map(Array.from(stage.querySelectorAll<HTMLElement>(".bd-token"), t => [t.dataset.id,t]));
+  const roomConnection = connection;
+  for (const c of state.characters) {
+    const placement = state.placements?.[c.id];
+    if (!placement || !roomConnection) continue;
+    const view = cardView(c, viewer(), libraryLookup);
+    const editable = canEditValues(c,viewer());
+    const key = JSON.stringify([placement,view.name,view.portraitAssetId,view.imageColor,editable]);
+    const previous = old.get(c.id);
+    if (previous?.dataset.key === key) { old.delete(c.id); continue; }
+    const face = art(view,firstLetter(view.name),"bd-token-face");
+    const token = tokenElement(face,view.name,c.id,placement,editable,() => state!.revision,
+      event => roomConnection.send(event),() => {
+        if (connection === roomConnection) notify("駒を動かせませんでした。最新の位置を確認して、もう一度動かしてください。");
+      });
+    token.dataset.key = key;
+    const color = colorOf(view.imageColor);
+    if (color) token.style.setProperty("--bd-color",color);
+    if (previous) {
+      const focused = previous === document.activeElement;
+      previous.replaceWith(token);
+      if (focused && editable) token.focus({ preventScroll: true });
+    }
+    else stage.appendChild(token);
+    old.delete(c.id);
+  }
+  for (const token of old.values()) token.remove();
+  byId("world").querySelector<HTMLElement>(".bd-stage-empty")!.hidden = stage.childElementCount > 0;
+}
+
 function renderStage() {
+  renderTokens();
   const strip = byId("portraits");
   strip.replaceChildren();
   if (!state) return;

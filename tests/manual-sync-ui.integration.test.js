@@ -109,7 +109,7 @@ async function withRoom(run, extraData={}) {
     };
     const send=async(commandId,event)=>hub.webSocketMessage(peer,JSON.stringify({type:"room:command",commandId,expectedRevision:0,event}));
     const patch=async patch=>fetch("/api/characters/"+id,{method:"PATCH",headers,body:JSON.stringify({revision,patch})});
-    await run({page,wait,edit,stored,invitePlayer,send,patch,boardId,san,hub,roomId,playerId,peers,fetch,headers,
+    await run({DB,id,revision,page,wait,edit,stored,invitePlayer,send,patch,boardId,san,hub,roomId,playerId,peers,fetch,headers,
       revoke:inviteId=>fetch("/api/invites/"+inviteId+"/revoke",{method:"POST",headers}),
       remove:()=>fetch("/api/characters/"+id,{method:"DELETE",headers})});
   } finally {
@@ -131,6 +131,10 @@ async function withRoom(run, extraData={}) {
 it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バッジ・D1の値を確認する", ()=>withRoom(async({page,wait,edit,stored,san,hub,roomId,playerId,peers,boardId})=>{
     const board=page("board"), library=page("characters");
     await wait(()=>{expect(board(".bd-st-icon")).toBeTruthy();expect(library(".sync-open")).toBeTruthy();});
+    const token=board("button.bd-token");
+    token.dispatchEvent(new token.ownerDocument.defaultView.KeyboardEvent("keydown",{key:"ArrowRight",shiftKey:true}));
+    await wait(()=>expect(board("button.bd-token")).not.toBe(token));
+    expect(board(".bd-token").style.left).toBe("70px");
     board(".bd-st-icon").click();
     expect(await stored()).toEqual([60,60]);
     const name=library(".ce-basic-top .ce-grid input");
@@ -182,6 +186,7 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     await wait(()=>{expect(board('.bd-bar[aria-label^="SAN 52"]')).toBeTruthy();expect(library(".sync-open")).toBeTruthy();
       expect(library(".sync-badge")).toBeNull();expect(board(".bd-st-icon .sync-badge")).toBeNull();});
     expect(await stored()).toEqual([52,52]);
+    expect((await hub.getRoom(roomId)).placements[boardId]).toEqual({position:{x:70,y:60},zIndex:100,positionRevision:1});
     // A change from the other window invalidates an open preview but not an unsaved edit.
     edit(library(san),49);
     board(".bd-st-icon").click();
@@ -635,3 +640,84 @@ it("盤面SANを0・負数・1000へ変えると即振りと開いたパレッ�
     }
   }
 }),15000);
+
+it("moves a public token once at release in board units and restores it on reconnect without a map",async()=>{
+  await withRoom(async({page,wait,invitePlayer,DB,boardId})=>{
+    const kp=page("board"),pl=page("board",await invitePlayer());
+    await wait(()=>{expect(kp("button.bd-token")).toBeTruthy();expect(pl("button.bd-token")).toBeTruthy();});
+    const token=pl(".bd-token");
+    const events=[];
+    pl.transport.intercept=c=>{events.push(c.event);return false;};
+    token.parentElement.getBoundingClientRect=()=>({width:2000,left:-80,top:20});
+    const pointer=(type,x)=>token.dispatchEvent(new token.ownerDocument.defaultView.MouseEvent("pointer"+type,
+      {bubbles:true,clientX:x,clientY:200}));
+    pointer("down",100);
+    pointer("move",300);
+    expect(token.style.left).toBe("160px");
+    pointer("cancel",300);
+    expect(token.style.left).toBe("60px");
+    pointer("down",100);
+    pointer("move",150);
+    expect(events).toHaveLength(0);
+    pointer("up",300);
+    await wait(()=>expect(kp(".bd-token").style.left).toBe("160px"));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({kind:"board-character:move",boardCharacterId:boardId,position:{x:160,y:60}});
+    await pl.transport.socket.snapshot();
+    expect(pl(".bd-token").style.left).toBe("160px");
+    expect(await DB.prepare("SELECT count(*) FROM room_action_history WHERE action='move'").first("count(*)")).toBe(1);
+  });
+});
+
+it("filters anonymous placements and guards moves, revisions, z order and history independently of sheets",async()=>{
+  await withRoom(async({DB,hub,roomId,playerId,boardId,peers,invitePlayer,id,revision})=>{
+    const pl=await invitePlayer();
+    const socket=(playerId,role)=>{
+      const messages=[];
+      const s={messages,deserializeAttachment:()=>({v:2,roomId,playerId,role,inviteId:null}),send:m=>messages.push(JSON.parse(m))};
+      peers.add(s);
+      return s;
+    };
+    const owner=socket(playerId,"kp"),other=socket(pl.playerId,"player"),watch=socket(playerId,"spectator");
+    const room=()=>hub.getRoom(roomId);
+    const issue=async(peer,event,expectedRevision)=> {
+      peer.messages.length=0;
+      await hub.webSocketMessage(peer,JSON.stringify({type:"room:command",expectedRevision:expectedRevision??(await room()).revision,commandId:crypto.randomUUID(),event}));
+      return peer.messages[0];
+    };
+    const move=async(peer,patch={})=>{
+      const r=await room();
+      return issue(peer,{kind:"board-character:move",boardCharacterId:boardId,expectedRoomRevision:r.revision,
+        expectedPositionRevision:r.placements[boardId].positionRevision,zIndex:0,...patch});
+    };
+    expect((await move(watch)).code).toBe("FORBIDDEN");
+    await DB.prepare("UPDATE library_characters SET visibility='creator' WHERE id=?").bind(id).run();
+    expect((await move(other)).code).toBe("FORBIDDEN");
+    await DB.prepare("UPDATE library_characters SET visibility='everyone' WHERE id=?").bind(id).run();
+    expect((await move(owner,{expectedRoomRevision:0})).code).toBe("REVISION_CONFLICT");
+    expect((await move(owner,{expectedPositionRevision:1})).code).toBe("REVISION_CONFLICT");
+    expect((await move(owner,{position:{x:0,y:"0"}})).code).toBe("INVALID_POSITION");
+    expect((await move(owner)).event.placement).toEqual({position:{x:60,y:60},zIndex:0,positionRevision:1});
+    expect((await move(owner)).type).toBe("room:ack");
+    expect((await room()).boardCharacters[boardId].boardRevision).toBe(1);
+    await move(owner,{position:{x:330,y:100}});
+    for(const asset of ["map1","map2"]){
+      await DB.prepare("INSERT INTO player_assets VALUES(?,?,?, 'map.png','image/png',1,1,0,'t')").bind(asset,playerId,asset).run();
+      const result=await issue(owner,{kind:"room:patch",patch:{mapAssetId:asset}});
+      expect(result.event.patch.mapAssetId).toBe(asset);
+      expect((await room()).placements[boardId].position).toEqual({x:330,y:100});
+    }
+    await issue(owner,{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:1,secretPresentation:"anonymous"});
+    other.messages.length=0;
+    for(let x=1;x<=6;x++) expect((await move(owner,{position:{x,y:-30}})).event.placement.position.x).toBe(x);
+    expect(other.messages).toEqual([]);
+    expect((await hub.snapshot(await room(),pl.playerId,"player")).placements).toEqual({});
+    expect((await move(other)).code).toBe("FORBIDDEN");
+    expect(await DB.prepare("SELECT count(*) AS total FROM room_action_history WHERE room_id=?").bind(roomId).first("total")).toBe(5);
+    expect(await DB.prepare("SELECT count(*) AS total FROM asset_references WHERE target_type='history'").first("total")).toBe(0);
+    await issue(owner,{kind:"board-character:remove",boardCharacterId:boardId});
+    expect((await room()).placements).toEqual({});
+    await issue(owner,{kind:"board-character:upsert",character:{id:boardId,roomId,libraryCharacterId:id,revision,displayNameOverride:null}});
+    expect((await room()).placements[boardId]).toEqual({position:{x:60,y:110},zIndex:100,positionRevision:0});
+  });
+});

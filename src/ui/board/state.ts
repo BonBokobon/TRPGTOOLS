@@ -1,3 +1,4 @@
+import type { BoardPlacement } from "../../shared/placement";
 // 盤面の状態と、画面に出す形への変換（Issue #55 の初回実装）。DOM を使わない部分だけをここに置き、テストする。
 // サーバーは受け取る人ごとにキャラを隠して送る（room-protocol の presentCharacter・presentEvent）。この画面はその結果をそのまま使い、
 // 隠された情報を推測で埋めない。
@@ -25,6 +26,7 @@ export interface BoardState {
   revision: number;
   scene: Record<string, unknown>;
   characters: PresentedCharacter[];
+  placements?: Record<string,BoardPlacement>;
   variables: Record<string, RoomVariable>;
   logs: Log[];
   /** チャットのタブ（サーバーはまだない。提案の形、chat-tabs.ts）。サーバーが送らないときは空。 */
@@ -34,6 +36,7 @@ export interface BoardState {
 }
 export interface SnapshotMessage {
   roomId: string; revision: number; scene: Record<string, unknown>;
+  placements?: Record<string,BoardPlacement>;
   boardCharacters: Record<string, unknown>; variables: Record<string, RoomVariable>; logs: Log[];
   chatTabs?: unknown; participants?: unknown;
 }
@@ -50,6 +53,7 @@ export function fromSnapshot(snapshot: SnapshotMessage, revision: number): Board
     roomId: snapshot.roomId,
     revision,
     scene: { ...snapshot.scene },
+    placements: { ...snapshot.placements },
     characters: Object.values(snapshot.boardCharacters).filter(looksLikeCharacter),
     variables: { ...snapshot.variables },
     logs: [...snapshot.logs].sort((a, b) => a.sequence - b.sequence),
@@ -75,14 +79,24 @@ export function applyRoomEvent(state: BoardState, event: unknown, revision: numb
       next.logs = [...state.logs.filter((l) => l.id !== log.id), log].sort((a, b) => a.sequence - b.sequence);
       return { kind: "applied", state: next };
     }
+    case "board-character:move": {
+      if (!e.placement || typeof e.boardCharacterId !== "string" || !state.placements?.[e.boardCharacterId]) return { kind: "resync" };
+      next.placements = { ...state.placements, [e.boardCharacterId]: e.placement as BoardPlacement };
+      return { kind: "applied", state: next };
+    }
     case "board-character:upsert": {
       const character = e.character;
       if (!looksLikeCharacter(character)) return { kind: "resync" };
+      next.placements = { ...state.placements };
+      if (e.placement) next.placements[character.id] = e.placement as BoardPlacement;
+      else delete next.placements[character.id];
       const exists = state.characters.some((c) => c.id === character.id);
       next.characters = exists ? state.characters.map((c) => c.id === character.id ? character : c) : [...state.characters, character];
       return { kind: "applied", state: next };
     }
     case "board-character:remove": {
+      next.placements = { ...state.placements };
+      delete next.placements[String(e.boardCharacterId)];
       next.characters = state.characters.filter((c) => c.id !== e.boardCharacterId);
       return { kind: "applied", state: next };
     }
