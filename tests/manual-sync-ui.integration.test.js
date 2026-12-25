@@ -724,6 +724,19 @@ it("filters anonymous placements and guards moves, revisions, z order and histor
   });
 },15000);
 
+it("shows a dead character's token in grayscale with a red border, like the portrait", async () => {
+  await withRoom(async ({ DB, boardId, page, wait }) => {
+    const board = page("board");
+    await wait(() => expect(board("button.bd-token")).toBeTruthy());
+    expect(board(".bd-token").classList.contains("bd-token-dead")).toBe(false);
+    await DB.prepare("UPDATE board_characters SET snapshot_json=json_set(snapshot_json,'$.status','dead') WHERE id=?").bind(boardId).run();
+    await board.transport.socket.snapshot();
+    await wait(() => expect(board(".bd-token").classList.contains("bd-token-dead")).toBe(true));
+    expect(board(".bd-portrait").classList.contains("bd-portrait-dead")).toBe(true);
+    expect(board(".bd-st").classList.contains("bd-st-dead")).toBe(true);
+  });
+}, 15000);
+
 it("keeps an old off-board position in D1 until the first move from its displayed edge", async () => {
   await withRoom(async ({ DB, boardId, page, wait }) => {
     await DB.prepare("UPDATE board_placements SET x=9000,y=-8000 WHERE board_id=?").bind(boardId).run();

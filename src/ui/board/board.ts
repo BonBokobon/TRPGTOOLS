@@ -419,7 +419,7 @@ function renderTokens() {
     if (!placement || !roomConnection) continue;
     const view = cardView(c, viewer(), libraryLookup);
     const editable = canEditValues(c,viewer());
-    const key = JSON.stringify([placement,view.name,view.portraitAssetId,view.imageColor,editable]);
+    const key = JSON.stringify([placement,view.name,view.portraitAssetId,view.imageColor,view.dead,editable]);
     const previous = old.get(c.id);
     if (previous?.dataset.key === key) { old.delete(c.id); continue; }
     const face = art(view,firstLetter(view.name),"bd-token-face");
@@ -428,6 +428,8 @@ function renderTokens() {
         if (connection === roomConnection) notify("駒を動かせませんでした。最新の位置を確認して、もう一度動かしてください。");
       });
     token.dataset.key = key;
+    // 死亡は立ち絵・ステータス欄と同じく、絵を白黒にして枠を赤にする（夏目 12-25「白黒、赤枠は統一したい」）。
+    if (view.dead) token.classList.add("bd-token-dead");
     const color = colorOf(view.imageColor);
     if (color) token.style.setProperty("--bd-color",color);
     if (previous) {
