@@ -380,14 +380,14 @@ it("盤面のキャラをDEX順で表示し、並び順を開いたまま秘匿�
     board("#order-open").click();
     expect(board("#order-list small").textContent).toBe("DEX 17");
     expect(board("#order-description").textContent).not.toContain("この端末で");
-    const speaker = board("#speaker").innerHTML;
+    const speaker = board("#speaker").value;
     const portraits = board("#portraits").innerHTML;
     const down = board("#order-list li:first-child button:last-child");
     down.focus();
     down.click();
     expect(board("#characters .bd-name").textContent).toBe("探索者");
     expect(board("#order-list li:last-child button").ownerDocument.activeElement).toBe(board("#order-list li:last-child button"));
-    expect(board("#speaker").innerHTML).toBe(speaker);
+    expect(board("#speaker").value).toBe(speaker);
     expect(board("#portraits").innerHTML).toBe(portraits);
     update();
     expect(board("#characters .bd-name").textContent).toBe("探索者");
@@ -499,7 +499,7 @@ it("本人の変更を他端末と編集中の参加者一覧へ同期し、再�
   await wait(()=>{
     expect(kp(".bd-chat-tab-add")).toBeTruthy();
     expect(pl("#send").disabled).toBe(false);
-    expect(second("#speaker").textContent).toContain("PL（キャラなし）");
+    expect(second("#speaker").placeholder).toContain("PL（キャラなし）");
   });
   edit(pl("#text"),"変更前");
   pl("#send").click();
@@ -523,7 +523,7 @@ it("本人の変更を他端末と編集中の参加者一覧へ同期し、再�
   await wait(()=>{
     expect(pl("#rename").open).toBe(false);
     expect(pl("#who").textContent).toBe("夏目");
-    expect(second("#speaker").textContent).toContain("夏目（キャラなし）");
+    expect(second("#speaker").placeholder).toContain("夏目（キャラなし）");
     expect(kp("#chat-tab-people").textContent).toContain("夏目");
   });
   expect(kp("#chat-tab-name").value).toBe("相談");
@@ -551,6 +551,56 @@ it("本人の変更を他端末と編集中の参加者一覧へ同期し、再�
   expect(denied.status).toBe(403);
 }),15000);
 
+it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し、同じ名前ならそのキャラで発言する",()=>withRoom(async({page,wait,edit,invitePlayer})=>{
+  const actor=await invitePlayer();
+  const board=page("board"), pl=page("board",actor);
+  await wait(()=>{
+    expect(board("#send").disabled).toBe(false);
+    expect(pl("#send").disabled).toBe(false);
+  });
+  const speaker=board("#speaker");
+  const win=speaker.ownerDocument.defaultView;
+  win.localStorage.setItem("trpgtools.board.diceSound","off");
+  const key=(el,k)=>{const e=new win.KeyboardEvent("keydown",{key:k,bubbles:true,cancelable:true});el.dispatchEvent(e);return e;};
+  expect(speaker.placeholder).toBe("KP（キャラなし）");
+  // 空欄で押すと自分のキャラが全部出る。
+  speaker.focus();
+  expect(board("#speaker-list").hidden).toBe(false);
+  expect([...board("#speaker-list").querySelectorAll("[role=option] .bd-speaker-name")].map(o=>o.textContent)).toEqual(["探索者"]);
+  // 打った文字を含むキャラが候補に出て、矢印と Enter で選べる。Enter では送らない。
+  edit(speaker,"索");
+  expect(board("#speaker-list").textContent).toContain("探索者");
+  key(speaker,"ArrowDown");
+  expect(speaker.getAttribute("aria-activedescendant")).toBe("speaker-opt-0");
+  expect(key(speaker,"Enter").defaultPrevented).toBe(true);
+  expect(speaker.value).toBe("探索者");
+  expect(board("#speaker-list").hidden).toBe(true);
+  expect(board("#roll-san").hidden).toBe(false);
+  expect(board("#speaker-hint").hidden).toBe(true);
+  // 全角・半角と前後の空白は同じとみなす。一字でも違えばキャラなし。
+  edit(speaker,"　探索者 ");
+  expect(board("#roll-san").hidden).toBe(false);
+  edit(speaker,"探索");
+  expect(board("#roll-san").hidden).toBe(true);
+  expect(board("#speaker-hint").textContent).toBe("自分のキャラに同じ名前がないので、キャラなし（KP）で発言します。");
+  edit(speaker,"探索者");
+  edit(board("#text"),"キャラで話す");
+  board("#send").click();
+  await wait(()=>expect(pl("#log").textContent).toMatch(/探索者\d\d:\d\dキャラで話す/));
+  // ほかの人のキャラは候補に出ず、同じ名前を打ってもそのキャラにならない。
+  const other=pl("#speaker");
+  other.focus();
+  expect(pl("#speaker-list").hidden).toBe(true);
+  edit(other,"探索者");
+  expect(pl("#speaker-list").hidden).toBe(true);
+  expect(pl("#speaker-hint").hidden).toBe(false);
+  edit(pl("#text"),"名前だけ");
+  pl("#send").click();
+  await wait(()=>expect(board("#log").textContent).toMatch(/PL\d\d:\d\d名前だけ/));
+  // 打った名前と選んだキャラは、この画面を開き直しても残る。
+  expect(JSON.parse(win.sessionStorage.getItem("trpgtools.board.speaker"))).toMatchObject({name:"探索者"});
+}),15000);
+
 it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反映する",()=>withRoom(async({page,wait,edit,invitePlayer,send,boardId})=>{
   const actor=await invitePlayer();
   const board=page("board"), pl=page("board",actor);
@@ -561,9 +611,10 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
   const win=board("#speaker").ownerDocument.defaultView;
   win.localStorage.setItem("trpgtools.board.diceSound","off");
   pl("#log").ownerDocument.defaultView.localStorage.setItem("trpgtools.board.diceSound","off");
+  // 発言者は名前を打つ欄（12-25）。自分のキャラ「探索者」と同じ名前を打つとそのキャラで発言する。
   const choose=id=>{
-    board("#speaker").value=id;
-    board("#speaker").dispatchEvent(new win.Event("change"));
+    board("#speaker").value=id===boardId?"探索者":"";
+    board("#speaker").dispatchEvent(new win.Event("input"));
   };
   expect(board("#roll-san").hidden).toBe(true);
   choose(boardId);
@@ -628,8 +679,8 @@ it("盤面SANを0・負数・1000へ変えると即振りと開いたパレッ�
   const speaker=board("#speaker");
   const win=speaker.ownerDocument.defaultView;
   win.localStorage.setItem("trpgtools.board.diceSound","off");
-  speaker.value=boardId;
-  speaker.dispatchEvent(new win.Event("change"));
+  speaker.value="探索者";
+  speaker.dispatchEvent(new win.Event("input"));
   board("#palette-open").click();
   let revision=1;
   for (const san of [0,-5,1000]) {

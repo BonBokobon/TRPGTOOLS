@@ -239,24 +239,40 @@ export function cardView(c: PresentedCharacter, viewer: Viewer, library: Library
   };
 }
 
-export interface SpeakerOption { value: string; label: string; boardCharacterId: string | null }
+/** 発言者の欄で候補に出す自分のキャラ。 */
+export interface SpeakerCandidate { id: string; name: string; anonymous: boolean }
 /**
- * 発言者に選べる人とキャラ。自分（キャラなし）と、自分が動かせる盤面キャラ。
- * 中身が隠されて届いたキャラ（作成者以外の秘匿キャラ・匿名キャラ）は選べない。
- * 自分の匿名キャラは名前で出し、ログでは「？？？」になることを添える（閑の決定 2026-12-18）。
+ * 発言者の欄（名前を打つ欄）で選べるのは、自分が作った盤面キャラだけ（夏目 2026-12-25「自分のキャラに限る」）。
+ * 並びは盤面の並び（state.characters の順）。同じ名前が2体あるときは、打っただけなら上のほうになる。
+ * 自分の匿名キャラは本当の名前で候補に出し、ログでは「？？？」になる（閑の決定 2026-12-18）。
  */
-export function speakerOptions(state: BoardState, viewer: Viewer, playerName: string): SpeakerOption[] {
-  const options: SpeakerOption[] = [{ value: "", label: `${playerName}（キャラなし）`, boardCharacterId: null }];
+export function speakerCandidates(state: BoardState, viewer: Viewer): SpeakerCandidate[] {
+  const list: SpeakerCandidate[] = [];
   for (const c of state.characters) {
-    if (isHidden(c)) continue;
-    const mine = c.creatorPlayerId === viewer.playerId;
-    if (c.secretPresentation === "anonymous" && !mine) continue;
-    if (c.libraryVisibility === "creator" && !mine) continue;
-    const name = displayNameOf(c, viewer);
-    const label = c.secretPresentation === "anonymous" ? `${name}（ログでは${ANONYMOUS_NAME}）` : name;
-    options.push({ value: c.id, label, boardCharacterId: c.id });
+    if (isHidden(c) || c.creatorPlayerId !== viewer.playerId) continue;
+    list.push({ id: c.id, name: displayNameOf(c, viewer), anonymous: c.secretPresentation === "anonymous" });
   }
-  return options;
+  return list;
+}
+
+/** 名前の比べ方: 全角と半角（NFKC）と前後の空白を同じとみなす。大文字と小文字は別。 */
+export const speakerKey = (name: string): string => name.normalize("NFKC").trim();
+
+/** 打った文字を含む自分のキャラ。空のときは全員。 */
+export function matchSpeakers(candidates: SpeakerCandidate[], typed: string): SpeakerCandidate[] {
+  const key = speakerKey(typed);
+  return key ? candidates.filter(c => speakerKey(c.name).includes(key)) : candidates;
+}
+
+/**
+ * 打った名前が自分のキャラと完全に同じなら、そのキャラで発言する。候補から選んだキャラ（pickedId）が同じ名前なら、それを優先する。
+ * 一致しなければ null（キャラなし）。
+ */
+export function resolveSpeaker(candidates: SpeakerCandidate[], typed: string, pickedId: string | null): string | null {
+  const key = speakerKey(typed);
+  if (!key) return null;
+  const same = candidates.filter(c => speakerKey(c.name) === key);
+  return (same.find(c => c.id === pickedId) ?? same[0])?.id ?? null;
 }
 
 /** 庫の取得失敗時にも、受信済みの未反映分類と盤面専用設定は警告する。 */

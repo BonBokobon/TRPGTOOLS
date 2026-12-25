@@ -135,11 +135,16 @@
         <p id="composer-target" class="bd-composer-target" hidden></p>
         <div class="bd-composer-who">
           <span id="speaker-icon" class="bd-icon" aria-hidden="true"></span>
-          <label class="ce-visually-hidden" for="speaker">発言者</label>
-          <select id="speaker"></select>
+          <!-- 発言者は名前を打つ欄（夏目 12-25）。自分のキャラと名前が同じならそのキャラで発言する。打った文字から自分のキャラを候補に出す。 -->
+          <div class="bd-speaker">
+            <label class="ce-visually-hidden" for="speaker">発言者の名前</label>
+            <input id="speaker" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="speaker-list" aria-describedby="speaker-hint" autocomplete="off" spellcheck="false" enterkeyhint="done">
+            <ul id="speaker-list" class="bd-speaker-list" role="listbox" aria-label="自分のキャラ" hidden></ul>
+          </div>
           <button type="button" id="roll-san" class="ce-small" hidden disabled>正気度判定</button>
           <button type="button" id="palette-open" class="ce-small bd-palette-open" aria-expanded="false" aria-controls="palette">パレット</button>
         </div>
+        <p id="speaker-hint" class="bd-speaker-hint" hidden></p>
         <div id="palette" class="bd-palette" role="region" aria-labelledby="bd-palette-title" hidden>
           <div class="bd-palette-head">
             <h2 id="bd-palette-title">チャットパレット</h2>

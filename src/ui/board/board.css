@@ -224,7 +224,19 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 /* 発言欄: 話す人 → ダイスのボタン → 入力と送信。 */
 .bd-composer{position:relative;display:grid;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--ce-line);background:var(--ce-soft)}
 .bd-composer-who{display:flex;align-items:center;gap:8px}
-.bd-composer-who select{min-height:36px;padding-block:4px}
+.bd-composer-who #speaker{min-height:36px;padding-block:4px}
+/* 発言者の名前の欄（夏目 12-25）。候補はチャットパレットと同じく欄の上に開く。 */
+.bd-speaker{position:relative;flex:1;min-width:0}
+.bd-speaker-list{position:absolute;z-index:7;left:0;right:0;bottom:calc(100% + 4px);max-height:min(40dvh,264px);overflow-y:auto;margin:0;padding:0;list-style:none;
+  border:1px solid var(--ce-line);background:var(--ce-bg);box-shadow:0 8px 24px rgb(0 0 0 / .5)}
+.bd-speaker-opt{display:flex;align-items:center;gap:8px;min-height:44px;padding:5px 8px;cursor:pointer}
+.bd-speaker-opt + .bd-speaker-opt{border-top:1px solid var(--ce-line)}
+.bd-speaker-opt:hover,.bd-speaker-opt[aria-selected=true]{background:var(--ce-soft)}
+.bd-speaker-opt[aria-selected=true]{box-shadow:inset 2px 0 0 var(--ce-accent)}
+.bd-speaker-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bd-speaker-opt[data-current] .bd-speaker-name{font-weight:700}
+.bd-speaker-note{flex:none;color:var(--ce-sub);font-size:12px}
+.bd-speaker-hint{margin:0;padding-left:40px;color:var(--ce-sub);font-size:12px;line-height:1.5}
 .bd-dice-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
 /* ダイスのボタン: Figma「Cheese Nan Ver3.0」COMMANDS の素材（夏目さんから 12-18）。絵と面の数は白（夏目「色は白にして」）。
    白い線が見えるよう、地は暗い色にした。角丸と内側の影は Figma のまま。 */
@@ -508,7 +520,7 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   .bd-portraits{height:clamp(175px,56.25%,400px)}
   .bd-composer{gap:5px;padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
   /* iOS で入力時に拡大されないよう 16px（docs/ui/5_Mobile.png） */
-  .bd-composer textarea,.bd-composer select{font-size:16px}
+  .bd-composer textarea,.bd-composer select,.bd-composer #speaker{font-size:16px}
   .bd-composer textarea{min-height:44px;height:44px}
   /* 発言欄のつまみ: 引き上げると開き、引き下げると閉じる。押しても切り替わる（夏目 12-22）。どのタブでも同じ。 */
   .bd-composer{padding-top:0}
@@ -564,13 +576,12 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 #log-tab-warning{font-weight:700}
 
 #roll-san{flex:none;min-height:36px;padding-inline:7px}
-.bd-composer-who select{min-width:0;flex:1}
 /* 正気度判定のボタンが出ていて発言欄が狭いとき（スマホと、ふつうの幅のチャット欄）は、
    1行目をアイコンと発言者だけにしてキャラ名を読めるようにし、ボタン2つは2行目に回す（Issue #107）。 */
 .bd-composer{container:bd-composer/inline-size}
 @container bd-composer (max-width:480px){
   .bd-composer-who:has(#roll-san:not([hidden])){flex-wrap:wrap;row-gap:6px}
-  .bd-composer-who:has(#roll-san:not([hidden])) select{flex:1 1 calc(100% - 40px)}
+  .bd-composer-who:has(#roll-san:not([hidden])) .bd-speaker{flex:1 1 calc(100% - 40px)}
   .bd-composer-who:has(#roll-san:not([hidden])) #roll-san{margin-left:40px}
 }
 .bd-star[aria-pressed=true]{color:var(--ce-accent)}

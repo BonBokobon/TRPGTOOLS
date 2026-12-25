@@ -25,9 +25,9 @@ import { scaleToSlider, sliderToScale, zoomPercent } from "./zoom-slider";
 import { diceIcon } from "./dice-icons";
 import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, historyResult, historyTime, SHORTCUT_SIDES } from "./dice";
 import {
-  allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
-  removalWarning, roomErrorMessage, speakerOptions, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
-  type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type ResourceValue, type Viewer,
+  ANONYMOUS_NAME, allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
+  matchSpeakers, removalWarning, resolveSpeaker, roomErrorMessage, speakerCandidates, speakerKey, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
+  type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type ResourceValue, type SpeakerCandidate, type Viewer,
 } from "./state";
 import {
   addExtra, canEditValues, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
@@ -814,7 +814,7 @@ function markUnread() {
 /** 発言欄の左のアイコン（選んでいる発言者）。 */
 function renderSpeakerIcon() {
   if (!state) return;
-  const id = byId<HTMLSelectElement>("speaker").value;
+  const id = speakerId();
   const c = id ? state.characters.find((x) => x.id === id) : undefined;
   const box = byId("speaker-icon");
   box.replaceChildren();
@@ -885,14 +885,165 @@ function setupPlayerName() {
   };
 }
 
+// ---------- 発言者の名前 ----------
+// メニューで選ぶ代わりに名前を打つ（夏目 12-25）。自分のキャラと名前が同じなら、そのキャラで発言する（ほかの人のキャラは選べない）。
+// 全角と半角・前後の空白は同じとみなす。同じ名前が2体なら、候補から選んだほう、打っただけなら盤面で上のほう。
+// 一致しなければキャラなし。打った名前のまま発言するにはサーバー側の対応が要るので、いまはプレイヤー名で出る。
+let speakerPicked: { id: string; name: string } | null = null;
+let speakerRestored = false;
+let speakerActive = -1;
+let speakerShown: SpeakerCandidate[] = [];
+const speakerInput = () => byId<HTMLInputElement>("speaker");
+const speakerList = () => byId<HTMLUListElement>("speaker-list");
+function myCandidates(): SpeakerCandidate[] { return state ? speakerCandidates(state, viewer()) : []; }
+/** いま発言するキャラ。null ならキャラなし。 */
+function speakerId(): string | null { return resolveSpeaker(myCandidates(), speakerInput().value, speakerPicked?.id ?? null); }
+
+function saveSpeaker() {
+  sessionStorage.setItem(SPEAKER_KEY, JSON.stringify({ name: speakerInput().value, id: speakerPicked?.id ?? null }));
+}
+function restoreSpeaker(candidates: SpeakerCandidate[]) {
+  const raw = sessionStorage.getItem(SPEAKER_KEY);
+  if (!raw) return;
+  let name = "";
+  let id: string | null = null;
+  let saved: unknown = null;
+  try { saved = JSON.parse(raw); } catch { /* 前の形（キャラのIDだけ） */ }
+  if (saved && typeof saved === "object" && typeof (saved as { name?: unknown }).name === "string") {
+    name = (saved as { name: string }).name;
+    const savedId = (saved as { id?: unknown }).id;
+    id = typeof savedId === "string" ? savedId : null;
+  } else {
+    const c = candidates.find(x => x.id === raw);
+    if (c) { name = c.name; id = c.id; }
+  }
+  speakerInput().value = name;
+  const c = id ? candidates.find(x => x.id === id) : undefined;
+  speakerPicked = c ? { id: c.id, name: c.name } : null;
+}
+
 function renderSpeakers() {
   if (!state || !session) return;
-  const select = byId<HTMLSelectElement>("speaker");
-  const previous = select.value || sessionStorage.getItem(SPEAKER_KEY) || "";
-  const options = speakerOptions(state, viewer(), session.identity.player.displayName);
-  select.replaceChildren(...options.map((o) => h("option", { value: o.value, textContent: o.label })));
-  select.value = options.some((o) => o.value === previous) ? previous : "";
+  const input = speakerInput();
+  const candidates = myCandidates();
+  if (!speakerRestored) { speakerRestored = true; restoreSpeaker(candidates); }
+  // 選んでいたキャラの名前が変わったら、欄の名前もついていく。盤面から消えたら選びを外す（打った名前は残す）。
+  if (speakerPicked) {
+    const c = candidates.find(x => x.id === speakerPicked!.id);
+    if (!c) speakerPicked = null;
+    else if (c.name !== speakerPicked.name) {
+      if (speakerKey(input.value) === speakerKey(speakerPicked.name)) input.value = c.name;
+      speakerPicked = { id: c.id, name: c.name };
+      saveSpeaker();
+    }
+  }
+  input.placeholder = `${session.identity.player.displayName}（キャラなし）`;
+  if (!speakerList().hidden) renderSpeakerList();
   renderSpeakerIcon();
+  renderSpeakerHint();
+}
+
+function renderSpeakerHint() {
+  if (!session) return;
+  const hint = byId("speaker-hint");
+  const id = speakerId();
+  const c = id ? myCandidates().find(x => x.id === id) : undefined;
+  let text = "";
+  if (c?.anonymous) text = `ログでは「${ANONYMOUS_NAME}」で出ます。`;
+  else if (!id && speakerKey(speakerInput().value)) text = `自分のキャラに同じ名前がないので、キャラなし（${session.identity.player.displayName}）で発言します。`;
+  hint.textContent = text;
+  hint.hidden = !text;
+}
+
+function renderSpeakerList() {
+  const input = speakerInput();
+  const list = speakerList();
+  speakerShown = state ? matchSpeakers(myCandidates(), input.value) : [];
+  if (!speakerShown.length) { closeSpeakerList(); return; }
+  if (speakerActive >= speakerShown.length) speakerActive = speakerShown.length - 1;
+  const current = speakerId();
+  list.replaceChildren(...speakerShown.map((c, i) => {
+    const character = state!.characters.find(x => x.id === c.id);
+    const icon = h("span", { className: "bd-icon" });
+    if (character) {
+      const view = cardView(character, viewer(), libraryLookup);
+      const color = colorOf(view.imageColor);
+      if (color) icon.style.setProperty("--bd-color", color);
+      icon.appendChild(art(view, firstLetter(c.name), "bd-icon-img"));
+    }
+    const option = h("li", { id: `speaker-opt-${i}`, className: "bd-speaker-opt", role: "option" },
+      icon, h("span", { className: "bd-speaker-name", textContent: c.name }),
+      c.anonymous ? h("span", { className: "bd-speaker-note", textContent: `ログでは${ANONYMOUS_NAME}` }) : null);
+    option.setAttribute("aria-selected", String(i === speakerActive));
+    if (c.id === current) option.dataset.current = "";
+    // 押しても欄からフォーカスを外さない（外れると候補が閉じて選べない）。
+    option.onmousedown = (event) => event.preventDefault();
+    option.onclick = () => pickSpeaker(c);
+    return option;
+  }));
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  if (speakerActive >= 0) {
+    input.setAttribute("aria-activedescendant", `speaker-opt-${speakerActive}`);
+    list.children[speakerActive]?.scrollIntoView?.({ block: "nearest" });
+  } else input.removeAttribute("aria-activedescendant");
+}
+
+function closeSpeakerList() {
+  speakerActive = -1;
+  speakerList().hidden = true;
+  speakerInput().setAttribute("aria-expanded", "false");
+  speakerInput().removeAttribute("aria-activedescendant");
+}
+
+function speakerChanged() {
+  saveSpeaker();
+  renderSpeakerIcon();
+  renderSpeakerHint();
+  renderPalette();
+}
+
+function pickSpeaker(c: SpeakerCandidate) {
+  speakerInput().value = c.name;
+  speakerPicked = { id: c.id, name: c.name };
+  closeSpeakerList();
+  speakerChanged();
+  byId<HTMLTextAreaElement>("text").focus();
+}
+
+function setupSpeaker() {
+  const input = speakerInput();
+  input.oninput = () => {
+    // 打って一致したキャラを覚える（名前が変わったときに欄がついていくため）。一致しないあいだは前の選びを残す。
+    const id = speakerId();
+    const c = id ? myCandidates().find(x => x.id === id) : undefined;
+    if (c) speakerPicked = { id: c.id, name: c.name };
+    speakerActive = -1;
+    renderSpeakerList();
+    speakerChanged();
+  };
+  input.onfocus = () => renderSpeakerList();
+  input.onclick = () => { if (speakerList().hidden) renderSpeakerList(); };
+  input.onblur = () => closeSpeakerList();
+  input.onkeydown = (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    const open = !speakerList().hidden;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!open) { renderSpeakerList(); if (speakerList().hidden) return; }
+      const last = speakerShown.length - 1;
+      speakerActive = event.key === "ArrowDown" ? Math.min(speakerActive + 1, last) : (speakerActive <= 0 ? last : speakerActive - 1);
+      renderSpeakerList();
+    } else if (event.key === "Enter") {
+      // この欄の Enter では送らない。候補を選んでいれば決め、そうでなければ発言の欄へ移る。
+      event.preventDefault();
+      if (open && speakerActive >= 0 && speakerShown[speakerActive]) pickSpeaker(speakerShown[speakerActive]);
+      else { closeSpeakerList(); byId<HTMLTextAreaElement>("text").focus(); }
+    } else if (event.key === "Escape" && open) {
+      event.preventDefault();
+      closeSpeakerList();
+    }
+  };
 }
 
 // ---------- 発言 ----------
@@ -907,7 +1058,7 @@ async function sendMessage(event: Event, instant?: string) {
     notify("送り先を確認できません。タブを選び直してください。");
     return;
   }
-  const boardCharacterId = byId<HTMLSelectElement>("speaker").value || null;
+  const boardCharacterId = speakerId();
   const dice = diceInput(text);
   if (dice && "error" in dice) { notify(dice.error); return; }
   if (instant && !dice) { notify("この式は振れません。"); return; }
@@ -928,7 +1079,7 @@ async function sendMessage(event: Event, instant?: string) {
     fitText();
   } catch (error) {
     if (session !== origin) return;
-    if (instant && !input.value && tab === activeTab && (byId<HTMLSelectElement>("speaker").value || null) === boardCharacterId) {
+    if (instant && !input.value && tab === activeTab && speakerId() === boardCharacterId) {
       input.value = instant;
       fitText();
     }
@@ -1722,7 +1873,7 @@ function clearSanButton() {
 
 function renderPalette() {
   if (!state || !session) return;
-  const id = byId<HTMLSelectElement>("speaker").value;
+  const id = speakerId();
   const found = id ? state.characters.find(x => x.id === id) : undefined;
   const c = found && !isHidden(found) ? found : undefined;
   const secret = !!c && (c.libraryVisibility === "creator" || c.secretPresentation === "anonymous");
@@ -1737,7 +1888,7 @@ function renderPalette() {
     roll.title = `すぐ振る${secret ? "（秘匿）" : ""} · ${command}`;
     roll.setAttribute("aria-label", `正気度判定を${secret ? "秘匿で" : ""}すぐ振る${onlyDice ? "・出目のみ" : ""}（SAN ${currentSan}）`);
     roll.onclick = event => {
-      if (byId<HTMLSelectElement>("speaker").value === id) void sendMessage(event, command);
+      if (speakerId() === id) void sendMessage(event, command);
     };
     updateSanDisabled();
   } else clearSanButton();
@@ -2313,7 +2464,7 @@ export function boot(options: BoardBoot = {}) {
   notesDelay = options.notesDelay;
   chatTabsOn = options.chatTabs ?? true;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
-  byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
+  setupSpeaker();
   setupComposer();
   setupPalette();
   setupComposerFold();
