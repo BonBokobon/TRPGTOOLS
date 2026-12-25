@@ -48,7 +48,7 @@ import { foldAfterDrag, foldDragHeight, foldLabel } from "./composer-fold";
 import { soundIcon } from "./sound-icon";
 import { DICE_EXAMPLES } from "./dice-examples";
 import { portraitIcon } from "./portrait-icon";
-import { canManageTab, defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, type ChatTab, MAX_CHAT_TABS, selectableViewers, tabNameProblem, tabViewerIds, unreadByTab, viewerNames } from "./chat-tabs";
+import { canManageTab, defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, type ChatTab, MAX_CHAT_TABS, selectableViewers, tabErrorMessage, tabNameInputProblem, tabSendForbidden, tabViewerIds, unreadByTab, viewerNames } from "./chat-tabs";
 import type { NotesSync } from "./notes";
 
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
@@ -886,6 +886,13 @@ async function sendMessage(event: Event, instant?: string) {
   const boardCharacterId = byId<HTMLSelectElement>("speaker").value || null;
   const dice = diceInput(text);
   if (dice && "error" in dice) { notify(dice.error); return; }
+  // 開いていたタブが消えた・外れた直後は、1回目の送信をメインへ流さず止める（Issue #96「黙ってメイン宛てに落ちない」）。
+  if (lostTabName !== null) {
+    notify(`タブ${lostTabName ? `「${lostTabName}」` : ""}はもう見られません。メイン（全員）に送るときは、もう一度送ってください。`);
+    lostTabName = null;
+    renderChatTabs();
+    return;
+  }
   if (instant && !dice) { notify("この式は振れません。"); return; }
   const origin = session;
   const tab = activeTab;
@@ -893,12 +900,14 @@ async function sendMessage(event: Event, instant?: string) {
   sending=true;
   updateSanDisabled();
   send.disabled = true;
+  const field = tabField();
+  const sentTabName = field.chatTabId ? activeTabName : "";
   try {
     if (dice) {
-      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId,...tabField()});
+      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId,...field});
     } else {
       await connection.send({kind:"log:append",log:{id:crypto.randomUUID(),boardCharacterId,
-        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{},...tabField()}});
+        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{},...field}});
     }
     if (!instant && input.value===text) input.value = "";
     fitText();
@@ -908,7 +917,10 @@ async function sendMessage(event: Event, instant?: string) {
       input.value = instant;
       fitText();
     }
-    if (!(error instanceof RoomCommandError && error.code==="DICE_NOT_ROLLED"))
+    // タブ宛てが FORBIDDEN のときは、キャラの権限ではなくタブの方（送る間に消えた・外れた）を知らせる。
+    if (error instanceof RoomCommandError && error.code==="FORBIDDEN" && field.chatTabId && !state?.chatTabs.some(t=>t.id===field.chatTabId))
+      notify(tabSendForbidden(sentTabName));
+    else if (!(error instanceof RoomCommandError && error.code==="DICE_NOT_ROLLED"))
       notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "送れませんでした。");
   } finally {
     sending=false;
@@ -1939,11 +1951,20 @@ function renderChatTabs() {
   bar.hidden = !chatTabsOn || !state;
   if (!chatTabsOn || !state || !session) { byId("chat-tab-viewers").hidden = true; byId("composer-target").hidden = true; return; }
   const tabs = state.chatTabs;
-  if (pendingTab && tabs.some((t) => t.id === pendingTab)) { activeTab = pendingTab; pendingTab = null; pendingTabName = ""; }
+  if (pendingTab && tabs.some((t) => t.id === pendingTab)) { activeTab = pendingTab; pendingTab = null; pendingTabName = ""; lostTabName = null; }
   if (activeTab !== MAIN_TAB && !tabs.some((t) => t.id === activeTab)) {
     // 消えた・見られなくなったタブ。送り先が黙って全員に変わらないよう知らせる（自分で消したときは知らせない）。
-    if (activeTab !== deletingTab) notify(`開いていたタブ${activeTabName ? `「${activeTabName}」` : ""}が見られなくなったので、送り先をメイン（全員）に戻しました。`);
+    if (activeTab !== deletingTab) {
+      notify(`開いていたタブ${activeTabName ? `「${activeTabName}」` : ""}が見られなくなったので、送り先をメイン（全員）に戻しました。`);
+      lostTabName = activeTabName;
+    }
     activeTab = MAIN_TAB;
+  }
+  // 変えている途中のタブが（ほかの画面で）消えたら、ダイアログを閉じて知らせる。自分で消しているときは閉じる処理に任せる。
+  const tabDialog = byId<HTMLDialogElement>("chat-tab-create");
+  if (tabDialog.open && editingTab && editingTab !== deletingTab && !tabs.some((t) => t.id === editingTab)) {
+    tabDialog.close();
+    notify("変えていたタブはもうないので、画面を閉じました。");
   }
   const ids = [MAIN_TAB, ...tabs.map((t) => t.id)];
   if (chatVisible()) seenByTab[activeTab] = logsInTab(state.logs, activeTab).length;
@@ -1958,7 +1979,7 @@ function renderChatTabs() {
     b.setAttribute("aria-selected", String(id === activeTab));
     b.dataset.tabId = id;
     if (unread[id]) b.setAttribute("aria-label", `${name}（新しい発言 ${unread[id]} 件）`);
-    b.onclick = () => { activeTab = id; renderLog(); const list = byId("log"); list.scrollTop = list.scrollHeight; };
+    b.onclick = () => { activeTab = id; lostTabName = null; renderLog(); const list = byId("log"); list.scrollTop = list.scrollHeight; };
     return b;
   };
   const add = button("＋", openChatTabCreate, "bd-chat-tab-add");
@@ -1983,8 +2004,12 @@ function renderChatTabs() {
   target.hidden = false;
   target.dataset.main = String(!current);
   const preparing = pendingTabName ? `（新しいタブ「${pendingTabName}」を準備しています）` : "";
-  target.textContent = current ? `送り先: ${current.name}` : `送り先: メイン${preparing}`;
+  const lost = lostTabName !== null ? `（タブ${lostTabName ? `「${lostTabName}」` : ""}は見られなくなりました）` : "";
+  target.dataset.lost = String(!current && lostTabName !== null);
+  target.textContent = current ? `送り先: ${current.name}` : `送り先: メイン${preparing || lost}`;
 }
+/** 開いていたタブが消えた・外れたときのタブ名（次の送信を1回止める）。なければ null。 */
+let lostTabName: string | null = null;
 /** 変えているタブ（作るときは null）。 */
 let editingTab: string | null = null;
 const openChatTabCreate = () => openChatTabDialog(null);
@@ -2008,6 +2033,7 @@ function openChatTabDialog(tab: ChatTab | null) {
   resetDeleteConfirm();
   byId<HTMLInputElement>("chat-tab-name").value = tab?.name ?? "";
   showTabNameError(null);
+  showTabError(null);
   const people = selectableViewers(state.participants, me);
   byId("chat-tab-people").replaceChildren(...(people.length ? people.map((p) => {
     const box = h("input", { type: "checkbox", value: p.id, checked: picked.has(p.id) });
@@ -2015,6 +2041,12 @@ function openChatTabDialog(tab: ChatTab | null) {
   }) : [h("li", { className: "bd-muted", textContent: "ほかの参加者はまだいません。" })]));
   byId<HTMLDialogElement>("chat-tab-create").showModal();
   byId("chat-tab-name").focus();
+}
+/** ダイアログの中に出す失敗の文（盤面の知らせはダイアログの後ろに隠れるので、ここに出す）。 */
+function showTabError(text: string | null) {
+  const error = byId("chat-tab-error");
+  error.hidden = !text;
+  error.textContent = text ?? "";
 }
 function showTabNameError(text: string | null) {
   const error = byId("chat-tab-name-error");
@@ -2027,7 +2059,9 @@ async function createChatTab(event: Event) {
   event.preventDefault();
   if (!state || !session || !connection) return;
   const name = byId<HTMLInputElement>("chat-tab-name").value;
-  const problem = tabNameProblem(name, state.chatTabs, editingTab ?? undefined);
+  showTabError(null);
+  showTabNameError(null);
+  const problem = tabNameInputProblem(name, state.chatTabs, editingTab ?? undefined);
   if (problem) { showTabNameError(problem); byId("chat-tab-name").focus(); return; }
   const picked = Array.from(byId("chat-tab-people").querySelectorAll<HTMLInputElement>("input:checked")).map((b) => b.value);
   const ok = byId<HTMLButtonElement>("chat-tab-ok");
@@ -2047,7 +2081,9 @@ async function createChatTab(event: Event) {
     byId<HTMLDialogElement>("chat-tab-create").close();
     renderLog();
   } catch (error) {
-    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : editingTab ? "タブを変えられませんでした。" : "タブを作れませんでした。");
+    const action = editingTab ? "update" : "create";
+    showTabError(error instanceof RoomCommandError ? tabErrorMessage(error.code, action) ?? roomErrorMessage(error.code)
+      : editingTab ? "タブを変えられませんでした。もう一度お試しください。" : "タブを作れませんでした。もう一度お試しください。");
   } finally {
     ok.disabled = false;
   }
@@ -2078,7 +2114,7 @@ async function deleteChatTab() {
     byId<HTMLDialogElement>("chat-tab-create").close();
     renderLog();
   } catch (error) {
-    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "タブを消せませんでした。");
+    showTabError(error instanceof RoomCommandError ? tabErrorMessage(error.code, "delete") ?? roomErrorMessage(error.code) : "タブを消せませんでした。もう一度お試しください。");
   } finally {
     button.disabled = false;
     deletingTab = null;
@@ -2090,7 +2126,7 @@ function setupChatTabs() {
   byId("chat-tab-delete").onclick = () => void deleteChatTab();
   byId<HTMLDialogElement>("chat-tab-create").addEventListener("close", () => { editingTab = null; resetDeleteConfirm(); });
   byId("chat-tab-cancel").onclick = () => byId<HTMLDialogElement>("chat-tab-create").close();
-  byId<HTMLInputElement>("chat-tab-name").oninput = () => showTabNameError(null);
+  byId<HTMLInputElement>("chat-tab-name").oninput = () => { showTabNameError(null); showTabError(null); };
 }
 
 // ---------- PC のチャットをしまうタブ ----------
