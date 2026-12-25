@@ -185,6 +185,11 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-dice-dialog li{border-bottom:1px solid var(--ce-line);padding:8px 0;white-space:pre-wrap}
 .bd-dice-dialog ol{padding:0;list-style:none}
 .bd-dice-dialog .bd-dialog-actions{position:sticky;bottom:0;background:inherit;padding:8px 0}
+/* ダイス履歴の1件: 名前と時刻は小さい見出し、途中の式は薄く、結果は太く（夏目 12-25）。 */
+.bd-hist-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:12px;color:var(--ce-sub)}
+.bd-hist-head b{color:var(--ce-ink);font-size:13px}
+.bd-hist-steps{font-size:13px;color:var(--ce-sub);margin:2px 0}
+.bd-dice-dialog li.bd-hist-day{border-bottom:0;padding:12px 0 0;font-size:12px;font-weight:700;color:var(--ce-sub)}
 .bd-log{list-style:none;margin:0;padding:10px 12px;display:grid;gap:10px;align-content:start;overflow-y:auto;flex:1;min-height:0}
 .bd-log-item{display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px;align-items:start}
 /* ログとログの間に罫線（夏目 12-18） */

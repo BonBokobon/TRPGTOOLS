@@ -23,7 +23,7 @@ import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus }
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
 import { scaleToSlider, sliderToScale, zoomPercent } from "./zoom-slider";
 import { diceIcon } from "./dice-icons";
-import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, SHORTCUT_SIDES } from "./dice";
+import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, historyResult, historyTime, SHORTCUT_SIDES } from "./dice";
 import {
   allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
   removalWarning, roomErrorMessage, speakerOptions, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
@@ -616,22 +616,43 @@ function showDiceHistory() {
   const dialog=diceDialog("ダイス履歴", true);
   const list=h("ol");
   let cursor:string|null=null;
+  let previous:string|null=null; // 1つ上の行の時刻。日が変わったところにだけ日付を出す（夏目 12-25）。
   const more=button("さらに読む",async()=>{
     more.disabled=true;
     try {
       const page=await current.api.diceHistory(current.identity.roomId,cursor);
       if (session!==current || !dialog.open) return;
+      more.textContent="さらに読む";
       for(const row of page.items) {
         const d=row.detail;
-        const lines=[row.createdAt && new Date(row.createdAt).toLocaleString("ja-JP"),row.speakerDisplayName,d?.original];
-        if (d && d.expanded!==d.original) lines.push(d.expanded);
-        for(const zero of d?.zeroReplacements??[]) lines.push(`{${zero.label}} → 0`);
-        for(const step of d?.steps??[]) lines.push(step.expression+" ＞ "+step.dice.join(", ")+(step.total===null?"":" = "+step.total));
-        if (row.stageExpression) lines.push("停止した式　"+row.stageExpression);
-        if (row.resultUnknown) lines.push("この段階の結果は不明です");
-        lines.push(row.state==="success"?d?.finalText??[row.dice?.join(", "),row.outcome].join(" "):
-          row.state==="interrupted"?"中断（再抽選なし）":"ロール失敗");
-        list.appendChild(h("li",{textContent:lines.filter(Boolean).join("\n")}));
+        const stamp=historyTime(row.createdAt,previous,new Date());
+        if (row.createdAt) previous=row.createdAt;
+        if (stamp.day) list.appendChild(h("li",{className:"bd-hist-day",textContent:stamp.day}));
+        // 名前と時刻は小さい見出しに、途中の式は薄く、結果はチャットのログと同じく最終出目に色を付ける（夏目 12-25）。
+        const steps=[d?.original];
+        if (d && d.expanded!==d.original) steps.push(d.expanded);
+        for(const zero of d?.zeroReplacements??[]) steps.push(`{${zero.label}} → 0`);
+        for(const step of d?.steps??[]) steps.push(step.expression+" ＞ "+step.dice.join(", ")+(step.total===null?"":" = "+step.total));
+        const notes:string[]=[];
+        let result:HTMLElement;
+        if (row.state==="success") {
+          const r=historyResult(d?.finalText,row.dice,row.outcome);
+          result=h("div",{className:"bd-dice-result",dataset:{outcome:r.outcome??"none"}},
+            r.before,r.final?h("b",{className:"bd-dice-final",textContent:r.final}):"",r.after);
+        } else {
+          if (row.stageExpression) notes.push("止まったところ: "+row.stageExpression);
+          if (row.resultUnknown) notes.push("このときの出目はわかりません");
+          result=h("div",{className:"bd-dice-result",dataset:{outcome:"none"},
+            textContent:row.state==="interrupted"?"途中で止まりました（振り直しはしません）":"振れませんでした"});
+        }
+        const stepText=steps.filter(Boolean).join("\n");
+        list.appendChild(h("li",{},
+          h("div",{className:"bd-hist-head"},
+            row.speakerDisplayName?h("b",{textContent:row.speakerDisplayName}):null,
+            stamp.time?h("time",{dateTime:row.createdAt??"",textContent:stamp.time}):null),
+          stepText?h("div",{className:"bd-hist-steps",textContent:stepText}):null,
+          result,
+          notes.length?h("div",{className:"bd-hist-steps",textContent:notes.join("\n")}):null));
       }
       if (!list.children.length) list.appendChild(h("li",{textContent:"まだ履歴はありません。"}));
       cursor=page.nextCursor;
@@ -639,9 +660,10 @@ function showDiceHistory() {
     } catch (error) {
       if (cursor && error instanceof ApiFailure && error.code==="INVALID_INPUT") {
         cursor=null;
+        previous=null;
         list.replaceChildren();
-        more.textContent="期限切れのため最新から再取得";
-      } else more.textContent="再取得";
+        more.textContent="最新から読み直す";
+      } else more.textContent="読み直す";
     }
     finally { more.disabled=false; }
   });
