@@ -14,4 +14,11 @@ describe("ダイスの音", () => {
     expect(next.ids).toEqual(["d"]);
     expect(freshDiceLogs(next.seen, [{ id: "a", type: "dice" }, { id: "d", type: "dice" }]).fresh).toBe(0);
   });
+  it("ダイスのログをいったん消して読み直しても、見たダイスはもう数えない", () => {
+    const seen = new Set(["a", "b", "d"]);
+    const cleared = freshDiceLogs(seen, [{ id: "b", type: "chat" }]);
+    expect(cleared.fresh).toBe(0);
+    const reloaded = freshDiceLogs(cleared.seen, [{ id: "a", type: "dice" }, { id: "b", type: "chat" }, { id: "d", type: "dice" }, { id: "f", type: "dice" }]);
+    expect(reloaded.ids).toEqual(["f"]);
+  });
 });
