@@ -248,6 +248,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-palette input{min-height:36px;padding-block:4px}
 .bd-palette-list{list-style:none;margin:0;padding:0;overflow-y:auto;min-height:0}
 .bd-palette-list li + li{border-top:1px solid var(--ce-line)}
+.bd-palette-list li.bd-palette-rest{border-top:2px solid var(--ce-sub)} /* ★の行との境目 */
 .bd-palette-list button.bd-palette-line{width:100%;min-height:36px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 6px;
   border:0;border-radius:0;clip-path:none;background:transparent;text-align:left;font-weight:400}
 .bd-palette-list button.bd-palette-line::after{content:none}

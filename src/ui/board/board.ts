@@ -39,7 +39,7 @@ import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./init
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
-import { chatPalette, favoriteKey, favoritesFirst, filterPalette, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
+import { chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
@@ -1677,6 +1677,7 @@ function updateDiceCounts() {
 // ---------- チャットパレット ----------
 // 夏目 12-19「キャラクターが持っている技能を参照し、チャットパレットで入力できるようにして」（ココフォリアのチャットパレットが手本）。
 // 発言者に選んだキャラの技能・正気度・幸運・能力値×5 などを並べ、押すとその1行が発言欄に入る（送るのは自分で）。
+// 書きかけがあれば消さずに、式のうしろへコメントとして残す（insertPaletteLine）。
 const paletteOpen = () => !byId("palette").hidden;
 function setPalette(open: boolean) {
   byId("palette").hidden = !open;
@@ -1686,12 +1687,21 @@ function setPalette(open: boolean) {
 }
 let paletteView: { character?: BoardCharacter; query: string } | null = null;
 const favoriteCache = new Map<string, Set<string>>();
-function favorites(key: string) {
+function favorites(key: string, player: string, character: string) {
   const cached = favoriteCache.get(key);
   if (cached) return cached;
   let raw = null;
   try { raw = localStorage.getItem(key); } catch { /* この画面でだけ覚える */ }
   const stars = readFavorites(raw);
+  // 部屋ごとに覚えていたころの★を、このキャラの★として引きつぐ。
+  try {
+    const old = legacyFavorites(Object.keys(localStorage), k => localStorage.getItem(k), player, character);
+    if (old.legacy.length) {
+      for (const id of old.stars) stars.add(id);
+      if (stars.size) localStorage.setItem(key, JSON.stringify([...stars]));
+      for (const k of old.legacy) localStorage.removeItem(k);
+    }
+  } catch { /* 読めなければ今の★だけ使う */ }
   favoriteCache.set(key, stars);
   return stars;
 }
@@ -1739,14 +1749,15 @@ function renderPalette() {
   if (paletteView && paletteView.character === c && paletteView.query === query) return;
   const scroll = paletteView?.character?.id === id && paletteView.query === query ? list.scrollTop : 0;
   paletteView = { character: c, query };
-  const key = c ? favoriteKey(state.roomId, viewer().playerId, c.libraryCharacterId) : "";
-  const stars = key ? favorites(key) : new Set<string>();
+  const key = c ? favoriteKey(viewer().playerId, c.libraryCharacterId) : "";
+  const stars = c ? favorites(key, viewer().playerId, c.libraryCharacterId) : new Set<string>();
   const lines = c ? favoritesFirst(chatPalette(c.snapshot, secret), stars) : [];
   list.replaceChildren();
   const filtered = filterPalette(lines, query);
   const empty = byId("palette-empty");
   empty.hidden = filtered.length > 0;
   empty.textContent = c ? "当てはまる技能はありません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
+  let previousStarred = false;
   for (const line of filtered) {
     const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
       h("b", { textContent: line.label }), h("span", { textContent: line.target }));
@@ -1767,15 +1778,20 @@ function renderPalette() {
       renderPalette();
       Array.from(list.querySelectorAll<HTMLButtonElement>(".bd-star")).find(b => b.dataset.id === line.id)?.focus();
     };
-    list.appendChild(h("li", {}, row, star));
+    const item = h("li", {}, row, star);
+    // ★の行のあと、ほかの行との境目に少し太い線を引く。
+    if (!starred && previousStarred) item.className = "bd-palette-rest";
+    previousStarred = starred;
+    list.appendChild(item);
   }
   list.scrollTop = scroll;
 }
 function usePaletteLine(command: string) {
   const input = byId<HTMLTextAreaElement>("text");
-  input.value = command;
+  input.value = insertPaletteLine(input.value, command);
   fitText();
   input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 function setupPalette() {
   byId("palette-open").onclick = () => setPalette(!paletteOpen());
@@ -1788,6 +1804,13 @@ function setupPalette() {
     event.preventDefault();
     byId("palette-list").querySelector<HTMLButtonElement>(".bd-palette-line")?.click();
   };
+  // 同じキャラを別の部屋（別のタブ）でも開いているとき、★の付け外しをこちらにも映す。
+  window.addEventListener("storage", (event) => {
+    if (event.key !== null && !event.key.startsWith("trpgtools.board.favorites.")) return;
+    if (event.key === null) favoriteCache.clear(); else favoriteCache.delete(event.key);
+    paletteView = null;
+    renderPalette();
+  });
   byId("palette").onkeydown = (event) => {
     if (event.key !== "Escape") return;
     event.preventDefault();

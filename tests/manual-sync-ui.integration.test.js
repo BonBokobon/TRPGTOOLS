@@ -579,6 +579,13 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
   expect(board(".bd-palette-line b").textContent).toBe("見張り");
   board(".bd-palette-line").click();
   expect(board("#text").value).toBe("CCB<=35 【見張り】");
+  expect(board(".bd-palette-rest")).toBeTruthy();
+  edit(board("#text"),"窓の外を見る");
+  board(".bd-palette-line").click();
+  expect(board("#text").value).toBe("CCB<=35 【見張り】 窓の外を見る");
+  board(".bd-palette-line").click();
+  expect(board("#text").value).toBe("CCB<=35 【見張り】 窓の外を見る");
+  expect(JSON.parse(key.slice("trpgtools.board.favorites.".length))).toHaveLength(2);
   board("#palette-close").click();
   edit(board("#text"),"書きかけ");
   const first=board("#roll-san");
