@@ -194,7 +194,6 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
     controls.appendChild(h("label", { htmlFor: input.id }, "場面名", input));
     controls.appendChild(previews);
     editor.appendChild(h("div", {}, h("div", { className: "ce-dialog-head" }, h("h2", {}, "場面設定"), close),
-      h("p", { className: "bd-muted" }, "反映すると観戦者を含む全員に表示されます。画像を外してもライブラリには残ります。"),
       controls, error, reload, h("div", { className: "bd-dialog-actions" }, cancel, save)));
     library.appendChild(h("div", { className: "ce-dialog-head" }, pickerTitle, button("閉じる", closePicker, "ce-small")));
     library.appendChild(pickerRoot);

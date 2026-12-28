@@ -62,7 +62,6 @@
           <h2 id="bd-roster-title" class="ce-visually-hidden">盤面のキャラ</h2>
           <button type="button" id="bring-open" class="ce-small">＋ 連れてくる</button>
           <button type="button" id="order-open" class="ce-small" aria-haspopup="dialog" hidden>並び順</button>
-          <button type="button" id="order-reset-icon" class="ce-small" aria-label="DEX順に戻す" title="DEX順に戻す" hidden>↺</button>
         </div>
         <ul id="characters" class="bd-statuses"></ul>
       </div>
@@ -320,19 +319,18 @@
     <button type="button" id="memo-leave-ok" class="ce-danger">保存せずに退出</button>
   </div>
 </dialog>
-<!-- 成長チェック（6版）: チャットを遡り、成功した技能を発言者ごとに集める。 -->
+<!-- 成長チェック（6版）: チャットを遡り、成功した技能を発言者ごとに集める。
+     説明文は置かない（夏目 12-28「全部取っちゃっていいや」。対象外の技能は最初から一覧が入っているので、それが例になる）。 -->
 <dialog id="growth" class="ce-dialog bd-growth-dialog" aria-labelledby="bd-growth-title">
   <div class="ce-dialog-head">
     <h2 id="bd-growth-title">成長チェック（6版）</h2>
     <button type="button" id="growth-close" class="ce-small">閉じる</button>
   </div>
-  <p class="bd-muted">チャットを遡って、技能判定（CCB・CC）で成功した技能を発言者ごとに集めます。</p>
   <div id="growth-result" class="bd-growth-result" aria-live="polite"></div>
   <details class="bd-growth-settings">
     <summary>対象外の技能</summary>
     <label class="ce-visually-hidden" for="growth-excluded">対象外の技能</label>
     <textarea id="growth-excluded" rows="3" autocomplete="off"></textarea>
-    <p class="bd-muted">読点かカンマで区切ります。「STR×5」「SANチェック」「正気度判定」は、STR・SAN・正気度として扱います。</p>
     <button type="button" id="growth-reset" class="ce-small">はじめの一覧に戻す</button>
   </details>
 </dialog>

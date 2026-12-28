@@ -373,7 +373,7 @@ function changeOrder(ids: string[] | null) {
 }
 
 function renderOrder(rows: PresentedCharacter[]) {
-  const mode = "新しいキャラは末尾に加わります。↺ で今のDEXが高い順に並べ直します。";
+  const mode = "新しいキャラは末尾に加わります。"; // 夏目 12-28: ↺ のボタンと、その説明の文は外す
   byId("order-description").textContent = mode + (orderStorageError
     ? " 端末の設定を読み書きできません。変更はこの画面だけに反映します。"
     : "");
@@ -388,7 +388,7 @@ function renderCharacters() {
   const list = byId("characters");
   list.replaceChildren();
   if (!state) {
-    byId("order-open").hidden = byId("order-reset-icon").hidden = true;
+    byId("order-open").hidden = true;
     list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" }));
     return;
   }
@@ -404,7 +404,6 @@ function renderCharacters() {
   for (const c of rows) list.appendChild(statusRow(c));
   addOrderHandles(list, rows.map(c => c.id), changeOrder);
   byId("order-open").hidden = !rows.length;
-  byId("order-reset-icon").hidden = !rows.length;
   if (orderDialog().open) renderOrder(rows);
   byId("bring-open").hidden = !canWrite(viewer());
 }
@@ -1127,17 +1126,20 @@ function renderBring() {
     const name = `bring-${c.id}`;
     const presentation = row.canChoosePresentation && !row.onBoard
       ? h("fieldset", { className: "bd-presentation" },
-        h("legend", { textContent: "盤面での公開設定（作成者だけが選べます）" }),
-        h("label", {}, h("input", { type: "radio", name, value: "name-and-portrait", checked: true }), " 名前と立ち絵を見せる"),
-        h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " ？？？で出す（ほかの人には名前も立ち絵も隠す）"))
+        // 夏目 12-28: 説明の文はなくし、選択肢は「全体公開」「作成者のみ」（作成者のみ＝ほかの人には？？？で出す）。
+        h("legend", { className: "ce-visually-hidden", textContent: "盤面での見せ方" }),
+        h("label", {}, h("input", { type: "radio", name, value: "name-and-portrait", checked: true }), " 全体公開"),
+        h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " 作成者のみ"))
       : null;
     const otherLabel = otherRoomsLabel(row.otherRooms);
     const action = row.onBoard
       ? h("span", { className: "bd-muted", textContent: "盤面にいます" })
-      : button("連れてくる", () => {
+      : button("▶︎", () => {
         const picked = list.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`);
         void bring(c, row.canChoosePresentation ? (picked?.value as "name-and-portrait" | "anonymous" | undefined) ?? "name-and-portrait" : null);
-      }, "ce-primary ce-small");
+      }, "ce-primary ce-small bd-bring-go");
+    // ボタンは「▶︎」だけ（夏目 12-28）。読み上げとツールチップでは何をするボタンか分かるようにする。
+    if (action instanceof HTMLButtonElement) { action.setAttribute("aria-label", `${c.name}を連れてくる`); action.title = "連れてくる"; }
     list.appendChild(h("li", { className: "bd-bring-row" },
       h("div", { className: "bd-bring-main" },
         h("b", { className: c.status === "dead" ? "ce-dead-name" : "", textContent: c.name }),
@@ -2485,7 +2487,7 @@ export function boot(options: BoardBoot = {}) {
   orderDialog().addEventListener("close", () => {
     if (!orderDialog().open) byId("order-list").replaceChildren();
   });
-  byId("order-reset-icon").onclick = byId("order-reset").onclick = () => changeOrder(null);
+  byId("order-reset").onclick = () => changeOrder(null);
   closeOnBackdrop(orderDialog());
   byId("bring-open").onclick = openBring;
   byId("bring-close").onclick = () => bringDialog().close();

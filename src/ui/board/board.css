@@ -60,7 +60,6 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-roster-head{display:flex;gap:6px;flex-wrap:wrap}
 .bd-order{width:min(480px,calc(100vw - 24px))}
 .bd-order ol{padding:0;list-style:none;max-height:52dvh;overflow-y:auto}
-.bd-roster-head #order-reset-icon{min-width:32px;padding:0 5px;font-size:20px;line-height:1}
 .bd-order-grip{width:26px;min-height:42px;display:grid;place-items:center;touch-action:none;cursor:grab;user-select:none;color:var(--ce-sub)}
 .bd-order-grip::before{content:"";width:13px;height:2px;border-radius:1px;background:currentColor;box-shadow:0 -5px,0 5px}
 .bd-order-grip:hover,.bd-dragging .bd-order-grip{color:var(--ce-accent)}
@@ -291,6 +290,7 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-presentation legend{font-size:12px;color:var(--ce-sub);padding:0 4px}
 .bd-presentation label{display:flex;align-items:center;gap:6px}
 .bd-bring-row>button,.bd-bring-row>.bd-muted{grid-column:2;grid-row:1}
+.bd-bring-row>button.bd-bring-go{min-width:44px;font-size:16px}
 .bd-remove{width:min(480px,calc(100vw - 24px))}
 .bd-remove h2{margin:0 0 8px;font-size:17px;overflow-wrap:anywhere}
 .bd-remove p{margin:0 0 8px;font-size:14px}
