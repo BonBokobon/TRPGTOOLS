@@ -1,3 +1,4 @@
+import { chatSpeakerName } from "../shared/player-name";
 import { moveToken, placeToken, placementOf, type PlacementRow } from "./placements";
 import { changeTab, chatScope, tabAccess, type ChatScope } from "./chat-tabs";
 import { diceCommand, deliverDice } from "./dice-command";
@@ -300,6 +301,7 @@ export class RoomHub {
     socket.send(JSON.stringify({type:"room:snapshot",revision:latest.revision,state:await this.snapshot(latest,identity.playerId,identity.role)}));return;
    }
    const message=code==="INVALID_SCENE"?"Invalid scene or unavailable image."
+    :code==="INVALID_INPUT"?"Invalid speaker name."
     :code==="BOARD_CHARACTER_NOT_FOUND"?"Board character was not found in this room."
     :code==="CHARACTER_ID_CONFLICT"?"The requested board-character ID is already in use."
     :code==="CHARACTER_REVISION_CONFLICT"?"The Library character changed. Reload and retry."
@@ -719,7 +721,9 @@ export class RoomHub {
      speakerDisplayName=isAnonymous?"？？？":(character.display_name_override?.trim()||character.name);
     }else{
      const player=await db.prepare("SELECT display_name FROM players WHERE id=?").bind(identity.playerId).first<{display_name:string}>();
-     speakerDisplayName=player?.display_name??"？？？";
+     const name=chatSpeakerName(clientLog.speakerName,player?.display_name??"？？？");
+     if(name===null)throw new Error("ROOMHUB:INVALID_INPUT");
+     speakerDisplayName=name;
     }
     const recipients=clientLog.visibleToPlayerIds??[];
     if(recipients.length){

@@ -35,7 +35,7 @@ type PreviewRequest = Pick<SyncReview, "boardCharacterId" | "direction"> & { kin
 export type OutgoingEvent = Exclude<ClientRoomEvent, {kind:"board-character:sync-preview" | "board-character:sync"}> | BoardValuesEvent
   | { kind:"board-character:sync"; boardCharacterId:string; direction:SyncDirection; categories:SyncCategory[];
       expectedBoardRevision:number; expectedLibraryRevision:number }
-  | {kind:"dice:roll"; expression:string; boardCharacterId:string|null; chatTabId?:string}
+  | {kind:"dice:roll"; expression:string; boardCharacterId:string|null; speakerName?:string; chatTabId?:string}
   | {kind:"dice:publish"; rollId:string; previewId:string};
 export interface Connection {
   refreshSnapshot(): void;

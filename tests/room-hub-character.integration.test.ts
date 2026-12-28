@@ -350,6 +350,45 @@ describe("RoomHub character protocol against D1",()=>{
     }
   },15000);
 
+  it("freezes typed names for characterless chat and rolls without changing identity",async()=>{
+    const creator=socket(creatorId,roomId,"kp");
+    const state={storage:{get:async()=>undefined,put:async()=>{},getAlarm:async()=>null,setAlarm:async()=>{}},
+      getWebSockets:()=>[creator]} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    const send=(commandId:string,event:object,expectedRevision=0)=>hub.webSocketMessage(creator as unknown as WebSocket,
+      JSON.stringify({type:"room:command",commandId,expectedRevision,event}));
+    const chat=(speakerName:unknown)=>({kind:"log:append",log:{id:crypto.randomUUID(),type:"chat",
+      boardCharacterId:null,content:"こんにちは",visibility:"everyone",visibleToPlayerIds:[],payload:{},speakerName}});
+    const roll=(speakerName:unknown)=>({kind:"dice:roll",boardCharacterId:null,expression:"1D6",speakerName});
+    for(const name of [null,1,"x".repeat(41),"a\nb","a\u0000b","a\u2028b"]){
+      for(const event of [chat(name),roll(name)]){
+        await send(crypto.randomUUID(),event);
+        expect(creator.messages.at(-1)).toMatchObject({type:"room:error",code:"INVALID_INPUT"});
+      }
+    }
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM dice_commands").first("n")).toBe(0);
+    const alias="名".repeat(40);
+    await send("chat",chat("　"+alias+" "));
+    const live=creator.messages.at(-1)?.event.log;
+    expect(live).toMatchObject({speakerDisplayName:alias,isAnonymous:false,playerId:creatorId});
+    expect(live).not.toHaveProperty("speakerName");
+    await send("roll",roll(" 旅人 "));
+    expect(creator.messages.at(-2)?.event.log).toMatchObject({speakerDisplayName:"旅人",isAnonymous:false});
+    await send("roll",roll("別人"));
+    expect(creator.messages.at(-1)?.code).toBe("COMMAND_ID_REUSE");
+    await send("empty",chat("　 "),1);
+    await send("empty-roll",roll(""));
+    await env.DB.prepare("UPDATE players SET display_name='改名' WHERE id=?").bind(creatorId).run();
+    const snapshot=await hub["snapshot"](await hub["getRoom"](roomId),creatorId,"kp");
+    const names=[alias,"旅人","Creator","Creator"];
+    expect(snapshot.logs.map(l=>l.speakerDisplayName)).toEqual(names);
+    expect((await env.DB.prepare("SELECT speaker_display_name FROM logs ORDER BY sequence").all()).results
+      .map(row=>row.speaker_display_name)).toEqual(names);
+    const history=await worker.fetch(new Request("https://api.example.test/api/rooms/"+roomId+"/dice/history",
+      {headers:{authorization:"Bearer "+creatorToken}}),env,{} as ExecutionContext);
+    expect((await history.json() as any).data.items.map((r:Log)=>r.speakerDisplayName).sort()).toEqual(["Creator","旅人"]);
+  });
+
   it("executes nested rolls once, projects secret snapshots and publishes the same log",async()=>{
     const creator=socket(creatorId,roomId,"kp");
     const other=socket("other",roomId,"player");
@@ -500,7 +539,7 @@ describe("RoomHub character protocol against D1",()=>{
     expect(creator.messages).toHaveLength(0);
     expect(peer.messages.map(m=>m.event?.kind)).toEqual(["dice:visibility-restricted"]);
     expect(await env.DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(0);
-    await send(peer,"normal",roll("1D6 目星"));
+    await send(peer,"normal",{...roll("1D6 目星"),speakerName:"別の名前"});
     const result=peer.messages.at(-2)?.event;
     expect(result.roll.speakerDisplayName).toBe("？？？");
     expect(result.roll.detail).toBeUndefined();
@@ -590,7 +629,7 @@ describe("RoomHub character protocol against D1",()=>{
     await hub.webSocketMessage(creatorSocket as unknown as WebSocket,JSON.stringify({
       type:"room:command",commandId:"anonymous-log",expectedRevision:1,
       event:{kind:"log:append",log:{
-        id:logId,type:"chat",boardCharacterId:boardId,content:"匿名の行動記録",
+        id:logId,type:"chat",boardCharacterId:boardId,content:"匿名の行動記録",speakerName:"別の名前",
         visibility:"everyone",visibleToPlayerIds:[],payload:{note:"private-name-in-free-text",nested:{secret:"private actor data"}},
       }},
     }));
@@ -599,6 +638,7 @@ describe("RoomHub character protocol against D1",()=>{
       expect(peer.messages[0].event).toMatchObject({
         kind:"log:append",log:{speakerDisplayName:"？？？",isAnonymous:true,payload:{}},
       });
+      expect(peer.messages[0].event.log).not.toHaveProperty("speakerName");
       expect(peer.messages[0].event.log).not.toHaveProperty("playerId");
       expect(peer.messages[0].event.log).not.toHaveProperty("boardCharacterId");
       expect(JSON.stringify(peer.messages)).not.toContain(creatorId);
