@@ -256,6 +256,13 @@ export class RoomHub {
   const command=parseCommand(message);
   if(!command){socket.send(this.error("INVALID_MESSAGE","Malformed or unsupported room command."));return;}
   if(identity.role==="spectator"){socket.send(this.error("FORBIDDEN","Spectators cannot modify the room.",command.commandId));return;}
+  if(command.event.kind==="room-variable:upsert"||command.event.kind==="room-variable:remove"){
+   // Check current membership before disclosing variable conflicts or accepting a replay.
+   if(identity.role!=="kp" || !await this.env.DB.prepare("SELECT 1 FROM room_players WHERE room_id=? AND player_id=? AND role='kp'")
+    .bind(identity.roomId,identity.playerId).first()){
+    socket.send(this.error("FORBIDDEN","Only the room KP can manage room variables.",command.commandId));return;
+   }
+  }
   if(command.event.kind==="board-character:sync-preview"||command.event.kind==="board-character:sync"){
    try{await this.processManualSync(socket,command,identity);}
    catch{socket.send(this.error("PERSISTENCE_ERROR","The synchronization could not be saved.",command.commandId));}
