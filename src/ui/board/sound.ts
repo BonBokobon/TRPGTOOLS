@@ -13,5 +13,17 @@ export function freshDiceLogs(seen: Set<string> | null, logs: readonly { id: str
   // ダイスのログをいったん消して読み直すので、忘れると古いダイスの吹き出しと音がまた出てしまう（夏目 12-25）。
   const next = new Set(seen);
   for (const log of logs) next.add(log.id);
+  // 長い部屋で覚えた id が増え続けないように、上限を超えたら古いものから忘れる（ぼんさんのレビュー #114）。
+  // いま届いているログの id は忘れない（忘れると次のスナップショットで出直すため）。
+  if (next.size > SEEN_LOG_LIMIT) {
+    const current = new Set(logs.map((log) => log.id));
+    for (const id of next) {
+      if (next.size <= SEEN_LOG_LIMIT) break;
+      if (!current.has(id)) next.delete(id);
+    }
+  }
   return { seen: next, fresh: ids.length, ids };
 }
+
+/** 覚えておくログの id の数の上限。部屋に届くログの数より十分大きくする。 */
+export const SEEN_LOG_LIMIT = 5000;

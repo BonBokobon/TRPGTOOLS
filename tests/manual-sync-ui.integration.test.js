@@ -915,6 +915,26 @@ it("別の名前を打っている途中にキャラが外れても、打った�
   await wait(()=>expect(sp.count()).toBe(0));
   expect(sp.input.value).toBe("通りすがり");
   expect(board("#text").value).toBe("名前だけの発言");
+  // 外れたキャラの記録は消す（戻ってきても選び直さない）。
+  expect(sp.input.ownerDocument.defaultView.localStorage.getItem("trpgtools.board.speaker."+JSON.stringify([roomId,playerId]))).toBeNull();
+}),15000);
+
+it("発言者の欄を打ちかけても保存した選択は消さず、空にしたときだけ消す",()=>withRoom(async({page,wait,roomId,playerId,boardId})=>{
+  const board=page("board");
+  const sp=speakerOf(board);
+  const storage=sp.input.ownerDocument.defaultView.localStorage;
+  const key="trpgtools.board.speaker."+JSON.stringify([roomId,playerId]);
+  await wait(()=>expect(sp.count()).toBe(1));
+  sp.type("探索者");
+  expect(storage.getItem(key)).toBe(boardId);
+  sp.type("探索");
+  expect(storage.getItem(key)).toBe(boardId);
+  sp.type("探索者");
+  expect(storage.getItem(key)).toBe(boardId);
+  sp.type("通りすがり");
+  expect(storage.getItem(key)).toBe(boardId);
+  sp.type(" ");
+  expect(storage.getItem(key)).toBeNull();
 }),15000);
 
 it("発言者は部屋と本人ごとにIDだけ復元し、別タブの選択や再投入で勝手に切り替えない",()=>withRoom(async({page,wait,edit,invitePlayer,roomId,playerId,boardId,hub})=>{

@@ -9,7 +9,9 @@
 <body>
 <form id="login" class="ce-login">
   <div class="ce-head-title"><p class="ce-kicker">画像ライブラリ</p><h1 class="ce-title ce-title-en" lang="en">IMAGE LIBRARY</h1></div>
-  <label>招待トークン<input id="token" type="password" required autocomplete="off"></label>
+  <label for="token">招待コード</label>
+  <!-- 招待コードは目のマークで中身を確かめられる（夏目 12-28、見直し7-3。盤面・キャラクター管理画面と同じ）。 -->
+  <span class="login-secret"><input id="token" type="password" required autocomplete="off"><button type="button" class="ce-small login-reveal" aria-controls="token" aria-pressed="false" aria-label="招待コードを表示" title="招待コードを表示"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
   <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
     <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
   <details id="api-field"><summary>詳しい設定</summary>

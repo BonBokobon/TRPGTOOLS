@@ -916,13 +916,23 @@ function clearSpeakerDraft() {
   renderFoldLabel();
 }
 
+// キャラの名前と一致したときだけ保存し直し、欄を空にしたときだけ消す。打ちかけや1文字消して直すあいだは
+// 前に保存した選択を残す（ぼんさんのレビュー #114）。
 function saveSpeaker() {
   if (!speakerStorageKey) return;
   const id = speakerId();
+  const empty = !speakerKey(speakerInput().value);
+  if (!id && !empty) return;
   try {
     if (id) localStorage.setItem(speakerStorageKey, id);
     else localStorage.removeItem(speakerStorageKey);
   } catch { notify("発言者の選択を端末に保存できませんでした。"); }
+}
+/** 外れたキャラの記録を消す。別タブで既に選び直していた場合は、その記録を消さない。 */
+function forgetSpeaker(id: string) {
+  try {
+    if (localStorage.getItem(speakerStorageKey) === id) localStorage.removeItem(speakerStorageKey);
+  } catch { /* 保存先が使えなくても、この画面では本人に戻す */ }
 }
 function restoreSpeaker(candidates: SpeakerCandidate[]) {
   if (!speakerStorageKey || !canWrite(viewer())) return;
@@ -959,15 +969,13 @@ function renderSpeakers() {
   if (speakerPicked) {
     const c = candidates.find(x => x.id === speakerPicked!.id);
     if (!c && speakerKey(input.value) !== speakerKey(speakerPicked.name)) {
-      // 別の名前を打っている途中なら、そのキャラでは発言していないので選びを外すだけ。
+      // 別の名前を打っている途中なら、そのキャラでは発言していないので選びを外すだけ（打った名前と下書きは残す）。
+      forgetSpeaker(speakerPicked.id);
       speakerPicked = null;
     } else if (!c) {
       // 選んでいたキャラが外れた・発言できなくなったら本人に戻す。キャラの下書きやダイス式を本人名義で送らないよう発言欄も空にする。
       // 別タブで既に選び直していた場合は、その記録を消さない。再投入や再公開で自動的に選び直さない。
-      const lost = speakerPicked.id;
-      try {
-        if (localStorage.getItem(speakerStorageKey) === lost) localStorage.removeItem(speakerStorageKey);
-      } catch { /* 保存先が使えなくても、この画面では本人に戻す */ }
+      forgetSpeaker(speakerPicked.id);
       speakerPicked = null;
       input.value = "";
       clearSpeakerDraft();

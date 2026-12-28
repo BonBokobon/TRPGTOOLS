@@ -17,11 +17,11 @@ describe("入室画面（見直し7、夏目 12-28）", () => {
     expect(input.type).toBe("password");
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
   });
-  it("盤面とキャラクター管理画面の入室画面は同じ形の見出し・招待コードの言葉・強調の入室ボタン", () => {
+  it("盤面・キャラクター管理画面・画像ライブラリの入室画面は同じ形の見出し・招待コードの言葉・強調の入室ボタン", () => {
     const pages: [string, string, string][] = [
       ["src/ui/board/board.html", "盤面", "PLAY ROOM"],
       ["src/ui/characters/characters.html", "キャラクター管理画面", "CHARACTER LIBRARY"],
-      // 画像ライブラリの入室画面は #106 で同じ見出しになる。招待コードの欄は #106 のあとで合わせる（ぶつからないように）。
+      ["src/ui/images/images.html", "画像ライブラリ", "IMAGE LIBRARY"],
     ];
     for (const [file, kicker, title] of pages) {
       const html = readFileSync(file, "utf8");
@@ -65,4 +65,18 @@ it("公開範囲設定の保存ボタンは「変更を保存」で、今の設�
   const ts = readFileSync("src/ui/board/board.ts", "utf8");
   expect(ts).toContain('ok.textContent = switching!.sending ? "保存しています…" : "変更を保存";');
   expect(ts).toContain("ok.disabled = !notes.length ||");
+});
+
+describe("ぼんさんのレビュー #114", () => {
+  it("ライセンスのページに bcdice-js のライセンスの全文を載せる", () => {
+    const page = readFileSync("manual/info/license.html", "utf8").replace(/&quot;/g, '"');
+    for (const line of readFileSync("node_modules/bcdice/LICENSE", "utf8").split("\n").map((l) => l.trim()).filter(Boolean)) {
+      expect(page).toContain(line);
+    }
+  });
+  it("マニュアルのルーム変数は、KPだけが登録できる今の形で書く", () => {
+    const page = readFileSync("manual/pl/dice-commands.html", "utf8");
+    expect(page).toContain("登録できるのはKPだけです");
+    expect(page).not.toContain("ルーム変数（実装予定）");
+  });
 });
