@@ -5,7 +5,7 @@
 // - 送るのは1件ずつ。前の応答の revision で次を送る。
 // - 409 NOTES_REVISION_CONFLICT では自動で上書きしない。手元の編集を残したまま最新を取り直し、どちらにするかを本人に選んでもらう。
 // - 部屋やアカウントを切り替えたら（dispose）、古い応答は捨て、保存待ちの内容は新しいセッションで送らない。
-import type { PrivateRoomNotes } from "../../shared/models";
+import type { PrivateNotesWrite, PrivateRoomNotes } from "../../shared/models";
 
 export type NoteStep = PrivateRoomNotes["steps"][number];
 export interface NotesContent { memo: string; steps: NoteStep[] }
@@ -28,7 +28,7 @@ export interface NotesView {
 }
 export interface NotesDeps {
   load: () => Promise<PrivateRoomNotes>;
-  save: (notes: PrivateRoomNotes, options: { keepalive: boolean }) => Promise<PrivateRoomNotes>;
+  save: (notes: PrivateNotesWrite, options: { keepalive: boolean }) => Promise<PrivateRoomNotes>;
   onChange: (view: NotesView) => void;
   /** メモの入力を待つ時間（契約 §15 の 800ms）。 */
   delay?: number;
@@ -42,12 +42,16 @@ export const KEEPALIVE_BODY_LIMIT = 63 * 1024;
 /** 送り直しても通らない失敗。退出・ページを離れるときにも送り直さない。 */
 const PERMANENT_CODES = new Set(["NOTES_TOO_LARGE", "INVALID_INPUT", "FORBIDDEN"]);
 export const isPermanentFailure = (code: string | null) => code !== null && PERMANENT_CODES.has(code);
-export function fitsKeepalive(notes: PrivateRoomNotes): boolean {
+function fitsBody(notes: PrivateNotesWrite, limit: number): boolean {
   const body = JSON.stringify(notes);
   // 1文字は UTF-8 で 1〜3 バイト（サロゲートの組は 2文字で 4 バイト）。打つたびに呼ばれるので、明らかなときは数えない。
-  if (body.length * 3 <= KEEPALIVE_BODY_LIMIT) return true;
-  if (body.length > KEEPALIVE_BODY_LIMIT) return false;
-  return new TextEncoder().encode(body).length <= KEEPALIVE_BODY_LIMIT;
+  if (body.length * 3 <= limit) return true;
+  if (body.length > limit) return false;
+  return new TextEncoder().encode(body).length <= limit;
+}
+
+export function fitsKeepalive(notes: PrivateNotesWrite): boolean {
+  return fitsBody(notes, KEEPALIVE_BODY_LIMIT);
 }
 
 const codeOf = (error: unknown) =>
@@ -69,7 +73,7 @@ export function createNotesSync(deps: NotesDeps) {
   let timer: unknown = null;
   let inFlight: Promise<void> | null = null;
   /** 送っている最中の内容。応答が来るまでは保存できたとは言えない。 */
-  let sendingContent: NotesContent | null = null;
+  let sendingContent: PrivateNotesWrite | null = null;
   let disposed = false;
   let loadToken = 0;
   /** flush を待っている人。送り終わるたびに起こす。 */
@@ -80,7 +84,10 @@ export function createNotesSync(deps: NotesDeps) {
   const unsaved = () => dirty() || inFlight !== null;
   const view = (): NotesView => ({
     phase, content: copy(local), dirty: phase !== "loading" && phase !== "load-failed" && unsaved(), latest, errorCode,
-    tooLongForKeepalive: !fitsKeepalive({ revision: base.revision, ...local }),
+    // 通常保存のUUIDは送信時に発行する。ここでは同じバイト数で見積もる。
+    tooLongForKeepalive: !fitsKeepalive(sendingContent?.saveId && !sameContent(local, sendingContent)
+      ? { revision: sendingContent.revision + 1, previousSaveId: sendingContent.saveId, ...local }
+      : { revision: base.revision, saveId: "0".repeat(36), ...local }),
   });
   /** 届いた保存結果を受け入れる。追い越して先に届いた新しい revision を古い応答で戻さない。 */
   const accept = (saved: PrivateRoomNotes) => {
@@ -96,9 +103,11 @@ export function createNotesSync(deps: NotesDeps) {
   function pump(keepalive = false) {
     if (disposed || inFlight || phase === "conflict" || phase === "loading" || phase === "load-failed") return;
     if (!dirty()) { phase = "saved"; errorCode = null; emit(); return; }
-    const sending: PrivateRoomNotes = { revision: base.revision, ...copy(local) };
+    const sending: PrivateNotesWrite = { revision: base.revision, ...copy(local), saveId: crypto.randomUUID() };
+    // 保存IDを付けると上限を超える場合も、従来の512 KiBまでは保存できるようにする。
+    if (!fitsBody(sending, 512 * 1024)) delete sending.saveId;
     phase = "saving";
-    sendingContent = copy(local);
+    sendingContent = sending;
     emit();
     // 64 KiB を超えると keepalive では送れないので、ふつうに送る（ページが閉じきる前に届けば保存される）。
     inFlight = deps.save(sending, { keepalive: keepalive && fitsKeepalive(sending) }).then((saved) => {
@@ -241,10 +250,13 @@ export function createNotesSync(deps: NotesDeps) {
       // 大きすぎるなど、送り直しても通らない失敗はそのまま（送り直さない）。
       if (phase === "failed" && !isPermanentFailure(errorCode)) phase = "saved";
       if (options.keepalive && inFlight) {
-        // ページを閉じるときは送信中の応答を待てない。送信中より新しい手元の内容があれば、
-        // 送信中のものが先に保存される（revision が 1 進む）前提で、その次の revision で keepalive で送っておく。
-        if (sendingContent && !sameContent(local, sendingContent) && phase !== "conflict") {
-          const next: PrivateRoomNotes = { revision: base.revision + 1, ...copy(local) };
+        // 次の版を別端末が取った場合に上書きしないよう、直前の保存IDも照合する。
+        // IDを付けられなかった場合は通常の応答を待つ。未確認の版では送らない。
+        if (sendingContent?.saveId && !sameContent(local, sendingContent) && phase !== "conflict") {
+          const next: PrivateNotesWrite = {
+            revision: sendingContent.revision + 1, previousSaveId: sendingContent.saveId, ...copy(local),
+          };
+          if (!fitsBody(next, 512 * 1024)) return false;
           deps.save(next, { keepalive: fitsKeepalive(next) }).then((saved) => {
             if (disposed || !accept(saved)) return;
             if (!inFlight) { phase = dirty() ? "waiting" : "saved"; emit(); }

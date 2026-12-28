@@ -1,4 +1,4 @@
-import type { ApiFieldError, ApiResponse, LibraryCharacter, PrivateRoomNotes, SessionIdentity } from "../../shared/models";
+import type { ApiFieldError, ApiResponse, LibraryCharacter, PrivateNotesWrite, PrivateRoomNotes, SessionIdentity } from "../../shared/models";
 import type { IacharaSheet } from "../characters/iachara";
 import type { CharacterTemplate } from "../../shared/models";
 
@@ -124,7 +124,7 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     /** 自分だけのメモとチェックリスト（契約 M2 §15）。部屋と本人は認証済みセッションで決まる。 */
     privateNotes: (roomId: string) => timed<PrivateRoomNotes>(`/api/rooms/${encodeURIComponent(roomId)}/private-notes`, {}, NOTES_TIMEOUT_MS),
     /** keepalive はページを離れるときだけ（本文 64 KiB まで。超えると送れない。大きさは notes.ts で見る）。 */
-    savePrivateNotes: (roomId: string, notes: PrivateRoomNotes, keepalive = false) =>
+    savePrivateNotes: (roomId: string, notes: PrivateNotesWrite, keepalive = false) =>
       timed<PrivateRoomNotes>(`/api/rooms/${encodeURIComponent(roomId)}/private-notes`, { ...sendJson("PATCH", notes), keepalive }, NOTES_TIMEOUT_MS),
     socketTicket: (roomId: string) =>
       json<{ ticket: string; expiresAt: string }>(`/api/rooms/${encodeURIComponent(roomId)}/socket-ticket`, { method: "POST" }),

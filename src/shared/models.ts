@@ -153,3 +153,9 @@ export interface PrivateRoomNotes {
   memo: string;
   steps: { s: string; d: boolean }[];
 }
+
+/** PATCH only. The ID of the last write is never included in a notes response. */
+export interface PrivateNotesWrite extends PrivateRoomNotes {
+  saveId?: string;
+  previousSaveId?: string;
+}
