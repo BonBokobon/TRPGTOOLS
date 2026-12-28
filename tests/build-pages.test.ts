@@ -17,7 +17,7 @@ describe("Pages build", () => {
     const top = readFileSync("dist/index.html", "utf8");
     expect(top).toContain('location.replace("images/board.html"');
     expect(top).toContain("Cheese Nan Ver4.0");
-    for (const page of ["index.html", "manual/index.html", "manual/setup/enter.html", "manual/pl/dice-commands.html"]) {
+    for (const page of ["index.html", "manual/index.html", "manual/setup/enter.html", "manual/setup/pl-start.html", "manual/setup/kp-start.html", "manual/setup/screen.html", "manual/setup/display-name.html", "manual/pl/dice-commands.html"]) {
       const html = readFileSync(`dist/${page}`, "utf8");
       const dir = page.includes("/") ? page.slice(0, page.lastIndexOf("/") + 1) : "";
       for (const [, reference] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {

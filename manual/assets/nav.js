@@ -3,16 +3,17 @@
 const NAV = [
   { group: null, items: [{ title: "TRPGTOOLS マニュアル 概要", href: "manual/index.html" }] },
   { group: "セットアップ", items: [
-    { title: "はじめての方へ: PLの準備" },
-    { title: "はじめての方へ: KPの準備" },
+    { title: "はじめての方へ: PLの準備", href: "manual/setup/pl-start.html" },
+    { title: "はじめての方へ: KPの準備", href: "manual/setup/kp-start.html" },
     { title: "入室する", href: "manual/setup/enter.html" },
-    { title: "画面の見方・操作" },
-    { title: "表示名の変更" },
+    { title: "画面の見方・操作", href: "manual/setup/screen.html" },
+    { title: "表示名の変更", href: "manual/setup/display-name.html" },
     { title: "複数の部屋を使う", plan: "4-1" },
   ] },
   { group: "PL向けの基本機能", items: [
     { title: "キャラクター作成" },
-    { title: "キャラクターの取り込み（いあきゃら・CCFOLIA）" },
+    { title: "いあきゃらから取り込む" },
+    { title: "ココフォリア形式でコピー" },
     { title: "盤面にキャラを連れてくる" },
     { title: "ステータスの変更" },
     { title: "チャットと発言者" },
