@@ -3,6 +3,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import jpeg from "jpeg-js";
 import { optimizeImageForUpload } from "../src/shared/image-optimizer";
+import { webp } from "../src/shared/images/webp";
 import { jpegtran, oxipng } from "../src/shared/images/codecs";
 
 vi.mock("../src/shared/images/codecs", () => ({ jpegtran: vi.fn(), oxipng: vi.fn() }));
@@ -49,6 +50,14 @@ const transparent = asset("no-portrait-card");
 const extended = flags => part("VP8X", cat([flags, 0, 0, 0], transparent.subarray(24, 30)));
 const webFrame = part("ANMF", cat(Buffer.alloc(6), transparent.subarray(24, 30), [100, 0, 0, 0], transparent.subarray(30)));
 const animated = [part("ICCP", "profile"), part("ANIM", [0, 0, 0, 0, 1, 0]), webFrame, webFrame];
+
+it("repairs stale WebP metadata flags without writing into an input view", () => {
+  const source = riff(extended(0x3e), ...animated);
+  const copy = Buffer.from(source);
+  const result = webp(source).bytes;
+  expect(source.equals(copy)).toBe(true);
+  expect(Buffer.from(result).equals(riff(extended(0x32), ...animated))).toBe(true);
+});
 
 it("preserves VP8, VP8L and animated WebP bytes, including ALPH, ICC and odd padding", async () => {
   const lossless = riff(part("VP8L", Buffer.from("2f00000010071011118888fe0700", "hex")));

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { File as NodeFile } from "node:buffer";
 import { afterEach, expect, it, vi } from "vitest";
 import { createImagePicker } from "../src/ui/images/picker";
 import { createLock } from "../src/ui/images/lock";
@@ -49,12 +50,15 @@ it("sends only the cleaned WebP even when no compression dialog is shown", async
   expect(api.upload.mock.calls[0][0]).toBe(clean);
 });
 
-it.each(["image/jpeg", "image/gif"])("requires confirmation for %s on touch devices and handles cancellation", async type => {
+it.each(["image/png", "image/jpeg", "image/gif"])("requires confirmation for %s on touch devices and handles cancellation", async type => {
   optimizeInWorker.mockImplementationOnce((file, signal) => new Promise((_, reject) => {
     signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
   }));
-  const { status, api } = select(new File([new Uint8Array(3_000_001)], "large", { type }));
-  expect(status.dataset.state).toBe("confirm");
+  const { status, api } = select(new NodeFile([new Uint8Array(3_000_001)], "large", { type }));
+  await vi.waitFor(() => expect(status.dataset.state).toBe("confirm"));
+  expect(status.querySelector("p").textContent).toBe(type === "image/gif"
+    ? "色がわずかに変わることがあります。透過と動きはそのままです。端末によって1分以上かかることがあります。"
+    : "画質は変わりません。端末によって1分以上かかることがあります。");
   expect(optimizeInWorker).not.toHaveBeenCalled();
   status.querySelector("button").click();
   expect(status.textContent).toContain("画像を軽くしています");

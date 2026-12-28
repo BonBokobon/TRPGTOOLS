@@ -17,6 +17,8 @@
 | WebP | EXIF, XMP (adjust RIFF length and VP8X flags) | No compression |
 | GIF | Comments and application blocks other than NETSCAPE2.0, ANIMEXTS1.0 and ICCRGBG1012 | Gifsicle 1.100 `-O3 --lossy=40` |
 
+The removal list is format-specific. Unknown PNG ancillary chunks, unknown WebP chunks and JPEG APP0 segments (including JFIF thumbnails) are retained. They can carry private data, so this step does not guarantee anonymization.
+
 The threshold is strict and measured before stripping. Keep ICC, transparency and frame timing. Rebuild EXIF with only non-default orientation for PNG, JPEG and WebP. Reject unreadable structure (METADATA_UNREADABLE), compression failure or timeout before sending. Never fall back to unstripped input. If compression is not smaller, keep the sanitized bytes. Reject output over 10,000,000 bytes (OUTPUT_TOO_LARGE).
 
 The shared optimizer runs in a new module worker per request. Only sanitized GIF bytes and result bytes cross the separate classic Gifsicle worker boundary. The UI terminates both workers together on cancellation or after 120 seconds. A new request can retry a failed codec initialization. The browser rules apply to the image picker and cropped portrait export. Direct API clients must strip their own files.

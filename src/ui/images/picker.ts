@@ -41,7 +41,7 @@ const button = (label: string, onclick: () => void, primary = false) =>
 const REJECT_TEXT: Record<RejectReason, string> = {
   type: "PNG / JPEG / WebP / GIF の画像を選んでください。",
   empty: "中身が空のファイルです。",
-  inputTooLarge: "軽くできるPNGは約26MBまでです。縮小して選び直してください。",
+  inputTooLarge: "選べるのは約26MBまでです。縮小して選び直してください。",
   dimensions: "画像が大きすぎます（長辺8192px・4000万画素まで）。",
 };
 export function createImagePicker(root: HTMLElement, options: PickerOptions): { destroy(): void; sync(): void } {
@@ -64,7 +64,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
 
   const drop = h("div", { className: "ip-drop" },
     "画像をここにドロップ", button("ファイルを選ぶ", choose, true),
-    h("small", { textContent: "PNG・JPEG・WebP・GIF（10MBまで。大きいPNGは自動で軽くします）" }));
+    h("small", { textContent: "PNG・JPEG・GIFは約26MBまでで、3MBを超えると自動で軽くします。WebPは10MBまで。撮影場所などの情報は消してから追加します。" }));
   drop.ondragover = (event) => { event.preventDefault(); };
   drop.ondrop = (event) => {
     event.preventDefault();
@@ -122,7 +122,9 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
     if (result.kind === "strip") return optimize(file);
     if (matchMedia("(pointer: coarse)").matches) {
       return show("confirm", title(`${file.name}（${formatBytes(file.size)}）を軽くします`),
-        h("p", { textContent: "画質は変わりません。端末によって1分以上かかることがあります。" }),
+        h("p", { textContent: file.type === "image/gif"
+          ? "色がわずかに変わることがあります。透過と動きはそのままです。端末によって1分以上かかることがあります。"
+          : "画質は変わりません。端末によって1分以上かかることがあります。" }),
         actions(button("軽くして追加", () => void optimize(file), true), button("小さい画像を選ぶ", choose), button("やめる", idle)));
     }
     return optimize(file);

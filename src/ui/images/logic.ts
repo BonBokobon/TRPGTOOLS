@@ -24,15 +24,15 @@ export function precheck(file: { type: string; size: number }, png: Dimensions |
 }
 
 export interface FailureText { heading: string; body: string; retry: boolean }
-const RESIZE = "10MB以下に縮小して選び直してください。目安は長辺2000〜3000pxです。";
+const RESIZE = "3MB以下に縮小して選び直すと、軽くする処理なしで追加できます。";
 const OPTIMIZE_FAILURES: Record<ImageOptimizationErrorCode, FailureText> = {
-  UNSUPPORTED_FORMAT: { heading: "この形式は軽くできません", body: "自動で軽くできるのはPNGだけです。10MB以下に縮小して選び直してください。", retry: false },
-  INPUT_TOO_LARGE: { heading: "ファイルが大きすぎます", body: "軽くできるPNGは約26MBまでです。縮小して選び直してください。", retry: false },
+  UNSUPPORTED_FORMAT: { heading: "この形式は追加できません", body: "PNG・JPEG・WebP・GIFの画像を選んでください。", retry: false },
+  INPUT_TOO_LARGE: { heading: "ファイルが大きすぎます", body: "選べるのは約26MBまでです。縮小して選び直してください。", retry: false },
   METADATA_UNREADABLE: { heading: "アップロードできませんでした", body: "画像データを処理できませんでした。画像を確認し、書き出し直してから選び直してください。", retry: false },
   INVALID_PNG: { heading: "PNGを読み取れません", body: "ファイルが壊れている可能性があります。書き出し直して選び直してください。", retry: false },
   DIMENSIONS_EXCEEDED: { heading: "画像が大きすぎます", body: "長辺8192px・4000万画素までです。縮小して選び直してください。", retry: false },
   OPTIMIZATION_TIMEOUT: { heading: "軽くできませんでした（時間切れ）", body: RESIZE, retry: true },
-  OUTPUT_TOO_LARGE: { heading: "最適化しても10MBを超えています", body: "画質を保ったままではここまでです。長辺を小さくして書き出し直してください。", retry: false },
+  OUTPUT_TOO_LARGE: { heading: "10MBを超えるため追加できません", body: "保存できるのは10MBまでです。長辺を小さくして書き出し直してください。", retry: false },
   OPTIMIZATION_FAILED: { heading: "軽くできませんでした", body: RESIZE, retry: true },
 };
 /** 知らないコードは一般的な失敗として扱う。 */

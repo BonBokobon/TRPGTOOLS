@@ -77,9 +77,12 @@ export function webp(b: Bytes) {
   let bytes = out.finish(b.length);
   if (extended) {
     const flags = (b[20] & ~0x0c) | (angle === 1 ? 0 : 8);
-    if (flags !== b[20] && bytes === b) bytes = b.slice();
-    bytes[20] = flags;
+    if (flags !== b[20]) {
+      // Rewrite.finish can return a different view of the original buffer.
+      if (bytes.buffer === b.buffer) bytes = new Uint8Array(bytes);
+      bytes[20] = flags;
+    }
   }
-  view(bytes).setUint32(4, bytes.length - 8, true);
+  if (bytes.length !== b.length) view(bytes).setUint32(4, bytes.length - 8, true);
   return { ...size, angle, frames, bytes };
 }
