@@ -80,3 +80,11 @@ describe("ぼんさんのレビュー #114", () => {
     expect(page).not.toContain("ルーム変数（実装予定）");
   });
 });
+
+describe("ライセンスのページの Blanka（夏目 12-28: クレジットだけ）", () => {
+  it("Blanka はクレジットだけを載せる", () => {
+    const page = readFileSync("manual/info/license.html", "utf8");
+    expect(page).toContain("Blanka — Emmeran Richard / Troisième Type");
+    expect(page).not.toContain("Pedro");
+  });
+});
