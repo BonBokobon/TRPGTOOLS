@@ -1,0 +1,49 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ダイスコマンド | Cheese Nan マニュアル</title><link rel="stylesheet" href="../../manual/assets/manual.css"></head>
+<body data-root="../../" data-page="manual/pl/dice-commands.html">
+<header class="top"><button type="button" class="menu-btn" id="menu" aria-controls="side">目次</button>
+<a class="logo" href="../../index.html"><span class="en">Cheese Nan Ver4.0</span><small>マニュアル</small></a>
+<div class="search"><label for="q" style="position:absolute;left:-9999px">目次を検索</label><input id="q" type="search" placeholder="目次を検索…（Ctrl+K）" autocomplete="off"></div></header>
+<div class="wrap"><nav class="side" id="side" aria-label="マニュアルの目次"></nav>
+<main><h1>ダイスコマンド</h1><p class="lead">発言欄にダイスコマンドを打って送ると、ダイスが振られます。ダイスはクトゥルフ神話TRPG（6版）の BCDice で振ります。</p><h2 id="how">振り方</h2>
+<ol><li>発言欄にコマンドを打ちます。全角で打っても振れます。</li><li>「送信」を押します（Enter でも送れます。改行は Shift+Enter）。</li></ol>
+<p>チャットの下の「ダイスコマンド」を押すと、例の一覧が開きます。例を押すと発言欄に入ります（送るのは「送信」を押したとき）。発言欄の上の D3〜D100 のボタンでも、ダイスを足せます。</p>
+<h2 id="check">技能判定</h2>
+<table><tr><th>コマンド</th><th>意味</th></tr>
+<tr><td><code>CCB&lt;=65 目星</code></td><td>技能値65で判定します。1〜5 は決定的成功、96〜100 は致命的失敗です。後ろの「目星」はログに残る名前です。</td></tr>
+<tr><td><code>CCB&lt;={SAN} SANチェック</code></td><td>{ } の中に値の名前を書くと、発言者のキャラの値が入ります（下の「値を使う」）。</td></tr>
+<tr><td><code>RESB(12-10)</code></td><td>対抗ロール（能動側12、受動側10）。</td></tr>
+<tr><td><code>CBRB(50,70)</code></td><td>組み合わせロール（2つの技能値で同時に判定）。</td></tr></table>
+<p>正気度判定は、発言者の横の「正気度判定」ボタンですぐ振れます。</p>
+<h2 id="dice">ダイス</h2>
+<table><tr><th>コマンド</th><th>意味</th></tr>
+<tr><td><code>1D100</code></td><td>100面ダイスを1個振ります。</td></tr>
+<tr><td><code>2D6+6</code></td><td>足し算・引き算（+ -）。</td></tr>
+<tr><td><code>1D6×2</code></td><td>かけ算（× *）。ダイスの結果にかけます。</td></tr>
+<tr><td><code>1D10÷2</code></td><td>割り算（÷ /）。割るたびに端数を切り捨てます。</td></tr>
+<tr><td><code>1D(3×3)</code></td><td>括弧の中を先に計算します（1D9 と同じ）。</td></tr>
+<tr><td><code>(1D6)D6</code></td><td>入れ子。二段階までです。</td></tr>
+<tr><td><code>((1D6)×3)D3</code></td><td>入れ子の中のかけ算。1D6 を1回振り、出目の3倍の数だけ D3 を振ります。</td></tr>
+<tr><td><code>x3 3D6</code></td><td>同じコマンドを3回振ります。</td></tr>
+<tr><td><code>choice[右,左,まっすぐ]</code></td><td>中から1つを選びます。</td></tr></table>
+<h2 id="values">値を使う</h2>
+<p><code>{ }</code> の中に名前を書くと、発言者に選んでいるキャラの今の値で振ります。</p>
+<table><tr><th>書き方</th><th>入る値</th></tr>
+<tr><td><code>{HP}</code> <code>{MP}</code> <code>{SAN}</code></td><td>盤面の今の値</td></tr>
+<tr><td><code>{STR}</code> <code>{DEX}</code> など</td><td>能力値（一時的な増減を含む）</td></tr>
+<tr><td><code>{目星}</code> など</td><td>技能の今の値</td></tr>
+<tr><td>追加ステータスの名前</td><td>そのステータスの今の値</td></tr></table>
+<p>見つからない名前は 0 として振ります。キャラを選んでいないときは、どの名前も 0 になります。</p>
+<div class="note plan"><b>ルーム変数（実装予定）</b>KPが部屋に名前付きの値や式を登録して、全員が <code>{名前}</code> で使えるようにする予定です。同じ名前のときはルーム変数が先に使われます。</div>
+<h2 id="secret">秘匿ダイス</h2>
+<p>コマンドの先頭に <code>S</code> を付けると、結果は自分だけに見えます。</p>
+<table><tr><th>コマンド</th><th>意味</th></tr>
+<tr><td><code>S1D100</code></td><td>自分だけに見える 1D100。</td></tr>
+<tr><td><code>SCCB&lt;=50 聞き耳</code></td><td>自分だけに見える技能判定。</td></tr>
+<tr><td><code>Sx3 1D6</code></td><td>繰り返しを秘匿で振るときは、S を先頭に付けます。</td></tr></table>
+<p>振ったあと、ログの「公開内容を確認」から、ほかの人に公開できます。</p>
+<div class="note plan"><b>ほかの人への表示（実装予定）</b>いまは、公開するまでほかの人のログには何も出ません。秘匿ダイスを振ったことをほかの人のログにも出し、ダイスの音を鳴らす設定の人には音も鳴らす予定です。</div>
+<h2 id="license">ライセンス表記</h2>
+<p>ダイス: BCDice / bcdice-js 4.10.0（クトゥルフ神話TRPG）© BCDice Developers・BSD 3-Clause License</p>
+<p>同じ表記は、盤面の「ダイスコマンド」の一覧のいちばん下にもあります。</p><nav class="pager" id="pager" aria-label="前後のページ"></nav><p class="updated">最終更新: 2026年12月28日</p></main>
+<aside class="toc" id="toc" aria-label="このページ内"></aside></div><script src="../../manual/assets/nav.js"></script></body></html>

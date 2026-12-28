@@ -13,6 +13,21 @@ describe("Pages build", () => {
     for (const page of ["index.html", "qa.html"]) {
       expect(readFileSync(`dist/${page}`)).toEqual(readFileSync(page));
     }
+    // トップページ（入室の案内）とマニュアル。参照するファイルがそろい、招待リンクは盤面へ送ること（夏目 12-28）。
+    const top = readFileSync("dist/index.html", "utf8");
+    expect(top).toContain('location.replace("images/board.html"');
+    expect(top).toContain("Cheese Nan Ver4.0");
+    for (const page of ["index.html", "manual/index.html", "manual/setup/enter.html", "manual/pl/dice-commands.html"]) {
+      const html = readFileSync(`dist/${page}`, "utf8");
+      const dir = page.includes("/") ? page.slice(0, page.lastIndexOf("/") + 1) : "";
+      for (const [, reference] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
+        if (/^https?:/.test(reference)) continue;
+        expect(existsSync(new URL(reference, `file:///x/dist/${dir}`).pathname.replace("/x/", "")), `${page}: ${reference}`).toBe(true);
+      }
+    }
+    for (const [, font] of readFileSync("dist/manual/assets/manual.css", "utf8").matchAll(/url\(([^)]+\.woff2)\)/g)) {
+      expect(existsSync(`dist/manual/assets/${font}`), font).toBe(true);
+    }
     // 画像ライブラリとキャラ庫の画面が参照するファイルがそろっていること。
     for (const page of ["images.html", "characters.html", "board.html"]) {
       const html = readFileSync(`dist/images/${page}`, "utf8");
