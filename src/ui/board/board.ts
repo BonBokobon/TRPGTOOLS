@@ -5,7 +5,7 @@ import { tokenElement } from "./tokens";
 // スマホは上のタブで 盤面 / ログ を切り替え、発言欄はどちらでも画面の下に置く（2026-12-15 閑要望）。
 // 盤面の値の変更と見せ方の切り替え（TASKS 2-5）と盤面表示ステータス（2-3）。サーバー側（#72・#77）ができたので本番でも出す（boot の valueEvents）。
 import { playerName } from "../../shared/player-name";
-import { initialApiUrl, rememberApiUrl, setupApiField } from "../login-api";
+import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import type { BoardCharacter, CharacterStatus, LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { serverMessage } from "../images/logic";
@@ -2539,6 +2539,7 @@ export function boot(options: BoardBoot = {}) {
 
   // 招待トークンはフラグメントから受け取り、すぐ URL から消す。
   const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+  setupReveal(document.getElementById("token") as HTMLInputElement, document.querySelector<HTMLButtonElement>(".login-reveal"));
   setupApiField(byId<HTMLInputElement>("api"), byId<HTMLDetailsElement>("api-field"), initialApiUrl(location.search, location.hash));
   if (invite) history.replaceState(null, "", location.pathname + location.search);
   byId<HTMLFormElement>("login").onsubmit = async (event) => {

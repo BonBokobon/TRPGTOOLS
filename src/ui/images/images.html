@@ -15,19 +15,30 @@ header p{margin:0;overflow-wrap:anywhere}
 header button,form button{font:inherit;min-height:44px;padding:6px 14px}
 .ip-note{margin:12px 0;color:#878580}
 [hidden]{display:none!important}
+/* 見出しと入室ボタンは盤面・キャラクター管理画面と同じ形（夏目 12-28、見直し7-1）。英字の見出しの Blanka は login.css。 */
+.ce-head-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0 8px}
+.ce-kicker{flex:1 0 100%;margin:0;font-size:12px;line-height:1.2;font-weight:700;letter-spacing:.14em;color:#878580}
+.ce-title{font-size:26px;line-height:1.25;margin:0;overflow-wrap:anywhere;letter-spacing:.02em}
+.ce-title-en{font-family:"Blanka",system-ui,sans-serif;font-size:32px;font-weight:400;letter-spacing:.144em}
+form button.ce-primary{background:#3AA99F;border:1px solid #3AA99F;color:#100F0F;font-weight:700}
+.login-secret{display:flex;gap:6px;align-items:stretch}.login-secret input{flex:1;min-width:0}
+.login-reveal{flex:none;min-width:44px;display:inline-grid;place-items:center;padding:0 8px}
+.login-reveal[aria-pressed=true]{color:#3AA99F}
 </style>
 <link rel="stylesheet" href="main.css">
 </head>
 <body>
-<h1>画像ライブラリ</h1>
+<div class="ce-head-title"><p class="ce-kicker">画像ライブラリ</p><h1 class="ce-title ce-title-en" lang="en">IMAGE LIBRARY</h1></div>
 <p><a href="characters.html">キャラクター管理画面へ</a></p>
 <form id="login">
-  <label>招待トークン<input id="token" type="password" required autocomplete="off"></label>
+  <label for="token">招待コード</label>
+  <!-- 招待コードは目のマークで中身を確かめられる（夏目 12-28、見直し7-3）。 -->
+  <span class="login-secret"><input id="token" type="password" required autocomplete="off"><button type="button" class="ce-small login-reveal" aria-controls="token" aria-pressed="false" aria-label="招待コードを表示" title="招待コードを表示"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
   <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
     <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
   <details id="api-field"><summary>詳しい設定</summary>
     <label>APIのURL<input id="api" type="url" required></label></details>
-  <button id="enter">入室</button>
+  <button id="enter" class="ce-primary">入室</button>
   <p id="message" role="alert"></p>
 </form>
 <div id="app" hidden>

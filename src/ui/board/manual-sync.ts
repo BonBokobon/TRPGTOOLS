@@ -1,4 +1,4 @@
-import { SKILL_CATEGORIES } from "../../shared/skills";
+import { SKILL_CATEGORIES, STANDARD_SKILL_BY_KEY } from "../../shared/skills";
 import { STATUS_LABELS } from "../characters/logic";
 import type { BoardCharacter, CharacterStatus, SyncCategory } from "../../shared/models";
 import type { Connection, SyncReview } from "./connection";
@@ -35,11 +35,12 @@ export interface ChangeRow { label: string; before: string; after: string }
 const labels: Record<string, string> = {
   hp: "HP", mp: "MP", san: "SAN", hpMax: "HP", mpMax: "MP", idea: "アイデア",
   luck: "幸運", knowledge: "知識", damageBonus: "ダメージボーナス", modifier: "補正値",
-  legacyPendingValue: "旧設定値", legacyOverride: "旧上書き値", nativeLanguageName: "母国語",
+  // 中の名前に近い言葉は使わない（夏目 12-28、見直し5-3）。
+  legacyPendingValue: "前の版の値", legacyOverride: "前の版の上書き値", nativeLanguageName: "母国語",
   skills: "技能", name: "名前", category: "分類", specialty: "専門", baseValue: "初期値",
   baseValueAdjustment: "初期値補正", occupationPoints: "職業", interestPoints: "興味",
   growthPoints: "成長", otherPoints: "その他", growthChecked: "成長チェック", isCustom: "独自技能",
-  key: "技能キー", inventory: "所持品", quantity: "個数", memo: "メモ", weapons: "武器",
+  key: "標準技能", inventory: "所持品", quantity: "個数", memo: "メモ", weapons: "武器",
   skill: "使用技能", damage: "ダメージ", range: "射程", attacksPerRound: "攻撃回数",
   malfunctionNumber: "故障ナンバー", durability: "耐久値", ammunition: "装弾数", current: "現在", max: "最大",
   status: "状態", scars: "傷跡", insanityRecords: "狂気", type: "種類", description: "内容",
@@ -47,19 +48,23 @@ const labels: Record<string, string> = {
 };
 type Row = Record<string, unknown>;
 const object = (value: unknown): value is Row => !!value && typeof value === "object" && !Array.isArray(value);
+/** 空はどれも「—」、オンとオフは「あり」「なし」（夏目 12-28、見直し5-3）。 */
 function display(value: unknown, field: string): string {
   if (typeof value === "string") {
     if (field === "status" && Object.hasOwn(STATUS_LABELS, value)) return STATUS_LABELS[value as CharacterStatus];
     if (field === "category") return SKILL_CATEGORIES.find(([key]) => key === value)?.[1] ?? value;
+    if (field === "key") return STANDARD_SKILL_BY_KEY.get(value)?.name ?? value;
   }
-  if (value === undefined) return "なし";
-  if (value === null) return "未設定";
+  if (value === undefined || value === null || value === "") return "—";
   if (typeof value === "boolean") return value ? "あり" : "なし";
-  if (value === "") return "空欄";
   return String(value);
 }
 
-/** 行の追加・削除を後続行の書き換えと混同しない。武器の追加・削除では説明と最大値も表示する。 */
+/**
+ * 行の追加・削除を後続行の書き換えと混同しない。武器の追加・削除では説明と最大値も表示する。
+ * ほかの行の追加・削除は「追加」「削除」の1行だけにし、並び順の変化は1行にまとめる（夏目 12-28、見直し5-1）。
+ * 消した行のあとの行が繰り上がるだけなら、並び順の行は出さない。
+ */
 export function changeRows(review: SyncReview, key: SyncCategory): ChangeRow[] {
   const diff = review.preview.categories[key];
   const rows: ChangeRow[] = [];
@@ -74,10 +79,15 @@ export function changeRows(review: SyncReview, key: SyncCategory): ChangeRow[] {
         const a = left.get(id), b = right.get(id);
         const name = a?.item.name || b?.item.name || weapons.get(id)?.name;
         const title = label + " " + ((a ?? b)!.index + 1) + (name ? " " + name : "");
-        if (!a || !b) rows.push({label: title, before: a ? "削除対象" : "なし", after: b ? "追加" : "削除"});
-        else if (a.index !== b.index) rows.push({label: title + " 順番", before: String(a.index+1), after: String(b.index+1)});
-        visit(title, a && (weapons.get(id) ?? a.item), b && (weapons.get(id) ?? b.item));
+        if (!a || !b) {
+          rows.push({label: title, before: a ? "あり" : "—", after: b ? "追加" : "削除"});
+          if (weapons.has(id)) visit(title, a && weapons.get(id), b && weapons.get(id));
+          continue;
+        }
+        visit(title, weapons.get(id) ?? a.item, weapons.get(id) ?? b.item);
       }
+      const order = (items: Row[], other: Map<string, unknown>) => items.map(item => String(item.id)).filter(id => other.has(id));
+      if (order(before, right).join("\n") !== order(after, left).join("\n")) rows.push({label: label + " 並び順", before: "—", after: "変わります"});
       return;
     }
     if (object(before) || object(after)) {
@@ -94,8 +104,11 @@ export function changeRows(review: SyncReview, key: SyncCategory): ChangeRow[] {
       }
       return;
     }
-    rows.push({label, before: display(before, fieldName), after: display(after, fieldName)});
+    const a = display(before, fieldName), b = display(after, fieldName);
+    // 空の書き方をそろえたので、未設定と空欄のように見た目が同じ差は行にしない。
+    if (a !== b) rows.push({label, before: a, after: b});
   }
   visit("", diff.before, diff.after);
+  if (diff.changed && !rows.length && diff.before !== diff.after) rows.push({label: "画面に出ない値", before: "—", after: "変わります"});
   return rows;
 }

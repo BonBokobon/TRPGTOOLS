@@ -97,14 +97,19 @@ export function createSyncDialog() {
           return;
         }
         const boxes: HTMLInputElement[] = [];
-        const selected = () => categories.filter(key => selection.has(key));
         const changed = (key: SyncCategory) => review.preview.categories[key].changed;
+        // 変更のない分類はチェックを出さず、薄く表示するだけ（夏目 12-28、見直し5-2）。
+        const selected = () => categories.filter(key => selection.has(key) && changed(key));
         const update = () => { apply.disabled = saving || !selected().some(changed); };
         message.textContent = categories.some(changed)
           ? target + "の選んだ分類を上書きします。消える値を確認してください。"
           : "盤面とキャラクター管理画面に反映対象の差分はありません。";
         for (const key of categories) {
           const diff = review.preview.categories[key];
+          if (!diff.changed) {
+            content.appendChild(h("section",{className:"sync-unchanged"},h("p",{},categoryLabels[key]+"（変更なし）")));
+            continue;
+          }
           const check = h("input",{type:"checkbox",checked:selection.has(key),value:key});
           boxes.push(check);
           check.onchange = () => {
@@ -113,9 +118,9 @@ export function createSyncDialog() {
             update();
           };
           const label = h("label",{},check,categoryLabels[key],
-            diff.bothChanged ? h("strong",{textContent:"両側で変更"}) : !diff.changed ? "（変更なし）" : null);
+            diff.bothChanged ? h("strong",{textContent:"両側で変更"}) : null);
           const section = h("section",{},label);
-          if (diff.changed) {
+          {
             const rows = changeRows(review,key);
             if (!rows.length) throw new Error("Missing difference");
             const table = h("table",{},h("thead",{},h("tr",{},h("th",{},"項目"),h("th",{},target+"の現在"),h("th",{},"反映後"))),

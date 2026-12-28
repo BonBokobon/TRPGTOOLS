@@ -38,6 +38,10 @@ input[type=checkbox],input[type=radio]{width:20px;min-height:20px;margin:0;accen
 
 .ce-login{max-width:520px;margin:0 auto;padding:24px 16px;display:grid;gap:10px}
 .ce-login label{display:grid;gap:4px}
+/* 招待コードの欄と目のマーク（見直し7-3）。 */
+.login-secret{display:flex;gap:6px;align-items:stretch}.login-secret input{flex:1;min-width:0}
+.login-reveal{flex:none;min-width:44px;display:inline-grid;place-items:center;padding:0 8px}
+.login-reveal[aria-pressed=true]{color:var(--ce-accent)}
 /* ログイン画面の見出しも一覧と同じ形（小さい「キャラクター管理画面」＋大きい CHARACTER LIBRARY。夏目さんの指定 2026-12-19） */
 .ce-login .ce-head-title{margin-bottom:8px}
 /* 上の帯は盤面の帯と同じ形にそろえる（夏目さんの指定 2026-12-19）: 小さめの文字を右に寄せ、退出は小さいボタン。 */
@@ -539,6 +543,7 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
 .sync-directions [aria-pressed=true]{color:var(--ce-accent);--ce-btn-line:currentColor;border-color:currentColor;background:var(--ce-soft)}
 .sync-content section{border-top:1px solid var(--ce-line);padding:10px 0}
 .sync-content label{display:flex;align-items:center;gap:8px;font-weight:700;flex-wrap:wrap;cursor:pointer}
+.sync-content .sync-unchanged p{margin:0;color:var(--ce-sub);font-size:14px}
 .sync-content strong,.sync-content td:first-of-type{color:var(--ce-warn)}
 .sync-content table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px;margin-top:8px}
 .sync-content th,.sync-content td{text-align:left;padding:6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}

@@ -160,7 +160,9 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     board(".sync-open").click();
     await wait(()=>expect(board(".sync-actions button")?.disabled).toBe(false));
     expect(board(".sync-content").textContent).toContain("SAN6047");
-    expect(board(".sync-content").querySelectorAll("input:checked")).toHaveLength(4);
+    // 変更のない分類はチェックを出さない（見直し5-2）。
+    expect(board(".sync-content").querySelectorAll("input:checked")).toHaveLength(1);
+    expect(board(".sync-content .sync-unchanged").textContent).toContain("（変更なし）");
     board('.sync-content input[value="currentValues"]').click();
     expect(board(".sync-actions button").disabled).toBe(true);
     board('.sync-content input[value="currentValues"]').click();
@@ -280,7 +282,7 @@ it.each(["creator","delete","revoke"])("別PLでの匿名化と再表示、閲�
   const library=page("characters",pl);
   await wait(()=>expect(library(".sync-open")).toBeTruthy());
   library(".sync-open").click();
-  await wait(()=>expect(library(".sync-content input")).toBeTruthy());
+  await wait(()=>expect(library(".sync-content section")).toBeTruthy());
   await send("hide",{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:1,secretPresentation:"anonymous"});
   await wait(()=>expect(library(".sync-dialog")).toBeNull());
   expect(library(".sync-open")).toBeNull();

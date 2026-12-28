@@ -57,9 +57,10 @@ it("同名の武器を入れ替えたときも、消えるメモと最大値を�
   const review={boardCharacterId:"bc",direction:"to-board" as const,boardRevision:1,libraryRevision:2,
     preview:previewSync(snapshot(),board,library,1,2,"to-board")};
   const rows=changeRows(review,"inventory");
-  expect(rows).toContainEqual({label:"武器 1 拳銃 メモ",before:"予備",after:"なし"});
-  expect(rows).toContainEqual({label:"武器 1 拳銃 装弾数 最大",before:"6",after:"なし"});
-  expect(rows).toContainEqual({label:"武器 1 拳銃 メモ",before:"なし",after:"形見"});
+  expect(rows).toContainEqual({label:"武器 1 拳銃",before:"あり",after:"削除"});
+  expect(rows).toContainEqual({label:"武器 1 拳銃 メモ",before:"予備",after:"—"});
+  expect(rows).toContainEqual({label:"武器 1 拳銃 装弾数 最大",before:"6",after:"—"});
+  expect(rows).toContainEqual({label:"武器 1 拳銃 メモ",before:"—",after:"形見"});
   expect(changeRows(review,"skills")).toEqual([]);
 });
 
@@ -71,7 +72,7 @@ it("状態と技能分類は画面の表記を使い、未知の項目も内部�
   expect(changeRows(review,"status")).toEqual([
     {label:"状態",before:"生存",after:"行方不明"},
     {label:"その他の項目 1",before:"1",after:"3"},
-    {label:"その他の項目 2",before:"なし",after:"4"},
+    {label:"その他の項目 2",before:"—",after:"4"},
   ]);
   preview.categories.skills.before={skills:[{id:"a",name:"技能A",category:"combat",memo:"alive"}]};
   preview.categories.skills.after={skills:[{id:"a",name:"技能A",category:"action",memo:"missing"}]};
@@ -92,5 +93,27 @@ it("現在値の分類は「補正値」「最大値増減」の呼び名で出�
     {label:"HP 最大値増減",before:"0",after:"2"},
     {label:"MP 最大値増減",before:"0",after:"-1"},
     {label:"アイデア 補正値",before:"0",after:"5"},
+  ]);
+});
+
+it("技能を1つ消すと「削除」の1行だけになり、繰り上がりでは並び順の行を出さない（見直し5-1・5-3）",()=>{
+  const preview=previewSync(snapshot(),snapshot(),snapshot(),1,2,"to-board");
+  const review={boardCharacterId:"bc",direction:"to-board" as const,boardRevision:1,libraryRevision:2,preview};
+  const sk=(id:string,name:string,key:string|null)=>({id,key,name,category:"exploration",specialty:null,baseValue:25,baseValueAdjustment:0,
+    occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false,isCustom:false});
+  const a=sk("a","聞き耳","listen"),b=sk("b","図書館","libraryUse"),c=sk("c","目星","spotHidden");
+  preview.categories.skills.before={skills:[a,b,c]};
+  preview.categories.skills.after={skills:[a,c]};
+  expect(changeRows(review,"skills")).toEqual([{label:"技能 2 図書館",before:"あり",after:"削除"}]);
+  preview.categories.skills.after={skills:[c,a,{...sk("d","独自",null),isCustom:true,specialty:""}]};
+  expect(changeRows(review,"skills")).toEqual([
+    {label:"技能 2 図書館",before:"あり",after:"削除"},
+    {label:"技能 3 独自",before:"—",after:"追加"},
+    {label:"技能 並び順",before:"—",after:"変わります"},
+  ]);
+  preview.categories.skills.after={skills:[a,b,{...c,key:null,specialty:"",growthChecked:true}]};
+  expect(changeRows(review,"skills")).toEqual([
+    {label:"技能 3 目星 標準技能",before:"目星",after:"—"},
+    {label:"技能 3 目星 成長チェック",before:"なし",after:"あり"},
   ]);
 });

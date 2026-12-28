@@ -327,7 +327,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       warning.hidden = !(W().visibility === "creator" && base?.visibility !== "creator" && W().creatorPlayerId !== identity.player.id);
     });
     return h("fieldset", { className: "ce-section" }, h("legend", { textContent: "公開範囲" }),
-      option("everyone", "全体公開・編集可能"), option("creator", "作成者のみ公開・編集可"), warning);
+      option("everyone", "全体公開・編集可"), option("creator", "作成者のみ公開・編集可"), warning); // 「編集可」にそろえる（夏目 12-28、見直し6-3）
     // 盤面での見せ方の説明は出さない（夏目さんの指定 2026-12-15）。
   }
   function displayBlock(): HTMLElement {
@@ -412,7 +412,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     }, () => ({ id: newId(), label: "", value: "" }), [
       { label: "項目名", render: (f) => text(() => f.label, (v) => { f.label = v; }) },
       { label: "内容", wide: true, render: (f) => text(() => f.value, (v) => { f.value = v; }, { multiline: true }) },
-      { label: "非公開", render: (f) => {
+      { label: "非表示", render: (f) => { // 非表示項目設定と同じ言葉（夏目 12-28、見直し6-2）
         const input = h("input", { type: "checkbox", checked: hiddenIds().includes(f.id), className: "ce-hide-toggle" });
         input.onchange = () => {
           const next = hiddenIds().filter((id) => id !== f.id);
