@@ -270,8 +270,6 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-composer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
 .bd-composer textarea{min-height:64px;max-height:30dvh;resize:none;line-height:1.5}
 .bd-composer #send{min-height:44px;padding-inline:16px}
-/* ダイスが BCDice 移植（2-4）までの仮であることを、発言欄の下に出す（GPT レビュー #56）。 */
-.bd-dice-note{margin:0;font-size:11px;line-height:1.4;color:var(--ce-sub)}
 .bd-spectator .bd-composer,.bd-spectator #bring-open{display:none}
 /* 発言欄のつまみ（スマホだけ）。PC では出さず、いつも開いている。 */
 .bd-composer-fold{display:none}
