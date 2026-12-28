@@ -1133,7 +1133,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         if (!item.key) {
           if (src.base >= 2) notes.push(h("span", { textContent: `初期値はいあきゃらの ${src.base} にします（取り込んだあとも編集できます）` }));
         } else if (src.base > item.ourBase) {
-          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより大きいです（こちら ${item.ourBase}）。` + (item.locked ? "" : `差 ${src.base - item.ourBase} をその他に入れます`) }));
+          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより大きいです。` + (item.locked ? "" : `差 ${src.base - item.ourBase} をその他に入れます`) }));
         } else if (src.base < item.ourBase) {
           // こちらより小さい初期値は、差を「初期値の補正」に入れる。確かめて直せるように欄を出す（閑さんの決定7、契約 5.7）。
           const adj = h("input", { type: "text", inputMode: "numeric", className: "ce-num sk-ia-adj", id: `ia-adj-${index}`, value: String(item.adjustment) });
@@ -1148,7 +1148,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
             show();
           };
           show();
-          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより ${item.ourBase - src.base} 小さいです（こちら ${item.ourBase}）。差を初期値の修正値に入れます。` }),
+          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより ${item.ourBase - src.base} 小さいです。差を初期値の修正値に入れます。` }),
             h("label", { className: "sk-ia-adj-row" }, "修正値 ", adj, " ", result));
         }
         // 戸鈴の回避・隠れる・忍び歩きのその他は +15 の固定のまま。いあきゃらの値が違うときだけ知らせる。
@@ -1159,7 +1159,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       });
       parts.push(h("h3", { textContent: `技能（${items.length}）` }),
         h("div", { className: "sk-ia-scroll" }, h("table", { className: "sk-ia-table" },
-          h("thead", {}, h("tr", {}, ...["技能", "初期", "職業", "興味", "成長", "他", "合計", ""].map((t) => h("th", { scope: "col", textContent: t })))),
+          h("thead", {}, h("tr", {}, // 見出しは技能タブの表と同じ。右の列は「注意」（夏目 12-28、見直し8。「こちら」はそのまま、かっこの中の「こちら」だけ外す）。
+          ...["技能", "初期値", "職業", "興味", "成長", "その他", "合計", "注意"].map((t) => h("th", { scope: "col", textContent: t })))),
           h("tbody", {}, ...tableRows))));
       if (duplicates.size) {
         const names = [...new Set([...duplicates].map((i) => `「${items[i]!.label}」`))].join("");

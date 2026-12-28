@@ -33,3 +33,21 @@ describe("入室画面（見直し7、夏目 12-28）", () => {
     }
   });
 });
+
+describe("見直し8・9（夏目 12-28）", () => {
+  it("盤面の見せ方は「公開範囲設定」で、選択肢は「全体公開」「作成者のみ」", async () => {
+    const { PRESENTATION_LABELS, presentationNotes } = await import("../src/ui/board/values");
+    expect(PRESENTATION_LABELS).toEqual({ "name-and-portrait": "全体公開", anonymous: "作成者のみ" });
+    const html = readFileSync("src/ui/board/board.html", "utf8");
+    expect(html).toContain(" の公開範囲設定</h2>");
+    expect(html).not.toContain("（ほかの人には名前も立ち絵も隠す）");
+    const notes = presentationNotes({ secretPresentation: "name-and-portrait", libraryVisibility: "everyone" } as never, "anonymous");
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toContain("名前・立ち絵・イメージカラー・値");
+  });
+  it("いあきゃら取り込みの表の見出しは技能タブと同じで、行の注意にかっこの「こちら」を出さない", () => {
+    const editor = readFileSync("src/ui/characters/editor.ts", "utf8");
+    expect(editor).toContain('["技能", "初期値", "職業", "興味", "成長", "その他", "合計", "注意"]');
+    expect(editor).not.toContain("（こちら ${item.ourBase}）");
+  });
+});

@@ -1128,8 +1128,8 @@ function renderBring() {
       ? h("fieldset", { className: "bd-presentation" },
         // 夏目 12-28: 説明の文はなくし、選択肢は「全体公開」「作成者のみ」（作成者のみ＝ほかの人には？？？で出す）。
         h("legend", { className: "ce-visually-hidden", textContent: "盤面での見せ方" }),
-        h("label", {}, h("input", { type: "radio", name, value: "name-and-portrait", checked: true }), " 全体公開"),
-        h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " 作成者のみ"))
+        h("label", {}, h("input", { type: "radio", name, value: "name-and-portrait", checked: true }), " " + PRESENTATION_LABELS["name-and-portrait"]),
+        h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " " + PRESENTATION_LABELS.anonymous))
       : null;
     const otherLabel = otherRoomsLabel(row.otherRooms);
     const action = row.onBoard
@@ -1161,8 +1161,8 @@ async function bring(character: LibraryCharacter, presentation: "name-and-portra
       if (!(error instanceof RoomCommandError && error.code === "SECRET_PRESENTATION_CONFLICT")) throw error;
       await send(null);
       notify(valueEvents
-        ? "前に出したときの公開設定のまま、盤面へ戻しました。公開設定は、アイコンを押して開く画面の「公開設定」から変えられます。"
-        : "前に出したときの公開設定のまま、盤面へ戻しました。");
+        ? "前に出したときの公開範囲設定のまま、盤面へ戻しました。アイコンを押して開く画面の「公開範囲設定」から変えられます。"
+        : "前に出したときの公開範囲設定のまま、盤面へ戻しました。");
     }
     renderBring();
   } catch (error) {
@@ -1307,7 +1307,7 @@ function buildCharacterHead(c: PresentedCharacter) {
   if (!detail.hidden) detail.href = `characters.html#/c/${view.libraryCharacterId}`;
   const menu = byId("values-menu");
   menu.replaceChildren();
-  if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開設定", () => openPresentation(c.id), "ce-small"));
+  if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開範囲設定", () => openPresentation(c.id), "ce-small"));
   if (valueEvents && canEditValues(c,viewer())) {
     const sync = button("キャラクター管理画面へ反映…", () => {
       if (!connection || !canStartSync() || !session || !valuesDialog().open ||
@@ -1730,7 +1730,7 @@ function openPresentation(id: string) {
   if (!c || !canSwitchPresentation(c, viewer())) return;
   switching = { id, sending: false };
   byId("presentation-name").textContent = cardView(c, viewer(), libraryLookup).name;
-  byId("presentation-now").textContent = `今の公開設定: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  byId("presentation-now").textContent = `今の公開範囲: ${PRESENTATION_LABELS[c.secretPresentation]}`;
   for (const input of Array.from(presentationDialog().querySelectorAll<HTMLInputElement>("input[name=presentation]"))) {
     input.checked = input.value === c.secretPresentation;
     input.onchange = updatePresentation;
@@ -1748,13 +1748,13 @@ function updatePresentation() {
   box.hidden = !notes.length;
   const ok = byId<HTMLButtonElement>("presentation-ok");
   ok.disabled = !notes.length || switching!.sending || status !== "open";
-  ok.textContent = switching!.sending ? "切り替えています…" : to === "anonymous" ? "？？？にする" : "名前と立ち絵を見せる";
+  ok.textContent = switching!.sending ? "切り替えています…" : to === "anonymous" ? "作成者のみにする" : "全体公開にする";
 }
 function refreshPresentation() {
   if (!switching || !presentationDialog().open) return;
   const c = findBoardCharacter(switching.id);
   if (!c || !canSwitchPresentation(c, viewer())) { presentationDialog().close(); switching = null; return; }
-  byId("presentation-now").textContent = `今の公開設定: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  byId("presentation-now").textContent = `今の公開範囲: ${PRESENTATION_LABELS[c.secretPresentation]}`;
   updatePresentation();
 }
 async function savePresentation() {
@@ -1769,7 +1769,7 @@ async function savePresentation() {
     switching = null;
   } catch (error) {
     if (switching) switching.sending = false;
-    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "公開設定を変えられませんでした。");
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "公開範囲設定を変えられませんでした。");
     updatePresentation();
   }
 }

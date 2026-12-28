@@ -390,14 +390,17 @@ export function presentationNotes(c: BoardCharacter, to: Presentation): string[]
   if (to === c.secretPresentation) return [];
   if (to === "anonymous") return [
     "ほかの人の画面では、名前・立ち絵・イメージカラー・値が「？？？」で隠れます。",
-    "カードは位置も並び順もそのままで「？？？」に変わるので、ほかの人にもどのキャラが「？？？」になったかは分かります。",
     "これからの発言のログは、あなたの画面でも「？？？」になります。前の発言のログは名前のまま残ります。",
   ];
   return [
     c.libraryVisibility === "everyone"
       ? "ほかの人の画面に、名前・立ち絵・イメージカラー・HP・MP・SAN が出るようになります。"
-      : "ほかの人の画面に、名前・立ち絵・イメージカラーが出るようになります（作成者のみ公開なので、値は出ません）。",
+      : "ほかの人の画面に、名前・立ち絵・イメージカラーが出るようになります（キャラクター管理画面で作成者のみ公開なので、値は出ません）。",
     "これからの発言のログには名前が出ます。前の「？？？」のログは「？？？」のまま残ります。",
   ];
 }
-export const PRESENTATION_LABELS: Record<Presentation, string> = { "name-and-portrait": "名前と立ち絵を見せる", anonymous: "？？？で出す" };
+/**
+ * 盤面での見せ方の呼び名。画面では「公開範囲設定」と呼び、選択肢は「全体公開」「作成者のみ」（夏目 12-28、見直し9）。
+ * 隠れるもの（名前・立ち絵・イメージカラー・値）は presentationNotes の1か所で書く。
+ */
+export const PRESENTATION_LABELS: Record<Presentation, string> = { "name-and-portrait": "全体公開", anonymous: "作成者のみ" };
