@@ -878,6 +878,45 @@ describe("RoomHub character protocol against D1",()=>{
     await send(upsert,7);
     expect(JSON.parse((await read()).status_settings_json)).toEqual({maxOverrides:{},additionalStatuses:[],displayedStatusIds:["hp","mp","san"]});
   });
+  it("keeps private SAN maxima and extra statuses off the wire and out of library sync (#65)",async()=>{
+    const library=await createLibraryCharacter(),boardCharacterId=crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE library_characters SET visibility='creator' WHERE id=?").bind(library.id),
+      env.DB.prepare("INSERT INTO players VALUES('other','Other',0,'now','now')"),
+      env.DB.prepare("INSERT INTO room_players VALUES(?,'other','player','now')").bind(roomId),
+    ]);
+    const actor=socket(creatorId,roomId,"kp"),other=socket("other",roomId,"player");
+    const state={getWebSockets:()=>[actor,other],storage:{get:async()=>undefined,put:async()=>undefined}} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    const send=async(event:object)=>{
+      actor.messages.length=0;
+      await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:crypto.randomUUID(),expectedRevision:0,event}));
+      expect(actor.messages.some(m=>m.type==="room:event" || (m.type==="room:ack" && m.result==="changed"))).toBe(true);
+    };
+    const readLibrary=async()=>JSON.parse((await env.DB.prepare("SELECT data_json FROM library_characters WHERE id=?").bind(library.id).first<string>("data_json"))!);
+    const expected=await readLibrary();
+    await send({kind:"board-character:upsert",character:{id:boardCharacterId,roomId,libraryCharacterId:library.id,
+      secretPresentation:"name-and-portrait",displayNameOverride:null,revision:library.revision}});
+    await send({kind:"board-character:update-statuses",boardCharacterId,expectedBoardRevision:1,logValues:true,
+      patch:{currentValues:{san:80},maxOverrides:{san:12345},additionalStatuses:[{op:"add",label:"秘密の気力",currentValue:3,maxValue:7}]}});
+    expect(await readLibrary()).toEqual(expected);
+    await send({kind:"board-character:sync",boardCharacterId,direction:"to-library",categories:["currentValues"],
+      expectedBoardRevision:2,expectedLibraryRevision:library.revision});
+    expected.derived.san.current=80;
+    expect(await readLibrary()).toEqual(expected);
+    const room=(await hub["getRoom"](roomId))!;
+    const mine=await hub["snapshot"](room,creatorId,"kp");
+    expect(mine.boardCharacters[boardCharacterId]).toMatchObject({statusSettings:{
+      maxOverrides:{san:12345},additionalStatuses:[{label:"秘密の気力",currentValue:3,maxValue:7}]},
+    });
+    const theirs=await hub["snapshot"](room,"other","player");
+    expect(theirs.boardCharacters[boardCharacterId]).toBeDefined();
+    expect(other.messages.length).toBeGreaterThan(0);
+    for(const payload of [theirs,other.messages]){
+      expect(JSON.stringify(payload)).not.toMatch(/秘密の気力|"san":12345/);
+    }
+  });
+
   it("logs a renamed status under its new label in the same log as HP (#77 Minor)",async()=>{
     const library=await createLibraryCharacter(),boardCharacterId=crypto.randomUUID();
     const actor=socket(creatorId,roomId,"kp");
