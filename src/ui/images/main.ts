@@ -3,7 +3,6 @@ import { ApiFailure, consumeInvite, createApi } from "./api";
 import { serverMessage } from "./logic";
 import { createLock } from "./lock";
 import "./picker.css";
-import "./login.css";
 import { createImagePicker } from "./picker";
 import { createPortrait, type Portrait } from "./portrait";
 import { createPortraitView } from "./portrait-view";
