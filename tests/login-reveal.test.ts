@@ -88,3 +88,19 @@ describe("ライセンスのページの Blanka（夏目 12-28: クレジット�
     expect(page).not.toContain("Pedro");
   });
 });
+
+describe("チャットのタブの呼び名（夏目 12-28: 全部「参加者」）", () => {
+  it("画面とマニュアルのタブの説明は「参加者」にそろえる", () => {
+    for (const file of ["manual/kp/chat-tabs.html", "manual/pl/chat.html", "src/ui/board/board.html"]) {
+      const text = readFileSync(file, "utf8").replace(/<!--[\s\S]*?-->/g, "");
+      expect(text, file).not.toMatch(/見られる人|見える人/);
+    }
+  });
+  it("タブのダイアログは参加者の下に説明を出さず、消すときの注意はボタンの上に1文で出す", () => {
+    const html = readFileSync("src/ui/board/board.html", "utf8");
+    const dialog = html.slice(html.indexOf('<dialog id="chat-tab-create"'), html.indexOf("</dialog>", html.indexOf('<dialog id="chat-tab-create"')));
+    expect(dialog).not.toContain("いつも参加者に入ります");
+    expect(dialog).toContain('<p id="chat-tab-delete-note" class="bd-field-error" role="alert" hidden>全ての履歴が削除されます。</p>');
+    expect(dialog.indexOf("chat-tab-delete-note")).toBeLessThan(dialog.indexOf("bd-dialog-actions"));
+  });
+});
