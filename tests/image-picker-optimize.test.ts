@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { optimizeWithinLimit } from "../src/ui/images/flow";
 import { DEFAULT_TIMEOUT_MS, optimizeInWorker } from "../src/ui/images/optimize-client";
@@ -50,9 +49,19 @@ describe("optimizer worker client", () => {
     const big = new File([new Uint8Array(10_000_001)], "big.png", { type: "image/png" });
     await expect(optimizeWithinLimit(big, async (input) => input)).rejects.toMatchObject({ code: "OUTPUT_TOO_LARGE" });
   });
-  it("uses the same timeout as the shared optimizer", () => {
-    const shared = readFileSync("src/shared/image-optimizer.ts", "utf8");
-    const value = /DEFAULT_OPTIMIZATION_TIMEOUT_MS = ([\d_]+)/.exec(shared)![1];
-    expect(Number(value.replace(/_/g, ""))).toBe(DEFAULT_TIMEOUT_MS);
+  it.each(["timeout", "abort"])("terminates both workers on GIF %s", async reason => {
+    vi.useFakeTimers();
+    const workers = stubWorker(w => {
+      if (workers.length === 1) w.onmessage?.({ data: new ArrayBuffer(8) });
+    });
+    const controller = new AbortController();
+    const result = expect(optimizeInWorker(new File(["gif"], "a.gif", { type: "image/gif" }), controller.signal))
+      .rejects.toMatchObject(reason === "abort" ? { name: "AbortError" } : { code: "OPTIMIZATION_TIMEOUT" });
+    expect(workers).toHaveLength(2);
+    expect(DEFAULT_TIMEOUT_MS).toBe(120_000);
+    if (reason === "abort") controller.abort();
+    else await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS);
+    await result;
+    expect(workers.every(w => w.terminated)).toBe(true);
   });
 });

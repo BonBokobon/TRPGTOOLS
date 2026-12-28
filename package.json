@@ -12,13 +12,16 @@
     "@cloudflare/workers-types": "5.20261210.1",
     "@types/node": "22.15.30",
     "esbuild": "0.25.12",
+    "jpeg-js": "0.4.4",
     "jsdom": "26.1.0",
     "miniflare": "3.20250718.2",
+    "omggif": "1.0.10",
     "typescript": "5.9.3",
     "vitest": "3.2.4"
   },
   "dependencies": {
     "@jsquash/oxipng": "2.3.0",
-    "bcdice": "4.10.0"
+    "bcdice": "4.10.0",
+    "gifsicle-wasm": "1.100.0"
   }
 }

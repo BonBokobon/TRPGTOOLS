@@ -1,16 +1,11 @@
 import type { ImageOptimizationErrorCode } from "../../shared/image-optimization-error";
 
-/** DOM に依存しない判定。上限は src/shared/image-optimizer.ts と src/worker/assets.ts に合わせる
- *  （optimizer を import すると画面側のバンドルに WASM が入るため、値を写している）。 */
-export const MAX_STORED_BYTES = 10_000_000;
-export const MAX_OPTIMIZE_INPUT_BYTES = 25 * 1024 * 1024;
-export const MAX_EDGE = 8192;
-export const MAX_PIXELS = 40_000_000;
-export const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+import { ACCEPTED_TYPES, MAX_EDGE, MAX_OPTIMIZE_INPUT_BYTES, MAX_PIXELS, needsCompression } from "../../shared/image-limits";
+export { ACCEPTED_TYPES, MAX_EDGE, MAX_OPTIMIZE_INPUT_BYTES, MAX_PIXELS, MAX_STORED_BYTES } from "../../shared/image-limits";
 
 export interface Dimensions { width: number; height: number }
-export type RejectReason = "type" | "empty" | "tooLargeNotPng" | "inputTooLarge" | "dimensions";
-export type Precheck = { kind: "upload" } | { kind: "optimize" } | { kind: "reject"; reason: RejectReason };
+export type RejectReason = "type" | "empty" | "inputTooLarge" | "dimensions";
+export type Precheck = { kind: "strip" } | { kind: "optimize" } | { kind: "reject"; reason: RejectReason };
 
 export function readPngDimensions(header: ArrayBuffer): Dimensions | null {
   if (header.byteLength < 24) return null;
@@ -24,21 +19,20 @@ export function precheck(file: { type: string; size: number }, png: Dimensions |
   if (!ACCEPTED_TYPES.includes(file.type)) return reject("type");
   if (file.size === 0) return reject("empty");
   if (png && (Math.max(png.width, png.height) > MAX_EDGE || png.width * png.height > MAX_PIXELS)) return reject("dimensions");
-  if (file.size <= MAX_STORED_BYTES) return { kind: "upload" };
-  if (file.type !== "image/png") return reject("tooLargeNotPng");
   if (file.size > MAX_OPTIMIZE_INPUT_BYTES) return reject("inputTooLarge");
-  return { kind: "optimize" };
+  return needsCompression(file) ? { kind: "optimize" } : { kind: "strip" };
 }
 
 export interface FailureText { heading: string; body: string; retry: boolean }
-const RESIZE = "10MB以下に縮小して選び直してください。目安は長辺2000〜3000pxです。";
+const RESIZE = "3MB以下に縮小して選び直すと、軽くする処理なしで追加できます。";
 const OPTIMIZE_FAILURES: Record<ImageOptimizationErrorCode, FailureText> = {
-  UNSUPPORTED_FORMAT: { heading: "この形式は軽くできません", body: "自動で軽くできるのはPNGだけです。10MB以下に縮小して選び直してください。", retry: false },
-  INPUT_TOO_LARGE: { heading: "ファイルが大きすぎます", body: "軽くできるPNGは約26MBまでです。縮小して選び直してください。", retry: false },
+  UNSUPPORTED_FORMAT: { heading: "この形式は追加できません", body: "PNG・JPEG・WebP・GIFの画像を選んでください。", retry: false },
+  INPUT_TOO_LARGE: { heading: "ファイルが大きすぎます", body: "選べるのは約26MBまでです。縮小して選び直してください。", retry: false },
+  METADATA_UNREADABLE: { heading: "アップロードできませんでした", body: "画像データを処理できませんでした。画像を確認し、書き出し直してから選び直してください。", retry: false },
   INVALID_PNG: { heading: "PNGを読み取れません", body: "ファイルが壊れている可能性があります。書き出し直して選び直してください。", retry: false },
   DIMENSIONS_EXCEEDED: { heading: "画像が大きすぎます", body: "長辺8192px・4000万画素までです。縮小して選び直してください。", retry: false },
   OPTIMIZATION_TIMEOUT: { heading: "軽くできませんでした（時間切れ）", body: RESIZE, retry: true },
-  OUTPUT_TOO_LARGE: { heading: "最適化しても10MBを超えています", body: "画質を保ったままではここまでです。長辺を小さくして書き出し直してください。", retry: false },
+  OUTPUT_TOO_LARGE: { heading: "10MBを超えるため追加できません", body: "保存できるのは10MBまでです。長辺を小さくして書き出し直してください。", retry: false },
   OPTIMIZATION_FAILED: { heading: "軽くできませんでした", body: RESIZE, retry: true },
 };
 /** 知らないコードは一般的な失敗として扱う。 */

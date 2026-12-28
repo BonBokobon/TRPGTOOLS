@@ -10,6 +10,7 @@ describe("Pages build", () => {
     writeFileSync("dist/images/stale.txt", "old");
     build();
     expect(existsSync("dist/images/stale.txt")).toBe(false);
+    execFileSync(process.execPath, ["tests/helpers/image-codecs.mjs"], { timeout: 30000, stdio: "pipe" });
     for (const page of ["index.html", "qa.html"]) {
       expect(readFileSync(`dist/${page}`)).toEqual(readFileSync(page));
     }
@@ -36,8 +37,22 @@ describe("Pages build", () => {
       }
     }
     const wasm = readdirSync("dist/images").filter((name) => name.endsWith(".wasm"));
-    expect(wasm).toHaveLength(1);
-    expect(readFileSync("dist/images/optimize.worker.js", "utf8")).toContain(wasm[0]);
+    expect(wasm).toHaveLength(3);
+    const worker = readFileSync("dist/images/optimize.worker.js", "utf8");
+    expect(worker).toContain(wasm.find(name => name.startsWith("squoosh_oxipng_bg-"))!);
+    expect(worker).toContain("jpegtran-static.js");
+    expect(worker).not.toMatch(/gifsicle|--lossy|_run_gif/i);
+    expect(readFileSync("dist/images/gifsicle.worker.js", "utf8")).toContain("gifsicle.js");
+    for (const ext of ["js", "wasm"]) {
+      for (const [dir, name] of [["node_modules/gifsicle-wasm/dist", "gifsicle"], ["vendor/jpegtran", "jpegtran-static"]]) {
+        expect(readFileSync(`dist/images/${name}.${ext}`).equals(readFileSync(`${dir}/${name}.${ext}`))).toBe(true);
+      }
+    }
+    for (const name of ["oxipng.txt", "gifsicle.txt", "LICENSE.md.txt", "README.ijg.txt"]) {
+      expect(existsSync("dist/images/licenses/" + name)).toBe(true);
+      // トップページは入室の案内だけにしたので、使っているソフトウェアの表記はマニュアルのライセンスのページに置く（#114）。
+      expect(readFileSync("dist/manual/info/license.html", "utf8")).toContain("../../images/licenses/" + name);
+    }
     // キャラ庫の英字フォント（Blanka）はページに埋め込み、CSS から読める場所に置く。
     const fonts = readdirSync("dist/images").filter((name) => name.endsWith(".woff2"));
     expect(fonts).toHaveLength(1);
@@ -48,7 +63,7 @@ describe("Pages build", () => {
     }
     // 画面側のバンドルには WASM を読み込むコードを入れない。
     for (const bundle of ["main.js", "characters.js", "board.js"]) {
-      expect(readFileSync(`dist/images/${bundle}`, "utf8"), bundle).not.toMatch(/\.wasm|oxipng_bg/);
+      expect(readFileSync(`dist/images/${bundle}`, "utf8"), bundle).not.toMatch(/\.wasm|oxipng_bg|gifsicle\.js|_run_gifsicle|jpegtran-static|WebAssembly\.instantiate/);
     }
   });
 });
