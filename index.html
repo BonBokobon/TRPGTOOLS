@@ -3,10 +3,10 @@
 <body class="tp">
 <style>
 .tp{--w0:#F2F0E5;--w3:#B7B5AC;--box:#111010;--title:var(--w0)}
-.tp-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 32px;background:var(--bg)}
-.tp-logo{display:flex;align-items:flex-end;gap:10px;color:var(--w0);text-decoration:none}
-.tp-logo .en{font-size:clamp(24px,3.4vw,48px);line-height:1;letter-spacing:.06em}.tp-manual{font-size:16px;line-height:1.2;color:var(--w0)}.tp-manual:hover{color:var(--acc)}
-.tp-login{display:flex;align-items:center;padding:8px 16px;border:1px solid var(--acc);color:#fff;font-size:clamp(16px,1.7vw,24px);line-height:1;white-space:nowrap}
+.tp-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;height:64px;padding:0 max(16px,3vw);border-bottom:1px solid var(--line);background:var(--bg)}
+.tp-logo{display:flex;align-items:baseline;gap:10px;color:var(--ink);font-weight:700}
+.tp-logo .en{font-size:20px}.tp-manual{color:var(--sub);font-size:13px;font-weight:400;text-decoration:none}.tp-manual:hover{color:var(--acc);text-decoration:underline}
+.tp-login{display:flex;align-items:center;min-height:40px;padding:0 16px;border:1px solid var(--acc);color:#fff;font-size:16px;line-height:1;white-space:nowrap}
 .tp-login[aria-disabled]{opacity:.7}
 .tp-hero{position:relative;padding:72px 32px;background:#000;overflow:hidden}
 .tp-hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 100%;opacity:.8;pointer-events:none}
@@ -32,7 +32,7 @@
 .tp-foot .art{position:absolute;left:min(970px,calc(100% - 350px));top:-71px;width:350px;height:350px;object-fit:cover;opacity:.3;pointer-events:none}
 .tp-foot p{position:relative;margin:0;max-width:823px}
 .tp-foot nav{position:relative;display:flex;flex-wrap:wrap;gap:4px 10px}.tp-foot nav a{color:#3171B2;text-decoration:none}.tp-foot nav a:hover{text-decoration:underline}
-@media (max-width:760px){.tp-bar{padding:12px 16px}.tp-hero{padding:40px 16px}.tp-titles span{padding:10px 14px}.tp-main{padding:40px 16px 56px}.tp-foot .body{padding:28px 16px}.tp-foot .art{left:auto;right:-80px}}
+@media (max-width:760px){.tp-hero{padding:40px 16px}.tp-titles span{padding:10px 14px}.tp-main{padding:40px 16px 56px}.tp-foot .body{padding:28px 16px}.tp-foot .art{left:auto;right:-80px}}
 </style>
 <header class="tp-bar"><div class="tp-logo"><span class="en">Cheese Nan Ver4.0.0β</span><a class="tp-manual" href="manual/index.html">マニュアル</a></div><span class="tp-login" aria-disabled="true" title="あとで対応します">Login（後対応）</span></header>
 <section class="tp-hero"><img src="manual/assets/top-hero.jpg" alt=""><h1 class="tp-titles"><span class="s">Table talk Role Playing Game’s Session Tools</span><span class="s">Call of Cthulhu 6th Edition</span><span class="l">Cheese Nan Ver.4.0.0β</span></h1></section>
