@@ -49,7 +49,8 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
   const input = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", hidden: true });
   const status = h("div", { className: "ip-status", role: "status", tabIndex: -1 });
   const grid = h("ul", { className: "ip-grid" });
-  const detail = h("div", { className: "ip-detail" });
+  // 選んだ画像の詳細は、その画像と同じ行のすぐ下に出す（一覧のいちばん下だと、押しても何も起きないように見えるため）。
+  const detail = h("li", { className: "ip-detail" });
   let assets: AssetMeta[] = [];
   let selected: string | null = null;
   let abort: AbortController | null = null;
@@ -63,7 +64,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
 
   const drop = h("div", { className: "ip-drop" },
     "画像をここにドロップ", button("ファイルを選ぶ", choose, true),
-    h("small", { textContent: "PNG / JPEG / WebP / GIF、10MBまで。10MB超はPNGのみ自動で軽くします（約26MBまで）。長辺8192px・4000万画素まで" }));
+    h("small", { textContent: "PNG・JPEG・WebP・GIF（10MBまで。大きいPNGは自動で軽くします）" }));
   drop.ondragover = (event) => { event.preventDefault(); };
   drop.ondrop = (event) => {
     event.preventDefault();
@@ -71,7 +72,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
     if (file && !abort) void start(file);
   };
   root.classList.add("ip");
-  root.replaceChildren(drop, input, status, h("h2", { textContent: "自分の画像" }), grid, detail);
+  root.replaceChildren(drop, input, status, h("h2", { textContent: "自分の画像" }), grid);
 
   /** 状態表示を差し替える。busy の間は次のファイルを受け付けない。 */
   function show(state: string, ...children: Child[]) {
@@ -240,6 +241,20 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
     drawDetail();
   }
 
+  /** 詳細を、選んだ画像と同じ行の最後の画像の後ろに置く。 */
+  function placeDetail(scroll: boolean) {
+    detail.parentNode?.removeChild(detail);
+    const items = Array.from(grid.children).filter((li): li is HTMLLIElement => li !== detail && !!li.querySelector(".ip-item"));
+    const index = items.findIndex((li) => li.querySelector<HTMLElement>(".ip-item")?.dataset.asset === selected);
+    if (index < 0 || !detail.childNodes.length) return;
+    let last = index;
+    while (last + 1 < items.length && items[last + 1].offsetTop === items[index].offsetTop) last++;
+    grid.insertBefore(detail, items[last].nextSibling);
+    if (scroll) detail.scrollIntoView?.({ block: "nearest" });
+  }
+  const onResize = () => placeDetail(false);
+  window.addEventListener("resize", onResize);
+
   /** 一覧は作り直さない（キーボードの位置を保つ）。 */
   function select(id: string) {
     selected = id;
@@ -251,7 +266,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
 
   function drawDetail() {
     const asset = assets.find((item) => item.id === selected);
-    if (!asset) return detail.replaceChildren();
+    if (!asset) { detail.replaceChildren(); return placeDetail(false); }
     const preview = h("img", { alt: asset.filename });
     load(preview, asset.id);
     const note = h("p", { className: "ip-error", role: "alert" });
@@ -280,6 +295,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
     });
     remove.dataset.needs = "delete";
     detail.replaceChildren(preview, h("p", { textContent: asset.filename }), actions(...selectButtons(asset), remove), note);
+    placeDetail(true);
     sync();
   }
 
@@ -314,6 +330,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
       dropCropper();
       clearInterval(timer);
       observer.disconnect();
+      window.removeEventListener("resize", onResize);
       unsubscribe();
       urls.clear();
       root.replaceChildren();

@@ -8,6 +8,7 @@ const BASE = "https://api.example.test";
 const ORIGIN = "https://app.example.test";
 const VIEW_URL = "https://iachara.com/view/123456";
 const SHEET_HTML = `
+<!-- private-html-marker -->
 <html><head><title>Preview Test</title></head><body>
 <h1>テスト探索者</h1>
 <table>
@@ -160,6 +161,12 @@ describe("いあきゃら preview API", () => {
     expect(response.status).toBe(200);
     expect(response.body.data.portraitUrl).toBeNull();
     expect(response.body.data.warnings).toContain("portrait-unavailable");
+    expect(response.body.data.warnings).not.toContain("portrait-not-imported");
+    expect(JSON.stringify(response.body.data)).not.toContain("private-html-marker");
+    expect(quickAction.mock.calls[0]).toStrictEqual(["content", {
+      url: VIEW_URL, waitForTimeout: 25000, actionTimeout: 60000,
+      allowRequestPattern: ["^https://(www\\.)?iachara\\.com/"],
+    }]);
     expect(quickAction).toHaveBeenCalledTimes(1);
   });
 

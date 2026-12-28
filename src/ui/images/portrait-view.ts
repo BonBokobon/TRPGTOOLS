@@ -10,13 +10,15 @@ export function createPortraitView(urls: UrlCache, portrait: () => Portrait, cha
   const image = el<HTMLImageElement>("portrait-image");
   const none = el("portrait-none");
   const clear = el<HTMLButtonElement>("portrait-clear");
-  const back = el<HTMLAnchorElement>("portrait-back");
+  const back = el<HTMLAnchorElement>("nav-characters");
   const message = el("portrait-message");
   let shown: string | null | undefined;
 
   section.hidden = false;
   el("library-note").hidden = true;
+  // 戻るリンクは上の帯の1つだけにする（夏目さんの指定 2026-12-24）。
   back.href = `characters.html#/c/${encodeURIComponent(characterId)}`;
+  back.textContent = "キャラ編集に戻る";
   clear.onclick = () => void portrait().save(null);
 
   return {
