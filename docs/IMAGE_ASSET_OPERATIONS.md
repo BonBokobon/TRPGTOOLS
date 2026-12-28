@@ -6,7 +6,22 @@
 - Supported formats: PNG, JPEG, WebP, GIF.
 - Maximum dimension: 8192 px on either side and 40,000,000 total pixels.
 - Initial per-player quota: 1,000,000,000 bytes (1 GB).
-- Oversized PNG optimization runs in the browser. The Worker never runs OxiPNG.
+- Browser input limit is 25 MiB. The Cloudflare Worker does not process image metadata or compress images. Its size, type, dimension and quota checks apply independently.
+
+## Browser processing (#115)
+
+| Input | Always remove | Above 3,000,000 input bytes |
+| --- | --- | --- |
+| PNG | eXIf, tEXt, zTXt, iTXt | OxiPNG level 6, interlace off, optimize alpha |
+| JPEG | APP1, non-ICC APP2, APP3–15, COM, bytes after EOI | mozjpeg v4.1.5 jpegtran `-copy all` |
+| WebP | EXIF, XMP (adjust RIFF length and VP8X flags) | No compression |
+| GIF | Comments and application blocks other than NETSCAPE2.0, ANIMEXTS1.0 and ICCRGBG1012 | Gifsicle 1.100 `-O3 --lossy=40` |
+
+The threshold is strict and measured before stripping. Keep ICC, transparency and frame timing. Rebuild EXIF with only non-default orientation for PNG, JPEG and WebP. Reject unreadable structure (METADATA_UNREADABLE), compression failure or timeout before sending. Never fall back to unstripped input. If compression is not smaller, keep the sanitized bytes. Reject output over 10,000,000 bytes (OUTPUT_TOO_LARGE).
+
+The shared optimizer runs in a new module worker per request. Only sanitized GIF bytes and result bytes cross the separate classic Gifsicle worker boundary. The UI terminates both workers together on cancellation or after 120 seconds. A new request can retry a failed codec initialization. The browser rules apply to the image picker and cropped portrait export. Direct API clients must strip their own files.
+
+The pinned gifsicle-wasm package supplies the unmodified JS/WASM pair. jpegtran is checked in under `vendor/jpegtran`. Rebuild only when needed with `scripts/build-jpegtran.sh` in an activated Emscripten 7.0.5 environment with CMake 3.31 and make. Pages builds copy these files and the notices. See the software credits on the home page for source links and licenses.
 
 ## Failure handling
 
