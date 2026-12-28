@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { canManageTab, defaultViewers, logsInTab, MAIN_TAB, scopeToViewer, selectableViewers, visibleTabs, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, type ChatTab, type Participant } from "../src/ui/board/chat-tabs";
+import { canManageTab, defaultViewers, tabErrorMessage, tabNameInputProblem, tabSendForbidden, logsInTab, MAIN_TAB, scopeToViewer, selectableViewers, visibleTabs, tabNameProblem, tabViewerIds, unreadByTab, viewerNames, type ChatTab, type Participant } from "../src/ui/board/chat-tabs";
 import type { Log } from "../src/shared/models";
 import type { BoardState } from "../src/ui/board/state";
 
@@ -58,4 +58,26 @@ it("タブを変えるときは自分の名前と比べない。変える・消�
   expect(tabNameProblem("相談", [tab], "t2")).toContain("同じ");
   expect(canManageTab(tab, "me")).toBe(true);
   expect(canManageTab(tab, "kp")).toBe(false);
+});
+
+it("タブ名の制御文字（タブ文字・改行）は画面で先に断る（サーバーも INVALID_CHAT_TAB）", () => {
+  expect(tabNameInputProblem("相\t談", [])).toMatch("使えない文字");
+  expect(tabNameInputProblem("相談", [tab])).toBe("同じ名前のタブがあります。");
+  expect(tabNameInputProblem(" 雑談 ", [tab])).toBeNull();
+});
+it("タブの作成・変更・削除の断りをサーバー（#100）の理由に合わせて出す", () => {
+  // 上限は部屋全体（見えないタブも数える）。
+  expect(tabErrorMessage("CHAT_TAB_LIMIT", "create")).toBe("この部屋のタブは、メインのほかに10個までです。あなたに見えないタブも数に入ります。");
+  // 名前は画面で確かめた後なので、見えないタブとの重複か参加者の問題。
+  expect(tabErrorMessage("INVALID_CHAT_TAB", "create")).toMatch("見えないタブに同じ名前");
+  expect(tabErrorMessage("INVALID_CHAT_TAB", "update")).toMatch("名前か参加者を変えてください");
+  expect(tabErrorMessage("FORBIDDEN", "update")).toMatch("もう変えられません");
+  expect(tabErrorMessage("FORBIDDEN", "delete")).toMatch("もう変えられません");
+  expect(tabErrorMessage("FORBIDDEN", "create")).toMatch("今はタブを作れません");
+  // それ以外は盤面の共通の文に任せる。
+  expect(tabErrorMessage("PERSISTENCE_ERROR", "create")).toBeNull();
+});
+it("タブ宛ての送信が断られたら、タブ名と、書いた文が残っていることを伝える", () => {
+  expect(tabSendForbidden("相談")).toBe("タブ「相談」には送れませんでした。タブが消されたか、参加者から外れました。書いた文は残してあります。");
+  expect(tabSendForbidden("")).toMatch(/^タブには送れませんでした/);
 });

@@ -3,7 +3,7 @@
 // KP も、選ばれたタブだけを見られる（夏目 12-23「選ばれたタブだけ」）。
 import type { Log } from "../../shared/models";
 import type { BoardState } from "./state";
-import type { ChatTab, Participant } from "../../shared/chat-tabs";
+import { MAX_CHAT_TABS, tabNameProblem, type ChatTab, type Participant } from "../../shared/chat-tabs";
 export { MAX_CHAT_TABS, TAB_NAME_MAX, tabNameProblem, type ChatTab, type Participant } from "../../shared/chat-tabs";
 
 export const MAIN_TAB = "main";
@@ -58,3 +58,30 @@ export function scopeToViewer(state: BoardState, me: string): BoardState {
   if (logs.length === state.logs.length && tabs.length === state.chatTabs.length) return state;
   return { ...state, chatTabs: tabs, logs };
 }
+
+/** 画面で先に断る名前（サーバーと同じ判定に、サーバーが断る制御文字を足す）。見えないタブとの重複はサーバーだけが分かる。 */
+export function tabNameInputProblem(name: string, tabs: ChatTab[], selfId?: string): string | null {
+  if (/[\u0000-\u001f\u007f]/.test(name.trim())) return "タブの名前に使えない文字（タブ文字や改行）が入っています。";
+  return tabNameProblem(name, tabs, selfId);
+}
+
+/**
+ * タブを作る・変える・消すときのサーバーの断り（#100 の changeTab）を、その場で分かる文にする。
+ * - CHAT_TAB_LIMIT: 部屋全体で10個（メインは数えない）。自分に見えないタブも数に入る。
+ * - INVALID_CHAT_TAB: 名前は画面で先に確かめているので、残るのは見えないタブとの重複か、選んだ人が選べなくなったとき。
+ * - FORBIDDEN: 変える・消すは作った人だけ。作った人に出るのは、ほかの画面で先に消したときなど。
+ */
+export function tabErrorMessage(code: string, action: "create" | "update" | "delete"): string | null {
+  if (code === "CHAT_TAB_LIMIT") return `この部屋のタブは、メインのほかに${MAX_CHAT_TABS}個までです。あなたに見えないタブも数に入ります。`;
+  if (code === "INVALID_CHAT_TAB") return action === "delete"
+    ? "このタブは消せませんでした。画面を読み込み直してください。"
+    : "保存できませんでした。あなたに見えないタブに同じ名前があるか、選んだ人がもう選べない可能性があります。名前か参加者を変えてください。";
+  if (code === "FORBIDDEN") return action === "create"
+    ? "今はタブを作れません。画面を読み込み直してください。"
+    : "このタブはもう変えられません。ほかの画面で先に消した可能性があります。";
+  return null;
+}
+
+/** タブに送った発言・ダイスが断られたときの文。送る前にタブが消えた・参加者から外れたときに出る。 */
+export const tabSendForbidden = (name: string) =>
+  `タブ${name ? `「${name}」` : ""}には送れませんでした。タブが消されたか、参加者から外れました。書いた文は残してあります。`;
