@@ -1,4 +1,5 @@
 import { ImageOptimizationError, imageOptimizationErrorCode } from "../../shared/image-optimization-error";
+import { needsCompression } from "../../shared/image-limits";
 import { ApiFailure, type Api, type AssetMeta } from "./api";
 import {
   formatBytes, optimizeFailureText, precheck, readPngDimensions, serverMessage, type RejectReason,
@@ -40,8 +41,7 @@ const button = (label: string, onclick: () => void, primary = false) =>
 const REJECT_TEXT: Record<RejectReason, string> = {
   type: "PNG / JPEG / WebP / GIF の画像を選んでください。",
   empty: "中身が空のファイルです。",
-  tooLargeNotPng: "PNG以外は10MBまでです。10MB以下に縮小して選び直してください。",
-  inputTooLarge: "軽くできるPNGは約26MBまでです。縮小して選び直してください。",
+  inputTooLarge: "選べるのは約26MBまでです。縮小して選び直してください。",
   dimensions: "画像が大きすぎます（長辺8192px・4000万画素まで）。",
 };
 export function createImagePicker(root: HTMLElement, options: PickerOptions): { destroy(): void; sync(): void } {
@@ -64,7 +64,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
 
   const drop = h("div", { className: "ip-drop" },
     "画像をここにドロップ", button("ファイルを選ぶ", choose, true),
-    h("small", { textContent: "PNG・JPEG・WebP・GIF（10MBまで。大きいPNGは自動で軽くします）" }));
+    h("small", { textContent: "PNG・JPEG・GIFは約26MBまでで、3MBを超えると自動で軽くします。WebPは10MBまで。撮影場所などの情報は消してから追加します。" }));
   drop.ondragover = (event) => { event.preventDefault(); };
   drop.ondrop = (event) => {
     event.preventDefault();
@@ -82,7 +82,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
     const hadFocus = status.contains(document.activeElement);
     status.dataset.state = state;
     status.replaceChildren(...children);
-    const busy = state === "optimizing" || state === "uploading";
+    const busy = state === "preparing" || state === "optimizing" || state === "uploading";
     drop.inert = busy;
     drop.classList.toggle("ip-busy", busy);
     if (hadFocus && state !== "idle") status.focus();
@@ -110,27 +110,28 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
     show(state, title(heading, true), h("p", { textContent: body }), actions(...buttons));
 
   async function start(file: File, crop = options.cropAspect !== undefined) {
-    const png = file.type === "image/png" ? readPngDimensions(await file.slice(0, 24).arrayBuffer()) : null;
+    const png = file.type === "image/png" ? await file.slice(0, 24).arrayBuffer().then(readPngDimensions, () => null) : null;
     const result = precheck(file, png);
-    // 大きすぎる画像も、切り抜けば小さくなることがあるので先に切り抜きへ進める。
-    const unreadable = result.kind === "reject" && (result.reason === "type" || result.reason === "empty" || result.reason === "dimensions");
-    if (crop && options.cropAspect !== undefined && !unreadable) return cropStep(file, options.cropAspect, result.kind !== "reject");
+    if (destroyed || abort) return;
     if (result.kind === "reject") {
       return problem("rejected", "この画像は追加できません",
         `${file.name}（${formatBytes(file.size)}${png ? `、${png.width}×${png.height}px` : ""}）：${REJECT_TEXT[result.reason]}`,
         button("選び直す", choose, true), button("閉じる", idle));
     }
-    if (result.kind === "upload") return upload(file, file.size);
+    if (crop && options.cropAspect !== undefined) return cropStep(file, options.cropAspect);
+    if (result.kind === "strip") return optimize(file);
     if (matchMedia("(pointer: coarse)").matches) {
       return show("confirm", title(`${file.name}（${formatBytes(file.size)}）を軽くします`),
-        h("p", { textContent: "画質は変わりません。端末によって1分以上かかることがあります。" }),
+        h("p", { textContent: file.type === "image/gif"
+          ? "色がわずかに変わることがあります。透過と動きはそのままです。端末によって1分以上かかることがあります。"
+          : "画質は変わりません。端末によって1分以上かかることがあります。" }),
         actions(button("軽くして追加", () => void optimize(file), true), button("小さい画像を選ぶ", choose), button("やめる", idle)));
     }
     return optimize(file);
   }
 
   /** 追加する前に切り抜く範囲を決める。切り抜いたファイルは、いつもの確認（大きさ・軽くする）を通して追加する。 */
-  async function cropStep(file: File, aspect: number, canSkip: boolean) {
+  async function cropStep(file: File, aspect: number) {
     dropCropper();
     let next: Cropper;
     try {
@@ -147,27 +148,31 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
       void next.toFile().then(
         (cropped) => { if (!destroyed) void start(cropped, false); },
         () => { if (!destroyed) problem("rejected", "切り抜けませんでした", "画像が大きすぎるか、このブラウザでは書き出せません。切り抜かずに追加するか、小さい画像を選び直してください。",
-          ...(canSkip ? [button("切り抜かずに追加", () => void start(file, false), true)] : []), button("選び直す", choose), button("閉じる", idle)); });
+          button("切り抜かずに追加", () => void start(file, false), true), button("選び直す", choose), button("閉じる", idle)); });
     }, true);
     show("cropping", title(`${file.name} の切り抜く範囲`),
       h("p", { className: "ip-crop-hint", textContent: "枠の中が立ち絵になります。ドラッグで位置を、下のつまみか＋−で大きさを変えられます。" }),
       next.element,
       ...(file.type === "image/gif" ? [h("p", { className: "ip-crop-hint", textContent: "GIF は切り抜くと動かない画像になります。" })] : []),
-      actions(confirm, ...(canSkip ? [button("切り抜かずに追加", () => void start(file, false))] : []), button("選び直す", choose), button("やめる", idle)));
+      actions(confirm, button("切り抜かずに追加", () => void start(file, false)), button("選び直す", choose), button("やめる", idle)));
   }
 
   async function optimize(file: File) {
     const controller = abort = new AbortController();
-    const elapsed = h("span", { textContent: "経過 0:00" });
-    elapsed.setAttribute("aria-hidden", "true"); // 毎秒読み上げられないようにする
-    show("optimizing", title("画像を軽くしています…"), h("progress"),
-      h("p", {}, elapsed, "　このタブを閉じないでください。"),
-      actions(button("中止する", () => controller.abort())));
-    const began = Date.now();
-    timer = setInterval(() => {
-      const seconds = Math.floor((Date.now() - began) / 1000);
-      elapsed.textContent = `経過 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-    }, 500);
+    if (!needsCompression(file)) {
+      show("preparing");
+    } else {
+      const elapsed = h("span", { textContent: "経過 0:00" });
+      elapsed.setAttribute("aria-hidden", "true"); // 毎秒読み上げられないようにする
+      show("optimizing", title("画像を軽くしています…"), h("progress"),
+        h("p", {}, elapsed, "　このタブを閉じないでください。"),
+        actions(button("中止する", () => controller.abort())));
+      const began = Date.now();
+      timer = setInterval(() => {
+        const seconds = Math.floor((Date.now() - began) / 1000);
+        elapsed.textContent = `経過 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      }, 500);
+    }
     try {
       const optimized = await optimizeWithinLimit(file, (input) => optimizeInWorker(input, controller.signal, options.timeoutMs));
       abort = null;
@@ -179,7 +184,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
       if (controller.signal.aborted) return idle();
       const code = error instanceof ImageOptimizationError ? error.code : imageOptimizationErrorCode(error);
       const { heading, body, retry } = optimizeFailureText(code);
-      problem("optimize-failed", heading, `${body} アップロードはしていません。`, button("選び直す", choose, true),
+      problem("optimize-failed", heading, body, button("選び直す", choose, true),
         ...(retry ? [button("もう一度試す", () => void optimize(file))] : []), button("閉じる", idle));
       status.dataset.code = code;
     }

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import optimise, { init } from "@jsquash/oxipng/optimise";
+import init, { optimise } from "@jsquash/oxipng/codec/pkg/squoosh_oxipng.js";
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
@@ -22,9 +22,7 @@ function chunk(type: string, data: Uint8Array): Buffer {
   return Buffer.concat([length, body, checksum]);
 }
 
-function oversizedCompressiblePng(): Buffer {
-  const width = 1700;
-  const height = 1600;
+function oversizedCompressiblePng(width: number, height: number): Buffer {
   const raw = Buffer.alloc(height * (width * 4 + 1));
   const compressed = deflateSync(raw, { level: 0 });
   const ihdr = Buffer.alloc(13);
@@ -41,16 +39,15 @@ function oversizedCompressiblePng(): Buffer {
 }
 
 describe("OxiPNG WebAssembly optimizer", () => {
-  it("reduces a valid PNG larger than 10 MiB", async () => {
+  it.each([[1000, 800], [1700, 1600]])("reduces a valid %ix%i PNG above 3 MB", async (width, height) => {
     const wasmPath = resolve(process.cwd(), "node_modules/@jsquash/oxipng/codec/pkg/squoosh_oxipng_bg.wasm");
     const wasm = readFileSync(wasmPath);
     const wasmBytes = wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) as ArrayBuffer;
     await init(wasmBytes);
 
-    const input = oversizedCompressiblePng();
-    expect(input.byteLength).toBeGreaterThan(10_000_000);
-    const source = input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer;
-    const output = await optimise(source, { level: 6, interlace: false, optimiseAlpha: true });
+    const input = oversizedCompressiblePng(width, height);
+    expect(input.byteLength).toBeGreaterThan(3_000_000);
+    const output = optimise(input, 6, false, true);
     expect(output.byteLength).toBeLessThanOrEqual(10_000_000);
     expect(output.byteLength).toBeLessThan(input.byteLength);
   });

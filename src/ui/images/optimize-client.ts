@@ -1,8 +1,7 @@
 import { ImageOptimizationError, type ImageOptimizationErrorCode } from "../../shared/image-optimization-error";
 
-/** src/shared/image-optimizer.ts の DEFAULT_OPTIMIZATION_TIMEOUT_MS と同じ値
- *  （import すると画面側のバンドルに WASM が入るので写している。テストで一致を確認）。 */
-export const DEFAULT_TIMEOUT_MS = 120_000;
+import { DEFAULT_TIMEOUT_MS } from "../../shared/image-limits";
+export { DEFAULT_TIMEOUT_MS };
 
 type Reply = { ok: true; file: File } | { ok: false; code: ImageOptimizationErrorCode };
 
@@ -12,12 +11,13 @@ type Reply = { ok: true; file: File } | { ok: false; code: ImageOptimizationErro
  */
 export function optimizeInWorker(file: File, signal: AbortSignal, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<File> {
   return new Promise((resolve, reject) => {
-    let worker: Worker | undefined;
+    let worker: Worker | undefined, gif: Worker | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (done: () => void) => {
       clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
       worker?.terminate();
+      gif?.terminate();
       done();
     };
     const fail = (code: ImageOptimizationErrorCode) => finish(() => reject(new ImageOptimizationError(code, code)));
@@ -25,8 +25,20 @@ export function optimizeInWorker(file: File, signal: AbortSignal, timeoutMs = DE
     if (signal.aborted) return onAbort();
     try {
       worker = new Worker(new URL("./optimize.worker.js", import.meta.url), { type: "module" });
-      worker.onmessage = (event: MessageEvent<Reply>) => {
+      worker.onmessage = (event: MessageEvent<Reply | ArrayBuffer>) => {
         const reply = event.data;
+        if (reply instanceof ArrayBuffer) {
+          try {
+            gif = new Worker(new URL("./gifsicle.worker.js", import.meta.url));
+            gif.onerror = gif.onmessageerror = () => fail("OPTIMIZATION_FAILED");
+            gif.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
+              if (!(data instanceof ArrayBuffer) || !data.byteLength) return fail("OPTIMIZATION_FAILED");
+              worker?.postMessage(data, [data]);
+            };
+            gif.postMessage(reply, [reply]);
+          } catch { fail("OPTIMIZATION_FAILED"); }
+          return;
+        }
         if (reply.ok) finish(() => resolve(reply.file));
         else fail(reply.code);
       };
