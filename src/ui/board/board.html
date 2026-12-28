@@ -136,7 +136,11 @@
         <button type="button" id="composer-fold" class="bd-composer-fold" aria-expanded="true" aria-controls="composer"><span class="bd-fold-grip" aria-hidden="true"></span><span id="composer-fold-label" class="bd-fold-label">発言欄をしまう</span></button>
         <p id="composer-target" class="bd-composer-target" hidden></p>
         <div class="bd-composer-who">
-          <span id="speaker-icon" class="bd-icon" aria-hidden="true"></span>
+          <!-- 名前の欄の左のアイコンを押すと、切り替えられるキャラのアイコンが並び、そこから選べる（夏目 12-28）。 -->
+          <div class="bd-speaker-switch">
+            <button type="button" id="speaker-icon" class="bd-icon bd-speaker-icon" aria-haspopup="true" aria-expanded="false" aria-controls="speaker-icons" aria-label="発言するキャラを切り替える" title="発言するキャラを切り替える"></button>
+            <div id="speaker-icons" class="bd-speaker-icons" role="group" aria-label="発言するキャラ" hidden></div>
+          </div>
           <!-- 発言者は名前を打つ欄（夏目 12-25）。自分のキャラと名前が同じならそのキャラで発言する。打った文字から自分のキャラを候補に出す。 -->
           <div class="bd-speaker">
             <label class="ce-visually-hidden" for="speaker">発言者の名前</label>

@@ -605,6 +605,45 @@ it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し�
   expect(win.localStorage.getItem("trpgtools.board.speaker."+JSON.stringify([roomId,playerId]))).toBe(boardId);
 }),15000);
 
+it("名前の欄の左のアイコンを押すと、本人と自分のキャラのアイコンが並び、押したほうで発言する（夏目 12-28）",()=>withRoom(async({page,wait,edit,invitePlayer})=>{
+  const actor=await invitePlayer();
+  const board=page("board"), pl=page("board",actor);
+  await wait(()=>{
+    expect(board("#send").disabled).toBe(false);
+    expect(pl("#send").disabled).toBe(false);
+  });
+  const win=board("#speaker").ownerDocument.defaultView;
+  win.localStorage.setItem("trpgtools.board.diceSound","off");
+  const icon=board("#speaker-icon"), panel=board("#speaker-icons");
+  expect(icon.getAttribute("aria-label")).toBe("発言するキャラを切り替える（いま: KP・キャラなし）");
+  icon.click();
+  expect(panel.hidden).toBe(false);
+  expect(icon.getAttribute("aria-expanded")).toBe("true");
+  const choices=()=>[...panel.querySelectorAll("button")];
+  expect(choices().map(b=>b.getAttribute("aria-label"))).toEqual(["KP（キャラなし）","探索者"]);
+  expect(choices().map(b=>b.getAttribute("aria-pressed"))).toEqual(["true","false"]);
+  choices()[1].click();
+  expect(panel.hidden).toBe(true);
+  expect(board("#speaker").value).toBe("探索者");
+  expect(icon.getAttribute("aria-label")).toBe("発言するキャラを切り替える（いま: 探索者）");
+  expect(board("#roll-san").hidden).toBe(false);
+  edit(board("#text"),"アイコンから選んだ");
+  board("#send").click();
+  await wait(()=>expect(pl("#log").textContent).toMatch(/探索者\d\d:\d\dアイコンから選んだ/));
+  // もう一度開くと今のキャラが押された状態。Escape で閉じ、本人に戻すこともできる。
+  icon.click();
+  expect(choices().map(b=>b.getAttribute("aria-pressed"))).toEqual(["false","true"]);
+  panel.dispatchEvent(new win.KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));
+  expect(panel.hidden).toBe(true);
+  icon.click();
+  choices()[0].click();
+  expect(board("#speaker").value).toBe("");
+  expect(board("#roll-san").hidden).toBe(true);
+  // ほかの人のキャラは出ない（自分のキャラがないPLは本人だけ）。
+  pl("#speaker-icon").click();
+  expect([...pl("#speaker-icons").querySelectorAll("button")].map(b=>b.getAttribute("aria-label"))).toEqual(["PL（キャラなし）"]);
+}),15000);
+
 it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反映する",()=>withRoom(async({page,wait,edit,invitePlayer,send,boardId})=>{
   const actor=await invitePlayer();
   const board=page("board"), pl=page("board",actor);

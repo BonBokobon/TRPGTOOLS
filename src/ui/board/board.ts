@@ -823,8 +823,13 @@ function renderSpeakerIcon() {
   const box = byId("speaker-icon");
   box.replaceChildren();
   box.style.removeProperty("--bd-color");
-  if (!c) { box.appendChild(art({ secretArt: false, portraitAssetId: null }, firstLetter(session?.identity.player.displayName ?? ""), "bd-icon-img")); return; }
+  const self = session?.identity.player.displayName ?? "";
+  if (!c) {
+    box.setAttribute("aria-label", `発言するキャラを切り替える（いま: ${self}・キャラなし）`);
+    box.appendChild(art({ secretArt: false, portraitAssetId: null }, firstLetter(self), "bd-icon-img")); return;
+  }
   const view = cardView(c, viewer(), libraryLookup);
+  box.setAttribute("aria-label", `発言するキャラを切り替える（いま: ${view.name}）`);
   const color = colorOf(view.imageColor);
   if (color) box.style.setProperty("--bd-color", color);
   box.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
@@ -935,6 +940,7 @@ function restoreSpeaker(candidates: SpeakerCandidate[]) {
 }
 /** 退出時に発言者の欄を空に戻す。 */
 function resetSpeaker() {
+  closeSpeakerIcons();
   speakerPicked = null;
   speakerRestored = false;
   speakerInput().value = "";
@@ -1037,12 +1043,78 @@ function speakerChanged() {
   renderPalette();
 }
 
-function pickSpeaker(c: SpeakerCandidate) {
+// ---------- アイコンから発言者を切り替える（夏目 12-28） ----------
+// 名前の欄の左のアイコンを押すと、本人（キャラなし）と自分が発言できるキャラのアイコンを並べる。押したキャラで発言する。
+const speakerIcons = () => byId<HTMLDivElement>("speaker-icons");
+function closeSpeakerIcons(focusButton = false) {
+  const panel = speakerIcons();
+  if (panel.hidden) return;
+  panel.hidden = true;
+  byId("speaker-icon").setAttribute("aria-expanded", "false");
+  if (focusButton) byId<HTMLButtonElement>("speaker-icon").focus();
+}
+function speakerChoice(label: string, current: boolean, face: HTMLElement, color: string | null, choose: () => void): HTMLButtonElement {
+  const b = h("button", { type: "button", className: "bd-icon bd-speaker-choice", ariaLabel: label, title: label });
+  b.setAttribute("aria-pressed", String(current));
+  if (color) b.style.setProperty("--bd-color", color);
+  b.appendChild(face);
+  b.onclick = () => { choose(); closeSpeakerIcons(); byId<HTMLTextAreaElement>("text").focus(); };
+  return b;
+}
+function openSpeakerIcons() {
+  if (!state || !session) return;
+  closeSpeakerList();
+  const current = speakerId();
+  const self = session.identity.player.displayName;
+  const choices = [speakerChoice(`${self}（キャラなし）`, current === null,
+    art({ secretArt: false, portraitAssetId: null }, firstLetter(self), "bd-icon-img"), null, pickNoCharacter)];
+  for (const c of myCandidates()) {
+    const character = state.characters.find(x => x.id === c.id);
+    const view = character ? cardView(character, viewer(), libraryLookup) : null;
+    const label = c.anonymous ? `${c.name}（ログでは${ANONYMOUS_NAME}）` : c.name;
+    choices.push(speakerChoice(label, c.id === current,
+      art(view ?? { secretArt: false, portraitAssetId: null }, firstLetter(c.name), "bd-icon-img"),
+      view ? colorOf(view.imageColor) : null, () => pickSpeaker(c, false)));
+  }
+  const panel = speakerIcons();
+  panel.replaceChildren(...choices);
+  panel.hidden = false;
+  byId("speaker-icon").setAttribute("aria-expanded", "true");
+  (panel.querySelector<HTMLButtonElement>("[aria-pressed=true]") ?? choices[0])?.focus();
+}
+function pickNoCharacter() {
+  speakerInput().value = "";
+  speakerPicked = null;
+  closeSpeakerList();
+  speakerChanged();
+}
+function setupSpeakerIcons() {
+  const button = byId<HTMLButtonElement>("speaker-icon");
+  button.onclick = () => (speakerIcons().hidden ? openSpeakerIcons() : closeSpeakerIcons());
+  speakerIcons().onkeydown = (event) => {
+    if (event.key === "Escape") { event.preventDefault(); closeSpeakerIcons(true); return; }
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(speakerIcons().querySelectorAll<HTMLButtonElement>("button"));
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+      : (at + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+    event.preventDefault();
+    items[next]?.focus();
+  };
+  document.addEventListener("pointerdown", (event) => {
+    if (speakerIcons().hidden) return;
+    const target = event.target as Node;
+    if (speakerIcons().contains(target) || button.contains(target)) return;
+    closeSpeakerIcons();
+  });
+}
+
+function pickSpeaker(c: SpeakerCandidate, focusText = true) {
   speakerInput().value = c.name;
   speakerPicked = { id: c.id, name: c.name };
   closeSpeakerList();
   speakerChanged();
-  byId<HTMLTextAreaElement>("text").focus();
+  if (focusText) byId<HTMLTextAreaElement>("text").focus();
 }
 
 function setupSpeaker() {
@@ -2503,6 +2575,7 @@ export function boot(options: BoardBoot = {}) {
   chatTabsOn = options.chatTabs ?? true;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
   setupSpeaker();
+  setupSpeakerIcons();
   setupComposer();
   setupPalette();
   setupComposerFold();

@@ -226,6 +226,14 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-composer-who #speaker{min-height:36px;padding-block:4px}
 /* 発言者の名前の欄（夏目 12-25）。候補はチャットパレットと同じく欄の上に開く。 */
 .bd-speaker{position:relative;flex:1;min-width:0}
+.bd-speaker-switch{position:relative;flex:none}
+.bd-speaker-icon{padding:0;cursor:pointer;color:inherit;font:inherit}
+.bd-speaker-icon:hover,.bd-speaker-icon[aria-expanded=true]{border-color:var(--ce-accent)}
+.bd-speaker-icons{position:absolute;z-index:8;left:0;bottom:calc(100% + 4px);display:flex;flex-wrap:wrap;gap:6px;width:max-content;max-width:min(calc(100vw - 24px),332px);padding:8px;
+  border:1px solid var(--ce-line);background:var(--ce-bg);box-shadow:0 8px 24px rgb(0 0 0 / .5)}
+.bd-speaker-icons[hidden]{display:none}
+.bd-speaker-choice{width:44px;height:44px;padding:0;cursor:pointer;color:inherit;font:inherit}
+.bd-speaker-choice[aria-pressed=true]{border-color:var(--ce-accent);box-shadow:0 0 0 1px var(--ce-accent)}
 .bd-speaker-list{position:absolute;z-index:7;left:0;right:0;bottom:calc(100% + 4px);max-height:min(40dvh,264px);overflow-y:auto;margin:0;padding:0;list-style:none;
   border:1px solid var(--ce-line);background:var(--ce-bg);box-shadow:0 8px 24px rgb(0 0 0 / .5)}
 .bd-speaker-opt{display:flex;align-items:center;gap:8px;min-height:44px;padding:5px 8px;cursor:pointer}
