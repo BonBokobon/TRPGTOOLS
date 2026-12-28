@@ -1,17 +1,53 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><script>/* 招待リンク（#invite=）は盤面へ（Issue #55） */if(location.hash.startsWith("#invite="))location.replace("images/board.html"+location.search+location.hash)</script><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cheese Nan Ver4.0</title><link rel="stylesheet" href="manual/assets/manual.css"></head>
-<body>
-<style>.hero{max-width:880px;margin:0 auto;padding:56px max(16px,3vw) 64px}.hero .kicker{margin:0;color:var(--sub);font-size:13px;font-weight:700;letter-spacing:.14em}
-.hero h1{margin:4px 0 12px;font-size:clamp(40px,8vw,72px);line-height:1}.hero .lead{color:var(--sub);margin:0 0 36px}
-.steps{list-style:none;padding:0;margin:0 0 36px;display:grid;gap:12px;counter-reset:s}.steps li{counter-increment:s;display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:start;padding:14px 16px;border:1px solid var(--line);background:var(--soft)}
-.steps li::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;background:var(--ink);color:var(--bg);font-weight:700}
-.steps b{display:block}.go{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:0 0 28px}
-.go a{display:block;padding:16px;border:1px solid var(--line);color:var(--ink);text-decoration:none}.go a:hover{border-color:var(--acc)}.go a.main{background:var(--acc);border-color:var(--acc);color:#100F0F;font-weight:700}
-.go small{display:block;font-size:13px;opacity:.8;font-weight:400}.manual{border-top:1px solid var(--line);padding-top:20px}</style>
-<main class="hero"><p class="kicker">クトゥルフ神話TRPG（6版）セッションツール</p><h1 class="en">Cheese Nan Ver4.0</h1>
-<p class="lead">KPから届いた招待で入ります。アカウントの登録はいりません。</p>
+<body class="tp">
+<style>
+.tp{--w0:#F2F0E5;--w3:#B7B5AC;--box:#111010;--title:#ECEDF4}
+.tp-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 32px;background:var(--bg)}
+.tp-logo{display:flex;align-items:flex-end;gap:10px;color:var(--w0);text-decoration:none}
+.tp-logo .en{font-size:clamp(24px,3.4vw,48px);line-height:1;letter-spacing:.06em}.tp-logo small{font-size:16px;line-height:1.2}
+.tp-login{display:flex;align-items:center;padding:8px 16px;border:1px solid var(--acc);color:#fff;font-size:clamp(16px,1.7vw,24px);line-height:1;white-space:nowrap}
+.tp-login[aria-disabled]{opacity:.7}
+.tp-hero{position:relative;padding:72px 32px;background:#000;overflow:hidden}
+.tp-hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 100%;opacity:.8;pointer-events:none}
+.tp-titles{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:16px;margin:0}
+.tp-titles span{display:block;max-width:100%;padding:16px 24px;background:var(--box);color:var(--title);line-height:1;font-weight:400}
+.tp-titles .s{font-size:clamp(20px,3.75vw,54px)}.tp-titles .l{font-size:clamp(34px,7.6vw,130px);letter-spacing:.06em}
+.tp-main{display:flex;flex-direction:column;gap:48px;padding:48px 72px 72px}
+.tp-sec{display:flex;flex-direction:column;gap:24px}
+.tp-sec>header{display:flex;flex-direction:column;gap:8px}
+.tp-sec>header p{margin:0;color:var(--w3);font-size:16px;font-weight:700;line-height:2}
+.tp-sec>header h2{margin:0;color:var(--w0);font-size:clamp(44px,5vw,72px);line-height:1;font-weight:400}
+.tp-text{padding-left:8px;color:var(--w0);font-weight:700;line-height:1.4}.tp-text p{margin:0}
+.tp .steps{list-style:none;padding:0;margin:0;display:grid;gap:12px;counter-reset:s;max-width:880px;font-weight:400;line-height:1.75}
+.tp .steps li{counter-increment:s;display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:start;padding:14px 16px;border:1px solid var(--line);background:var(--soft)}
+.tp .steps li::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;background:var(--ink);color:var(--bg);font-weight:700}
+.tp .steps b{display:block}
+.tp .go{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;max-width:880px;margin-top:12px;font-weight:400;line-height:1.75}
+.tp .go a{display:block;padding:16px;border:1px solid var(--line);color:var(--ink);text-decoration:none}.tp .go a:hover{border-color:var(--acc)}
+.tp .go a.main{background:var(--acc);border-color:var(--acc);color:#100F0F;font-weight:700}.tp .go small{display:block;font-size:13px;opacity:.8;font-weight:400}
+.tp-about p+p{margin-top:0}.tp-more{margin-top:24px!important}.tp-more a{color:var(--w0)}
+.tp-foot{position:relative;overflow:hidden;background:#9F9D96;color:#111010}
+.tp-foot .body{position:relative;display:flex;flex-direction:column;gap:10px;padding:36px 120px;font-size:12px;font-weight:700;line-height:1.6}
+.tp-foot .art{position:absolute;left:min(970px,calc(100% - 350px));top:-71px;width:350px;height:350px;object-fit:cover;opacity:.3;pointer-events:none}
+.tp-foot p{position:relative;margin:0;max-width:823px}
+.tp-foot nav{position:relative;display:flex;flex-wrap:wrap;gap:4px 10px}.tp-foot nav a{color:#3171B2;text-decoration:none}.tp-foot nav a:hover{text-decoration:underline}
+@media (max-width:760px){.tp-bar{padding:12px 16px}.tp-hero{padding:40px 16px}.tp-titles span{padding:10px 14px}.tp-main{padding:40px 16px 56px}.tp-foot .body{padding:28px 16px}.tp-foot .art{left:auto;right:-80px}}
+</style>
+<header class="tp-bar"><a class="tp-logo" href="manual/index.html"><span class="en">Cheese Nan Ver4.0.0β</span><small>マニュアル</small></a><span class="tp-login" aria-disabled="true" title="あとで対応します">Login（後対応）</span></header>
+<section class="tp-hero"><img src="manual/assets/top-hero.jpg" alt=""><h1 class="tp-titles en"><span class="s">Table talk Role Playing Game’s Session Tools</span><span class="s">Call of Cthulhu 6th Edition</span><span class="l">Cheese Nan Ver.4.0.0β</span></h1></section>
+<main class="tp-main">
+<section class="tp-sec" aria-labelledby="join"><header><p>ルームに参加する</p><h2 class="en" id="join">Join games</h2></header>
+<div class="tp-text"><p>KPから届いた招待で入ります。アカウントの登録はいりません。</p></div>
 <ol class="steps"><li><span><b>KPから招待リンクか招待コードを受け取る</b>招待リンクなら、開くだけで入室画面にコードが入ります。招待コードは人に渡さないでください。</span></li>
 <li><span><b>盤面の入室画面で「入室」を押す</b>複数の部屋に参加しているときは、「部屋を指定する」に部屋IDを入れます。</span></li>
 <li><span><b>キャラクター管理画面で探索者を用意する</b>同じ招待コードで入れます。作った探索者は、盤面の「＋ 連れてくる」から連れてきます。</span></li></ol>
 <div class="go"><a class="main" href="images/board.html">盤面に入る<small>セッションの部屋</small></a><a href="images/characters.html">キャラクター管理画面<small>探索者を作る・取り込む</small></a><a href="images/images.html">画像ライブラリ<small>立ち絵・背景・マップ</small></a></div>
-<p class="manual">使い方は <a href="manual/index.html">マニュアル</a> にまとめています。入れないときは <a href="manual/setup/enter.html#trouble">入れないとき</a> を見てください。</p></main></body></html>
+<div class="tp-text"><p>入れないときは <a href="manual/setup/enter.html#trouble">入れないとき</a> を見てください。</p></div></section>
+<section class="tp-sec tp-about" aria-labelledby="about"><header><p>概要</p><h2 class="en" id="about">About</h2></header>
+<div class="tp-text"><p>“Hi, users.”</p><p>クトゥルフ神話TRPGプレイヤーグループ、チーズナン卓へようこそ。</p><p>主な舞台は東京都、２３区内。<br>卓内でプレイしたシナリオーーその間に発生した事件、展開される舞台、ランドマーク。</p><p>あらゆるものを共通の世界に落とし込み続けるマジックポットのような環境で遊んでいます。</p>
+<p class="tp-more"><a href="manual/index.html">マニュアルはこちら</a></p></div></section>
+</main>
+<footer class="tp-foot"><div class="body"><img class="art" src="manual/assets/top-footer.png" alt="">
+<p>本サイトは、「株式会社アークライト」及び「株式会社KADOKAWA」が権利を有する『クトゥルフ神話TRPG』シリーズの二次創作物です。<br>Call of Cthulhu is copyright ©1981, 2015, 2019 by Chaosium Inc. ;all rights reserved. Arranged by Arclight Inc. Call of Cthulhu is a registered trademark of Chaosium Inc. PUBLISHED BY KADOKAWA CORPORATION　「クトゥルフ神話TRPG」「新クトゥルフ神話TRPG」</p>
+<nav aria-label="関連サイト"><a href="https://ccfolia.com/rooms/2YfkXmfAa" target="_blank" rel="noopener">“Cheese Nan 2”ココフォリアルーム</a><a href="https://ccfolia.com/rooms/Pkr6ZKn85" target="_blank" rel="noopener">“Cheese Nan 3”ココフォリアルーム</a><a href="https://iachara.com/" target="_blank" rel="noopener">いあきゃらホームサイト</a><a href="https://ccfolia.com/" target="_blank" rel="noopener">CCFOLIA</a></nav></div></footer></body></html>
