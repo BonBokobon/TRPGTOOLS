@@ -65,3 +65,23 @@ export function setupApiField(input: HTMLInputElement, details: HTMLDetailsEleme
   } else note?.remove();
   input.addEventListener("invalid", () => { details.open = true; });
 }
+
+/**
+ * 招待コードの欄の目のマーク（夏目 12-28、見直し7-3）。押すたびに中身を見せる・隠すを切り替える。
+ * 入室を押したときは隠す形に戻す。
+ */
+export function setupReveal(input: HTMLInputElement, toggle: HTMLButtonElement | null) {
+  if (!toggle) return { hide() {} };
+  const set = (shown: boolean) => {
+    input.type = shown ? "text" : "password";
+    toggle.setAttribute("aria-pressed", String(shown));
+    const label = shown ? "招待コードを隠す" : "招待コードを表示";
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+  };
+  toggle.onclick = () => { set(input.type === "password"); input.focus(); };
+  // 入室を押したら隠す形に戻す（退出して戻ったときに中身が見えたままにならない）。
+  input.form?.addEventListener("submit", () => set(false));
+  set(false);
+  return { hide: () => set(false) };
+}

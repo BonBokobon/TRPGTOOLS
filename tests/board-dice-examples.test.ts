@@ -36,3 +36,13 @@ it("括弧の中を先に計算する例は、BCDiceを1回だけ呼んで1D9を
   expect(detail.steps[0]!.dice).toHaveLength(1);
   expect(detail.steps[0]!.dice[0]).toBeLessThanOrEqual(9);
 });
+
+it("ダイスコマンドのポップアップに BCDice のライセンス表記がある（夏目 12-28）", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../src/ui/board/board.html", import.meta.url), "utf8");
+  const dialog = html.match(/<dialog id="dice-examples"[\s\S]*?<\/dialog>/)![0];
+  const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).dependencies.bcdice;
+  expect(dialog).toContain("BCDice");
+  expect(dialog).toContain(`bcdice-js ${version}`);
+  expect(dialog).toContain("BSD 3-Clause License");
+});

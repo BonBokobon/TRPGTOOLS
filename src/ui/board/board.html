@@ -8,8 +8,11 @@
 </head>
 <body>
 <form id="login" class="ce-login">
-  <h1>盤面</h1>
-  <label>招待トークン<input id="token" type="password" required autocomplete="off"></label>
+  <!-- 見出しは3つの画面で同じ形（夏目 12-28、見直し7-1）。 -->
+  <div class="ce-head-title"><p class="ce-kicker">盤面</p><h1 class="ce-title ce-title-en" lang="en">PLAY ROOM</h1></div>
+  <label for="token">招待コード</label>
+  <!-- 招待コードは目のマークで中身を確かめられる（夏目 12-28、見直し7-3）。 -->
+  <span class="login-secret"><input id="token" type="password" required autocomplete="off"><button type="button" class="ce-small login-reveal" aria-controls="token" aria-pressed="false" aria-label="招待コードを表示" title="招待コードを表示"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
   <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
     <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
   <details id="api-field"><summary>詳しい設定</summary>
@@ -62,7 +65,6 @@
           <h2 id="bd-roster-title" class="ce-visually-hidden">盤面のキャラ</h2>
           <button type="button" id="bring-open" class="ce-small">＋ 連れてくる</button>
           <button type="button" id="order-open" class="ce-small" aria-haspopup="dialog" hidden>並び順</button>
-          <button type="button" id="order-reset-icon" class="ce-small" aria-label="DEX順に戻す" title="DEX順に戻す" hidden>↺</button>
         </div>
         <ul id="characters" class="bd-statuses"></ul>
       </div>
@@ -134,12 +136,21 @@
         <button type="button" id="composer-fold" class="bd-composer-fold" aria-expanded="true" aria-controls="composer"><span class="bd-fold-grip" aria-hidden="true"></span><span id="composer-fold-label" class="bd-fold-label">発言欄をしまう</span></button>
         <p id="composer-target" class="bd-composer-target" hidden></p>
         <div class="bd-composer-who">
-          <span id="speaker-icon" class="bd-icon" aria-hidden="true"></span>
-          <label class="ce-visually-hidden" for="speaker">発言者</label>
-          <select id="speaker"></select>
+          <!-- 名前の欄の左のアイコンを押すと、切り替えられるキャラのアイコンが並び、そこから選べる（夏目 12-28）。 -->
+          <div class="bd-speaker-switch">
+            <button type="button" id="speaker-icon" class="bd-icon bd-speaker-icon" aria-haspopup="true" aria-expanded="false" aria-controls="speaker-icons" aria-label="発言するキャラを切り替える" title="発言するキャラを切り替える"></button>
+            <div id="speaker-icons" class="bd-speaker-icons" role="group" aria-label="発言するキャラ" hidden></div>
+          </div>
+          <!-- 発言者は名前を打つ欄（夏目 12-25）。自分のキャラと名前が同じならそのキャラで発言する。打った文字から自分のキャラを候補に出す。 -->
+          <div class="bd-speaker">
+            <label class="ce-visually-hidden" for="speaker">発言者の名前</label>
+            <input id="speaker" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="speaker-list" aria-describedby="speaker-hint" autocomplete="off" spellcheck="false" enterkeyhint="done">
+            <ul id="speaker-list" class="bd-speaker-list" role="listbox" aria-label="自分のキャラ" hidden></ul>
+          </div>
           <button type="button" id="roll-san" class="ce-small" hidden disabled>正気度判定</button>
           <button type="button" id="palette-open" class="ce-small bd-palette-open" aria-expanded="false" aria-controls="palette">パレット</button>
         </div>
+        <p id="speaker-hint" class="bd-speaker-hint" hidden></p>
         <div id="palette" class="bd-palette" role="region" aria-labelledby="bd-palette-title" hidden>
           <div class="bd-palette-head">
             <h2 id="bd-palette-title">チャットパレット</h2>
@@ -229,17 +240,17 @@
 
 <!-- 見せ方の切り替え（TASKS 2-5）。作成者だけ。 -->
 <dialog id="presentation" class="ce-dialog bd-remove" aria-labelledby="bd-presentation-title">
-  <h2 id="bd-presentation-title"><span id="presentation-name"></span> の公開設定</h2>
+  <h2 id="bd-presentation-title"><span id="presentation-name"></span> の公開範囲設定</h2>
   <p id="presentation-now" class="bd-muted"></p>
   <fieldset class="bd-presentation-choice">
-    <legend class="ce-visually-hidden">公開設定</legend>
-    <label><input type="radio" name="presentation" value="name-and-portrait"> 名前と立ち絵を見せる</label>
-    <label><input type="radio" name="presentation" value="anonymous"> ？？？で出す（ほかの人には名前も立ち絵も隠す）</label>
+    <legend class="ce-visually-hidden">公開範囲設定</legend>
+    <label><input type="radio" name="presentation" value="name-and-portrait"> 全体公開</label>
+    <label><input type="radio" name="presentation" value="anonymous"> 作成者のみ</label>
   </fieldset>
   <ul id="presentation-notes" class="bd-warning bd-notes" hidden></ul>
   <div class="bd-dialog-actions">
     <button type="button" id="presentation-cancel">やめる</button>
-    <button type="button" id="presentation-ok" class="ce-primary" disabled>切り替える</button>
+    <button type="button" id="presentation-ok" class="ce-primary" disabled>変更を保存</button>
   </div>
 </dialog>
 <!-- ダイスコマンドの例（夏目 12-22）。押すと発言欄に入れる。 -->
@@ -250,6 +261,8 @@
   </div>
   <p class="bd-muted">押すと発言欄に入ります。送るのは「送信」を押したときです。</p>
   <div id="dice-examples-list" class="bd-dice-examples-list"></div>
+  <!-- ダイスのライセンス表記（夏目 12-28「ダイスコマンドのリンクで出すポップアップ内に」）。文言は旧画面のフッターと同じ。 -->
+  <p id="dice-license" class="bd-dice-license">ダイス: BCDice / bcdice-js 4.10.0（クトゥルフ神話TRPG）© BCDice Developers・BSD 3-Clause License</p>
 </dialog>
 <dialog id="rename" class="ce-dialog bd-remove" aria-labelledby="rename-title">
   <form id="rename-form">
@@ -295,16 +308,16 @@
     <p id="chat-tab-name-error" class="bd-field-error" role="alert" hidden></p>
     <fieldset class="bd-chat-tab-viewers-pick">
       <legend>参加者</legend>
-      <p class="bd-muted">あなた（作った人）はいつも参加者に入ります。選ばなかった人には、このタブも中の発言も見えません。</p>
       <ul id="chat-tab-people" class="bd-chat-tab-people"></ul>
     </fieldset>
     <p id="chat-tab-error" class="bd-field-error" role="alert" hidden></p>
+    <!-- 消すときの注意はボタンの上に出す（夏目 12-28）。 -->
+    <p id="chat-tab-delete-note" class="bd-field-error" role="alert" hidden>全ての履歴が削除されます。</p>
     <div class="bd-dialog-actions">
       <button type="button" id="chat-tab-delete" class="ce-danger bd-chat-tab-delete" hidden>このタブを消す</button>
       <button type="button" id="chat-tab-cancel">やめる</button>
       <button type="submit" id="chat-tab-ok" class="ce-primary">作る</button>
     </div>
-    <p id="chat-tab-delete-note" class="bd-field-error" role="alert" hidden>もう一度押すと、このタブの発言とダイス履歴も消えます。元に戻せません。</p>
   </form>
 </dialog>
 <!-- 退出の前に、保存できていないメモを確かめる（契約 M2 §15）。 -->
@@ -316,19 +329,18 @@
     <button type="button" id="memo-leave-ok" class="ce-danger">保存せずに退出</button>
   </div>
 </dialog>
-<!-- 成長チェック（6版）: チャットを遡り、成功した技能を発言者ごとに集める。 -->
+<!-- 成長チェック（6版）: チャットを遡り、成功した技能を発言者ごとに集める。
+     説明文は置かない（夏目 12-28「全部取っちゃっていいや」。対象外の技能は最初から一覧が入っているので、それが例になる）。 -->
 <dialog id="growth" class="ce-dialog bd-growth-dialog" aria-labelledby="bd-growth-title">
   <div class="ce-dialog-head">
     <h2 id="bd-growth-title">成長チェック（6版）</h2>
     <button type="button" id="growth-close" class="ce-small">閉じる</button>
   </div>
-  <p class="bd-muted">チャットを遡って、技能判定（CCB・CC）で成功した技能を発言者ごとに集めます。</p>
   <div id="growth-result" class="bd-growth-result" aria-live="polite"></div>
   <details class="bd-growth-settings">
     <summary>対象外の技能</summary>
     <label class="ce-visually-hidden" for="growth-excluded">対象外の技能</label>
     <textarea id="growth-excluded" rows="3" autocomplete="off"></textarea>
-    <p class="bd-muted">読点かカンマで区切ります。「STR×5」「SANチェック」「正気度判定」は、STR・SAN・正気度として扱います。</p>
     <button type="button" id="growth-reset" class="ce-small">はじめの一覧に戻す</button>
   </details>
 </dialog>

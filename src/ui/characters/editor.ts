@@ -327,7 +327,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       warning.hidden = !(W().visibility === "creator" && base?.visibility !== "creator" && W().creatorPlayerId !== identity.player.id);
     });
     return h("fieldset", { className: "ce-section" }, h("legend", { textContent: "公開範囲" }),
-      option("everyone", "全体公開・編集可能"), option("creator", "作成者のみ公開・編集可"), warning);
+      option("everyone", "全体公開・編集可"), option("creator", "作成者のみ公開・編集可"), warning); // 「編集可」にそろえる（夏目 12-28、見直し6-3）
     // 盤面での見せ方の説明は出さない（夏目さんの指定 2026-12-15）。
   }
   function displayBlock(): HTMLElement {
@@ -412,7 +412,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     }, () => ({ id: newId(), label: "", value: "" }), [
       { label: "項目名", render: (f) => text(() => f.label, (v) => { f.label = v; }) },
       { label: "内容", wide: true, render: (f) => text(() => f.value, (v) => { f.value = v; }, { multiline: true }) },
-      { label: "非公開", render: (f) => {
+      { label: "非表示", render: (f) => { // 非表示項目設定と同じ言葉（夏目 12-28、見直し6-2）
         const input = h("input", { type: "checkbox", checked: hiddenIds().includes(f.id), className: "ce-hide-toggle" });
         input.onchange = () => {
           const next = hiddenIds().filter((id) => id !== f.id);
@@ -1133,7 +1133,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         if (!item.key) {
           if (src.base >= 2) notes.push(h("span", { textContent: `初期値はいあきゃらの ${src.base} にします（取り込んだあとも編集できます）` }));
         } else if (src.base > item.ourBase) {
-          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより大きいです（こちら ${item.ourBase}）。` + (item.locked ? "" : `差 ${src.base - item.ourBase} をその他に入れます`) }));
+          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより大きいです。` + (item.locked ? "" : `差 ${src.base - item.ourBase} をその他に入れます`) }));
         } else if (src.base < item.ourBase) {
           // こちらより小さい初期値は、差を「初期値の補正」に入れる。確かめて直せるように欄を出す（閑さんの決定7、契約 5.7）。
           const adj = h("input", { type: "text", inputMode: "numeric", className: "ce-num sk-ia-adj", id: `ia-adj-${index}`, value: String(item.adjustment) });
@@ -1148,18 +1148,19 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
             show();
           };
           show();
-          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより ${item.ourBase - src.base} 小さいです（こちら ${item.ourBase}）。差を初期値の修正値に入れます。` }),
+          notes.push(h("span", { className: "warn", textContent: `初期値がこちらより ${item.ourBase - src.base} 小さいです。差を初期値の修正値に入れます。` }),
             h("label", { className: "sk-ia-adj-row" }, "修正値 ", adj, " ", result));
         }
         // 戸鈴の回避・隠れる・忍び歩きのその他は +15 の固定のまま。いあきゃらの値が違うときだけ知らせる。
         if (item.locked && src.other !== TOSUZU_BONUS) notes.push(h("span", { className: "warn", textContent: `その他は戸鈴の固定の ${TOSUZU_BONUS} にします` }));
         if (duplicates.has(index)) notes.push(h("span", { className: "warn", textContent: "同じ技能がほかの行にもあります" }));
         return h("tr", { id: `ia-row-${index}`, tabIndex: -1 }, h("th", { scope: "row", textContent: item.label }), cell(src.base), cell(src.occupation), cell(src.interest), cell(src.growth), cell(src.other),
-          h("td", { className: "num", textContent: String(src.total) }), h("td", { className: "sk-ia-notes" }, ...notes));
+          h("td", { className: "num", textContent: String(src.total) }), h("td", { className: "sk-ia-notes" }, h("div", { className: "sk-ia-notes-in" }, ...notes)));
       });
       parts.push(h("h3", { textContent: `技能（${items.length}）` }),
         h("div", { className: "sk-ia-scroll" }, h("table", { className: "sk-ia-table" },
-          h("thead", {}, h("tr", {}, ...["技能", "初期", "職業", "興味", "成長", "他", "合計", ""].map((t) => h("th", { scope: "col", textContent: t })))),
+          h("thead", {}, h("tr", {}, // 見出しは技能タブの表と同じ。右の列は「注意」（夏目 12-28、見直し8。「こちら」はそのまま、かっこの中の「こちら」だけ外す）。
+          ...["技能", "初期値", "職業", "興味", "成長", "その他", "合計", "注意"].map((t) => h("th", { scope: "col", textContent: t })))),
           h("tbody", {}, ...tableRows))));
       if (duplicates.size) {
         const names = [...new Set([...duplicates].map((i) => `「${items[i]!.label}」`))].join("");

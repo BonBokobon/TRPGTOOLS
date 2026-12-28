@@ -14,6 +14,21 @@ describe("Pages build", () => {
     for (const page of ["index.html", "qa.html"]) {
       expect(readFileSync(`dist/${page}`)).toEqual(readFileSync(page));
     }
+    // トップページ（入室の案内）とマニュアル。参照するファイルがそろい、招待リンクは盤面へ送ること（夏目 12-28）。
+    const top = readFileSync("dist/index.html", "utf8");
+    expect(top).toContain('location.replace("images/board.html"');
+    expect(top).toContain("Cheese Nan Ver4.0");
+    for (const page of ["index.html", ...readdirSync("manual", { recursive: true }).map(String).filter((f) => f.endsWith(".html")).map((f) => `manual/${f}`)]) {
+      const html = readFileSync(`dist/${page}`, "utf8");
+      const dir = page.includes("/") ? page.slice(0, page.lastIndexOf("/") + 1) : "";
+      for (const [, reference] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
+        if (/^https?:/.test(reference)) continue;
+        expect(existsSync(new URL(reference, `file:///x/dist/${dir}`).pathname.replace("/x/", "")), `${page}: ${reference}`).toBe(true);
+      }
+    }
+    for (const [, font] of readFileSync("dist/manual/assets/manual.css", "utf8").matchAll(/url\(([^)]+\.woff2)\)/g)) {
+      expect(existsSync(`dist/manual/assets/${font}`), font).toBe(true);
+    }
     // 画像ライブラリとキャラ庫の画面が参照するファイルがそろっていること。
     for (const page of ["images.html", "characters.html", "board.html"]) {
       const html = readFileSync(`dist/images/${page}`, "utf8");
@@ -35,7 +50,8 @@ describe("Pages build", () => {
     }
     for (const name of ["oxipng.txt", "gifsicle.txt", "LICENSE.md.txt", "README.ijg.txt"]) {
       expect(existsSync("dist/images/licenses/" + name)).toBe(true);
-      expect(readFileSync("dist/index.html", "utf8")).toContain("images/licenses/" + name);
+      // トップページは入室の案内だけにしたので、使っているソフトウェアの表記はマニュアルのライセンスのページに置く（#114）。
+      expect(readFileSync("dist/manual/info/license.html", "utf8")).toContain("../../images/licenses/" + name);
     }
     // キャラ庫の英字フォント（Blanka）はページに埋め込み、CSS から読める場所に置く。
     const fonts = readdirSync("dist/images").filter((name) => name.endsWith(".woff2"));

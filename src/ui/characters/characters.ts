@@ -1,4 +1,4 @@
-import { initialApiUrl, rememberApiUrl, setupApiField } from "../login-api";
+import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import type { SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { createLock } from "../images/lock";
@@ -85,6 +85,7 @@ async function open(base: string, token: string) {
 
 // 招待トークンはフラグメントから受け取り、すぐ URL から消す。
 const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+setupReveal(document.getElementById("token") as HTMLInputElement, document.querySelector<HTMLButtonElement>(".login-reveal"));
 setupApiField(byId<HTMLInputElement>("api"), byId<HTMLDetailsElement>("api-field"), initialApiUrl(location.search, location.hash));
 if (invite) history.replaceState(null, "", location.pathname + location.search);
 const query = new URLSearchParams(location.search);

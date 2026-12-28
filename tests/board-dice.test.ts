@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diceInput, addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog } from "../src/ui/board/dice";
+import { diceInput, addShortcutDie, shortcutDieCounts, diceContent, dicePayload, parseDice, readDiceLog, historyResult, historyTime } from "../src/ui/board/dice";
 
 /** 決めた目を順に出す。face は 1 始まりの目、sides はその式の面数。 */
 const faces = (...values: [number, number][]) => {
@@ -96,4 +96,26 @@ describe("chat and server roll routing",()=>{
 
 it.each(["((1D6)×3)D3","(6÷2)D6","(2×{値})D3","S(6÷2)D6","1D(3×3)"])("元の式を保ってダイスとして送る %s",input=>{
   expect(diceInput(input)).toEqual({expression:input});
+});
+
+describe("ダイス履歴の表示（夏目 12-25）", () => {
+  it("結果の行を、最終出目と判定に分ける", () => {
+    expect(historyResult("(1D100<=62) ＞ 40 ＞ 成功", [40], "成功"))
+      .toEqual({ before: "(1D100<=62) ＞ ", final: "40", after: " ＞ 成功", outcome: "success" });
+    expect(historyResult("(2D6+3) ＞ 7[3,4]+3 ＞ 10", [3, 4], "").outcome).toBeNull();
+    expect(historyResult("(1D100<=50) ＞ 99 ＞ 致命的失敗", [99], undefined).outcome).toBe("fumble");
+    // 途中の式がなければ、出目そのものを最終出目にする。
+    expect(historyResult(undefined, [3, 5], "失敗")).toEqual({ before: "", final: "3, 5", after: " ＞ 失敗", outcome: "failure" });
+  });
+  it("時刻は時と分だけ。日付は日が変わったところにだけ出す", () => {
+    const now = new Date("2026-12-25T13:00:00Z"); // 日本時間 12/25 22:00
+    const tz = "Asia/Tokyo";
+    expect(historyTime("2026-12-25T05:05:03Z", null, now, tz)).toEqual({ time: "14:05", day: null });
+    expect(historyTime("2026-12-25T04:59:00Z", "2026-12-25T05:05:03Z", now, tz)).toEqual({ time: "13:59", day: null });
+    // 日本時間で前の日に入ったら日付を出す。
+    expect(historyTime("2026-12-24T14:30:00Z", "2026-12-24T15:10:00Z", now, tz)).toEqual({ time: "23:30", day: "12月24日" });
+    // 一番上の行が今日でなければ、その日付も出す。年は今年でないときだけ。
+    expect(historyTime("2025-12-24T03:00:00Z", null, now, tz)).toEqual({ time: "12:00", day: "2025年12月24日" });
+    expect(historyTime(undefined, null, now, tz)).toEqual({ time: "", day: null });
+  });
 });

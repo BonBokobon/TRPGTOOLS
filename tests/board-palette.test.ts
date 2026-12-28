@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BoardCharacterSnapshot, LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import { expand, evaluate } from "../src/worker/dice-engine";
 import { diceInput } from "../src/ui/board/dice";
-import { chatPalette, sanCheck, filterPalette, favoriteKey, favoritesFirst, readFavorites } from "../src/ui/board/palette";
+import { chatPalette, sanCheck, filterPalette, favoriteKey, favoritesFirst, insertPaletteLine, legacyFavorites, readFavorites } from "../src/ui/board/palette";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 function emptyData(): LibraryCharacterData {
@@ -141,9 +141,41 @@ describe("即振りと★", () => {
     expect(quick().map(l => l.label)).toEqual(["幸運","正気度判定","目星"]);
   });
 
-  it("保存先は部屋・本人・キャラで分け、壊れた設定は無視する", () => {
-    const key = favoriteKey("r","p","c");
-    for (const other of [favoriteKey("s","p","c"),favoriteKey("r","q","c"),favoriteKey("r","p","d")]) expect(other).not.toBe(key);
+  it("保存先は本人・キャラで分け（部屋はまたぐ）、壊れた設定は無視する", () => {
+    const key = favoriteKey("p","c");
+    for (const other of [favoriteKey("q","c"),favoriteKey("p","d")]) expect(other).not.toBe(key);
     for (const raw of [null, "broken", "{}", "[1]"]) expect(readFavorites(raw).size).toBe(0);
+  });
+
+  it("部屋ごとに覚えていた★を、同じ本人・キャラの分だけまとめて引きつぐ", () => {
+    const old = (room: string, player: string, character: string) => "trpgtools.board.favorites." + JSON.stringify([room, player, character]);
+    const store: Record<string, string> = {
+      [old("r1","p","c")]: '["luck","skill:listen"]',
+      [old("r2","p","c")]: '["skill:spot","luck"]',
+      [old("r3","p","d")]: '["skill:hide"]',
+      [old("r4","q","c")]: '["skill:hide"]',
+      [old("r5","p","c")]: "broken",
+      [favoriteKey("p","c")]: '["san"]',
+      "trpgtools.board.diceSound": "off",
+    };
+    const { stars, legacy } = legacyFavorites(Object.keys(store), k => store[k] ?? null, "p", "c");
+    expect([...stars].sort()).toEqual(["luck","skill:listen","skill:spot"]);
+    expect(legacy.sort()).toEqual([old("r1","p","c"), old("r2","p","c"), old("r5","p","c")].sort());
+  });
+
+  it("パレットの行は書きかけを消さず、式を前に置いて書きかけを後ろに残す", () => {
+    expect(insertPaletteLine("", "CCB<=60 【目星】")).toBe("CCB<=60 【目星】");
+    expect(insertPaletteLine("  \n", "CCB<=60 【目星】")).toBe("CCB<=60 【目星】");
+    expect(insertPaletteLine("目星で調べます", "CCB<=60 【目星】")).toBe("CCB<=60 【目星】 目星で調べます");
+    // 先に入れた行は差しかえ、そのあとの書きかけは残す
+    expect(insertPaletteLine("CCB<=60 【目星】 机の下を見る", "CCB<=25 【聞き耳】")).toBe("CCB<=25 【聞き耳】 机の下を見る");
+    expect(insertPaletteLine("SCCB<=60 【目星】", "SCCB<=25 【聞き耳】")).toBe("SCCB<=25 【聞き耳】");
+    // 式でないものは差しかえない
+    expect(insertPaletteLine("あれは 【何】 だ", "CCB<=60 【目星】")).toBe("CCB<=60 【目星】 あれは 【何】 だ");
+    expect(insertPaletteLine("一行目\n二行目", "1D100 【正気度判定・出目のみ】")).toBe("1D100 【正気度判定・出目のみ】 一行目\n二行目");
+    for (const text of ["目星で調べます", "CCB<=60 【目星】 机の下を見る"]) {
+      const out = insertPaletteLine(text, "CCB<=25 【聞き耳】");
+      expect(diceInput(out)).toEqual({ expression: out });
+    }
   });
 });

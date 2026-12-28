@@ -5,7 +5,7 @@ import { tokenElement } from "./tokens";
 // スマホは上のタブで 盤面 / ログ を切り替え、発言欄はどちらでも画面の下に置く（2026-12-15 閑要望）。
 // 盤面の値の変更と見せ方の切り替え（TASKS 2-5）と盤面表示ステータス（2-3）。サーバー側（#72・#77）ができたので本番でも出す（boot の valueEvents）。
 import { playerName } from "../../shared/player-name";
-import { initialApiUrl, rememberApiUrl, setupApiField } from "../login-api";
+import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import type { BoardCharacter, CharacterStatus, LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { serverMessage } from "../images/logic";
@@ -23,11 +23,11 @@ import { connectRoom, RoomCommandError, type Connection, type ConnectionStatus }
 import { centerView, clampView, panBy, pinch, zoomAt, type Point, type View } from "./viewport";
 import { scaleToSlider, sliderToScale, zoomPercent } from "./zoom-slider";
 import { diceIcon } from "./dice-icons";
-import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, SHORTCUT_SIDES } from "./dice";
+import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, historyResult, historyTime, SHORTCUT_SIDES } from "./dice";
 import {
-  allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
-  removalWarning, roomErrorMessage, speakerOptions, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
-  type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type ResourceValue, type Viewer,
+  ANONYMOUS_NAME, allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
+  matchSpeakers, removalWarning, resolveSpeaker, roomErrorMessage, speakerCandidates, speakerKey, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
+  type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type ResourceValue, type SpeakerCandidate, type Viewer,
 } from "./state";
 import {
   addExtra, canEditValues, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
@@ -39,7 +39,7 @@ import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./init
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
-import { chatPalette, favoriteKey, favoritesFirst, filterPalette, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
+import { chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
@@ -126,7 +126,7 @@ function showLogin(text: string) {
   // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
   notes?.dispose(); notes = null;
   speakerStorageKey = "";
-  byId("speaker").replaceChildren();
+  resetSpeaker();
   byId("speaker-icon").replaceChildren();
   clearSpeakerDraft();
   clearSanButton();
@@ -378,7 +378,7 @@ function changeOrder(ids: string[] | null) {
 }
 
 function renderOrder(rows: PresentedCharacter[]) {
-  const mode = "新しいキャラは末尾に加わります。↺ で今のDEXが高い順に並べ直します。";
+  const mode = "新しいキャラは末尾に加わります。"; // 夏目 12-28: ↺ のボタンと、その説明の文は外す
   byId("order-description").textContent = mode + (orderStorageError
     ? " 端末の設定を読み書きできません。変更はこの画面だけに反映します。"
     : "");
@@ -393,7 +393,7 @@ function renderCharacters() {
   const list = byId("characters");
   list.replaceChildren();
   if (!state) {
-    byId("order-open").hidden = byId("order-reset-icon").hidden = true;
+    byId("order-open").hidden = true;
     list.appendChild(h("li", { className: "bd-muted", textContent: "読み込んでいます…" }));
     return;
   }
@@ -409,7 +409,6 @@ function renderCharacters() {
   for (const c of rows) list.appendChild(statusRow(c));
   addOrderHandles(list, rows.map(c => c.id), changeOrder);
   byId("order-open").hidden = !rows.length;
-  byId("order-reset-icon").hidden = !rows.length;
   if (orderDialog().open) renderOrder(rows);
   byId("bring-open").hidden = !canWrite(viewer());
 }
@@ -424,7 +423,7 @@ function renderTokens() {
     if (!placement || !roomConnection) continue;
     const view = cardView(c, viewer(), libraryLookup);
     const editable = canEditValues(c,viewer());
-    const key = JSON.stringify([placement,view.name,view.portraitAssetId,view.imageColor,editable]);
+    const key = JSON.stringify([placement,view.name,view.portraitAssetId,view.imageColor,view.dead,editable]);
     const previous = old.get(c.id);
     if (previous?.dataset.key === key) { old.delete(c.id); continue; }
     const face = art(view,firstLetter(view.name),"bd-token-face");
@@ -433,6 +432,8 @@ function renderTokens() {
         if (connection === roomConnection) notify("駒を動かせませんでした。最新の位置を確認して、もう一度動かしてください。");
       });
     token.dataset.key = key;
+    // 死亡は立ち絵・ステータス欄と同じく、絵を白黒にして枠を赤にする（夏目 12-25「白黒、赤枠は統一したい」）。
+    if (view.dead) token.classList.add("bd-token-dead");
     const color = colorOf(view.imageColor);
     if (color) token.style.setProperty("--bd-color",color);
     if (previous) {
@@ -619,22 +620,43 @@ function showDiceHistory() {
   const dialog=diceDialog("ダイス履歴", true);
   const list=h("ol");
   let cursor:string|null=null;
+  let previous:string|null=null; // 1つ上の行の時刻。日が変わったところにだけ日付を出す（夏目 12-25）。
   const more=button("さらに読む",async()=>{
     more.disabled=true;
     try {
       const page=await current.api.diceHistory(current.identity.roomId,cursor);
       if (session!==current || !dialog.open) return;
+      more.textContent="さらに読む";
       for(const row of page.items) {
         const d=row.detail;
-        const lines=[row.createdAt && new Date(row.createdAt).toLocaleString("ja-JP"),row.speakerDisplayName,d?.original];
-        if (d && d.expanded!==d.original) lines.push(d.expanded);
-        for(const zero of d?.zeroReplacements??[]) lines.push(`{${zero.label}} → 0`);
-        for(const step of d?.steps??[]) lines.push(step.expression+" ＞ "+step.dice.join(", ")+(step.total===null?"":" = "+step.total));
-        if (row.stageExpression) lines.push("停止した式　"+row.stageExpression);
-        if (row.resultUnknown) lines.push("この段階の結果は不明です");
-        lines.push(row.state==="success"?d?.finalText??[row.dice?.join(", "),row.outcome].join(" "):
-          row.state==="interrupted"?"中断（再抽選なし）":"ロール失敗");
-        list.appendChild(h("li",{textContent:lines.filter(Boolean).join("\n")}));
+        const stamp=historyTime(row.createdAt,previous,new Date());
+        if (row.createdAt) previous=row.createdAt;
+        if (stamp.day) list.appendChild(h("li",{className:"bd-hist-day",textContent:stamp.day}));
+        // 名前と時刻は小さい見出しに、途中の式は薄く、結果はチャットのログと同じく最終出目に色を付ける（夏目 12-25）。
+        const steps=[d?.original];
+        if (d && d.expanded!==d.original) steps.push(d.expanded);
+        for(const zero of d?.zeroReplacements??[]) steps.push(`{${zero.label}} → 0`);
+        for(const step of d?.steps??[]) steps.push(step.expression+" ＞ "+step.dice.join(", ")+(step.total===null?"":" = "+step.total));
+        const notes:string[]=[];
+        let result:HTMLElement;
+        if (row.state==="success") {
+          const r=historyResult(d?.finalText,row.dice,row.outcome);
+          result=h("div",{className:"bd-dice-result",dataset:{outcome:r.outcome??"none"}},
+            r.before,r.final?h("b",{className:"bd-dice-final",textContent:r.final}):"",r.after);
+        } else {
+          if (row.stageExpression) notes.push("止まったところ: "+row.stageExpression);
+          if (row.resultUnknown) notes.push("このときの出目はわかりません");
+          result=h("div",{className:"bd-dice-result",dataset:{outcome:"none"},
+            textContent:row.state==="interrupted"?"途中で止まりました（振り直しはしません）":"振れませんでした"});
+        }
+        const stepText=steps.filter(Boolean).join("\n");
+        list.appendChild(h("li",{},
+          h("div",{className:"bd-hist-head"},
+            row.speakerDisplayName?h("b",{textContent:row.speakerDisplayName}):null,
+            stamp.time?h("time",{dateTime:row.createdAt??"",textContent:stamp.time}):null),
+          stepText?h("div",{className:"bd-hist-steps",textContent:stepText}):null,
+          result,
+          notes.length?h("div",{className:"bd-hist-steps",textContent:notes.join("\n")}):null));
       }
       if (!list.children.length) list.appendChild(h("li",{textContent:"まだ履歴はありません。"}));
       cursor=page.nextCursor;
@@ -642,9 +664,10 @@ function showDiceHistory() {
     } catch (error) {
       if (cursor && error instanceof ApiFailure && error.code==="INVALID_INPUT") {
         cursor=null;
+        previous=null;
         list.replaceChildren();
-        more.textContent="期限切れのため最新から再取得";
-      } else more.textContent="再取得";
+        more.textContent="最新から読み直す";
+      } else more.textContent="読み直す";
     }
     finally { more.disabled=false; }
   });
@@ -795,13 +818,18 @@ function markUnread() {
 /** 発言欄の左のアイコン（選んでいる発言者）。 */
 function renderSpeakerIcon() {
   if (!state) return;
-  const id = byId<HTMLSelectElement>("speaker").value;
+  const id = speakerId();
   const c = id ? state.characters.find((x) => x.id === id) : undefined;
   const box = byId("speaker-icon");
   box.replaceChildren();
   box.style.removeProperty("--bd-color");
-  if (!c) { box.appendChild(art({ secretArt: false, portraitAssetId: null }, firstLetter(session?.identity.player.displayName ?? ""), "bd-icon-img")); return; }
+  const self = session?.identity.player.displayName ?? "";
+  if (!c) {
+    box.setAttribute("aria-label", `発言するキャラを切り替える（いま: ${self}・キャラなし）`);
+    box.appendChild(art({ secretArt: false, portraitAssetId: null }, firstLetter(self), "bd-icon-img")); return;
+  }
   const view = cardView(c, viewer(), libraryLookup);
+  box.setAttribute("aria-label", `発言するキャラを切り替える（いま: ${view.name}）`);
   const color = colorOf(view.imageColor);
   if (color) box.style.setProperty("--bd-color", color);
   box.appendChild(art(view, firstLetter(view.name), "bd-icon-img"));
@@ -866,6 +894,21 @@ function setupPlayerName() {
   };
 }
 
+// ---------- 発言者の名前 ----------
+// メニューで選ぶ代わりに名前を打つ（夏目 12-25）。自分のキャラと名前が同じなら、そのキャラで発言する（ほかの人のキャラは選べない）。
+// 全角と半角・前後の空白は同じとみなす。同じ名前が2体なら、候補から選んだほう、打っただけなら盤面で上のほう。
+// 一致しなければキャラなし。打った名前のまま発言するにはサーバー側の対応が要るので、いまはプレイヤー名で出る。
+// 端末には部屋・本人ごとにキャラのIDだけを保存し、最初の部屋データで一度だけ復元する（#113）。
+let speakerPicked: { id: string; name: string } | null = null;
+let speakerRestored = false;
+let speakerActive = -1;
+let speakerShown: SpeakerCandidate[] = [];
+const speakerInput = () => byId<HTMLInputElement>("speaker");
+const speakerList = () => byId<HTMLUListElement>("speaker-list");
+function myCandidates(): SpeakerCandidate[] { return state ? speakerCandidates(state, viewer()) : []; }
+/** いま発言するキャラ。null ならキャラなし。 */
+function speakerId(): string | null { return resolveSpeaker(myCandidates(), speakerInput().value, speakerPicked?.id ?? null); }
+
 function clearSpeakerDraft() {
   byId<HTMLTextAreaElement>("text").value = "";
   byId<HTMLInputElement>("palette-search").value = "";
@@ -873,37 +916,248 @@ function clearSpeakerDraft() {
   renderFoldLabel();
 }
 
-function rememberSpeaker(id: string) {
+// キャラの名前と一致したときだけ保存し直し、欄を空にしたときだけ消す。打ちかけや1文字消して直すあいだは
+// 前に保存した選択を残す（ぼんさんのレビュー #114）。
+function saveSpeaker() {
+  if (!speakerStorageKey) return;
+  const id = speakerId();
+  const empty = !speakerKey(speakerInput().value);
+  if (!id && !empty) return;
   try {
     if (id) localStorage.setItem(speakerStorageKey, id);
     else localStorage.removeItem(speakerStorageKey);
   } catch { notify("発言者の選択を端末に保存できませんでした。"); }
 }
+/** 外れたキャラの記録を消す。別タブで既に選び直していた場合は、その記録を消さない。 */
+function forgetSpeaker(id: string) {
+  try {
+    if (localStorage.getItem(speakerStorageKey) === id) localStorage.removeItem(speakerStorageKey);
+  } catch { /* 保存先が使えなくても、この画面では本人に戻す */ }
+}
+function restoreSpeaker(candidates: SpeakerCandidate[]) {
+  if (!speakerStorageKey || !canWrite(viewer())) return;
+  let id: string | null = null;
+  try { id = localStorage.getItem(speakerStorageKey); }
+  catch { return; /* 端末保存が使えない場合は本人から始める */ }
+  if (!id) return;
+  const c = candidates.find(x => x.id === id);
+  if (!c) {
+    try { localStorage.removeItem(speakerStorageKey); } catch { /* この画面では本人から始める */ }
+    return;
+  }
+  speakerInput().value = c.name;
+  speakerPicked = { id: c.id, name: c.name };
+}
+/** 退出時に発言者の欄を空に戻す。 */
+function resetSpeaker() {
+  closeSpeakerIcons();
+  speakerPicked = null;
+  speakerRestored = false;
+  speakerInput().value = "";
+  speakerInput().placeholder = "";
+  closeSpeakerList();
+  const hint = byId("speaker-hint");
+  hint.textContent = ""; hint.hidden = true;
+}
 
 function renderSpeakers() {
   if (!state || !session) return;
-  const select = byId<HTMLSelectElement>("speaker");
-  const options = speakerOptions(state, viewer(), session.identity.player.displayName);
-  let speakerId = select.value;
-  if (!select.options.length && canWrite(viewer())) {
-    try { speakerId = localStorage.getItem(speakerStorageKey) ?? ""; }
-    catch { /* 端末保存が使えない場合は本人から始める */ }
-  }
-  if (speakerId && !options.some(o => o.value === speakerId)) {
-    // 本人名義でキャラの下書きやダイス式を送ってしまわないようにする。
-    // 別タブで既に選び直していた場合は、その記録を消さない。
-    try {
-      if (localStorage.getItem(speakerStorageKey) === speakerId) localStorage.removeItem(speakerStorageKey);
-    } catch { /* 保存先が使えなくても、この画面では本人に戻す */ }
-    speakerId = "";
-    if (select.value) {
+  const input = speakerInput();
+  const candidates = myCandidates();
+  if (!speakerRestored) { speakerRestored = true; restoreSpeaker(candidates); }
+  // 選んでいたキャラの名前が変わったら、欄の名前もついていく。
+  if (speakerPicked) {
+    const c = candidates.find(x => x.id === speakerPicked!.id);
+    if (!c && speakerKey(input.value) !== speakerKey(speakerPicked.name)) {
+      // 別の名前を打っている途中なら、そのキャラでは発言していないので選びを外すだけ（打った名前と下書きは残す）。
+      forgetSpeaker(speakerPicked.id);
+      speakerPicked = null;
+    } else if (!c) {
+      // 選んでいたキャラが外れた・発言できなくなったら本人に戻す。キャラの下書きやダイス式を本人名義で送らないよう発言欄も空にする。
+      // 別タブで既に選び直していた場合は、その記録を消さない。再投入や再公開で自動的に選び直さない。
+      forgetSpeaker(speakerPicked.id);
+      speakerPicked = null;
+      input.value = "";
       clearSpeakerDraft();
       notify("選んでいたキャラで発言できなくなったため、本人に戻して発言欄を空にしました。");
+    } else if (c.name !== speakerPicked.name) {
+      if (speakerKey(input.value) === speakerKey(speakerPicked.name)) input.value = c.name;
+      speakerPicked = { id: c.id, name: c.name };
     }
   }
-  select.replaceChildren(...options.map((o) => h("option", { value: o.value, textContent: o.label })));
-  select.value = speakerId;
+  input.placeholder = `${session.identity.player.displayName}（キャラなし）`;
+  if (!speakerList().hidden) renderSpeakerList();
   renderSpeakerIcon();
+  renderSpeakerHint();
+}
+
+function renderSpeakerHint() {
+  if (!session) return;
+  const hint = byId("speaker-hint");
+  const id = speakerId();
+  const c = id ? myCandidates().find(x => x.id === id) : undefined;
+  let text = "";
+  if (c?.anonymous) text = `ログでは「${ANONYMOUS_NAME}」で出ます。`;
+  else if (!id && speakerKey(speakerInput().value)) text = `自分のキャラに同じ名前がないので、キャラなし（${session.identity.player.displayName}）で発言します。`;
+  hint.textContent = text;
+  hint.hidden = !text;
+}
+
+function renderSpeakerList() {
+  const input = speakerInput();
+  const list = speakerList();
+  speakerShown = state ? matchSpeakers(myCandidates(), input.value) : [];
+  if (!speakerShown.length) { closeSpeakerList(); return; }
+  if (speakerActive >= speakerShown.length) speakerActive = speakerShown.length - 1;
+  const current = speakerId();
+  list.replaceChildren(...speakerShown.map((c, i) => {
+    const character = state!.characters.find(x => x.id === c.id);
+    const icon = h("span", { className: "bd-icon" });
+    if (character) {
+      const view = cardView(character, viewer(), libraryLookup);
+      const color = colorOf(view.imageColor);
+      if (color) icon.style.setProperty("--bd-color", color);
+      icon.appendChild(art(view, firstLetter(c.name), "bd-icon-img"));
+    }
+    const option = h("li", { id: `speaker-opt-${i}`, className: "bd-speaker-opt", role: "option" },
+      icon, h("span", { className: "bd-speaker-name", textContent: c.name }),
+      c.anonymous ? h("span", { className: "bd-speaker-note", textContent: `ログでは${ANONYMOUS_NAME}` }) : null);
+    option.setAttribute("aria-selected", String(i === speakerActive));
+    if (c.id === current) option.dataset.current = "";
+    // 押しても欄からフォーカスを外さない（外れると候補が閉じて選べない）。
+    option.onmousedown = (event) => event.preventDefault();
+    option.onclick = () => pickSpeaker(c);
+    return option;
+  }));
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  if (speakerActive >= 0) {
+    input.setAttribute("aria-activedescendant", `speaker-opt-${speakerActive}`);
+    list.children[speakerActive]?.scrollIntoView?.({ block: "nearest" });
+  } else input.removeAttribute("aria-activedescendant");
+}
+
+function closeSpeakerList() {
+  speakerActive = -1;
+  speakerList().hidden = true;
+  speakerInput().setAttribute("aria-expanded", "false");
+  speakerInput().removeAttribute("aria-activedescendant");
+}
+
+function speakerChanged() {
+  saveSpeaker();
+  renderSpeakerIcon();
+  renderSpeakerHint();
+  renderPalette();
+}
+
+// ---------- アイコンから発言者を切り替える（夏目 12-28） ----------
+// 名前の欄の左のアイコンを押すと、本人（キャラなし）と自分が発言できるキャラのアイコンを並べる。押したキャラで発言する。
+const speakerIcons = () => byId<HTMLDivElement>("speaker-icons");
+function closeSpeakerIcons(focusButton = false) {
+  const panel = speakerIcons();
+  if (panel.hidden) return;
+  panel.hidden = true;
+  byId("speaker-icon").setAttribute("aria-expanded", "false");
+  if (focusButton) byId<HTMLButtonElement>("speaker-icon").focus();
+}
+function speakerChoice(label: string, current: boolean, face: HTMLElement, color: string | null, choose: () => void): HTMLButtonElement {
+  const b = h("button", { type: "button", className: "bd-icon bd-speaker-choice", ariaLabel: label, title: label });
+  b.setAttribute("aria-pressed", String(current));
+  if (color) b.style.setProperty("--bd-color", color);
+  b.appendChild(face);
+  b.onclick = () => { choose(); closeSpeakerIcons(); byId<HTMLTextAreaElement>("text").focus(); };
+  return b;
+}
+function openSpeakerIcons() {
+  if (!state || !session) return;
+  closeSpeakerList();
+  const current = speakerId();
+  const self = session.identity.player.displayName;
+  const choices = [speakerChoice(`${self}（キャラなし）`, current === null,
+    art({ secretArt: false, portraitAssetId: null }, firstLetter(self), "bd-icon-img"), null, pickNoCharacter)];
+  for (const c of myCandidates()) {
+    const character = state.characters.find(x => x.id === c.id);
+    const view = character ? cardView(character, viewer(), libraryLookup) : null;
+    const label = c.anonymous ? `${c.name}（ログでは${ANONYMOUS_NAME}）` : c.name;
+    choices.push(speakerChoice(label, c.id === current,
+      art(view ?? { secretArt: false, portraitAssetId: null }, firstLetter(c.name), "bd-icon-img"),
+      view ? colorOf(view.imageColor) : null, () => pickSpeaker(c, false)));
+  }
+  const panel = speakerIcons();
+  panel.replaceChildren(...choices);
+  panel.hidden = false;
+  byId("speaker-icon").setAttribute("aria-expanded", "true");
+  (panel.querySelector<HTMLButtonElement>("[aria-pressed=true]") ?? choices[0])?.focus();
+}
+function pickNoCharacter() {
+  speakerInput().value = "";
+  speakerPicked = null;
+  closeSpeakerList();
+  speakerChanged();
+}
+function setupSpeakerIcons() {
+  const button = byId<HTMLButtonElement>("speaker-icon");
+  button.onclick = () => (speakerIcons().hidden ? openSpeakerIcons() : closeSpeakerIcons());
+  speakerIcons().onkeydown = (event) => {
+    if (event.key === "Escape") { event.preventDefault(); closeSpeakerIcons(true); return; }
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(speakerIcons().querySelectorAll<HTMLButtonElement>("button"));
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+      : (at + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+    event.preventDefault();
+    items[next]?.focus();
+  };
+  document.addEventListener("pointerdown", (event) => {
+    if (speakerIcons().hidden) return;
+    const target = event.target as Node;
+    if (speakerIcons().contains(target) || button.contains(target)) return;
+    closeSpeakerIcons();
+  });
+}
+
+function pickSpeaker(c: SpeakerCandidate, focusText = true) {
+  speakerInput().value = c.name;
+  speakerPicked = { id: c.id, name: c.name };
+  closeSpeakerList();
+  speakerChanged();
+  if (focusText) byId<HTMLTextAreaElement>("text").focus();
+}
+
+function setupSpeaker() {
+  const input = speakerInput();
+  input.oninput = () => {
+    // 打って一致したキャラを覚える（名前が変わったときに欄がついていくため）。一致しないあいだは前の選びを残す。
+    const id = speakerId();
+    const c = id ? myCandidates().find(x => x.id === id) : undefined;
+    if (c) speakerPicked = { id: c.id, name: c.name };
+    speakerActive = -1;
+    renderSpeakerList();
+    speakerChanged();
+  };
+  input.onfocus = () => renderSpeakerList();
+  input.onclick = () => { if (speakerList().hidden) renderSpeakerList(); };
+  input.onblur = () => closeSpeakerList();
+  input.onkeydown = (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    const open = !speakerList().hidden;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!open) { renderSpeakerList(); if (speakerList().hidden) return; }
+      const last = speakerShown.length - 1;
+      speakerActive = event.key === "ArrowDown" ? Math.min(speakerActive + 1, last) : (speakerActive <= 0 ? last : speakerActive - 1);
+      renderSpeakerList();
+    } else if (event.key === "Enter") {
+      // この欄の Enter では送らない。候補を選んでいれば決め、そうでなければ発言の欄へ移る。
+      event.preventDefault();
+      if (open && speakerActive >= 0 && speakerShown[speakerActive]) pickSpeaker(speakerShown[speakerActive]);
+      else { closeSpeakerList(); byId<HTMLTextAreaElement>("text").focus(); }
+    } else if (event.key === "Escape" && open) {
+      event.preventDefault();
+      closeSpeakerList();
+    }
+  };
 }
 
 // ---------- 発言 ----------
@@ -918,7 +1172,7 @@ async function sendMessage(event: Event, instant?: string) {
     notify("送り先を確認できません。タブを選び直してください。");
     return;
   }
-  const boardCharacterId = byId<HTMLSelectElement>("speaker").value || null;
+  const boardCharacterId = speakerId();
   const dice = diceInput(text);
   if (dice && "error" in dice) { notify(dice.error); return; }
   // 開いていたタブが消えた・外れた直後は、1回目の送信をメインへ流さず止める（Issue #96「黙ってメイン宛てに落ちない」）。
@@ -948,7 +1202,7 @@ async function sendMessage(event: Event, instant?: string) {
     fitText();
   } catch (error) {
     if (session !== origin) return;
-    if (instant && !input.value && tab === activeTab && (byId<HTMLSelectElement>("speaker").value || null) === boardCharacterId) {
+    if (instant && !input.value && tab === activeTab && speakerId() === boardCharacterId) {
       input.value = instant;
       fitText();
     }
@@ -999,17 +1253,20 @@ function renderBring() {
     const name = `bring-${c.id}`;
     const presentation = row.canChoosePresentation && !row.onBoard
       ? h("fieldset", { className: "bd-presentation" },
-        h("legend", { textContent: "盤面での公開設定（作成者だけが選べます）" }),
-        h("label", {}, h("input", { type: "radio", name, value: "name-and-portrait", checked: true }), " 名前と立ち絵を見せる"),
-        h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " ？？？で出す（ほかの人には名前も立ち絵も隠す）"))
+        // 夏目 12-28: 説明の文はなくし、選択肢は「全体公開」「作成者のみ」（作成者のみ＝ほかの人には？？？で出す）。
+        h("legend", { className: "ce-visually-hidden", textContent: "盤面での見せ方" }),
+        h("label", {}, h("input", { type: "radio", name, value: "name-and-portrait", checked: true }), " " + PRESENTATION_LABELS["name-and-portrait"]),
+        h("label", {}, h("input", { type: "radio", name, value: "anonymous" }), " " + PRESENTATION_LABELS.anonymous))
       : null;
     const otherLabel = otherRoomsLabel(row.otherRooms);
     const action = row.onBoard
       ? h("span", { className: "bd-muted", textContent: "盤面にいます" })
-      : button("連れてくる", () => {
+      : button("▶︎", () => {
         const picked = list.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`);
         void bring(c, row.canChoosePresentation ? (picked?.value as "name-and-portrait" | "anonymous" | undefined) ?? "name-and-portrait" : null);
-      }, "ce-primary ce-small");
+      }, "ce-primary ce-small bd-bring-go");
+    // ボタンは「▶︎」だけ（夏目 12-28）。読み上げとツールチップでは何をするボタンか分かるようにする。
+    if (action instanceof HTMLButtonElement) { action.setAttribute("aria-label", `${c.name}を連れてくる`); action.title = "連れてくる"; }
     list.appendChild(h("li", { className: "bd-bring-row" },
       h("div", { className: "bd-bring-main" },
         h("b", { className: c.status === "dead" ? "ce-dead-name" : "", textContent: c.name }),
@@ -1031,8 +1288,8 @@ async function bring(character: LibraryCharacter, presentation: "name-and-portra
       if (!(error instanceof RoomCommandError && error.code === "SECRET_PRESENTATION_CONFLICT")) throw error;
       await send(null);
       notify(valueEvents
-        ? "前に出したときの公開設定のまま、盤面へ戻しました。公開設定は、アイコンを押して開く画面の「公開設定」から変えられます。"
-        : "前に出したときの公開設定のまま、盤面へ戻しました。");
+        ? "前に出したときの公開範囲設定のまま、盤面へ戻しました。アイコンを押して開く画面の「公開範囲設定」から変えられます。"
+        : "前に出したときの公開範囲設定のまま、盤面へ戻しました。");
     }
     renderBring();
   } catch (error) {
@@ -1177,7 +1434,7 @@ function buildCharacterHead(c: PresentedCharacter) {
   if (!detail.hidden) detail.href = `characters.html#/c/${view.libraryCharacterId}`;
   const menu = byId("values-menu");
   menu.replaceChildren();
-  if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開設定", () => openPresentation(c.id), "ce-small"));
+  if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開範囲設定", () => openPresentation(c.id), "ce-small"));
   if (valueEvents && canEditValues(c,viewer())) {
     const sync = button("キャラクター管理画面へ反映…", () => {
       if (!connection || !canStartSync() || !session || !valuesDialog().open ||
@@ -1600,7 +1857,7 @@ function openPresentation(id: string) {
   if (!c || !canSwitchPresentation(c, viewer())) return;
   switching = { id, sending: false };
   byId("presentation-name").textContent = cardView(c, viewer(), libraryLookup).name;
-  byId("presentation-now").textContent = `今の公開設定: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  byId("presentation-now").textContent = `今の公開範囲: ${PRESENTATION_LABELS[c.secretPresentation]}`;
   for (const input of Array.from(presentationDialog().querySelectorAll<HTMLInputElement>("input[name=presentation]"))) {
     input.checked = input.value === c.secretPresentation;
     input.onchange = updatePresentation;
@@ -1618,13 +1875,14 @@ function updatePresentation() {
   box.hidden = !notes.length;
   const ok = byId<HTMLButtonElement>("presentation-ok");
   ok.disabled = !notes.length || switching!.sending || status !== "open";
-  ok.textContent = switching!.sending ? "切り替えています…" : to === "anonymous" ? "？？？にする" : "名前と立ち絵を見せる";
+  // ほかの画面の保存ボタンと同じ「変更を保存」。今の設定のままなら押せない（夏目 12-28）。
+  ok.textContent = switching!.sending ? "保存しています…" : "変更を保存";
 }
 function refreshPresentation() {
   if (!switching || !presentationDialog().open) return;
   const c = findBoardCharacter(switching.id);
   if (!c || !canSwitchPresentation(c, viewer())) { presentationDialog().close(); switching = null; return; }
-  byId("presentation-now").textContent = `今の公開設定: ${PRESENTATION_LABELS[c.secretPresentation]}`;
+  byId("presentation-now").textContent = `今の公開範囲: ${PRESENTATION_LABELS[c.secretPresentation]}`;
   updatePresentation();
 }
 async function savePresentation() {
@@ -1639,7 +1897,7 @@ async function savePresentation() {
     switching = null;
   } catch (error) {
     if (switching) switching.sending = false;
-    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "公開設定を変えられませんでした。");
+    notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "公開範囲設定を変えられませんでした。");
     updatePresentation();
   }
 }
@@ -1700,6 +1958,7 @@ function updateDiceCounts() {
 // ---------- チャットパレット ----------
 // 夏目 12-19「キャラクターが持っている技能を参照し、チャットパレットで入力できるようにして」（ココフォリアのチャットパレットが手本）。
 // 発言者に選んだキャラの技能・正気度・幸運・能力値×5 などを並べ、押すとその1行が発言欄に入る（送るのは自分で）。
+// 書きかけがあれば消さずに、式のうしろへコメントとして残す（insertPaletteLine）。
 const paletteOpen = () => !byId("palette").hidden;
 function setPalette(open: boolean) {
   byId("palette").hidden = !open;
@@ -1709,12 +1968,21 @@ function setPalette(open: boolean) {
 }
 let paletteView: { character?: BoardCharacter; query: string } | null = null;
 const favoriteCache = new Map<string, Set<string>>();
-function favorites(key: string) {
+function favorites(key: string, player: string, character: string) {
   const cached = favoriteCache.get(key);
   if (cached) return cached;
   let raw = null;
   try { raw = localStorage.getItem(key); } catch { /* この画面でだけ覚える */ }
   const stars = readFavorites(raw);
+  // 部屋ごとに覚えていたころの★を、このキャラの★として引きつぐ。
+  try {
+    const old = legacyFavorites(Object.keys(localStorage), k => localStorage.getItem(k), player, character);
+    if (old.legacy.length) {
+      for (const id of old.stars) stars.add(id);
+      if (stars.size) localStorage.setItem(key, JSON.stringify([...stars]));
+      for (const k of old.legacy) localStorage.removeItem(k);
+    }
+  } catch { /* 読めなければ今の★だけ使う */ }
   favoriteCache.set(key, stars);
   return stars;
 }
@@ -1735,7 +2003,7 @@ function clearSanButton() {
 
 function renderPalette() {
   if (!state || !session) return;
-  const id = byId<HTMLSelectElement>("speaker").value;
+  const id = speakerId();
   const found = id ? state.characters.find(x => x.id === id) : undefined;
   const c = found && !isHidden(found) ? found : undefined;
   const secret = !!c && (c.libraryVisibility === "creator" || c.secretPresentation === "anonymous");
@@ -1750,7 +2018,7 @@ function renderPalette() {
     roll.title = `すぐ振る${secret ? "（秘匿）" : ""} · ${command}`;
     roll.setAttribute("aria-label", `正気度判定を${secret ? "秘匿で" : ""}すぐ振る${onlyDice ? "・出目のみ" : ""}（SAN ${currentSan}）`);
     roll.onclick = event => {
-      if (byId<HTMLSelectElement>("speaker").value === id) void sendMessage(event, command);
+      if (speakerId() === id) void sendMessage(event, command);
     };
     updateSanDisabled();
   } else clearSanButton();
@@ -1762,14 +2030,15 @@ function renderPalette() {
   if (paletteView && paletteView.character === c && paletteView.query === query) return;
   const scroll = paletteView?.character?.id === id && paletteView.query === query ? list.scrollTop : 0;
   paletteView = { character: c, query };
-  const key = c ? favoriteKey(state.roomId, viewer().playerId, c.libraryCharacterId) : "";
-  const stars = key ? favorites(key) : new Set<string>();
+  const key = c ? favoriteKey(viewer().playerId, c.libraryCharacterId) : "";
+  const stars = c ? favorites(key, viewer().playerId, c.libraryCharacterId) : new Set<string>();
   const lines = c ? favoritesFirst(chatPalette(c.snapshot, secret), stars) : [];
   list.replaceChildren();
   const filtered = filterPalette(lines, query);
   const empty = byId("palette-empty");
   empty.hidden = filtered.length > 0;
   empty.textContent = c ? "当てはまる技能はありません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
+  let previousStarred = false;
   for (const line of filtered) {
     const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
       h("b", { textContent: line.label }), h("span", { textContent: line.target }));
@@ -1790,15 +2059,20 @@ function renderPalette() {
       renderPalette();
       Array.from(list.querySelectorAll<HTMLButtonElement>(".bd-star")).find(b => b.dataset.id === line.id)?.focus();
     };
-    list.appendChild(h("li", {}, row, star));
+    const item = h("li", {}, row, star);
+    // ★の行のあと、ほかの行との境目に少し太い線を引く。
+    if (!starred && previousStarred) item.className = "bd-palette-rest";
+    previousStarred = starred;
+    list.appendChild(item);
   }
   list.scrollTop = scroll;
 }
 function usePaletteLine(command: string) {
   const input = byId<HTMLTextAreaElement>("text");
-  input.value = command;
+  input.value = insertPaletteLine(input.value, command);
   fitText();
   input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 function setupPalette() {
   byId("palette-open").onclick = () => setPalette(!paletteOpen());
@@ -1811,6 +2085,13 @@ function setupPalette() {
     event.preventDefault();
     byId("palette-list").querySelector<HTMLButtonElement>(".bd-palette-line")?.click();
   };
+  // 同じキャラを別の部屋（別のタブ）でも開いているとき、★の付け外しをこちらにも映す。
+  window.addEventListener("storage", (event) => {
+    if (event.key !== null && !event.key.startsWith("trpgtools.board.favorites.")) return;
+    if (event.key === null) favoriteCache.clear(); else favoriteCache.delete(event.key);
+    paletteView = null;
+    renderPalette();
+  });
   byId("palette").onkeydown = (event) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
@@ -2337,11 +2618,8 @@ export function boot(options: BoardBoot = {}) {
   notesDelay = options.notesDelay;
   chatTabsOn = options.chatTabs ?? true;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
-  byId<HTMLSelectElement>("speaker").onchange = (e) => {
-    rememberSpeaker((e.target as HTMLSelectElement).value);
-    renderSpeakerIcon();
-    renderPalette();
-  };
+  setupSpeaker();
+  setupSpeakerIcons();
   setupComposer();
   setupPalette();
   setupComposerFold();
@@ -2362,7 +2640,7 @@ export function boot(options: BoardBoot = {}) {
   orderDialog().addEventListener("close", () => {
     if (!orderDialog().open) byId("order-list").replaceChildren();
   });
-  byId("order-reset-icon").onclick = byId("order-reset").onclick = () => changeOrder(null);
+  byId("order-reset").onclick = () => changeOrder(null);
   closeOnBackdrop(orderDialog());
   byId("bring-open").onclick = openBring;
   byId("bring-close").onclick = () => bringDialog().close();
@@ -2414,6 +2692,7 @@ export function boot(options: BoardBoot = {}) {
 
   // 招待トークンはフラグメントから受け取り、すぐ URL から消す。
   const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+  setupReveal(document.getElementById("token") as HTMLInputElement, document.querySelector<HTMLButtonElement>(".login-reveal"));
   setupApiField(byId<HTMLInputElement>("api"), byId<HTMLDetailsElement>("api-field"), initialApiUrl(location.search, location.hash));
   if (invite) history.replaceState(null, "", location.pathname + location.search);
   byId<HTMLFormElement>("login").onsubmit = async (event) => {

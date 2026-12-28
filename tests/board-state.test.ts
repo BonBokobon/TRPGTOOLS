@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AbilityKey, AbilityScores, BoardCharacter, CoC6Derived, LibraryCharacter, Log } from "../src/shared/models";
 import {
   ANONYMOUS_NAME, applyRoomEvent, barRatio, bringRows, latestSpeakerId, logSpeaker, cardView, fromSnapshot, logView, noOtherRooms, otherRoomsLabel, removalWarning,
-  roomErrorMessage, speakerOptions, upsertEvent, type BoardState, type HiddenBoardCharacter, type Viewer,
+  matchSpeakers, resolveSpeaker, roomErrorMessage, speakerCandidates, speakerKey, upsertEvent, type BoardState, type HiddenBoardCharacter, type Viewer,
 } from "../src/ui/board/state";
 
 const abilities = (values: Partial<Record<AbilityKey, number>>): AbilityScores => {
@@ -122,17 +122,45 @@ describe("cardView", () => {
   });
 });
 
-describe("speakerOptions", () => {
-  it("lists self and own or shared characters, not hidden or others' secret ones", () => {
-    const s = state([
-      board(),
-      board({ id: "bc-2", creatorPlayerId: "p-2", libraryVisibility: "creator", name: "他人の秘匿" }),
-      { id: "bc-3", secret: true, displayName: ANONYMOUS_NAME },
-      board({ id: "bc-4", secretPresentation: "anonymous", name: "自分の匿名A" }),
-      board({ id: "bc-5", secretPresentation: "anonymous", name: "自分の匿名B" }),
+describe("speaker name input", () => {
+  const s = () => state([
+    board(),
+    board({ id: "bc-2", creatorPlayerId: "p-2", name: "他人のキャラ" }),
+    board({ id: "bc-6", creatorPlayerId: "p-2", libraryVisibility: "creator", name: "他人の秘匿" }),
+    { id: "bc-3", secret: true, displayName: ANONYMOUS_NAME },
+    board({ id: "bc-4", secretPresentation: "anonymous", name: "自分の匿名" }),
+    board({ id: "bc-5", name: "東雲 晴" }),
+    board({ id: "bc-7", name: "ｱﾘｽ", displayNameOverride: "  ＡＬＩＣＥ  " }),
+  ]);
+  it("offers only my own characters, in board order, with anonymous ones by their real name", () => {
+    expect(speakerCandidates(s(), me)).toEqual([
+      { id: "bc-1", name: "東雲 晴", anonymous: false },
+      { id: "bc-4", name: "自分の匿名", anonymous: true },
+      { id: "bc-5", name: "東雲 晴", anonymous: false },
+      { id: "bc-7", name: "ＡＬＩＣＥ", anonymous: false },
     ]);
-    const options = speakerOptions(s, me, "夏目");
-    expect(options.map((o) => o.label)).toEqual(["夏目（キャラなし）", "東雲 晴", "自分の匿名A（ログでは？？？）", "自分の匿名B（ログでは？？？）"]);
+  });
+  it("treats full-width and half-width, and surrounding spaces, as the same", () => {
+    expect(speakerKey("　ＡＬＩＣＥ ")).toBe("ALICE");
+    expect(speakerKey("ｱﾘｽ")).toBe("アリス");
+  });
+  it("suggests my characters whose names contain the typed text, or all of them when empty", () => {
+    const all = speakerCandidates(s(), me);
+    expect(matchSpeakers(all, "").map(c => c.id)).toEqual(["bc-1", "bc-4", "bc-5", "bc-7"]);
+    expect(matchSpeakers(all, " 晴").map(c => c.id)).toEqual(["bc-1", "bc-5"]);
+    expect(matchSpeakers(all, "ali").map(c => c.id)).toEqual([]);
+    expect(matchSpeakers(all, "LI").map(c => c.id)).toEqual(["bc-7"]);
+    expect(matchSpeakers(all, "他人").map(c => c.id)).toEqual([]);
+  });
+  it("speaks as my character only on an exact name match, preferring the picked one", () => {
+    const all = speakerCandidates(s(), me);
+    expect(resolveSpeaker(all, "東雲 晴", null)).toBe("bc-1");
+    expect(resolveSpeaker(all, "東雲 晴", "bc-5")).toBe("bc-5");
+    expect(resolveSpeaker(all, "東雲 晴 ", "bc-4")).toBe("bc-1");
+    expect(resolveSpeaker(all, "ALICE", null)).toBe("bc-7");
+    expect(resolveSpeaker(all, "東雲", null)).toBeNull();
+    expect(resolveSpeaker(all, "他人のキャラ", null)).toBeNull();
+    expect(resolveSpeaker(all, "   ", "bc-1")).toBeNull();
   });
 });
 

@@ -52,9 +52,11 @@ export function chatPalette(snapshot: BoardCharacterSnapshot, secret = false): P
   return lines;
 }
 
-export function favoriteKey(room: string, player: string, character: string): string {
-  return "trpgtools.board.favorites." + JSON.stringify([room, player, character]);
+/** ★はキャラ単位で覚える（夏目 12-26「★はキャラ単位で」）。部屋が変わっても同じキャラなら同じ★。 */
+export function favoriteKey(player: string, character: string): string {
+  return FAVORITE_PREFIX + JSON.stringify([player, character]);
 }
+const FAVORITE_PREFIX = "trpgtools.board.favorites.";
 
 export function readFavorites(raw: string | null): Set<string> {
   try {
@@ -64,8 +66,40 @@ export function readFavorites(raw: string | null): Set<string> {
   return new Set();
 }
 
+/**
+ * 以前は部屋ごとに覚えていた（キー [部屋, プレイヤー, キャラ]）。同じプレイヤーとキャラの★を
+ * 部屋をまたいでまとめ、読み替えたあと消してよい古いキーを返す。
+ */
+export function legacyFavorites(keys: string[], read: (key: string) => string | null, player: string, character: string) {
+  const stars = new Set<string>();
+  const legacy: string[] = [];
+  for (const key of keys) {
+    if (!key.startsWith(FAVORITE_PREFIX)) continue;
+    let parts: unknown;
+    try { parts = JSON.parse(key.slice(FAVORITE_PREFIX.length)); } catch { continue; }
+    if (!Array.isArray(parts) || parts.length !== 3 || parts[1] !== player || parts[2] !== character) continue;
+    legacy.push(key);
+    for (const id of readFavorites(read(key))) stars.add(id);
+  }
+  return { stars, legacy };
+}
+
 export function favoritesFirst(lines: PaletteLine[], stars: Set<string>): PaletteLine[] {
   return [...lines.filter(l => stars.has(l.id)), ...lines.filter(l => !stars.has(l.id))];
+}
+
+/**
+ * パレットの1行を発言欄に入れる。書きかけは消さない（夏目 12-26「3点とも入れて」）。
+ * 式は先頭でないと振れないので、式を前に置き、書きかけはそのあとにコメントとして残す。
+ * 先頭がすでにパレットの行（「式 【名前】」）なら、その行だけを差しかえる。
+ */
+export function insertPaletteLine(current: string, command: string): string {
+  const text = current.trim();
+  if (!text) return command;
+  const picked = /^(\S+) 【[^】\n]*】(?=\s|$)/.exec(text);
+  const dice = picked ? diceInput(picked[1]) : null;
+  const rest = (dice && !("error" in dice) ? text.slice(picked![0].length) : text).trim();
+  return rest ? `${command} ${rest}` : command;
 }
 
 /** 絞り込み: 名前かコマンドに入っている行だけ（ひらがな・カタカナ・全角半角は区別しない）。 */

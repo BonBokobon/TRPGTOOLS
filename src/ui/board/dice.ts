@@ -185,3 +185,33 @@ export function diceInput(text:string): {expression:string} | {error:string} | n
   if (secret && /^s\s*\{/i.test(expression)) return {error:"秘匿する式は S1D6+{ラベル} のように入力してください。"};
   return null;
 }
+
+// ---------- ダイス履歴のダイアログ ----------
+
+/** 履歴の結果の行。最終出目を色で強調するため、チャットのログと同じく前・最終出目・後ろに分ける（夏目 12-25）。 */
+export function historyResult(finalText: string | undefined, dice: number[] | undefined, outcomeText: string | undefined):
+  { before: string; final: string; after: string; outcome: DiceOutcome | null } {
+  const outcome = (Object.entries(OUTCOME_LABELS) as [DiceOutcome, string][])
+    .find(([, text]) => text === outcomeText)?.[0] ?? null;
+  if (finalText) return { ...splitDiceResult(finalText), outcome: outcome ?? readDiceLog("\n" + finalText, {}).outcome };
+  // 途中の式がないときは、出目そのものを最終出目として出す。
+  return { before: "", final: (dice ?? []).join(", "), after: outcomeText ? " ＞ " + outcomeText : "", outcome };
+}
+
+const dayKey = (time: Date, timeZone?: string) => time.toLocaleDateString("en-CA", timeZone ? { timeZone } : {});
+/**
+ * 履歴の時刻。いつもは「14:05」だけにし、日付は日が変わったところにだけ見出しとして出す（夏目 12-25）。
+ * previous は1つ上の行の時刻（一番上の行では null。そのときは今日と比べる）。
+ * day は見出しにする日付（同じ日なら null）。年は今年でないときだけ付ける。
+ */
+export function historyTime(createdAt: string | undefined, previous: string | null, now: Date, timeZone?: string): { time: string; day: string | null } {
+  const time = new Date(createdAt ?? "");
+  if (Number.isNaN(time.getTime())) return { time: "", day: null };
+  const zone = timeZone ? { timeZone } : {};
+  const hhmm = time.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", hour12: false, ...zone });
+  const before = previous ? new Date(previous) : now;
+  if (!Number.isNaN(before.getTime()) && dayKey(before, timeZone) === dayKey(time, timeZone)) return { time: hhmm, day: null };
+  const sameYear = dayKey(now, timeZone).slice(0, 4) === dayKey(time, timeZone).slice(0, 4);
+  const day = time.toLocaleDateString("ja-JP", { ...(sameYear ? {} : { year: "numeric" }), month: "long", day: "numeric", ...zone });
+  return { time: hhmm, day };
+}
