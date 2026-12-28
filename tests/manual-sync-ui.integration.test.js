@@ -51,7 +51,7 @@ async function withRoom(run, extraData={}) {
       const {data}=await consumed.json();
       return {sessionToken:data.sessionToken,playerId:invite.playerId,role:"player",inviteId:invite.id};
     }
-    function page(name,actor={sessionToken,playerId,role:"kp",inviteId:null},chatTabs=false){
+    function page(name,actor={sessionToken,playerId,role:"kp",inviteId:null},chatTabs=false,prepareWindow){
       const transport = {};
       class LocalSocket {
         static OPEN=1;
@@ -94,6 +94,7 @@ async function withRoom(run, extraData={}) {
       if (chatTabs) w.__BOARD_NO_BOOT__=true;
       const bundle = buildSync({...entry,bundle:true,write:false,outdir:"dist",format:"iife",
         loader:{".css":"empty",".webp":"dataurl",".mp3":"dataurl",".svg":"dataurl",".png":"dataurl"}});
+      prepareWindow?.(w);
       w.eval(bundle.outputFiles[0].text);
       return Object.assign(selector=>w.document.querySelector(selector),{transport});
     }
@@ -741,3 +742,96 @@ it("keeps an old off-board position in D1 until the first move from its displaye
     expect(board("button.bd-token").style.top).toBe("-448.75px");
   });
 }, 15000);
+
+it("キャラの発言権を失ったら本人に戻して下書きと選択を消し、再公開でも復元しない",()=>withRoom(async({page,wait,invitePlayer,boardId,send,edit})=>{
+  const pl=page("board",await invitePlayer());
+  const select=pl("#speaker");
+  const win=select.ownerDocument.defaultView;
+  await wait(()=>expect(select.options.length).toBe(2));
+  select.value=boardId;
+  select.dispatchEvent(new win.Event("change"));
+  pl("#palette-open").click();
+  expect(pl("#roll-san").hidden).toBe(false);
+  expect(pl(".bd-palette-line")).toBeTruthy();
+  const key=Object.keys(win.localStorage).find(k=>k.startsWith("trpgtools.board.speaker."));
+  expect(win.localStorage.getItem(key)).toBe(boardId);
+  edit(pl("#palette-search"),"正気度");
+  edit(pl("#text"),"S1D100 書きかけ");
+  const present=(secretPresentation,expectedBoardRevision)=>send("speaker-"+expectedBoardRevision,{
+    kind:"board-character:set-presentation",boardCharacterId:boardId,secretPresentation,expectedBoardRevision
+  });
+  await present("anonymous",1);
+  await wait(()=>expect(select.options.length).toBe(1));
+  expect(select.value).toBe("");
+  expect(pl("#roll-san").hidden).toBe(true);
+  expect(pl(".bd-palette-line")).toBeNull();
+  expect(pl("#text").value).toBe("");
+  expect(pl("#palette-search").value).toBe("");
+  expect(win.localStorage.getItem(key)).toBeNull();
+  expect(pl("#speaker-icon").textContent).toBe("P");
+  await present("name-and-portrait",2);
+  await wait(()=>expect(select.options.length).toBe(2));
+  expect(select.value).toBe("");
+  expect(pl("#text").value).toBe("");
+}),15000);
+
+it("発言者は部屋と本人ごとにIDだけ復元し、別タブの選択や再投入で勝手に切り替えない",()=>withRoom(async({page,wait,edit,invitePlayer,roomId,playerId,boardId,hub})=>{
+  const actor=await invitePlayer();
+  const key="trpgtools.board.speaker."+JSON.stringify([roomId,playerId]);
+  const otherRoom="trpgtools.board.speaker."+JSON.stringify(["another",playerId]);
+  const seed=w=>{
+    w.localStorage.setItem(otherRoom,boardId);
+    w.sessionStorage.setItem("trpgtools.board.speaker",boardId);
+  };
+  const first=page("board",undefined,false,seed);
+  await wait(()=>expect(first("#speaker").options.length).toBe(2));
+  expect(first("#speaker").value).toBe("");
+  const win=first("#speaker").ownerDocument.defaultView;
+  first("#speaker").value=boardId;
+  first("#speaker").dispatchEvent(new win.Event("change"));
+  expect(win.localStorage.getItem(key)).toBe(boardId);
+  edit(first("#text"),"退出前の下書き");
+  first("#logout").click();
+  expect(first("#speaker").options.length).toBe(0);
+  expect(first("#text").value).toBe("");
+  const restore=w=>w.localStorage.setItem(key,win.localStorage.getItem(key));
+  const board=page("board",undefined,false,restore),other=page("board",actor,false,restore);
+  await wait(()=>{
+    expect(board("#speaker").value).toBe(boardId);
+    expect(other("#speaker").options.length).toBe(2);
+  });
+  expect(other("#speaker").value).toBe("");
+  expect(board("#roll-san").hidden).toBe(false);
+  const select=board("#speaker"), w=select.ownerDocument.defaultView;
+  edit(board("#text"),"手動の切替では保持");
+  select.value="";
+  select.dispatchEvent(new w.Event("change"));
+  expect(w.localStorage.getItem(key)).toBeNull();
+  w.localStorage.setItem(key,boardId);
+  await board.transport.socket.snapshot();
+  expect(select.value).toBe("");
+  expect(board("#text").value).toBe("手動の切替では保持");
+  select.value=boardId;
+  select.dispatchEvent(new w.Event("change"));
+  w.localStorage.setItem(key,"other-tab");
+  const room=await hub.getRoom(roomId);
+  const state=await hub.snapshot(room,playerId,"kp");
+  board.transport.socket.peer.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:{...state,boardCharacters:{}}}));
+  expect(w.localStorage.getItem(key)).toBe("other-tab");
+  expect(board("#text").value).toBe("");
+  await board.transport.socket.snapshot();
+  expect(select.value).toBe("");
+}),15000);
+
+it("端末保存が使えなくても発言者を選んで再接続できる",()=>withRoom(async({page,wait,boardId})=>{
+  const board=page("board",undefined,false,w=>{
+    Object.defineProperty(w,"localStorage",{get(){throw new w.DOMException("unavailable","SecurityError");}});
+  });
+  const select=board("#speaker");
+  await wait(()=>expect(select.options.length).toBe(2));
+  select.value=boardId;
+  select.dispatchEvent(new select.ownerDocument.defaultView.Event("change"));
+  expect(board("#roll-san").hidden).toBe(false);
+  await board.transport.socket.snapshot();
+  expect(select.value).toBe(boardId);
+}),15000);

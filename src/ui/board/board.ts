@@ -55,7 +55,8 @@ import type { NotesSync } from "./notes";
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 /** キャラ庫・画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。 */
 const SESSION_KEY = "trpgtools.images.session";
-const SPEAKER_KEY = "trpgtools.board.speaker";
+// 保存済みの発言者は最初の部屋データで一度だけ照合する。他タブの変更で発言者を切り替えない。
+let speakerStorageKey = "";
 /** 立ち絵を出すか（盤面の「立ち絵」ボタン。スマホで盤面を広く見たいとき用、閑要望）。 */
 const PORTRAITS_KEY = "trpgtools.board.portraits";
 const HEIGHTS_KEY = "trpgtools.board.heights";
@@ -124,8 +125,11 @@ function showLogin(text: string) {
   session?.urls.clear(); session = null;
   // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
   notes?.dispose(); notes = null;
+  speakerStorageKey = "";
+  byId("speaker").replaceChildren();
+  byId("speaker-icon").replaceChildren();
+  clearSpeakerDraft();
   clearSanButton();
-  byId<HTMLInputElement>("palette-search").value = "";
   setPalette(false);
   favoriteCache.clear();
   activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = "";
@@ -152,6 +156,7 @@ async function open(base: string, token: string) {
     if (!expired) byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
     return;
   }
+  speakerStorageKey = "trpgtools.board.speaker." + JSON.stringify([identity.roomId, identity.player.id]);
   orderStorageKey = orderKey(identity.roomId, identity.player.id);
   orderStorageError = false;
   try { manualOrder = readOrder(localStorage.getItem(orderStorageKey)); }
@@ -861,13 +866,43 @@ function setupPlayerName() {
   };
 }
 
+function clearSpeakerDraft() {
+  byId<HTMLTextAreaElement>("text").value = "";
+  byId<HTMLInputElement>("palette-search").value = "";
+  fitText();
+  renderFoldLabel();
+}
+
+function rememberSpeaker(id: string) {
+  try {
+    if (id) localStorage.setItem(speakerStorageKey, id);
+    else localStorage.removeItem(speakerStorageKey);
+  } catch { notify("発言者の選択を端末に保存できませんでした。"); }
+}
+
 function renderSpeakers() {
   if (!state || !session) return;
   const select = byId<HTMLSelectElement>("speaker");
-  const previous = select.value || sessionStorage.getItem(SPEAKER_KEY) || "";
   const options = speakerOptions(state, viewer(), session.identity.player.displayName);
+  let speakerId = select.value;
+  if (!select.options.length && canWrite(viewer())) {
+    try { speakerId = localStorage.getItem(speakerStorageKey) ?? ""; }
+    catch { /* 端末保存が使えない場合は本人から始める */ }
+  }
+  if (speakerId && !options.some(o => o.value === speakerId)) {
+    // 本人名義でキャラの下書きやダイス式を送ってしまわないようにする。
+    // 別タブで既に選び直していた場合は、その記録を消さない。
+    try {
+      if (localStorage.getItem(speakerStorageKey) === speakerId) localStorage.removeItem(speakerStorageKey);
+    } catch { /* 保存先が使えなくても、この画面では本人に戻す */ }
+    speakerId = "";
+    if (select.value) {
+      clearSpeakerDraft();
+      notify("選んでいたキャラで発言できなくなったため、本人に戻して発言欄を空にしました。");
+    }
+  }
   select.replaceChildren(...options.map((o) => h("option", { value: o.value, textContent: o.label })));
-  select.value = options.some((o) => o.value === previous) ? previous : "";
+  select.value = speakerId;
   renderSpeakerIcon();
 }
 
@@ -2266,7 +2301,11 @@ export function boot(options: BoardBoot = {}) {
   notesDelay = options.notesDelay;
   chatTabsOn = options.chatTabs ?? true;
   byId<HTMLFormElement>("composer").onsubmit = (e) => void sendMessage(e);
-  byId<HTMLSelectElement>("speaker").onchange = (e) => { sessionStorage.setItem(SPEAKER_KEY, (e.target as HTMLSelectElement).value); renderSpeakerIcon(); renderPalette(); };
+  byId<HTMLSelectElement>("speaker").onchange = (e) => {
+    rememberSpeaker((e.target as HTMLSelectElement).value);
+    renderSpeakerIcon();
+    renderPalette();
+  };
   setupComposer();
   setupPalette();
   setupComposerFold();
@@ -2277,7 +2316,7 @@ export function boot(options: BoardBoot = {}) {
   setupViewport();
   const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");
   if (emptyArt) { emptyArt.src = emptyArtUrl; emptyArt.hidden = false; }
-  setPortraits(localStorage.getItem(PORTRAITS_KEY) !== "hide");
+  setPortraits((() => { try { return localStorage.getItem(PORTRAITS_KEY) !== "hide"; } catch { return true; } })());
   byId("portraits-toggle").onclick = () => setPortraits(byId("portraits").hidden);
   byId("order-open").onclick = () => {
     orderDialog().showModal();
