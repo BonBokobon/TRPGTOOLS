@@ -10,13 +10,15 @@ function harness(initial: PrivateRoomNotes = { revision: 0, memo: "", steps: [] 
   let server = structuredClone(initial);
   const sent: PrivateRoomNotes[] = [];
   const keepalives: boolean[] = [];
+  const ids: {saveId?: string; previousSaveId?: string}[] = [];
   const pending: { resolve: () => void; reject: (code: string) => void }[] = [];
   const timers: (() => void)[] = [];
   const views: NotesView[] = [];
   let loads = 0;
   const sync = createNotesSync({
     load: async () => { loads++; return structuredClone(server); },
-    save: (notes, options) => {
+    save: ({saveId, previousSaveId, ...notes}, options) => {
+      ids.push({saveId, previousSaveId});
       sent.push(structuredClone(notes));
       keepalives.push(options.keepalive);
       return new Promise((resolve, reject) => pending.push({
@@ -33,7 +35,7 @@ function harness(initial: PrivateRoomNotes = { revision: 0, memo: "", steps: [] 
     clearTimer: (id) => { timers[id as number] = () => {}; },
   });
   return {
-    sync, sent, views, pending, keepalives,
+    sync, sent, views, pending, keepalives, ids,
     get loads() { return loads; },
     get server() { return server; },
     set server(v) { server = v; },
@@ -206,6 +208,8 @@ describe("ノートの保存: 送信中・退出・ページを離れるとき�
     expect(await t.sync.flush({ keepalive: true })).toBe(false);
     expect(t.sent[1]).toEqual({ revision: 1, memo: "第二幕", steps: [{ s: "扉を調べる", d: false }] });
     expect(t.keepalives).toEqual([false, true]);
+    expect(t.ids[0].saveId).toBeTruthy();
+    expect(t.ids[1].previousSaveId).toBe(t.ids[0].saveId);
     await t.respond();
     await t.respond();
     expect(t.server).toMatchObject({ revision: 2, memo: "第二幕" });
@@ -213,6 +217,17 @@ describe("ノートの保存: 送信中・退出・ページを離れるとき�
     while (t.pending.length) await t.respond();
     await tick();
     expect(t.last()).toMatchObject({ phase: "saved", dirty: false, latest: null });
+  });
+
+  it("保存IDを含めた送信サイズで離脱時の警告を出す", async () => {
+    const t = harness();
+    await t.sync.start();
+    const memo = "x".repeat(63 * 1024 - 50);
+    expect(fitsKeepalive({ revision: 0, memo, steps: [] })).toBe(true);
+    t.sync.setMemo(memo);
+    expect(t.last().tooLongForKeepalive).toBe(true);
+    void t.sync.flush({ keepalive: true });
+    expect(t.keepalives).toEqual([false]);
   });
 
   it("64 KiB を超えるノートは keepalive を使わずに送り、長いことを知らせる", async () => {
@@ -251,4 +266,20 @@ describe("ノートの保存: 送信中・退出・ページを離れるとき�
     await tick();
     expect(t.last()).toMatchObject({ phase: "saved", dirty: false, latest: null });
   });
+});
+
+it("512 KiBぎりぎりの保存にIDが入らないときは版番号を推測して送らない", async () => {
+  const t = harness();
+  await t.sync.start();
+  const size = 512 * 1024 - JSON.stringify({ revision: 0, memo: "", steps: [] }).length;
+  t.sync.setMemo("a".repeat(size));
+  t.fireTimers();
+  expect(t.ids[0].saveId).toBeUndefined();
+  t.sync.setMemo("追記");
+  expect(await t.sync.flush({ keepalive: true })).toBe(false);
+  expect(t.sent).toHaveLength(1);
+  await t.respond();
+  expect(t.sent[1]).toEqual({ revision: 1, memo: "追記", steps: [] });
+  await t.respond();
+  expect(t.sync.hasUnsaved()).toBe(false);
 });
