@@ -1155,7 +1155,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         if (item.locked && src.other !== TOSUZU_BONUS) notes.push(h("span", { className: "warn", textContent: `その他は戸鈴の固定の ${TOSUZU_BONUS} にします` }));
         if (duplicates.has(index)) notes.push(h("span", { className: "warn", textContent: "同じ技能がほかの行にもあります" }));
         return h("tr", { id: `ia-row-${index}`, tabIndex: -1 }, h("th", { scope: "row", textContent: item.label }), cell(src.base), cell(src.occupation), cell(src.interest), cell(src.growth), cell(src.other),
-          h("td", { className: "num", textContent: String(src.total) }), h("td", { className: "sk-ia-notes" }, ...notes));
+          h("td", { className: "num", textContent: String(src.total) }), h("td", { className: "sk-ia-notes" }, h("div", { className: "sk-ia-notes-in" }, ...notes)));
       });
       parts.push(h("h3", { textContent: `技能（${items.length}）` }),
         h("div", { className: "sk-ia-scroll" }, h("table", { className: "sk-ia-table" },

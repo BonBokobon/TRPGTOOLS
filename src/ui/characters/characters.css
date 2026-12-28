@@ -487,7 +487,9 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
 .sk-ia-table th,.sk-ia-table td{padding:3px 6px;border-bottom:1px solid var(--ce-line);text-align:left;white-space:nowrap}
 .sk-ia-table thead th{position:sticky;top:0;background:var(--ce-bg);color:var(--ce-sub);font-weight:700}
 .sk-ia-table td.num{text-align:right;font-variant-numeric:tabular-nums}
-.sk-ia-notes{white-space:normal!important;display:flex;flex-wrap:wrap;gap:2px 8px;min-width:180px}
+/* 注意の列も表のセルのまま（flex にすると行の罫線がずれる。夏目 12-28）。並べ方は中の箱で。 */
+.sk-ia-notes{white-space:normal!important;min-width:180px}
+.sk-ia-notes-in{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 .sk-ia-cat{display:flex;align-items:center;gap:12px;margin:0 0 6px}
 .sk-ia-cat>label{font-weight:700;flex:1 1 auto;min-width:0}
 .sk-ia-cat>select{flex:0 0 auto;width:auto}

@@ -51,3 +51,11 @@ describe("見直し8・9（夏目 12-28）", () => {
     expect(editor).not.toContain("（こちら ${item.ourBase}）");
   });
 });
+
+it("いあきゃら取り込みの注意の列は表のセルのままにし、並べ方は中の箱でする（行の罫線をそろえる）", () => {
+  const css = readFileSync("src/ui/characters/characters.css", "utf8");
+  const rule = css.match(/\.sk-ia-notes\{[^}]*\}/)![0];
+  expect(rule).not.toContain("display:flex");
+  expect(css).toMatch(/\.sk-ia-notes-in\{display:flex/);
+  expect(readFileSync("src/ui/characters/editor.ts", "utf8")).toContain('h("td", { className: "sk-ia-notes" }, h("div", { className: "sk-ia-notes-in" }');
+});
