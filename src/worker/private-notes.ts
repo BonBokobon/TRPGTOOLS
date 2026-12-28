@@ -1,4 +1,4 @@
-import type { PrivateRoomNotes } from "../shared/models";
+import type { PrivateNotesWrite, PrivateRoomNotes } from "../shared/models";
 import { authenticate, type Env } from "./auth";
 import { isRecord } from "./room-protocol";
 
@@ -7,8 +7,12 @@ const fail = (status:number, code:string, message:string) =>
   Response.json({ok:false,error:{code,message}}, {status,headers});
 const ok = (data:PrivateRoomNotes) => Response.json({ok:true,data},{headers});
 
-function validNotes(v:unknown):v is PrivateRoomNotes {
-  return isRecord(v) && Object.keys(v).length===3 &&
+const validSaveId = (id:unknown) => typeof id==="string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+function validNotes(v:unknown):v is PrivateNotesWrite {
+  return isRecord(v) && Object.keys(v).every(k=>["revision","memo","steps","saveId","previousSaveId"].includes(k)) &&
+    (v.saveId===undefined || validSaveId(v.saveId)) &&
+    (v.previousSaveId===undefined || (validSaveId(v.previousSaveId) && v.revision!==0)) &&
     Number.isSafeInteger(v.revision) && Number(v.revision)>=0 &&
     typeof v.memo==="string" && Array.isArray(v.steps) &&
     v.steps.every(step=>isRecord(step) && Object.keys(step).length===2 &&
@@ -46,16 +50,18 @@ export async function handlePrivateNotes(request:Request,env:Env):Promise<Respon
   let input:unknown;
   try{input=JSON.parse(text+decoder.decode());}catch{return fail(400,"INVALID_INPUT","Invalid JSON.");}
   if(!validNotes(input))return fail(400,"INVALID_INPUT","Expected revision, memo and steps.");
-  const {revision,memo,steps}=input;
+  const {revision,memo,steps,saveId=null,previousSaveId=null}=input;
   // A stale update must never recreate missing data. Only revision zero can insert.
   const result=revision===0
-    ?await env.DB.prepare(`INSERT INTO room_private_notes(room_id,player_id,memo,steps_json,revision)
-       SELECT room_id,player_id,?,?,1 FROM room_players WHERE room_id=? AND player_id=? AND role=?
-       ON CONFLICT(room_id,player_id) DO NOTHING`).bind(memo,JSON.stringify(steps),roomId,sub,role).run()
-    :await env.DB.prepare(`UPDATE room_private_notes SET memo=?,steps_json=?,revision=revision+1
+    ?await env.DB.prepare(`INSERT INTO room_private_notes(room_id,player_id,memo,steps_json,revision,last_save_id)
+       SELECT room_id,player_id,?,?,1,? FROM room_players WHERE room_id=? AND player_id=? AND role=?
+       ON CONFLICT(room_id,player_id) DO NOTHING`).bind(memo,JSON.stringify(steps),saveId,roomId,sub,role).run()
+    // A different tab can win the same revision. Check the prior write in the UPDATE itself.
+    :await env.DB.prepare(`UPDATE room_private_notes SET memo=?,steps_json=?,revision=revision+1,last_save_id=?
        WHERE room_id=? AND player_id=? AND revision=?
+       AND (? IS NULL OR last_save_id=?)
        AND EXISTS(SELECT 1 FROM room_players WHERE room_id=? AND player_id=? AND role=?)`)
-       .bind(memo,JSON.stringify(steps),roomId,sub,revision,roomId,sub,role).run();
+       .bind(memo,JSON.stringify(steps),saveId,roomId,sub,revision,previousSaveId,previousSaveId,roomId,sub,role).run();
   if(result.meta.changes!==1)return fail(409,"NOTES_REVISION_CONFLICT","Reload notes before saving.");
   return ok({revision:revision+1,memo,steps});
 }

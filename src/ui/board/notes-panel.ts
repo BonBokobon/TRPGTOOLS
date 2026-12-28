@@ -2,13 +2,13 @@
 // 見た目の決まり: ダークモードのみ・Flexoki、入力とボタンは面取り（characters.css）、英字の見出し NOTES だけ Blanka。
 import { button, h } from "../characters/dom";
 import { createNotesSync, notesErrorText, notesStateText, type NotesSync, type NotesView } from "./notes";
-import type { PrivateRoomNotes } from "../../shared/models";
+import type { PrivateNotesWrite, PrivateRoomNotes } from "../../shared/models";
 
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 
 export interface NotesPanelDeps {
   load: () => Promise<PrivateRoomNotes>;
-  save: (notes: PrivateRoomNotes, keepalive: boolean) => Promise<PrivateRoomNotes>;
+  save: (notes: PrivateNotesWrite, keepalive: boolean) => Promise<PrivateRoomNotes>;
   /** テストで待ち時間を短くする。 */
   delay?: number;
 }
