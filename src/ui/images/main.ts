@@ -2,6 +2,7 @@ import { initialApiUrl, rememberApiUrl, setupApiField } from "../login-api";
 import { ApiFailure, consumeInvite, createApi } from "./api";
 import { serverMessage } from "./logic";
 import { createLock } from "./lock";
+import "../characters/characters.css";
 import "./picker.css";
 import { createImagePicker } from "./picker";
 import { createPortrait, type Portrait } from "./portrait";
@@ -30,7 +31,7 @@ async function open(base: string, session: string) {
   });
   try {
     const identity = await api.session();
-    byId("who").textContent = `${identity.player.displayName}（部屋ID：${identity.roomId}）`;
+    byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : ""}`; // キャラクター管理画面と同じ
   } catch (error) {
     if (!expired) {
       byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
