@@ -32,6 +32,7 @@ it.each([false, true])("requires consent and explicit fallback, sends one previe
   try {
     await vi.waitFor(() => expect(btn("いあきゃらから取り込む"), root.querySelector(".ce-status")?.textContent).toBeTruthy());
     btn("いあきゃらから取り込む").click();
+    expect(root.textContent).toContain("第三者のキャラクター情報や画像を、権利者の許可なく取り込まないでください。");
     const [agree, check] = root.querySelectorAll(".sk-ia input[type=checkbox]");
     expect(check.checked).toBe(false);
     expect(btn("読み込む").disabled).toBe(true);
@@ -49,6 +50,8 @@ it.each([false, true])("requires consent and explicit fallback, sends one previe
       btn("立ち絵なしで続ける").click();
     }
     await vi.waitFor(() => expect(apply.disabled).toBe(false));
+    if (present) expect(root.textContent).toContain("画像の権利と利用条件を確認してください。");
+    expect(patchCharacter).not.toHaveBeenCalled();
     agree.click();
     expect(apply.disabled).toBe(true);
     agree.click();
