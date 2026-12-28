@@ -308,16 +308,16 @@
     <p id="chat-tab-name-error" class="bd-field-error" role="alert" hidden></p>
     <fieldset class="bd-chat-tab-viewers-pick">
       <legend>参加者</legend>
-      <p class="bd-muted">あなた（作った人）はいつも参加者に入ります。選ばなかった人には、このタブも中の発言も見えません。</p>
       <ul id="chat-tab-people" class="bd-chat-tab-people"></ul>
     </fieldset>
     <p id="chat-tab-error" class="bd-field-error" role="alert" hidden></p>
+    <!-- 消すときの注意はボタンの上に出す（夏目 12-28）。 -->
+    <p id="chat-tab-delete-note" class="bd-field-error" role="alert" hidden>全ての履歴が削除されます。</p>
     <div class="bd-dialog-actions">
       <button type="button" id="chat-tab-delete" class="ce-danger bd-chat-tab-delete" hidden>このタブを消す</button>
       <button type="button" id="chat-tab-cancel">やめる</button>
       <button type="submit" id="chat-tab-ok" class="ce-primary">作る</button>
     </div>
-    <p id="chat-tab-delete-note" class="bd-field-error" role="alert" hidden>もう一度押すと、このタブの発言とダイス履歴も消えます。元に戻せません。</p>
   </form>
 </dialog>
 <!-- 退出の前に、保存できていないメモを確かめる（契約 M2 §15）。 -->

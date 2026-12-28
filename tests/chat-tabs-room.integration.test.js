@@ -169,7 +169,7 @@ it("途中参加・離脱・再参加で未読と送り先を切り替え、誤�
   pl("#chat-tab-edit").click();
   pl("#chat-tab-delete").click();
   expect(pl("#chat-tab-delete-note").hidden).toBe(false);
-  expect(pl("#chat-tab-delete-note").textContent).toBe("もう一度押すと、このタブの発言とダイス履歴も消えます。元に戻せません。");
+  expect(pl("#chat-tab-delete-note").textContent).toBe("全ての履歴が削除されます。");
   expect(pl(tab)).toBeTruthy();
   pl("#chat-tab-delete").click();
   await wait(()=>{
