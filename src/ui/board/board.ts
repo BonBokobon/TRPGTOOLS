@@ -1748,7 +1748,8 @@ function updatePresentation() {
   box.hidden = !notes.length;
   const ok = byId<HTMLButtonElement>("presentation-ok");
   ok.disabled = !notes.length || switching!.sending || status !== "open";
-  ok.textContent = switching!.sending ? "切り替えています…" : to === "anonymous" ? "作成者のみにする" : "全体公開にする";
+  // ほかの画面の保存ボタンと同じ「変更を保存」。今の設定のままなら押せない（夏目 12-28）。
+  ok.textContent = switching!.sending ? "保存しています…" : "変更を保存";
 }
 function refreshPresentation() {
   if (!switching || !presentationDialog().open) return;

@@ -59,3 +59,10 @@ it("いあきゃら取り込みの注意の列は表のセルのままにし、�
   expect(css).toMatch(/\.sk-ia-notes-in\{display:flex/);
   expect(readFileSync("src/ui/characters/editor.ts", "utf8")).toContain('h("td", { className: "sk-ia-notes" }, h("div", { className: "sk-ia-notes-in" }');
 });
+
+it("公開範囲設定の保存ボタンは「変更を保存」で、今の設定のままなら押せない", () => {
+  expect(readFileSync("src/ui/board/board.html", "utf8")).toContain('<button type="button" id="presentation-ok" class="ce-primary" disabled>変更を保存</button>');
+  const ts = readFileSync("src/ui/board/board.ts", "utf8");
+  expect(ts).toContain('ok.textContent = switching!.sending ? "保存しています…" : "変更を保存";');
+  expect(ts).toContain("ok.disabled = !notes.length ||");
+});
