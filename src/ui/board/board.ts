@@ -55,7 +55,8 @@ import type { NotesSync } from "./notes";
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 /** キャラ庫・画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。 */
 const SESSION_KEY = "trpgtools.images.session";
-const SPEAKER_KEY = "trpgtools.board.speaker";
+// 保存済みの発言者は最初の部屋データで一度だけ照合する。他タブの変更で発言者を切り替えない。
+let speakerStorageKey = "";
 /** 立ち絵を出すか（盤面の「立ち絵」ボタン。スマホで盤面を広く見たいとき用、閑要望）。 */
 const PORTRAITS_KEY = "trpgtools.board.portraits";
 const HEIGHTS_KEY = "trpgtools.board.heights";
@@ -124,8 +125,11 @@ function showLogin(text: string) {
   session?.urls.clear(); session = null;
   // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
   notes?.dispose(); notes = null;
+  speakerStorageKey = "";
+  resetSpeaker();
+  byId("speaker-icon").replaceChildren();
+  clearSpeakerDraft();
   clearSanButton();
-  byId<HTMLInputElement>("palette-search").value = "";
   setPalette(false);
   favoriteCache.clear();
   activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = "";
@@ -152,6 +156,7 @@ async function open(base: string, token: string) {
     if (!expired) byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
     return;
   }
+  speakerStorageKey = "trpgtools.board.speaker." + JSON.stringify([identity.roomId, identity.player.id]);
   orderStorageKey = orderKey(identity.roomId, identity.player.id);
   orderStorageError = false;
   try { manualOrder = readOrder(localStorage.getItem(orderStorageKey)); }
@@ -888,6 +893,7 @@ function setupPlayerName() {
 // メニューで選ぶ代わりに名前を打つ（夏目 12-25）。自分のキャラと名前が同じなら、そのキャラで発言する（ほかの人のキャラは選べない）。
 // 全角と半角・前後の空白は同じとみなす。同じ名前が2体なら、候補から選んだほう、打っただけなら盤面で上のほう。
 // 一致しなければキャラなし。打った名前のまま発言するにはサーバー側の対応が要るので、いまはプレイヤー名で出る。
+// 端末には部屋・本人ごとにキャラのIDだけを保存し、最初の部屋データで一度だけ復元する（#113）。
 let speakerPicked: { id: string; name: string } | null = null;
 let speakerRestored = false;
 let speakerActive = -1;
@@ -898,27 +904,44 @@ function myCandidates(): SpeakerCandidate[] { return state ? speakerCandidates(s
 /** いま発言するキャラ。null ならキャラなし。 */
 function speakerId(): string | null { return resolveSpeaker(myCandidates(), speakerInput().value, speakerPicked?.id ?? null); }
 
+function clearSpeakerDraft() {
+  byId<HTMLTextAreaElement>("text").value = "";
+  byId<HTMLInputElement>("palette-search").value = "";
+  fitText();
+  renderFoldLabel();
+}
+
 function saveSpeaker() {
-  sessionStorage.setItem(SPEAKER_KEY, JSON.stringify({ name: speakerInput().value, id: speakerPicked?.id ?? null }));
+  if (!speakerStorageKey) return;
+  const id = speakerId();
+  try {
+    if (id) localStorage.setItem(speakerStorageKey, id);
+    else localStorage.removeItem(speakerStorageKey);
+  } catch { notify("発言者の選択を端末に保存できませんでした。"); }
 }
 function restoreSpeaker(candidates: SpeakerCandidate[]) {
-  const raw = sessionStorage.getItem(SPEAKER_KEY);
-  if (!raw) return;
-  let name = "";
+  if (!speakerStorageKey || !canWrite(viewer())) return;
   let id: string | null = null;
-  let saved: unknown = null;
-  try { saved = JSON.parse(raw); } catch { /* 前の形（キャラのIDだけ） */ }
-  if (saved && typeof saved === "object" && typeof (saved as { name?: unknown }).name === "string") {
-    name = (saved as { name: string }).name;
-    const savedId = (saved as { id?: unknown }).id;
-    id = typeof savedId === "string" ? savedId : null;
-  } else {
-    const c = candidates.find(x => x.id === raw);
-    if (c) { name = c.name; id = c.id; }
+  try { id = localStorage.getItem(speakerStorageKey); }
+  catch { return; /* 端末保存が使えない場合は本人から始める */ }
+  if (!id) return;
+  const c = candidates.find(x => x.id === id);
+  if (!c) {
+    try { localStorage.removeItem(speakerStorageKey); } catch { /* この画面では本人から始める */ }
+    return;
   }
-  speakerInput().value = name;
-  const c = id ? candidates.find(x => x.id === id) : undefined;
-  speakerPicked = c ? { id: c.id, name: c.name } : null;
+  speakerInput().value = c.name;
+  speakerPicked = { id: c.id, name: c.name };
+}
+/** 退出時に発言者の欄を空に戻す。 */
+function resetSpeaker() {
+  speakerPicked = null;
+  speakerRestored = false;
+  speakerInput().value = "";
+  speakerInput().placeholder = "";
+  closeSpeakerList();
+  const hint = byId("speaker-hint");
+  hint.textContent = ""; hint.hidden = true;
 }
 
 function renderSpeakers() {
@@ -926,14 +949,26 @@ function renderSpeakers() {
   const input = speakerInput();
   const candidates = myCandidates();
   if (!speakerRestored) { speakerRestored = true; restoreSpeaker(candidates); }
-  // 選んでいたキャラの名前が変わったら、欄の名前もついていく。盤面から消えたら選びを外す（打った名前は残す）。
+  // 選んでいたキャラの名前が変わったら、欄の名前もついていく。
   if (speakerPicked) {
     const c = candidates.find(x => x.id === speakerPicked!.id);
-    if (!c) speakerPicked = null;
-    else if (c.name !== speakerPicked.name) {
+    if (!c && speakerKey(input.value) !== speakerKey(speakerPicked.name)) {
+      // 別の名前を打っている途中なら、そのキャラでは発言していないので選びを外すだけ。
+      speakerPicked = null;
+    } else if (!c) {
+      // 選んでいたキャラが外れた・発言できなくなったら本人に戻す。キャラの下書きやダイス式を本人名義で送らないよう発言欄も空にする。
+      // 別タブで既に選び直していた場合は、その記録を消さない。再投入や再公開で自動的に選び直さない。
+      const lost = speakerPicked.id;
+      try {
+        if (localStorage.getItem(speakerStorageKey) === lost) localStorage.removeItem(speakerStorageKey);
+      } catch { /* 保存先が使えなくても、この画面では本人に戻す */ }
+      speakerPicked = null;
+      input.value = "";
+      clearSpeakerDraft();
+      notify("選んでいたキャラで発言できなくなったため、本人に戻して発言欄を空にしました。");
+    } else if (c.name !== speakerPicked.name) {
       if (speakerKey(input.value) === speakerKey(speakerPicked.name)) input.value = c.name;
       speakerPicked = { id: c.id, name: c.name };
-      saveSpeaker();
     }
   }
   input.placeholder = `${session.identity.player.displayName}（キャラなし）`;
@@ -2478,7 +2513,7 @@ export function boot(options: BoardBoot = {}) {
   setupViewport();
   const emptyArt = document.querySelector<HTMLImageElement>(".bd-stage-empty-art");
   if (emptyArt) { emptyArt.src = emptyArtUrl; emptyArt.hidden = false; }
-  setPortraits(localStorage.getItem(PORTRAITS_KEY) !== "hide");
+  setPortraits((() => { try { return localStorage.getItem(PORTRAITS_KEY) !== "hide"; } catch { return true; } })());
   byId("portraits-toggle").onclick = () => setPortraits(byId("portraits").hidden);
   byId("order-open").onclick = () => {
     orderDialog().showModal();

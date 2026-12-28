@@ -51,7 +51,7 @@ async function withRoom(run, extraData={}) {
       const {data}=await consumed.json();
       return {sessionToken:data.sessionToken,playerId:invite.playerId,role:"player",inviteId:invite.id};
     }
-    function page(name,actor={sessionToken,playerId,role:"kp",inviteId:null},chatTabs=false){
+    function page(name,actor={sessionToken,playerId,role:"kp",inviteId:null},chatTabs=false,prepareWindow){
       const transport = {};
       class LocalSocket {
         static OPEN=1;
@@ -94,6 +94,7 @@ async function withRoom(run, extraData={}) {
       if (chatTabs) w.__BOARD_NO_BOOT__=true;
       const bundle = buildSync({...entry,bundle:true,write:false,outdir:"dist",format:"iife",
         loader:{".css":"empty",".webp":"dataurl",".mp3":"dataurl",".svg":"dataurl",".png":"dataurl"}});
+      prepareWindow?.(w);
       w.eval(bundle.outputFiles[0].text);
       return Object.assign(selector=>w.document.querySelector(selector),{transport});
     }
@@ -554,7 +555,7 @@ it("本人の変更を他端末と編集中の参加者一覧へ同期し、再�
   expect(denied.status).toBe(403);
 }),15000);
 
-it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し、同じ名前ならそのキャラで発言する",()=>withRoom(async({page,wait,edit,invitePlayer})=>{
+it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し、同じ名前ならそのキャラで発言する",()=>withRoom(async({page,wait,edit,invitePlayer,roomId,playerId,boardId})=>{
   const actor=await invitePlayer();
   const board=page("board"), pl=page("board",actor);
   await wait(()=>{
@@ -600,8 +601,8 @@ it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し�
   edit(pl("#text"),"名前だけ");
   pl("#send").click();
   await wait(()=>expect(board("#log").textContent).toMatch(/PL\d\d:\d\d名前だけ/));
-  // 打った名前と選んだキャラは、この画面を開き直しても残る。
-  expect(JSON.parse(win.sessionStorage.getItem("trpgtools.board.speaker"))).toMatchObject({name:"探索者"});
+  // 選んだキャラは部屋と本人ごとにIDだけ端末に残る（#113）。
+  expect(win.localStorage.getItem("trpgtools.board.speaker."+JSON.stringify([roomId,playerId]))).toBe(boardId);
 }),15000);
 
 it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反映する",()=>withRoom(async({page,wait,edit,invitePlayer,send,boardId})=>{
@@ -815,3 +816,125 @@ it("keeps an old off-board position in D1 until the first move from its displaye
     expect(board("button.bd-token").style.top).toBe("-448.75px");
   });
 }, 15000);
+
+// 発言者の欄の候補の数（欄を開いて数え、閉じる）と、名前を打って選ぶ操作。
+function speakerOf(p){
+  const input=p("#speaker"), w=input.ownerDocument.defaultView;
+  return {
+    input,
+    count(){
+      input.dispatchEvent(new w.Event("focus"));
+      const n=p("#speaker-list").hidden?0:p("#speaker-list").querySelectorAll("[role=option]").length;
+      input.dispatchEvent(new w.Event("blur"));
+      return n;
+    },
+    type(name){ input.value=name; input.dispatchEvent(new w.Event("input")); },
+  };
+}
+
+it("選んでいたキャラが盤面から外れたら本人に戻して下書きと選択を消し、戻っても復元しない",()=>withRoom(async({page,wait,roomId,playerId,hub,edit})=>{
+  // 名前入力では自分のキャラだけを選べるので、自分のキャラが盤面から外れた場合で確かめる（#113 の発言権を失った場合に当たる）。
+  const board=page("board");
+  const sp=speakerOf(board);
+  const win=sp.input.ownerDocument.defaultView;
+  await wait(()=>expect(sp.count()).toBe(1));
+  sp.type("探索者");
+  board("#palette-open").click();
+  expect(board("#roll-san").hidden).toBe(false);
+  expect(board(".bd-palette-line")).toBeTruthy();
+  const key="trpgtools.board.speaker."+JSON.stringify([roomId,playerId]);
+  expect(win.localStorage.getItem(key)).toBeTruthy();
+  edit(board("#palette-search"),"正気度");
+  edit(board("#text"),"S1D100 書きかけ");
+  const room=await hub.getRoom(roomId);
+  const state=await hub.snapshot(room,playerId,"kp");
+  board.transport.socket.peer.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:{...state,boardCharacters:{}}}));
+  await wait(()=>expect(sp.count()).toBe(0));
+  expect(sp.input.value).toBe("");
+  expect(board("#roll-san").hidden).toBe(true);
+  expect(board(".bd-palette-line")).toBeNull();
+  expect(board("#text").value).toBe("");
+  expect(board("#palette-search").value).toBe("");
+  expect(win.localStorage.getItem(key)).toBeNull();
+  expect(board("#speaker-icon").textContent).toBe("K");
+  await board.transport.socket.snapshot();
+  await wait(()=>expect(sp.count()).toBe(1));
+  expect(sp.input.value).toBe("");
+  expect(board("#text").value).toBe("");
+}),15000);
+
+it("別の名前を打っている途中にキャラが外れても、打った名前と下書きは残す",()=>withRoom(async({page,wait,roomId,playerId,hub,edit})=>{
+  const board=page("board");
+  const sp=speakerOf(board);
+  await wait(()=>expect(sp.count()).toBe(1));
+  sp.type("探索者");
+  sp.type("通りすがり");
+  edit(board("#text"),"名前だけの発言");
+  const room=await hub.getRoom(roomId);
+  const state=await hub.snapshot(room,playerId,"kp");
+  board.transport.socket.peer.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:{...state,boardCharacters:{}}}));
+  await wait(()=>expect(sp.count()).toBe(0));
+  expect(sp.input.value).toBe("通りすがり");
+  expect(board("#text").value).toBe("名前だけの発言");
+}),15000);
+
+it("発言者は部屋と本人ごとにIDだけ復元し、別タブの選択や再投入で勝手に切り替えない",()=>withRoom(async({page,wait,edit,invitePlayer,roomId,playerId,boardId,hub})=>{
+  const actor=await invitePlayer();
+  const key="trpgtools.board.speaker."+JSON.stringify([roomId,playerId]);
+  const otherRoom="trpgtools.board.speaker."+JSON.stringify(["another",playerId]);
+  const seed=w=>{
+    w.localStorage.setItem(otherRoom,boardId);
+    w.sessionStorage.setItem("trpgtools.board.speaker",boardId);
+  };
+  const first=page("board",undefined,false,seed);
+  const fs=speakerOf(first);
+  await wait(()=>expect(fs.count()).toBe(1));
+  expect(fs.input.value).toBe("");
+  const win=fs.input.ownerDocument.defaultView;
+  fs.type("探索者");
+  expect(win.localStorage.getItem(key)).toBe(boardId);
+  edit(first("#text"),"退出前の下書き");
+  first("#logout").click();
+  expect(fs.input.value).toBe("");
+  expect(first("#text").value).toBe("");
+  const restore=w=>w.localStorage.setItem(key,win.localStorage.getItem(key));
+  const board=page("board",undefined,false,restore),other=page("board",actor,false,restore);
+  const bs=speakerOf(board), os=speakerOf(other);
+  await wait(()=>{
+    expect(bs.input.value).toBe("探索者");
+    expect(os.input.placeholder).toContain("キャラなし");
+  });
+  // 別の人の端末記録は使わない。自分のキャラがないので候補もない。
+  expect(os.count()).toBe(0);
+  expect(os.input.value).toBe("");
+  expect(board("#roll-san").hidden).toBe(false);
+  const w=bs.input.ownerDocument.defaultView;
+  edit(board("#text"),"手動の切替では保持");
+  bs.type("");
+  expect(w.localStorage.getItem(key)).toBeNull();
+  w.localStorage.setItem(key,boardId);
+  await board.transport.socket.snapshot();
+  expect(bs.input.value).toBe("");
+  expect(board("#text").value).toBe("手動の切替では保持");
+  bs.type("探索者");
+  w.localStorage.setItem(key,"other-tab");
+  const room=await hub.getRoom(roomId);
+  const state=await hub.snapshot(room,playerId,"kp");
+  board.transport.socket.peer.send(JSON.stringify({type:"room:snapshot",revision:room.revision,state:{...state,boardCharacters:{}}}));
+  expect(w.localStorage.getItem(key)).toBe("other-tab");
+  expect(board("#text").value).toBe("");
+  await board.transport.socket.snapshot();
+  expect(bs.input.value).toBe("");
+}),15000);
+
+it("端末保存が使えなくても発言者を選んで再接続できる",()=>withRoom(async({page,wait,boardId})=>{
+  const board=page("board",undefined,false,w=>{
+    Object.defineProperty(w,"localStorage",{get(){throw new w.DOMException("unavailable","SecurityError");}});
+  });
+  const sp=speakerOf(board);
+  await wait(()=>expect(sp.count()).toBe(1));
+  sp.type("探索者");
+  expect(board("#roll-san").hidden).toBe(false);
+  await board.transport.socket.snapshot();
+  expect(sp.input.value).toBe("探索者");
+}),15000);
