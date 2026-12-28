@@ -25,14 +25,14 @@ const NAV = [
     { title: "立ち絵差分", plan: "4-8" },
   ] },
   { group: "KP向けの機能", items: [
-    { title: "場面設定（背景・マップ）" },
-    { title: "画像ライブラリ" },
-    { title: "駒と立ち絵" },
-    { title: "公開範囲設定（？？？）" },
-    { title: "秘匿ダイスと公開" },
-    { title: "成長チェック" },
-    { title: "ダイス履歴" },
-    { title: "チャットタブ" },
+    { title: "場面設定（背景・マップ）", href: "manual/kp/scene.html" },
+    { title: "画像ライブラリ", href: "manual/kp/images.html" },
+    { title: "駒と立ち絵", href: "manual/kp/tokens.html" },
+    { title: "公開範囲設定（？？？）", href: "manual/kp/presentation.html" },
+    { title: "秘匿ダイスと公開", href: "manual/kp/secret-dice.html" },
+    { title: "成長チェック", href: "manual/kp/growth.html" },
+    { title: "ダイス履歴", href: "manual/kp/dice-history.html" },
+    { title: "チャットタブ", href: "manual/kp/chat-tabs.html" },
     { title: "ルーム変数", plan: "3-3" },
     { title: "シーン", plan: "4-3" },
     { title: "シナリオテキスト", plan: "4-4" },
@@ -45,7 +45,7 @@ const NAV = [
     { title: "部屋のデータの入出力・複製", plan: "4-12" },
   ] },
   { group: "更新情報", items: [{ title: "更新情報" }] },
-  { group: "各種情報", items: [{ title: "推奨環境" }, { title: "よくある質問" }, { title: "ライセンス表記" }] },
+  { group: "各種情報", items: [{ title: "推奨環境" }, { title: "よくある質問", href: "manual/info/faq.html" }, { title: "ライセンス表記", href: "manual/info/license.html" }] },
 ];
 {
   const root = document.body.dataset.root ?? "";
