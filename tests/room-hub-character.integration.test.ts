@@ -128,7 +128,11 @@ describe("RoomHub character protocol against D1",()=>{
     expect((await send(kp,chat(id))).code).toBe("FORBIDDEN");
     expect((await send(kp,roll("1D1"))).code).toBe("FORBIDDEN");
     expect((await send(kp,create("限定",[],crypto.randomUUID()))).code).toBe("INVALID_CHAT_TAB");
-    expect((await send(owner,chat(crypto.randomUUID()))).code).toBe("FORBIDDEN");
+    const missing=crypto.randomUUID();
+    expect((await send(owner,chat(missing))).code).toBe("FORBIDDEN");
+    expect((await send(owner,{...roll("1D1"),chatTabId:missing})).code).toBe("FORBIDDEN");
+    expect((await snap(owner)).logs.every(log=>log.chatTabId===id)).toBe(true);
+    expect(await history(creatorToken)).toEqual([]);
     expect((await send(owner,edit([creatorId]))).type).toBe("room:ack");
     expect(kp.messages.at(-1)?.state.logs.map((l:Log)=>l.type)).toEqual(["chat","dice"]);
     expect((await send(kp,edit([]))).code).toBe("FORBIDDEN");
