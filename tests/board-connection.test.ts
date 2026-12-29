@@ -263,3 +263,13 @@ it("場面は待ち行列でも確認時の版を使い、競合後に自動で�
   expect(socket.sent).toHaveLength(2);
   connection.close();
 });
+
+it("passes every palette line error to the editor for the matching command",async()=>{
+  const {connection,socket}=await open();
+  const done=connection.send({kind:"board-character:set-palette",boardCharacterId:"c",expectedBoardRevision:1,text:"A\nB"});
+  const {commandId}=JSON.parse(socket.sent[0]);
+  const errors=["A","B"].map((input,i)=>({line:i+1,input,reason:"式が必要です"}));
+  socket.receive({type:"room:error",commandId,code:"INVALID_PALETTE",errors});
+  await expect(done).rejects.toMatchObject({code:"INVALID_PALETTE",errors});
+  connection.close();
+});

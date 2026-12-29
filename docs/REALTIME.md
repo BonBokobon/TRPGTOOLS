@@ -14,6 +14,7 @@ Each room is routed to one SQLite-backed Durable Object by deterministic name (`
 ## Initial event kinds
 - `log:append` — sender identity, roomId, sequence, and createdAt are server-owned. The server validates that a non-null boardCharacterId belongs to this room and is visible to the sender.
 - `board-character:upsert` / `board-character:remove` — clients send a character reference; canonical sheet data, creator and visibility are resolved from D1.
+- `board-character:set-palette` — replace the full board-only command list using `expectedBoardRevision` and `text`. See [M2 §17](API_CONTRACT_M2.md) for access, line errors and resync.
 - `room:patch` — KP only.
 - `room-variable:upsert` / `room-variable:remove` — KP only. Players and spectators receive the definitions but cannot modify them.
 

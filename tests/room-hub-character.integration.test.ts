@@ -842,6 +842,93 @@ describe("RoomHub character protocol against D1",()=>{
     expect(await order()).toEqual([second.id, first.id]);
   });
 
+  it("upgrades existing board rows with an empty palette and preserves their sheet and revision",async()=>{
+    const library=await createLibraryCharacter(),id=crypto.randomUUID();
+    const actor=socket(creatorId,roomId,"kp");
+    const hub=new RoomHub({storage:{get:async()=>[],put:async()=>{}},
+      getWebSockets:()=>[actor]} as unknown as DurableObjectState,env);
+    await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({
+      type:"room:command",commandId:"put",expectedRevision:0,event:{kind:"board-character:upsert",
+        character:{id,roomId,libraryCharacterId:library.id,displayNameOverride:null,revision:library.revision}}
+    }));
+    await env.DB.prepare("ALTER TABLE board_characters DROP COLUMN additional_palette_json").run();
+    const row=()=>env.DB.prepare("SELECT * FROM board_characters WHERE id=?").bind(id).first();
+    const before=await row();
+    expect(before).toMatchObject({id,board_revision:1});
+    await applyMigrations(env.DB,name=>name.startsWith("0019_"));
+    expect(await row()).toEqual({...before,additional_palette_json:"[]"});
+    expect((await hub["getRoom"](roomId)).boardCharacters[id]).toMatchObject({additionalPalette:[]});
+  });
+
+  it.each([
+    ["everyone","name-and-portrait"],["creator","name-and-portrait"],["everyone","anonymous"],
+  ])("stores additional palette rows only on this board and filters %s / %s",async(visibility,presentation)=>{
+    const library=await createLibraryCharacter(),id=crypto.randomUUID();
+    const kp=socket(creatorId,roomId,"kp"),pl=socket("pl",roomId,"player"),watch=socket("watch",roomId,"spectator");
+    const visible=visibility==="everyone"&&presentation==="name-and-portrait";
+    await env.DB.batch([
+      env.DB.prepare("UPDATE library_characters SET visibility=? WHERE id=?").bind(visibility,library.id),
+      ...[pl,watch].flatMap(peer=>{
+        const {playerId,role}=peer.deserializeAttachment();
+        return [env.DB.prepare("INSERT INTO players VALUES(?,?,0,'now','now')").bind(playerId,playerId),
+          env.DB.prepare("INSERT INTO room_players VALUES(?,?,?,'now')").bind(roomId,playerId,role)];
+      }),
+    ]);
+    const hub=new RoomHub({storage:{get:async()=>[],put:async()=>{}},
+      getWebSockets:()=>[kp,pl,watch]} as unknown as DurableObjectState,env);
+    const send=async(actor:typeof kp,event:object,expectedRevision=0,commandId:string=crypto.randomUUID())=>{
+      for(const peer of [kp,pl,watch])peer.messages.length=0;
+      await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({
+        type:"room:command",commandId,expectedRevision,event}));
+      return actor.messages[0];
+    };
+    const card=async(peer:typeof kp)=>{
+      const {playerId,role}=peer.deserializeAttachment();
+      return (await hub["snapshot"](await hub["getRoom"](roomId),playerId,role)).boardCharacters[id];
+    };
+    const upsert={kind:"board-character:upsert",character:{id,roomId,libraryCharacterId:library.id,
+      secretPresentation:presentation,displayNameOverride:null,revision:library.revision}};
+    expect((await send(kp,upsert)).event.character.additionalPalette).toEqual([]);
+    const palette=(text:string,expectedBoardRevision=1)=>({
+      kind:"board-character:set-palette",boardCharacterId:id,text,expectedBoardRevision});
+    const text="秘密の行　S1D6+{攻撃力}\n秘密の行\tchoice A  B";
+    const rows=[{name:"秘密の行",expression:"S1D6+{攻撃力}"},{name:"秘密の行",expression:"choice A  B"}];
+    const editor=visible?pl:kp;
+    expect((await send(watch,palette(text))).code).toBe("FORBIDDEN");
+    if(!visible)expect((await send(pl,palette("invalid"))).code).toBe("FORBIDDEN");
+    const saved=await send(editor,palette(text),1,"save");
+    expect(saved).toMatchObject({type:"room:ack",revision:2,result:"changed"});
+    expect(JSON.stringify(watch.messages)).not.toContain("秘密の行");
+    expect(await send(editor,palette(text),2,"save")).toEqual(saved);
+    expect((await send(editor,palette("",2),2,"save")).code).toBe("COMMAND_ID_REUSE");
+    expect((await send(editor,palette(text,2))).result).toBe("noop");
+    expect((await send(editor,palette(""))).code).toBe("BOARD_REVISION_CONFLICT");
+    const invalid=await send(editor,palette("修正 1D6\n\n 未入力 \n式なし",2));
+    expect(invalid).toMatchObject({code:"INVALID_PALETTE",errors:[
+      {line:3,input:" 未入力 ",reason:expect.any(String)},{line:4,input:"式なし",reason:expect.any(String)}]});
+    expect(watch.messages).toEqual([]);
+    expect(await card(kp)).toMatchObject({boardRevision:2,additionalPalette:rows});
+    for(const peer of [pl,watch]){
+      if(visible)expect(await card(peer)).toMatchObject({additionalPalette:rows});
+      else expect(await card(peer)).not.toHaveProperty("additionalPalette");
+    }
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(0);
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM dice_commands").first("n")).toBe(0);
+    const stored=await env.DB.prepare("SELECT * FROM library_characters WHERE id=?").bind(library.id).first();
+    expect(JSON.stringify(stored)).not.toContain("秘密の行");
+    const renamed={...upsert,character:{...upsert.character,displayNameOverride:"通称"}};
+    expect((await send(kp,renamed,2)).event.character.additionalPalette).toEqual(rows);
+    if(!visible)expect(JSON.stringify(pl.messages)).not.toContain("秘密の行");
+    await send(kp,{kind:"board-character:remove",boardCharacterId:id},3);
+    expect(await card(kp)).toBeUndefined();
+    expect((await send(kp,palette(text,3))).code).toBe("FORBIDDEN");
+    expect((await send(kp,upsert,4)).event.character.additionalPalette).toEqual([]);
+    expect(await card(kp)).toMatchObject({additionalPalette:[]});
+    expect((await send(editor,palette(text,4))).result).toBe("changed");
+    expect((await send(editor,palette("  ",5))).result).toBe("changed");
+    expect(await card(kp)).toMatchObject({additionalPalette:[]});
+  });
+
   it("initializes maxima in the entry write, preserves edits and recalculates only on re-entry",async()=>{
     const library=await createLibraryCharacter(), id=crypto.randomUUID();
     await env.DB.prepare(`UPDATE library_characters SET data_json=json_set(data_json,
@@ -1091,6 +1178,8 @@ describe("RoomHub character protocol against D1",()=>{
     };
     await send("sync-upsert",{kind:"board-character:upsert",character:{id:boardId,roomId,libraryCharacterId:library.id,
       secretPresentation:"name-and-portrait",displayNameOverride:null,revision:library.revision}});
+    const palette=JSON.stringify([{name:"盤面限定",expression:"CCB<={SAN}"}]);
+    await env.DB.prepare("UPDATE board_characters SET additional_palette_json=? WHERE id=?").bind(palette,boardId).run();
     await send("sync-edit",{kind:"board-character:update-values",boardCharacterId:boardId,expectedBoardRevision:1,
       patch:{currentValues:{hp:7},status:"dead"},logValues:false});
     await env.DB.prepare("UPDATE library_characters SET status='missing',revision=revision+1 WHERE id=?").bind(library.id).run();
@@ -1114,6 +1203,10 @@ describe("RoomHub character protocol against D1",()=>{
       expectedLibraryRevision:library.revision+2})).toMatchObject({type:"room:ack",result:"changed"});
     const final=await env.DB.prepare("SELECT snapshot_json FROM board_characters WHERE id=?").bind(boardId).first<{snapshot_json:string}>();
     expect(JSON.parse(final!.snapshot_json).status).toBe("missing");
+    expect(stored?.data_json).not.toContain("盤面限定");
+    expect(JSON.stringify(preview)).not.toContain("盤面限定");
+    expect(await env.DB.prepare("SELECT additional_palette_json FROM board_characters WHERE id=?")
+      .bind(boardId).first("additional_palette_json")).toBe(palette);
   });
 
   it("converges after default sync of negative resources and a pending HP modifier",async()=>{
