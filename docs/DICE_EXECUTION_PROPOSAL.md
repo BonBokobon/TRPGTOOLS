@@ -10,18 +10,18 @@ type DiceCommand = {
   commandId: string;
   expectedRevision?: number;
   event:
-    | { kind: "dice:roll"; expression: string; boardCharacterId: string | null }
+    | { kind: "dice:roll"; expression: string; boardCharacterId: string | null; speakerName?: string; chatTabId?: string }
     | { kind: "dice:publish"; rollId: string; previewId: string };
 };
 ```
 
 実行・公開とも操作ごとに新しい commandId を発行し、再送には同じIDを使う。expectedRevision は互換用に受け取っても比較しない。ダイスの実行、保存、公開、通知、ACK のすべてで room revision を進めない。チャットは既存の部屋別ログ連番で順序を決める。内部連番は配信せず、snapshot では閲覧できる行だけを1から振り直す。ライブの sequence=0 は末尾追加を表す。公開時も元の位置を保つ。現行の仮ダイスが使うクライアント生成の log:append は併送しない。RoomHub 接続時は共通の revision 検査・加算、直近IDキャッシュ、UIの共有状態更新処理からダイスを分ける。
 
-Worker が接続から部屋と参加者を確定する。書き込みは KP・PL に限る。観戦者は閲覧のみ。存在しない駒、別室の駒、撤去済みの駒、権限違反、未知フィールド、空式、UTF-8 4 KiB 超過は抽選前に送信元へ room:error を返す。出目、発言者名、閲覧者の指定は受け付けない。
+Worker が接続から部屋と参加者を確定する。書き込みは KP・PL に限る。観戦者は閲覧のみ。存在しない駒、別室の駒、撤去済みの駒、権限違反、未知フィールド、空式、UTF-8 4 KiB 超過は抽選前に送信元へ room:error を返す。出目、閲覧者の指定は受け付けない。発言者の表示名は通常発言と同じ規則で決める（REALTIME.md）。
 
 | 発言者 | 振れる人 | ログ表示名 |
 |---|---|---|
-| boardCharacterId が null | KP・PL | 本人の表示名 |
+| boardCharacterId が null | KP・PL | 入力した名前。空欄・省略なら本人の表示名 |
 | everyone | KP・PL | 駒の表示名、未設定なら庫の名前 |
 | creator-only | 作成者本人 | 同上 |
 | anonymous | 庫が everyone なら KP・PL、creator-only なら作成者本人だけ | 本人にも「？？？」 |

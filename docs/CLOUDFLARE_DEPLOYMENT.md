@@ -45,9 +45,11 @@ npx wrangler d1 migrations list trpgtools --remote
 npx wrangler d1 migrations apply trpgtools --remote
 ```
 
-The repository currently has migrations `0001` through `0018`. Migration `0007_character_log_speaker.sql` adds `logs.speaker_display_name` and `logs.is_anonymous`, which the RoomHub implementation requires. Migration `0008_character_template.sql` adds `library_characters.template_json` and migrates legacy ToSuzu character metadata.
+The repository currently has migrations `0001` through `0019`. Migration `0007_character_log_speaker.sql` adds `logs.speaker_display_name` and `logs.is_anonymous`, which the RoomHub implementation requires. Migration `0008_character_template.sql` adds `library_characters.template_json` and migrates legacy ToSuzu character metadata.
 
-Before approving the apply prompt, compare `npx wrangler d1 migrations list trpgtools --remote` with the repository's `migrations/` directory and confirm that every migration through `0018` is applied exactly once. If any are pending, review each SQL file and take/verify a current D1 backup before applying them. Migration `0018_private_notes_save_id.sql` adds the nullable column `room_private_notes.last_save_id`. Existing notes retain their revision and contents. After the Worker and UI updates, refresh old tabs so they use the guarded page-exit save.
+Before approving the apply prompt, compare `npx wrangler d1 migrations list trpgtools --remote` with the repository's `migrations/` directory and confirm that every migration through `0019` is applied exactly once. If any are pending, review each SQL file and take/verify a current D1 backup before applying them. Migration `0018_private_notes_save_id.sql` adds the nullable column `room_private_notes.last_save_id`. Existing notes retain their revision and contents. After the Worker and UI updates, refresh old tabs so they use the guarded page-exit save.
+
+Migration `0019_board_palette.sql` adds `board_characters.additional_palette_json`. Existing board characters start with an empty list.
 
 Apply pending migrations before deploying a Worker version that depends on their schema. This guide documents the procedure only; it does not authorize or perform a remote D1 migration.
 

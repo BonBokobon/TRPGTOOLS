@@ -1,3 +1,4 @@
+import type { PaletteEntry } from "./board-palette";
 /** Domain contracts shared by the Worker and browser UI. All timestamps are ISO-8601 UTC strings. */
 export type Id = string;
 export type ISODateTime = string;
@@ -86,6 +87,7 @@ export interface BoardCharacterSnapshot {
   weapons: Weapon[]; scars: ScarRecord[]; insanityRecords: InsanityRecord[]; status: CharacterStatus;
 }
 export interface BoardCharacter {
+  additionalPalette?: PaletteEntry[];
   statusSettings?: BoardCharacterStatusSettings;
   id: Id; roomId: Id; libraryCharacterId: Id; name: string; occupation: string;
   snapshot: BoardCharacterSnapshot; portraitAssetId: Id | null; imageColor: string | null; displayNameOverride: string | null;

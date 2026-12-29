@@ -3,7 +3,7 @@ import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
 
 export const CHARACTER_CHANGE_PATH = "/internal/character-change";
 
-export type ClientLogInput = Pick<Log,"chatTabId"|"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload">;
+export type ClientLogInput = Pick<Log,"chatTabId"|"id"|"type"|"boardCharacterId"|"content"|"visibility"|"visibleToPlayerIds"|"payload"> & {speakerName?:string};
 export type TabCommand =
  | { kind:"chat-tab:create"|"chat-tab:update"; tab:{id:string;name:string;viewerPlayerIds:string[]} }
  | { kind:"chat-tab:delete"; tabId:string };
@@ -16,6 +16,7 @@ export type ClientRoomEvent =
  | { kind:"board-character:sync-preview"; boardCharacterId:unknown; direction:unknown }
  | { kind:"board-character:sync"; boardCharacterId:unknown; direction:unknown; categories:unknown; expectedBoardRevision:unknown; expectedLibraryRevision:unknown }
  | { kind:"board-character:update-values"|"board-character:update-statuses"; boardCharacterId:unknown; expectedBoardRevision:unknown; patch:unknown; logValues:unknown }
+ | { kind:"board-character:set-palette"; boardCharacterId:string; expectedBoardRevision:number; text:string }
  | { kind:"board-character:set-presentation"; boardCharacterId:unknown; expectedBoardRevision:unknown; secretPresentation:unknown }
  | { kind:"room:patch"; patch:Record<string,unknown> }
  | { kind:"room-variable:upsert"; variable:Pick<RoomVariable,"id"|"name"|"expression"> }
@@ -43,7 +44,7 @@ export function isRecord(value:unknown):value is Record<string,unknown>{
 }
 const privatePayloadKeys=new Set([
  "playerId","actorPlayerId","libraryCharacterId","characterId","creatorPlayerId","ownerPlayerId",
- "actorId","ownerId","creatorId","playerName","actorName","characterName","displayName","realName","speakerDisplayName","name"
+ "actorId","ownerId","creatorId","playerName","actorName","characterName","displayName","realName","speakerName","speakerDisplayName","name"
 ]);
 function isPrivatePayloadKey(key:string):boolean{
  const normalized=key.replace(/[_-]/g,"").toLowerCase();
@@ -116,6 +117,7 @@ export function parseCommand(raw:string):ClientCommand|null{
    case "board-character:sync": break;
    case "board-character:update-statuses":
    case "board-character:update-values": break;
+   case "board-character:set-palette":
    case "board-character:set-presentation": break;
    case "room:patch": if(!isRecord(e.patch)||!safeValue(e.patch))return null;break;
    case "room-variable:upsert":
@@ -127,7 +129,8 @@ export function parseCommand(raw:string):ClientCommand|null{
  }catch{return null;}
 }
 export function withServerOwnedLogFields(input:ClientLogInput,roomId:string,playerId:string,sequence:number,createdAt:string):Omit<Log,"speakerDisplayName"|"isAnonymous">{
- return {...input,roomId,playerId,sequence,createdAt};
+ const {id,type,boardCharacterId,content,visibility,visibleToPlayerIds,payload,chatTabId}=input;
+ return {id,type,boardCharacterId,content,visibility,visibleToPlayerIds,payload,...(chatTabId!=null?{chatTabId}:{}),roomId,playerId,sequence,createdAt};
 }
 export function initialRoomState(roomId:string):StoredRoomState{
  return {roomId,revision:0,scene:{},boardCharacters:{},variables:{},logs:[],recentCommandIds:[]};
