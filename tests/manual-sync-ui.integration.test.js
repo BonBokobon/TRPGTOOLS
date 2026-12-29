@@ -738,11 +738,11 @@ it("キャラの画面の「追加チャットパレット」から貼り付け�
   const dialog=board(".bd-palette-paste");
   expect(dialog?.open).toBe(true);
   const [,draft]=dialog.querySelectorAll("textarea");
-  edit(draft,"回避 1D100<=50");
+  edit(draft,"回避 1D100<=50\nこんにちは");
   [...dialog.querySelectorAll("button")].find(b=>b.textContent==="保存").click();
   await wait(()=>expect(board(".bd-palette-paste")).toBeNull());
   const row=await DB.prepare("SELECT additional_palette_json FROM board_characters WHERE id=?").bind(boardId).first();
-  expect(JSON.parse(row.additional_palette_json)).toEqual([{name:"回避",expression:"1D100<=50"}]);
+  expect(JSON.parse(row.additional_palette_json)).toEqual([{name:"回避",expression:"1D100<=50"},{name:"",expression:"こんにちは"}]);
 }),15000);
 
 it("盤面SANを0・負数・1000へ変えると即振りと開いたパレットが一緒に切り替わる",()=>withRoom(async({page,wait,send,boardId})=>{

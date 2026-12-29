@@ -792,7 +792,7 @@ type TabCommand =
 }
 ```
 
-- 保存形式と入力規則は `DICE_PROCESSING_SPEC.md` §5。式は1件あたりUTF-8で4096バイト以内。通常のWebSocketコマンドと同じく、JSON全体の上限は64 KiB。上限を超えるメッセージは行の検証前に `INVALID_MESSAGE` となる。
+- 保存形式と入力規則は `DICE_PROCESSING_SPEC.md` §5。空白のない1語（単独の `|` を除く）は名前なしの本文として扱う。本文は1件あたりUTF-8で4096バイト以内。通常のWebSocketコマンドと同じく、JSON全体の上限は64 KiB。上限を超えるメッセージは行の検証前に `INVALID_MESSAGE` となる。
 - 行の不備は送信者だけに `room:error` の `code: "INVALID_PALETTE"` と `errors: [{line, input, reason}]` で全件返す。画面は `RoomCommandError.errors` を使用する。行番号は空行も含めて1から数え、入力は前後の空白を含む元の行。保存済みの行は一切変更しない。
 - 権限違反や撤去済みの駒は `FORBIDDEN`。版違いは `BOARD_REVISION_CONFLICT` と最新のsnapshotを返す。編集内容を自動で上書きしない。
 - 正規化後の行が同じなら `room:ack` の `result: "noop"`。変更時は駒と部屋の版を1ずつ進め、`result: "changed"` と `room.sync-required` を使って再取得する。§13と同じ再送判定を使う。保存時にダイスを振らず、ログにも残さない。

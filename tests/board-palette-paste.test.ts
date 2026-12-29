@@ -25,14 +25,14 @@ describe("ココフォリアの追加パレット変換",()=>{
     ].join("\n")});
   });
   it("入力欄と貼り付け元の行番号を分け、エラー時は一部だけ追加しない",()=>{
-    const current="\n未完成\r\n";
+    const current="\n|\r\n";
     const long="あ".repeat(21);
     const commands=" 1D6 "+long+" \n\n //攻撃=3 \r\n/ var 目標値 20\n1D6 攻撃";
     const result=previewCcfoliaPalette(current,json(commands));
     if(result.ok)throw new Error("invalid paste succeeded");
     expect(result.commands).toBe(commands);
     expect(result.errors.map(e=>[e.source,e.line,e.input])).toEqual([
-      ["current",2,"未完成"],["paste",1," 1D6 "+long+" "],["paste",3," //攻撃=3 "],["paste",4,"/ var 目標値 20"]
+      ["current",2,"|"],["paste",1," 1D6 "+long+" "],["paste",3," //攻撃=3 "],["paste",4,"/ var 目標値 20"]
     ]);
     expect(result.errors.every(e=>e.reason)).toBe(true);
     expect(result).not.toHaveProperty("draft");
