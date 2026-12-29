@@ -1,3 +1,4 @@
+import { prepareVariable } from "./room-variable";
 import { openPalettePaste } from "./palette-dialog";
 import { isStatusCommand, parseStatusCommand } from "../../shared/status-command";
 import { tokenElement } from "./tokens";
@@ -133,6 +134,7 @@ function showLogin(text: string) {
   clearSpeakerDraft();
   clearSanButton();
   pasteDialog?.close();
+  variableDialog?.close();
   characterPalette?.close();
   setPalette(false);
   favoriteCache.clear();
@@ -277,6 +279,7 @@ function render() {
   refreshValues();
   refreshPresentation();
   refreshCharacterPalette();
+  renderVariables();
   if (growthDialog().open) renderGrowth();
   renderPalette();
 }
@@ -618,6 +621,30 @@ function confirmPublication(visible:string,tabName?:string) {
     dialog.addEventListener("close",()=>resolve(dialog.returnValue==="publish"),{once:true});
     dialog.showModal();
   });
+}
+
+let variableDialog: HTMLDialogElement | undefined;
+function showVariables() {
+  if (!session || !state) return;
+  const dialog = diceDialog("ルーム変数", true);
+  dialog.id = "variable-list";
+  dialog.appendChild(h("p", {textContent:"全員が参照できます。ダイス式では {目標値} のように書きます。"}));
+  if (viewer().role === "kp") dialog.appendChild(h("p", {textContent:"メインで「/ var 目標値 60」と送ると登録・変更、「/ var 目標値」で削除の確認ができます。変更は全員のログに残ります。"}));
+  dialog.appendChild(h("ol"));
+  dialog.addEventListener("close", () => {
+    if (variableDialog === dialog) variableDialog = undefined;
+  }, {once:true});
+  variableDialog = dialog;
+  dialog.showModal();
+  renderVariables();
+}
+
+function renderVariables() {
+  if (!variableDialog?.open || !state) return;
+  const list = variableDialog.querySelector("ol")!;
+  const variables = Object.values(state.variables);
+  list.replaceChildren(...variables.map(v => h("li", {}, h("strong", {textContent:v.name}), "　", v.expression)));
+  if (!variables.length) list.appendChild(h("li", {textContent:"まだルーム変数はありません。"}));
 }
 
 function showDiceHistory() {
@@ -1180,8 +1207,18 @@ async function sendMessage(event: Event, instant?: string) {
     notify("送り先を確認できません。タブを選び直してください。");
     return;
   }
+  // 開いていたタブが消えた・外れた直後は、1回目の送信をメインへ流さず止める（Issue #96「黙ってメイン宛てに落ちない」）。
+  if (lostTabName !== null) {
+    notify(`タブ${lostTabName ? `「${lostTabName}」` : ""}はもう見られません。メイン（全員）に送るときは、もう一度送ってください。`);
+    lostTabName = null;
+    renderChatTabs();
+    return;
+  }
+  const mutation = prepareVariable(text, state, viewer().role, activeTab === MAIN_TAB);
+  if (mutation === false) return;
+  if (typeof mutation === "string") { notify(mutation); return; }
   const boardCharacterId = speakerId();
-  const named = speakerNameField(boardCharacterId, speakerInput().value);
+  const named = mutation ? {} : speakerNameField(boardCharacterId, speakerInput().value);
   if ("error" in named) { notify(named.error); return; }
   const speaker = boardCharacterId ? findBoardCharacter(boardCharacterId) : undefined;
   const additional = speaker && !isHidden(speaker) ? speaker.statusSettings?.additionalStatuses ?? [] : [];
@@ -1201,15 +1238,8 @@ async function sendMessage(event: Event, instant?: string) {
       return;
     }
   }
-  const dice = statusInput ? null : diceInput(text);
+  const dice = statusInput || mutation ? null : diceInput(text);
   if (dice && "error" in dice) { notify(dice.error); return; }
-  // 開いていたタブが消えた・外れた直後は、1回目の送信をメインへ流さず止める（Issue #96「黙ってメイン宛てに落ちない」）。
-  if (lostTabName !== null) {
-    notify(`タブ${lostTabName ? `「${lostTabName}」` : ""}はもう見られません。メイン（全員）に送るときは、もう一度送ってください。`);
-    lostTabName = null;
-    renderChatTabs();
-    return;
-  }
   if (instant && !dice) { notify("この式は振れません。"); return; }
   const origin = session;
   const tab = activeTab;
@@ -1220,7 +1250,9 @@ async function sendMessage(event: Event, instant?: string) {
   const field = tabField();
   const sentTabName = field.chatTabId ? activeTabName : "";
   try {
-    if (target && !isHidden(target)) {
+    if (mutation) {
+      await connection.send(mutation);
+    } else if (target && !isHidden(target)) {
       await connection.send({kind:"board-character:status-command",boardCharacterId:target.id,
         expectedBoardRevision:target.boardRevision,text});
     } else if (dice) {
@@ -2751,6 +2783,7 @@ export function boot(options: BoardBoot = {}) {
   renderDiceSoundToggle();
   setupPlayerName();
   setupLogExport();
+  byId("room-variables").onclick = showVariables;
   byId("dice-history").onclick = showDiceHistory;
   byId("dice-sound").onclick = () => {
     try { localStorage.setItem(DICE_SOUND_KEY, diceSoundOn() ? "off" : "on"); } catch { /* 覚えられなくても切り替えはする */ }

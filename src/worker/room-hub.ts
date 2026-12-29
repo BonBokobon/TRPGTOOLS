@@ -1,3 +1,4 @@
+import { saveVariable } from "./room-variable";
 import { statusCommand } from "./status-command";
 import { parseBoardPalette } from "../shared/board-palette";
 import { chatSpeakerName } from "../shared/player-name";
@@ -333,6 +334,7 @@ export class RoomHub {
     :code==="INVALID_CHARACTER"?"Stored character data is invalid."
     :code==="ROOM_NOT_FOUND"?"Room was not found."
     :code==="VARIABLE_NAME_CONFLICT"?"A room variable with that name already exists."
+    :code.startsWith("VARIABLE_")?"Invalid room variable definition."
     :code==="ROOM_VARIABLE_NOT_FOUND"?"Room variable was not found."
     :"The room change could not be saved.";
    socket.send(this.error(code,message,command.commandId));return;
@@ -921,30 +923,8 @@ export class RoomHub {
     const patch=await saveScene(db,identity,room.revision,readScene(room.scene,true),input.patch,timestamp);
     return patch?{kind:"room:patch",patch,actorPlayerId:identity.playerId}:null;
    }
-   case "room-variable:upsert":{
-    const byId=await db.prepare("SELECT id,room_id,name FROM room_variables WHERE id=?").bind(input.variable.id)
-     .first<{id:string;room_id:string;name:string}>();
-    if(byId&&byId.room_id!==roomId)throw new Error("ROOMHUB:FORBIDDEN");
-    const byName=await db.prepare("SELECT id FROM room_variables WHERE room_id=? AND name=?").bind(roomId,input.variable.name)
-     .first<{id:string}>();
-    if(byName&&byName.id!==(byId?.id??input.variable.id))throw new Error("ROOMHUB:VARIABLE_NAME_CONFLICT");
-    const variable:RoomVariable={id:byId?.id??input.variable.id,roomId,name:input.variable.name,expression:input.variable.expression,updatedByPlayerId:identity.playerId,updatedAt:timestamp};
-    await db.batch([
-     db.prepare("INSERT INTO room_variables(id,room_id,name,expression,updated_by_player_id,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,expression=excluded.expression,updated_by_player_id=excluded.updated_by_player_id,updated_at=excluded.updated_at")
-      .bind(variable.id,roomId,variable.name,variable.expression,identity.playerId,timestamp),
-     db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
-    ]);
-    return {kind:"room-variable:upsert",variable,actorPlayerId:identity.playerId};
-   }
-   case "room-variable:remove":{
-    const row=await db.prepare("SELECT id FROM room_variables WHERE id=? AND room_id=?").bind(input.variableId,roomId).first<{id:string}>();
-    if(!row)throw new Error("ROOMHUB:ROOM_VARIABLE_NOT_FOUND");
-    await db.batch([
-     db.prepare("DELETE FROM room_variables WHERE id=? AND room_id=?").bind(input.variableId,roomId),
-     db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
-    ]);
-    return {kind:"room-variable:remove",variableId:input.variableId,actorPlayerId:identity.playerId};
-   }
+   case "room-variable:upsert":
+   case "room-variable:remove":return saveVariable(db,room,identity.playerId,input,timestamp);
    default:return null;
   }
  }
@@ -964,7 +944,7 @@ export class RoomHub {
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,recent]=await Promise.all([
    this.env.DB.prepare("SELECT bc.*,lc.name AS library_name,bp.x,bp.y,bp.z_index,bp.position_revision,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc LEFT JOIN board_placements bp ON bp.board_id=bc.id JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<ProfileRow>(),
-   this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY name").bind(roomId).all<VariableRow>(),
+   this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY rowid").bind(roomId).all<VariableRow>(),
    this.state.storage.get<string[]>("recentCommandIds")
   ]);
   const state=initialRoomState(roomId);

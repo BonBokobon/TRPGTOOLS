@@ -1,7 +1,7 @@
 import type { PaletteLineError } from "../../shared/board-palette";
 // 部屋への WebSocket 接続（docs/REALTIME.md の手順どおり）。
 // 1. socket-ticket を取る → 2. ticket 付きで接続 → 3. room:snapshot を受ける → 4. room:command を送る（expectedRevision 付き）。
-// 送る操作は1つずつ順番に送り、ほかの人の操作と重なった（REVISION_CONFLICT）ときは、最新のスナップショットを受けてから送り直す。場面変更と駒移動は自動再送せず再確認する。
+// 送る操作は1つずつ順番に送り、ほかの人の操作と重なった（REVISION_CONFLICT）ときは、最新のスナップショットを受けてから送り直す。場面変更・駒移動・変数変更は自動再送せず再確認する。
 import { categories } from "./manual-sync";
 import { diceNoticeText } from "./dice-notices";
 import type { ManualSyncPreview } from "../../worker/manual-sync";
@@ -225,7 +225,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
             scheduleCheck(inFlight);
             return;
           }
-          if (code === "REVISION_CONFLICT" && inFlight.event.kind !== "room:patch" && inFlight.event.kind !== "board-character:move" && inFlight.attempts < MAX_ATTEMPTS) {
+          if (code === "REVISION_CONFLICT" && inFlight.fixedRevision === undefined && inFlight.attempts < MAX_ATTEMPTS) {
             // サーバーは続けて最新のスナップショットを送ってくる。受けたら pump で送り直す。
             queue.unshift(inFlight);
             inFlight = null;
@@ -290,8 +290,8 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
     send(event) {
       return new Promise<void>((resolve, reject) => {
         if (closed) { reject(new RoomCommandError("CLOSED", "接続が閉じています。")); return; }
-        // 場面と駒移動は再接続や送信待ちの間に他の人が変更しても、確認した時点の版で送る。
-        const fixedRevision = event.kind === "room:patch" ? state?.revision : event.kind === "board-character:move" ? event.expectedRoomRevision : undefined;
+        // 場面と駒移動と変数は再接続や送信待ちの間に他の人が変更しても、確認した時点の版で送る。
+        const fixedRevision = event.kind === "room:patch" || event.kind.startsWith("room-variable:") ? state?.revision : event.kind === "board-character:move" ? event.expectedRoomRevision : undefined;
         queue.push({ commandId: crypto.randomUUID(), event, fixedRevision, attempts: 0, resolve: () => resolve(), reject });
         pump();
       });

@@ -141,3 +141,48 @@ describe("入れ子の除算の境界（#86）",()=>{
     expect(detail.finalText).toBeUndefined();
   });
 });
+
+describe("ルーム変数の小数計算",()=>{
+  async function run(expression:string,value="0.5"){
+    const {detail}=expand(expression,[{name:"補正",expression:value} as RoomVariable]);
+    const result=await evaluate(detail,expression.startsWith("S"),async()=>{});
+    return {...result,detail};
+  }
+  it.each([
+    ["1D1+{補正}+{補正}","0.5",2],
+    ["1D1+{補正}*2","0.5",2],
+    ["1D1+{補正}*3*2","0.5",4],
+    ["1D1+{補正}*{補正}*4","0.5",2],
+    ["1D1+{補正}*{補正}*1000000000000","0.000001",2],
+    ["1D1+{補正}*2/2*2","1.5",3],
+    ["1D1+{補正}/2*4","1.5",1],
+    ["1D1-{補正}","1.2",-1],
+    ["1D1+{補正}*3","-0.5",-1],
+    ["1D1+{補正}*100","0.29",30],
+    ["1D1+{補正}+0.7","0.3",2],
+    ["S1D1+{補正}","0.8",1],
+    ["C({補正}+{補正})","0.75",1],
+    ["C(-{補正}/1)","1.5",-2],
+    ["C({補正}/(-2))","3.5",-2],
+    ["({補正}+1)D1","0.5",1],
+    ["1D(1+{補正})","0.5",1],
+    ["(1D1+{補正})D1","1.5",2],
+  ] as const)("%s / %s",async(expression,value,total)=>{
+    const {detail}=await run(expression,value);
+    expect(detail.finalText).toMatch(new RegExp("＞ "+total+"$"));
+  });
+  it("小数の目標値を切り捨ててBCDiceで判定する",async()=>{
+    const {detail,dice}=await run("CCB<={補正}","60.9");
+    expect(detail.outerExpression).toBe("CCB<=60");
+    expect(dice).toHaveLength(1);
+    expect(detail.steps).toHaveLength(1);
+    expect((await run("1D1<={補正}","1.5")).outcome).toBe("成功");
+  });
+  it("個数・面数の切り捨て後の範囲違反と0除算では振らない",async()=>{
+    for(const expression of ["1D1+0.5D6","1D0.5","1D1/(0.5-0.5)"]){
+      const checkpoint=vi.fn(async()=>{});
+      await expect(evaluate(expand(expression,[]).detail,false,checkpoint)).rejects.toThrow();
+      expect(checkpoint).not.toHaveBeenCalled();
+    }
+  });
+});

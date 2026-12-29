@@ -246,10 +246,14 @@ it("庫から盤面へ反映する際、切断後も同じIDと両revisionを維
   connection.close();
 });
 
-it("場面は待ち行列でも確認時の版を使い、競合後に自動で上書きしない", async () => {
+it.each([
+  {kind:"room:patch",patch:{name:"夜"}},
+  {kind:"room-variable:upsert",variable:{id:"v",name:"目標値",expression:"10"}},
+  {kind:"room-variable:remove",variableId:"v"},
+] as const)("$kind は待ち行列でも確認時の版を使い、競合後に自動で上書きしない", async event => {
   const { connection, socket } = await open();
   const first = connection.send({ kind: "room:patch", patch: { name: "朝" } });
-  const next = connection.send({ kind: "room:patch", patch: { name: "夜" } });
+  const next = connection.send(event);
   const command = JSON.parse(socket.sent[0]);
   socket.receive({ type: "room:event", commandId: command.commandId, revision: 2, event: command.event });
   await first;
