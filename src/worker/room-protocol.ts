@@ -29,8 +29,8 @@ export type RoomEvent =
  | { kind:"board-character:upsert"; character:BoardCharacter; placement?:BoardPlacement; actorPlayerId:string }
  | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string; secretPresentation:"name-and-portrait"|"anonymous"; libraryVisibility:"everyone"|"creator"; creatorPlayerId:string }
  | { kind:"room:patch"; patch:Record<string,unknown>; actorPlayerId:string }
- | { kind:"room-variable:upsert"; variable:RoomVariable; actorPlayerId:string }
- | { kind:"room-variable:remove"; variableId:string; actorPlayerId:string };
+ | { kind:"room-variable:upsert"; variable:RoomVariable; systemLog?:Log; actorPlayerId:string }
+ | { kind:"room-variable:remove"; variableId:string; systemLog?:Log; actorPlayerId:string };
 
 export interface RoomSnapshot {
  roomId:string; revision:number; scene:Record<string,unknown>;
@@ -123,8 +123,8 @@ export function parseCommand(raw:string):ClientCommand|null{
    case "board-character:set-presentation": break;
    case "room:patch": if(!isRecord(e.patch)||!safeValue(e.patch))return null;break;
    case "room-variable:upsert":
-    if(!isRecord(e.variable)||!shortString(e.variable.id,100)||!shortString(e.variable.name,100)||!shortString(e.variable.expression,1000))return null;break;
-   case "room-variable:remove": if(!shortString(e.variableId,100))return null;break;
+    if(e.chatTabId!=null||!isRecord(e.variable)||!shortString(e.variable.id,100)||forbiddenKeys.has(e.variable.id)||!shortString(e.variable.name,100)||!shortString(e.variable.expression,1000))return null;break;
+   case "room-variable:remove": if(e.chatTabId!=null||!shortString(e.variableId,100)||forbiddenKeys.has(e.variableId))return null;break;
    default:return null;
   }
   return v as unknown as ClientCommand;
@@ -154,6 +154,10 @@ export function applyEvent(state:StoredRoomState,event:RoomEvent):StoredRoomStat
   case "room:patch":Object.assign(next.scene,event.patch);break;
   case "room-variable:upsert":next.variables[event.variable.id]=event.variable;break;
   case "room-variable:remove":delete next.variables[event.variableId];break;
+ }
+ if ("systemLog" in event && event.systemLog) {
+  next.logs.push({...event.systemLog,sequence:(next.logs.at(-1)?.sequence??0)+1});
+  if(next.logs.length>5000)next.logs.shift();
  }
  next.revision+=1;return next;
 }

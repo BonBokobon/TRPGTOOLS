@@ -1069,6 +1069,10 @@ it("限定タブではステータス操作を発言にもメインへの変更�
   const sent=[];
   board.transport.intercept=cmd=>{sent.push(cmd.event);return false;};
   edit(board("#speaker"),"探索者");
+  edit(board("#text"),"/ var 目標値 50");
+  board("#send").click();
+  expect(board("#notice").textContent).toContain("メイン");
+  expect(board("#text").value).toBe("/ var 目標値 50");
   edit(board("#text"),":SAN-1d6");
   board("#send").click();
   expect(board("#notice").textContent).toContain("メイン");
@@ -1236,3 +1240,61 @@ it("貼り付け欄の未反映入力と全消去の取消を保護し、確認�
   expect(await DB.prepare("SELECT additional_palette_json FROM board_characters").first("additional_palette_json")).toBe("[]");
   expect(board('.bd-palette-line[title="CCB<=60 【正気度判定】"]')).toBeTruthy();
 }));
+
+it("ルーム変数の一覧とメインの通知がPLにも届き、次のロールに最新値を使う",()=>withRoom(async({page,wait,edit,invitePlayer,DB})=>{
+  const pl = page("board",await invitePlayer());
+  const kp = page("board");
+  for (const board of [pl,kp]) {
+    board("#log").ownerDocument.defaultView.localStorage.setItem("trpgtools.board.diceSound","off");
+    await wait(()=>expect(board("#send").disabled).toBe(false));
+  }
+  edit(pl("#text"),"/ var 目標値 40");
+  pl("#send").click();
+  expect(pl("#notice").textContent).toContain("KPだけ");
+  pl("#room-variables").click();
+  expect(pl("#variable-list ol").textContent).toContain("まだルーム変数はありません");
+  const send = async text => {
+    edit(kp("#text"),text);
+    kp("#send").click();
+    await wait(()=>expect(kp("#text").value).toBe(""));
+  };
+  await send("/ var 目標値 10");
+  await send("/ var 目標値 20");
+  await wait(()=>{
+    expect(pl("#variable-list ol").textContent).toBe("目標値　20");
+    expect(pl("#log").textContent).toContain('Updated room variable "目標値" (10 → 20).');
+  });
+  pl("#variable-list").close();
+  edit(pl("#text"),"1D1+{目標値}");
+  pl("#send").click();
+  await wait(()=>expect(pl("#log").textContent).toContain("＞ 21"));
+  await send("/ var 補正 {目標値} + 1D6");
+  expect(await DB.prepare("SELECT COUNT(*) FROM dice_commands").first("COUNT(*)")).toBe(1);
+  const win=kp("#text").ownerDocument.defaultView;
+  win.confirm=vi.fn(()=>false);
+  edit(kp("#text"),"/ var 目標値");
+  kp("#send").click();
+  expect(win.confirm).toHaveBeenCalledWith(expect.stringContaining("補正"));
+  expect(kp("#text").value).toBe("/ var 目標値");
+  win.confirm=()=>true;
+  await send("/ var 目標値");
+  await wait(()=>expect(pl("#log").textContent).toContain('Deleted room variable "目標値".'));
+  expect((await DB.prepare("SELECT name,expression FROM room_variables").all()).results).toEqual([{name:"補正",expression:"{目標値}+1D6"}]);
+  for(const [text,reason] of [["/var X 1","1行"],["/ VAR X 1","1行"],["/ var X abc","数値"],["/ var 目標値 {補正}","循環"]]){
+    edit(kp("#text"),text);
+    kp("#send").click();
+    await wait(()=>expect(kp("#notice").textContent).toContain(reason));
+    expect(kp("#text").value).toBe(text);
+  }
+  expect(await DB.prepare("SELECT COUNT(*) AS n FROM logs WHERE type='chat'").first("n")).toBe(0);
+  await send("/ var 倍率 0.5");
+  edit(pl("#text"),"1D1+{倍率}*3*2");
+  pl("#send").click();
+  await wait(()=>expect(pl("#log").textContent).toContain("＞ 4"));
+  await send("/ var 回数 2");
+  await send("/ var ダメージ {回数}D6");
+  edit(kp("#text"),"/ var 回数 0");
+  kp("#send").click();
+  await wait(()=>expect(kp("#notice").textContent).toContain("数値"));
+  expect(await DB.prepare("SELECT expression FROM room_variables WHERE name='回数'").first("expression")).toBe("2");
+}),15000);

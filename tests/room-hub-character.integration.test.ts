@@ -312,6 +312,27 @@ describe("RoomHub character protocol against D1",()=>{
     }});
   });
 
+  it.each([
+    {rows:[["A","0"],["B","{A}"]],name:"C",expression:"{B}D6"},
+    {rows:[["A","2"],["B","{A}-1"],["C","{B}D6"]],name:"A",expression:"0"},
+  ])("#132 rejects a third level when saving $name, without changing definitions or logs",async({rows,name,expression})=>{
+    const kp=socket(creatorId,roomId,"kp");
+    const hub=new RoomHub({getWebSockets:()=>[kp],storage:{get:async()=>undefined,put:async()=>{}}} as unknown as DurableObjectState,env);
+    // Seed the legacy three-level graph directly, since new writes cannot create it.
+    await env.DB.batch(rows.map(([key,value])=>env.DB.prepare(
+      "INSERT INTO room_variables VALUES(?,?,?,?,?,?)").bind(key,roomId,key,value,creatorId,"now")));
+    const before=await hub["getRoom"](roomId);
+    await hub.webSocketMessage(kp as unknown as WebSocket,JSON.stringify({
+      type:"room:command",commandId:"change",expectedRevision:before.revision,
+      event:{kind:"room-variable:upsert",variable:{id:name,name,expression}}
+    }));
+    expect(kp.messages).toMatchObject([{type:"room:error",code:"VARIABLE_DEPTH"}]);
+    const after=await hub["getRoom"](roomId);
+    expect(after.variables).toEqual(before.variables);
+    expect(after.revision).toBe(before.revision);
+    expect((await hub["snapshot"](after,creatorId,"kp")).logs).toEqual([]);
+  });
+
   it("#69 restricts variable writes to the room KP and records zero substitution after deletion",async()=>{
     const kp=socket(creatorId,roomId,"kp"),pl=socket("pl",roomId,"player"),watch=socket("watch",roomId,"spectator");
     await env.DB.batch([pl,watch].flatMap(peer=>{
@@ -331,11 +352,19 @@ describe("RoomHub character protocol against D1",()=>{
     expect((await send(kp,save("1"),0)).revision).toBe(1);
     for(const peer of [pl,watch]){
       expect(peer.messages.at(-1)?.event.variable.expression).toBe("1");
+      expect(peer.messages.at(-1)?.event.systemLog).toMatchObject({type:"system",sequence:0,
+        speakerDisplayName:"Cheese Nan System",content:'Created room variable "修正" (1).'});
       expect((await send(peer,save("2"),1)).code).toBe("FORBIDDEN");
       expect((await send(peer,remove,1)).code).toBe("FORBIDDEN");
     }
+    expect((await send(kp,save("不正な値"),1)).code).toBe("VARIABLE_VALUE");
+    expect((await send(kp,save("{修正}+1"),1)).code).toBe("VARIABLE_CYCLE");
+    expect((await send(kp,save("1"),1)).revision).toBe(1);
     expect((await send(kp,save("3"),1)).revision).toBe(2);
     expect((await send(kp,remove,2)).revision).toBe(3);
+    const logs = (await hub["snapshot"](await hub["getRoom"](roomId),creatorId,"kp")).logs;
+    expect(logs.map(log => log.content)).toEqual(['Created room variable "修正" (1).',
+      'Updated room variable "修正" (1 → 3).','Deleted room variable "修正".']);
     const roll=(expression:string)=>({kind:"dice:roll",expression,boardCharacterId:null});
     await send(pl,roll("1D1+{修正}"),3);
     const history=await worker.fetch(new Request("https://api.example.test/api/rooms/"+roomId+"/dice/history",

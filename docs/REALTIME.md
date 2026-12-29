@@ -18,6 +18,14 @@ Each room is routed to one SQLite-backed Durable Object by deterministic name (`
 - `room:patch` — KP only.
 - `room-variable:upsert` / `room-variable:remove` — KP only. Players and spectators receive the definitions but cannot modify them.
 
+## Room variables (M3 3-3)
+
+The main chat translates `/ var` into `room-variable:upsert` with `variable: { id, name, expression }` or `room-variable:remove` with `variableId`. Neither accepts a private tab destination. Keep the revision seen at confirmation and request a new decision after a conflict. A matching definition is a no-op.
+
+Each change and its main-chat system log are saved in one D1 batch with a single revision increment. The variable event includes the server-generated `systemLog` with local sequence placeholder 0. Snapshots include the persisted message in the ordinary log stream. Only the definition is displayed, never resolved character values.
+
+The existing wire limits are 100 UTF-16 units for the name and 1,000 for the expression. See [dice rules §3](DICE_PROCESSING_SPEC.md) for the 30-grapheme label limit, 50 definitions per room and two-level reference limit. Validation errors use `VARIABLE_LABEL`, `VARIABLE_NAME_CONFLICT`, `VARIABLE_LIMIT`, `VARIABLE_VALUE`, `VARIABLE_CYCLE`, `VARIABLE_DEPTH` or `ROOM_VARIABLE_NOT_FOUND`.
+
 ## Privacy and validation
 - Events are discriminated and runtime-validated; payloads are limited to 64 KiB.
 - Creator-only library characters are resolved from D1. Their sheet snapshot is sent only to the creator. Other participants receive either a name/portrait-only presentation or an anonymous placeholder according to `secretPresentation`.
