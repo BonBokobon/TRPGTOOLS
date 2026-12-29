@@ -771,7 +771,7 @@ type TabCommand =
 
 ### 17.1 取得と保存
 
-`room:snapshot` の各 `BoardCharacter.additionalPalette` は入力順の `{name:string, expression:string}[]`。新規と通常再投入は空配列。公開かつ名前・立ち絵を表示する駒は観戦者を含む全員が閲覧でき、KP・PLが編集できる。作成者のみ公開または匿名の駒では、作成者以外にこのフィールドを配信しない。編集も作成者だけに限る。観戦者は常に編集不可。
+`room:snapshot` の各 `BoardCharacter.additionalPalette` は入力順の `{name:string, expression:string}[]`。新規と通常再投入は空配列。公開かつ名前・立ち絵を表示する駒は観戦者を含む全員が閲覧でき、KP・PLが編集できる。作成者のみ公開または匿名の駒では、作成者以外にこのフィールドを配信しない。編集も作成者だけに限る。観戦者は公開設定・見せ方を問わず、キャラ庫で自分が作成したキャラの駒に限り、追加パレットを編集できる。この例外は `board-character:set-palette` だけに適用し、盤面値の編集・発言・ダイス実行などは許可しない。
 
 盤面の接続で `connection.send(event)` に次のイベントを渡す。編集中の駒の `boardRevision` を指定し、全行を一括で置換する。空文字・空行だけなら全消去。
 

@@ -25,7 +25,7 @@ Each room is routed to one SQLite-backed Durable Object by deterministic name (`
 - Invite revoke/reissue increments the invite version, invalidates outstanding tickets, and closes the player's active sockets in every room.
 - The Worker allows CORS only from the configured `APP_ORIGIN`; WebSocket upgrades also validate the `Origin` header.
 
-Spectators are read-only. D1 is canonical for room scene state (`rooms.scene_json`), board characters, room variables, logs, and room revision. The DO serializes mutations and broadcasts events; it keeps only recent command IDs as deduplication metadata. Snapshots include the latest 5,000 logs, while the complete log history remains in D1. Removed board characters are retained as tombstones (`is_removed=1`) so historical log foreign keys remain valid; they are omitted from active board snapshots and can be reactivated if the same library character is brought back.
+Spectators are read-only except for `board-character:set-palette` on a live board character they created in the Library. This does not grant permission to speak, roll dice or change board values. D1 is canonical for room scene state (`rooms.scene_json`), board characters, room variables, logs, and room revision. The DO serializes mutations and broadcasts events; it keeps only recent command IDs as deduplication metadata. Snapshots include the latest 5,000 logs, while the complete log history remains in D1. Removed board characters are retained as tombstones (`is_removed=1`) so historical log foreign keys remain valid; they are omitted from active board snapshots and can be reactivated if the same library character is brought back.
 
 ## Speaker name (#114)
 

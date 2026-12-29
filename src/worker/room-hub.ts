@@ -259,7 +259,22 @@ export class RoomHub {
   }
   const command=parseCommand(message);
   if(!command){socket.send(this.error("INVALID_MESSAGE","Malformed or unsupported room command."));return;}
-  if(identity.role==="spectator"){socket.send(this.error("FORBIDDEN","Spectators cannot modify the room.",command.commandId));return;}
+  if(identity.role==="spectator"){
+   // Only the creator's palette is writable. Check before receipt lookup too:
+   // the same player may have submitted the command earlier as a PL.
+   const event=command.event;
+   if(event.kind!=="board-character:set-palette"){
+    socket.send(this.error("FORBIDDEN","Spectators cannot modify the room.",command.commandId));return;
+   }
+   if(typeof event.boardCharacterId!=="string"||
+      !await this.env.DB.prepare(`SELECT 1 FROM board_characters bc
+        JOIN library_characters lc ON lc.id=bc.library_character_id
+        JOIN room_players rp ON rp.room_id=bc.room_id AND rp.player_id=lc.creator_player_id
+        WHERE bc.room_id=? AND bc.id=? AND bc.is_removed=0 AND lc.creator_player_id=? AND rp.role='spectator'`)
+       .bind(identity.roomId,event.boardCharacterId,identity.playerId).first()){
+    socket.send(this.error("FORBIDDEN","Spectators may edit only their own character palettes.",command.commandId));return;
+   }
+  }
   if(command.event.kind==="room-variable:upsert"||command.event.kind==="room-variable:remove"){
    // Check current membership before disclosing variable conflicts or accepting a replay.
    if(identity.role!=="kp" || !await this.env.DB.prepare("SELECT 1 FROM room_players WHERE room_id=? AND player_id=? AND role='kp'")

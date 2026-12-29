@@ -842,6 +842,46 @@ describe("RoomHub character protocol against D1",()=>{
     expect(await order()).toEqual([second.id, first.id]);
   });
 
+  it.each([["everyone","name-and-portrait"],["creator","name-and-portrait"],["creator","anonymous"]])(
+    "lets a spectator edit only their own palette (%s / %s)",async(visibility,presentation)=>{
+      const library=await createLibraryCharacter(),id=crypto.randomUUID();
+      await env.DB.prepare("UPDATE library_characters SET visibility=? WHERE id=?").bind(visibility,library.id).run();
+      const kp=socket(creatorId,roomId,"kp"),watch=socket(creatorId,roomId,"spectator");
+      const state={storage:{get:async()=>[],put:async()=>{}},getWebSockets:()=>[watch]} as unknown as DurableObjectState;
+      const hub=new RoomHub(state,env);
+      const send=async(event:object,actor=watch,commandId:string=crypto.randomUUID())=>{
+        actor.messages.length=0;
+        await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({
+          type:"room:command",commandId,expectedRevision:0,event}));
+        return actor.messages[0];
+      };
+      await send({kind:"board-character:upsert",character:{id,roomId,libraryCharacterId:library.id,
+        secretPresentation:presentation,displayNameOverride:null,revision:library.revision}},kp);
+      await env.DB.prepare("UPDATE room_players SET role='spectator' WHERE room_id=? AND player_id=?").bind(roomId,creatorId).run();
+      const palette={kind:"board-character:set-palette",boardCharacterId:id,expectedBoardRevision:1,text:"判定 1D6"};
+      expect(await send(palette,watch,"save")).toMatchObject({type:"room:ack",result:"changed",revision:2});
+      expect(await send(palette,watch,"save")).toMatchObject({result:"changed",revision:2});
+      expect(await send({...palette,expectedBoardRevision:2})).toMatchObject({result:"noop"});
+      expect(await send({...palette,expectedBoardRevision:2,text:"式なし"})).toMatchObject({code:"INVALID_PALETTE"});
+      for(const event of [
+        {kind:"board-character:update-values",patch:{currentValues:{hp:1}},logValues:false},
+        {kind:"board-character:update-statuses",patch:{maxOverrides:{hp:1}},logValues:false},
+        {kind:"board-character:set-presentation",secretPresentation:"anonymous"},
+        {kind:"board-character:remove"},{kind:"board-character:move"},
+        {kind:"board-character:sync-preview",direction:"to-board"},
+        {kind:"dice:roll",expression:"1D6"},
+      ])expect(await send({...event,boardCharacterId:id,expectedBoardRevision:2})).toMatchObject({code:"FORBIDDEN"});
+      expect(await send({kind:"log:append",log:{id:"chat",type:"chat",boardCharacterId:id,content:"発言",
+        visibility:"everyone",visibleToPlayerIds:[],payload:{}}})).toMatchObject({code:"FORBIDDEN"});
+      const snapshot=await hub["snapshot"](await hub["getRoom"](roomId),creatorId,"spectator");
+      expect(snapshot.boardCharacters[id]).toMatchObject({boardRevision:2,additionalPalette:[{name:"判定",expression:"1D6"}]});
+      expect(snapshot.logs).toEqual([]);
+      // A stale socket must not be able to replay even a previously accepted save.
+      await env.DB.prepare("DELETE FROM room_players WHERE room_id=? AND player_id=?").bind(roomId,creatorId).run();
+      expect(await send(palette,watch,"save")).toMatchObject({code:"FORBIDDEN"});
+      expect(await send({...palette,expectedBoardRevision:2,text:""})).toMatchObject({code:"FORBIDDEN"});
+    });
+
   it("upgrades existing board rows with an empty palette and preserves their sheet and revision",async()=>{
     const library=await createLibraryCharacter(),id=crypto.randomUUID();
     const actor=socket(creatorId,roomId,"kp");
