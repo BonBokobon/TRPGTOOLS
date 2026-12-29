@@ -1,3 +1,4 @@
+import { previewCcfoliaPalette } from "../src/ui/board/palette-paste";
 import type { Log } from "../src/shared/models";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -1039,6 +1040,34 @@ describe("RoomHub character protocol against D1",()=>{
     if(!visible){
       expect(JSON.stringify(pl.messages)).not.toContain("侵蝕率");
       expect(await card(pl)).not.toHaveProperty("statusSettings");
+    }
+  });
+
+  it("keeps pasted commands local until an explicit save and round trips only the converted rows",async()=>{
+    const {id,kp,pl,send,card}=await boardWithAudience("everyone","name-and-portrait");
+    const save=(text:string,expectedBoardRevision:number)=>send(kp,{
+      kind:"board-character:set-palette",boardCharacterId:id,expectedBoardRevision,text});
+    const current="既存 1D4";
+    expect((await save(current,1)).result).toBe("changed");
+    const previous=[{name:"既存",expression:"1D4"}];
+    const bad=previewCcfoliaPalette(current,"S1D6 秘密\n//HP=5");
+    expect(bad).toMatchObject({ok:false,errors:[{line:2,input:"//HP=5"}]});
+    const pasted=previewCcfoliaPalette(current,JSON.stringify({kind:"character",data:{
+      name:"取り込まない名前",commands:"S1D6 秘密\n:SAN-1d6 ダメージ\n様子 を見る"
+    }}));
+    if(!pasted.ok)throw new Error(JSON.stringify(pasted.errors));
+    expect(await card(kp)).toMatchObject({boardRevision:2,additionalPalette:previous});
+    expect((await save(pasted.draft,2)).result).toBe("changed");
+    const after=await card(pl);
+    expect(after).toMatchObject({boardRevision:3,additionalPalette:[
+      ...previous,{name:"秘密",expression:"S1D6"},{name:"ダメージ",expression:":SAN-1d6"},
+      {name:"",expression:"様子 を見る"}
+    ]});
+    expect(JSON.stringify(after)).not.toContain("取り込まない名前");
+    expect((await save(current,2)).code).toBe("BOARD_REVISION_CONFLICT");
+    expect(await card(kp)).toEqual(after);
+    for(const table of ["logs","dice_commands","room_variables"]){
+      expect(await env.DB.prepare("SELECT count(*) n FROM "+table).first("n")).toBe(0);
     }
   });
 

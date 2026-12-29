@@ -607,3 +607,12 @@ button.bd-token:focus-visible{outline:3px solid white;outline-offset:3px}
 /* 死亡: 絵を白黒にし、枠はイメージカラーではなく赤（立ち絵・ステータス欄と同じ）。 */
 .bd-token-dead{border-color:#FF0000}
 .bd-token-dead .bd-token-face{filter:grayscale(1)}
+
+.bd-palette-head h2{margin-right:auto}
+.bd-palette-hint{font-size:12px;color:var(--ce-sub);margin:0}
+.bd-palette-paste{width:min(540px,calc(100vw - 24px));overflow-wrap:anywhere}
+.bd-palette-paste h2{font-size:17px;margin:0}
+.bd-palette-paste label{display:grid;gap:5px;font-weight:700;margin-block:12px}
+.bd-palette-paste textarea{width:100%;resize:vertical;font-weight:400;font-size:16px}
+.bd-palette-paste p{font-size:14px;white-space:pre-wrap}
+.bd-palette-paste [role=alert]{color:var(--ce-bad);max-height:25vh;overflow:auto}

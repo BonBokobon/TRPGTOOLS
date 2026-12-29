@@ -1,4 +1,4 @@
-import type { BoardCharacterSnapshot } from "../../shared/models";
+import type { BoardCharacter, BoardCharacterSnapshot } from "../../shared/models";
 import { rollCommands } from "../characters/ccfolia";
 import { diceInput } from "./dice";
 import { skillName } from "./values";
@@ -50,6 +50,19 @@ export function chatPalette(snapshot: BoardCharacterSnapshot, secret = false): P
     lines.push({ id: row.id, label, command, target: head.replace(/^CCB?<=/i, "") });
   }
   return lines;
+}
+
+/** 追加行の表示名は送信しない。秘匿駒では技能と同じくダイスだけに S を補う。 */
+export function additionalPaletteLines(c: BoardCharacter): PaletteLine[] {
+  const secret = c.libraryVisibility === "creator" || c.secretPresentation === "anonymous";
+  return (c.additionalPalette ?? []).map(({name,expression}, index) => {
+    const dice = secret ? diceInput(expression) : null;
+    const addSecret = dice && "expression" in dice && !/^s/i.test(dice.expression);
+    return {
+      id: "extra:" + c.id + ":" + index, label: name || expression,
+      command: addSecret ? "S" + expression : expression, target: "追加",
+    };
+  });
 }
 
 /** ★はキャラ単位で覚える（夏目 12-26「★はキャラ単位で」）。部屋が変わっても同じキャラなら同じ★。 */
