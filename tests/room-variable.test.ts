@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { variableProblem } from "../src/shared/room-variable";
+import { variableCallers, variableProblem } from "../src/shared/room-variable";
 import { expand, variableExpression } from "../src/worker/dice-engine";
 import type { RoomVariable, BoardCharacter } from "../src/shared/models";
 
@@ -42,4 +42,19 @@ it("counts only room definitions, not character values or missing labels, toward
   expect(result.detail.expanded).toBe("1D1+(((7)+(0)))");
   expect(result.detail.zeroReplacements.map(e=>e.label)).toEqual(["未登録"]);
   expect(expand("{A}",[...defs,def("運","1") as RoomVariable],character).invalid).toBe(true);
+});
+
+it("finds each indirect caller once, even with legacy cycles",()=>{
+  const defs=[def("A","{C}"),def("B","{A}+{A}"),def("C","{B}"),def("D","{B}+{C}")];
+  expect(variableCallers(defs,"A")).toEqual(["B","C","D"]);
+});
+
+it("rechecks the entire affected branch but still permits repairing legacy definitions",()=>{
+  const defs=[def("A","2"),def("B","{A}-1"),def("C","{B}D6")];
+  const valid=(text:string)=>variableExpression(text)!==null;
+  expect(variableProblem(defs,def("A","3"),valid)).toBe("VARIABLE_DEPTH");
+  expect(variableProblem(defs,def("B","0"),valid)).toBe("VARIABLE_VALUE");
+  expect(variableProblem(defs,def("B","{運}+1"),valid)).toBeUndefined();
+  expect(variableProblem(defs,def("別件","1"),valid)).toBeUndefined();
+  expect(variableProblem([def("B","{A}D6")],def("A","0"),valid)).toBe("VARIABLE_VALUE");
 });

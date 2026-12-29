@@ -312,6 +312,27 @@ describe("RoomHub character protocol against D1",()=>{
     }});
   });
 
+  it.each([
+    {rows:[["A","0"],["B","{A}"]],name:"C",expression:"{B}D6"},
+    {rows:[["A","2"],["B","{A}-1"],["C","{B}D6"]],name:"A",expression:"0"},
+  ])("#132 rejects a third level when saving $name, without changing definitions or logs",async({rows,name,expression})=>{
+    const kp=socket(creatorId,roomId,"kp");
+    const hub=new RoomHub({getWebSockets:()=>[kp],storage:{get:async()=>undefined,put:async()=>{}}} as unknown as DurableObjectState,env);
+    // Seed the legacy three-level graph directly, since new writes cannot create it.
+    await env.DB.batch(rows.map(([key,value])=>env.DB.prepare(
+      "INSERT INTO room_variables VALUES(?,?,?,?,?,?)").bind(key,roomId,key,value,creatorId,"now")));
+    const before=await hub["getRoom"](roomId);
+    await hub.webSocketMessage(kp as unknown as WebSocket,JSON.stringify({
+      type:"room:command",commandId:"change",expectedRevision:before.revision,
+      event:{kind:"room-variable:upsert",variable:{id:name,name,expression}}
+    }));
+    expect(kp.messages).toMatchObject([{type:"room:error",code:"VARIABLE_DEPTH"}]);
+    const after=await hub["getRoom"](roomId);
+    expect(after.variables).toEqual(before.variables);
+    expect(after.revision).toBe(before.revision);
+    expect((await hub["snapshot"](after,creatorId,"kp")).logs).toEqual([]);
+  });
+
   it("#69 restricts variable writes to the room KP and records zero substitution after deletion",async()=>{
     const kp=socket(creatorId,roomId,"kp"),pl=socket("pl",roomId,"player"),watch=socket("watch",roomId,"spectator");
     await env.DB.batch([pl,watch].flatMap(peer=>{

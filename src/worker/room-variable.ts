@@ -24,18 +24,8 @@ export async function saveVariable(db:D1Database, room:StoredRoomState, actorPla
     if (expression === null) throw new Error("ROOMHUB:VARIABLE_VALUE");
     const variable:RoomVariable = {id,roomId,name,expression,updatedByPlayerId:actorPlayerId,updatedAt};
     if (!old && await db.prepare("SELECT 1 FROM room_variables WHERE id=?").bind(id).first()) throw new Error("ROOMHUB:FORBIDDEN");
-    const issue = variableProblem(definitions,variable);
+    const issue = variableProblem(definitions,variable,expanded => variableExpression(expanded) !== null);
     if (issue) throw new Error("ROOMHUB:"+issue);
-    // One substitution pass suffices after the two-level graph check. Keep
-    // unknown labels symbolic so a future character value is never guessed.
-    const after = definitions.filter(v => v.id !== id).concat(variable);
-    const values = new Map(after.map(v => [v.name,v.expression]));
-    for (const item of after) {
-      if (item.id !== id && !item.expression.includes("{"+name+"}")) continue;
-      const expanded = item.expression.replace(/\{([^{}]+)\}/g,(ref,key:string) =>
-        values.has(key) ? "("+values.get(key)+")" : ref);
-      if (expanded.length>16384 || variableExpression(expanded) === null) throw new Error("ROOMHUB:VARIABLE_VALUE");
-    }
     if (old?.name === name && old.expression === expression) return null;
     mutation = old
       ? db.prepare("UPDATE room_variables SET name=?,expression=?,updated_by_player_id=?,updated_at=? WHERE id=? AND room_id=?")

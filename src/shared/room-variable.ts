@@ -12,20 +12,56 @@ export const VARIABLE_ERRORS = {
   VARIABLE_VALUE: "数値は絶対値1兆以下、小数点以下6桁までです。ダイス式と参照元の個数・面数、0除算も確認してください。",
 };
 
-// Validate the changed definition and every caller, including forward references
-// that become room variables only after this save. Character values are leaves.
-export function variableProblem(existing: Definition[], change: Definition): keyof typeof VARIABLE_ERRORS | undefined {
+/** Include indirect callers in legacy rooms, even when the graph contains a cycle. */
+export function variableCallers(definitions: Definition[], name: string): string[] {
+  const reverse = new Map<string, Set<string>>();
+  for (const item of definitions) {
+    for (const [, target] of item.expression.matchAll(/\{([^{}]+)\}/g)) {
+      const callers = reverse.get(target) ?? new Set<string>();
+      callers.add(item.name);
+      reverse.set(target, callers);
+    }
+  }
+  const seen = new Set([name]);
+  for (const target of seen) {
+    for (const caller of reverse.get(target) ?? []) seen.add(caller);
+  }
+  seen.delete(name);
+  return [...seen];
+}
+
+export function variableProblem(existing: Definition[], change: Definition,
+  validExpression?: (expanded: string) => boolean): keyof typeof VARIABLE_ERRORS | undefined {
   const others = existing.filter(v => v.id !== change.id);
   if (others.length >= 50 && others.length === existing.length) return "VARIABLE_LIMIT";
   if (!change.name || /[{}\x00-\x1f\x7f\u2028\u2029]/.test(change.name) ||
       Array.from(new Intl.Segmenter("ja").segment(change.name)).length > 30) return "VARIABLE_LABEL";
   if (others.some(v => v.name === change.name)) return "VARIABLE_NAME_CONFLICT";
   const definitions = [...others, change];
-  const names = new Set(definitions.map(v => v.name));
-  const refs = new Map(definitions.map(v => [v.name, Array.from(v.expression.matchAll(/\{([^{}]+)\}/g), m => m[1]).filter(name => names.has(name))]));
-  const targets = refs.get(change.name)!;
-  const callers = others.filter(v => refs.get(v.name)!.includes(change.name));
-  if (targets.includes(change.name) || callers.some(v => targets.includes(v.name))) return "VARIABLE_CYCLE";
-  if (targets.some(name => refs.get(name)!.length) || (targets.length && callers.length) ||
-      callers.some(v => others.some(w => refs.get(w.name)!.includes(v.name)))) return "VARIABLE_DEPTH";
+  const values = new Map(definitions.map(v => [v.name,v.expression]));
+  const affected = new Set([change.name, ...variableCallers(definitions, change.name)]);
+  const old = existing.find(v => v.id === change.id);
+  if (old && old.name !== change.name) {
+    for (const caller of variableCallers(definitions, old.name)) affected.add(caller);
+  }
+
+  // Walk each affected root separately. Unresolved character labels stay
+  // symbolic and consume no room-variable level.
+  for (const root of affected) {
+    let problem: keyof typeof VARIABLE_ERRORS | undefined;
+    let remaining = 16384;
+    function expand(name: string, path: string[]): string {
+      if (problem) return "";
+      if (path.includes(name)) { problem = "VARIABLE_CYCLE"; return ""; }
+      if (path.length >= 2) { problem = "VARIABLE_DEPTH"; return ""; }
+      const expression = values.get(name)!;
+      remaining -= expression.length;
+      if (remaining < 0) { problem = "VARIABLE_VALUE"; return ""; }
+      return expression.replace(/\{([^{}]+)\}/g, (ref, key: string) =>
+        values.has(key) ? "("+expand(key, [...path,name])+")" : ref);
+    }
+    const expanded = expand(root, []);
+    if (problem) return problem;
+    if (expanded.length > 16384 || (validExpression && !validExpression(expanded))) return "VARIABLE_VALUE";
+  }
 }

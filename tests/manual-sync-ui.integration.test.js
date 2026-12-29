@@ -1280,7 +1280,7 @@ it("ルーム変数の一覧とメインの通知がPLにも届き、次のロ�
   await send("/ var 目標値");
   await wait(()=>expect(pl("#log").textContent).toContain('Deleted room variable "目標値".'));
   expect((await DB.prepare("SELECT name,expression FROM room_variables").all()).results).toEqual([{name:"補正",expression:"{目標値}+1D6"}]);
-  for(const [text,reason] of [["/var X 1","1行"],["/ var X abc","数値"],["/ var 目標値 {補正}","循環"]]){
+  for(const [text,reason] of [["/var X 1","1行"],["/ VAR X 1","1行"],["/ var X abc","数値"],["/ var 目標値 {補正}","循環"]]){
     edit(kp("#text"),text);
     kp("#send").click();
     await wait(()=>expect(kp("#notice").textContent).toContain(reason));

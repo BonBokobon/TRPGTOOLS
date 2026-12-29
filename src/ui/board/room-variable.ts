@@ -1,4 +1,4 @@
-import { variableProblem, VARIABLE_ERRORS } from "../../shared/room-variable";
+import { variableCallers, variableProblem, VARIABLE_ERRORS } from "../../shared/room-variable";
 import type { RoomRole } from "../../shared/models";
 import { isHidden, type BoardState } from "./state";
 import type { OutgoingEvent } from "./connection";
@@ -8,7 +8,7 @@ type Mutation = Extract<OutgoingEvent, {kind:"room-variable:upsert"|"room-variab
 /** undefined は通常の送信へ、false は確認の取り消し、文字列は送信せずに表示する案内。 */
 export function prepareVariable(text:string, state:BoardState, role:RoomRole, main:boolean):Mutation | string | false | undefined {
   const line = text.trim();
-  if (!/^\/\s*var(?:\s|$)/.test(line)) return;
+  if (!/^\/\s*var(?:\s|$)/i.test(line)) return;
   if (role !== "kp") return "ルーム変数を変更できるのはKPだけです。";
   if (!main) return "ルーム変数の変更はメインで行ってください。変更内容は全員に表示されます。";
   const match = /^\/[ \t　]+var[ \t　]+(\S+)(?:[ \t　]+(.+))?$/.exec(line);
@@ -18,7 +18,7 @@ export function prepareVariable(text:string, state:BoardState, role:RoomRole, ma
   const old = definitions.find(v => v.name === name);
   if (!expression) {
     if (!old) return VARIABLE_ERRORS.ROOM_VARIABLE_NOT_FOUND;
-    const users = definitions.filter(v => v.expression.includes("{"+name+"}")).map(v => v.name);
+    const users = variableCallers(definitions, name);
     const warning = users.length ? "\n参照している変数　"+users.join("、")+"\nキャラにも値がない場合は0になります。" : "";
     if (!window.confirm(`ルーム変数「${name}」（${old.expression}）を削除しますか？${warning}`)) return false;
     return {kind:"room-variable:remove",variableId:old.id};
