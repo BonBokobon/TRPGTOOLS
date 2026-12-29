@@ -22,7 +22,7 @@ const settings = (o: Partial<BoardCharacterStatusSettings> = {}): BoardCharacter
 });
 // HP 最大 13、MP 最大 14、SAN 最大 99（CON12・SIZ13・POW14）。
 const board = (o: Partial<BoardCharacter> = {}): BoardCharacter => ({
-  id: "bc-1", roomId: "room-1", libraryCharacterId: "lc-1", name: "東雲 晴", imageColor: null,
+  id: "bc-1", roomId: "room-1", occupation: "医師", libraryCharacterId: "lc-1", name: "東雲 晴", imageColor: null,
   snapshot: {
     abilities: abilities({ con: 12, siz: 13, pow: 14 }), derived: derived(11, 14, 70), skills: [], nativeLanguageName: "日本語",
     inventory: [{ id: "i-1", name: "懐中電灯", quantity: 1, memo: "" }], weapons: [], scars: [], insanityRecords: [], status: "alive",

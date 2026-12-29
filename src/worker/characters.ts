@@ -791,12 +791,12 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   (imported ? imported.playerId!==existing.creator_player_id :
    !!(await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id<>?").bind(next.data.portraitAssetId,existing.creator_player_id).first()));
  const visibilityChanged=nextVisibility!==before.visibility;
-  const imageColorChanged=next.data.imageColor!==before.data.imageColor;
-  const boardPresentationChanged=visibilityChanged||portraitChanged||imageColorChanged;
-  // A color-only change is a display attribute read from the Library at snapshot time. Tombstones are not in any snapshot and
-  // are re-copied from the Library on restore, so only live board rows (and their rooms) get a revision bump and a resync.
-  // Visibility/portrait changes keep updating tombstone columns as before.
-  const liveRowsOnly=imageColorChanged&&!visibilityChanged&&!portraitChanged;
+  const nameChanged=next.name!==before.name;
+  const profileChanged=nameChanged||next.data.occupation!==before.data.occupation||next.data.imageColor!==before.data.imageColor;
+  const boardPresentationChanged=visibilityChanged||portraitChanged||profileChanged;
+  // Removed characters read the current profile on return. Keep the existing
+  // tombstone handling for visibility and portrait references.
+  const liveRowsOnly=profileChanged&&!visibilityChanged&&!portraitChanged;
   const liveFilter=liveRowsOnly?" AND is_removed=0":"";
   const statements:any[]=[
    env.DB.prepare(`SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?${liveFilter}`).bind(characterId),
@@ -806,6 +806,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   if(boardPresentationChanged){
    const assignments:string[]=[];
    const bindings:any[]=[];
+   if(nameChanged){assignments.push("name=?");bindings.push(next.name);}
    if(visibilityChanged){assignments.push("library_visibility=?");bindings.push(nextVisibility);}
    if(portraitChanged){assignments.push("portrait_asset_id=?");bindings.push(next.data.portraitAssetId as string|null);}
    assignments.push("board_revision=board_revision+1","updated_at=?");
