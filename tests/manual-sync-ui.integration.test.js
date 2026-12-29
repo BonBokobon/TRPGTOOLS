@@ -728,89 +728,21 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
 },{skills:[{id:crypto.randomUUID(),key:null,name:"見張り",specialty:null,category:"exploration",isCustom:true,
   baseValue:25,baseValueAdjustment:-5,occupationPoints:15,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false}]}),15000);
 
-it("追加チャットパレットを全行まとめて保存し、一番上に並べて発言欄に入れる（#123）",()=>withRoom(async({page,wait,edit,send,DB,boardId})=>{
+it("キャラの画面の「追加チャットパレット」から貼り付けと同じ画面を開き、保存できる（#123）",()=>withRoom(async({page,wait,edit,DB,boardId})=>{
   const board=page("board");
-  await wait(()=>expect(board("#send").disabled).toBe(false));
-  const speaker=board("#speaker");
-  const win=speaker.ownerDocument.defaultView;
-  win.localStorage.setItem("trpgtools.board.diceSound","off");
-  speaker.value="探索者";
-  speaker.dispatchEvent(new win.Event("input"));
-  board("#palette-open").click();
-  expect(board("#palette-edit").hidden).toBe(false);
-  board("#palette-edit").click();
-  const dialog=board("#palette-editor"), area=board("#palette-editor-text"), ok=board("#palette-editor-ok");
-  expect(dialog.open).toBe(true);
-  expect(board("#palette-editor-name").textContent).toBe("探索者");
-  expect(area.value).toBe("");
-  expect(ok.disabled).toBe(true);
-  // 直す行が1つでもあれば送らず、何行目かを出す。
-  edit(area,"回避 1D100<=50\n\n名前だけ");
-  expect(board("#palette-editor-count").textContent).toBe("2 / 20件");
-  ok.click();
-  expect(board("#palette-editor-errors").hidden).toBe(false);
-  expect(board("#palette-editor-error-list").textContent).toBe("3行目「名前だけ」: 名前の後に空白を入れて式を指定してください。");
-  expect(dialog.open).toBe(true);
-  edit(area,"回避 1D100<=50\n行き先 choice 東 西");
-  ok.click();
-  await wait(()=>expect(dialog.open).toBe(false));
-  expect(board("#notice").textContent).toBe("追加チャットパレットを保存しました。");
-  const row=await DB.prepare("SELECT additional_palette_json FROM board_characters WHERE id=?").bind(boardId).first();
-  expect(JSON.parse(row.additional_palette_json)).toEqual([{name:"回避",expression:"1D100<=50"},{name:"行き先",expression:"choice 東 西"}]);
-  await wait(()=>expect([...board("#palette-list").querySelectorAll(".bd-palette-added b")].map(b=>b.textContent)).toEqual(["回避","行き先"]));
-  // 追加の行は自動の行の下に並び、境目に線を引く（夏目 12-29）。
-  const items=()=>[...board("#palette-list").children];
-  expect(items().slice(-2).map(li=>li.querySelector("b").textContent)).toEqual(["回避","行き先"]);
-  expect(items().at(-2).classList.contains("bd-palette-rest")).toBe(true);
-  // ★を付けると、自動の行と同じく一番上に来る。名前と式で覚えるので、行を足しても★はずれない。
-  items().at(-1).querySelector(".bd-star").click();
-  expect(items()[0].querySelector("b").textContent).toBe("行き先");
-  expect(items()[0].classList.contains("bd-palette-added")).toBe(true);
-  items()[0].querySelector(".bd-star").click();
-  expect(items().at(-1).querySelector("b").textContent).toBe("行き先");
-  const [dodge,choice]=board("#palette-list").querySelectorAll(".bd-palette-added .bd-palette-line");
-  dodge.click();
-  expect(board("#text").value).toBe("1D100<=50 【回避】");
-  // 空白区切りの choice は書きかけと一緒に入れない。パレットの行だけなら差しかえる。
-  choice.click();
-  expect(board("#text").value).toBe("choice 東 西");
-  dodge.click();
-  expect(board("#text").value).toBe("1D100<=50 【回避】");
-  edit(board("#text"),"書きかけ");
-  choice.click();
-  expect(board("#text").value).toBe("書きかけ");
-  expect(board("#notice").textContent).toBe("この行は書きかけの文と一緒に入れられません。発言欄を空にしてから押してください。");
-  edit(board("#text"),"");
-  dodge.click();
-  board("#send").click();
-  await wait(()=>expect(board("#log").textContent).toContain("1D100<=50 【回避】"));
-  // 絞り込みにも追加の行が出る。
-  edit(board("#palette-search"),"行き");
-  expect([...board("#palette-list").querySelectorAll(".bd-palette-line b")].map(b=>b.textContent)).toEqual(["行き先"]);
-  edit(board("#palette-search"),"");
-  // キャラの画面からも開ける。開いているあいだにほかの人が変えたら、打った内容は上書きせずに知らせる。
+  await wait(()=>expect(board(".bd-st-icon")).toBeTruthy());
   board(".bd-st-icon").click();
   const menu=[...board("#values-menu").querySelectorAll("button")].find(b=>b.textContent==="追加チャットパレット");
   expect(menu).toBeTruthy();
   menu.click();
-  expect(area.value).toBe("回避 1D100<=50\n行き先 choice 東 西");
-  edit(area,"回避 1D100<=60");
-  expect(ok.disabled).toBe(false);
-  const {board_revision}=await DB.prepare("SELECT board_revision FROM board_characters WHERE id=?").bind(boardId).first();
-  await send("other-palette",{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:Number(board_revision),text:"幸運 CCB<=70"});
-  await wait(()=>expect(board("#palette-editor-stale").hidden).toBe(false));
-  expect(area.value).toBe("回避 1D100<=60");
-  expect(ok.disabled).toBe(true);
-  board("#palette-editor-reload").click();
-  expect(area.value).toBe("幸運 CCB<=70");
-  expect(board("#palette-editor-stale").hidden).toBe(true);
-  // 何も変えていなければ、ほかの人の保存はそのまま取りこむ。
-  const next=await DB.prepare("SELECT board_revision FROM board_characters WHERE id=?").bind(boardId).first();
-  await send("other-palette-2",{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:Number(next.board_revision),text:""});
-  await wait(()=>expect(area.value).toBe(""));
-  expect(board("#palette-editor-stale").hidden).toBe(true);
-  board("#palette-editor-cancel").click();
-  expect(dialog.open).toBe(false);
+  const dialog=board(".bd-palette-paste");
+  expect(dialog?.open).toBe(true);
+  const [,draft]=dialog.querySelectorAll("textarea");
+  edit(draft,"回避 1D100<=50");
+  [...dialog.querySelectorAll("button")].find(b=>b.textContent==="保存").click();
+  await wait(()=>expect(board(".bd-palette-paste")).toBeNull());
+  const row=await DB.prepare("SELECT additional_palette_json FROM board_characters WHERE id=?").bind(boardId).first();
+  expect(JSON.parse(row.additional_palette_json)).toEqual([{name:"回避",expression:"1D100<=50"}]);
 }),15000);
 
 it("盤面SANを0・負数・1000へ変えると即振りと開いたパレットが一緒に切り替わる",()=>withRoom(async({page,wait,send,boardId})=>{
@@ -1167,4 +1099,140 @@ it("コロンで始まる普通の発言を送り、全角のステータス入�
   expect((await DB.prepare("SELECT type,content FROM logs ORDER BY sequence").all()).results)
     .toEqual(chat.map(content=>({type:"chat",content})));
   expect(await stored()).toEqual([60,60]);
+}));
+
+it("駒JSONの変換、下書きの修正、明示保存、追加行と技能の再選択送信を盤面で確認する",()=>withRoom(async({page,wait,edit,DB,stored})=>{
+  const board=page("board");
+  board("#log").ownerDocument.defaultView.localStorage.setItem("trpgtools.board.diceSound","off");
+  await wait(()=>expect(board("#send").disabled).toBe(false));
+  edit(board("#speaker"),"探索者");
+  board("#palette-open").click();
+  board("#palette-paste").click();
+  const dialog=board(".bd-palette-paste");
+  const [source,draft]=dialog.querySelectorAll("textarea");
+  const [append,,save]=dialog.querySelectorAll("button");
+  edit(draft,"前 1D4");
+  edit(source,"1D6\n//HP=3");
+  append.click();
+  expect(dialog.querySelector("[role=alert]").textContent).toContain("2行目");
+  expect(draft.value).toBe("前 1D4");
+  save.click();
+  expect(dialog.open).toBe(true);
+  const chat="おはよう  みんな";
+  edit(source,JSON.stringify({kind:"character",data:{name:"無視",commands:chat+"\n"+chat+"\n:SAN-1d1 ダメージ"}}));
+  append.click();
+  expect(draft.value).toBe("前 1D4\n| "+chat+"\n| "+chat+"\nダメージ :SAN-1d1");
+  expect(await DB.prepare("SELECT additional_palette_json FROM board_characters").first("additional_palette_json")).toBe("[]");
+  save.click();
+  const lines=()=>[...board("#palette-list").querySelectorAll(".bd-palette-line")];
+  const pick=(command,n=0)=>lines().filter(b=>b.title===command)[n].click();
+  await wait(()=>expect(lines().filter(b=>b.title===chat)).toHaveLength(2));
+  const input=board("#text");
+  edit(input,"書きかけ");
+  pick(chat);
+  expect(input.value).toBe("書きかけ");
+  edit(input,"");
+  pick(chat);
+  expect(input.value).toBe(chat);
+  pick(chat,1);
+  edit(input,chat+"修正");
+  edit(input,chat);
+  pick(chat,1);
+  expect(board("#send").disabled).toBe(false);
+  expect(await DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(0);
+  pick(chat,1);
+  await wait(()=>expect(board("#log").textContent).toContain(chat));
+  expect(input.value).toBe("");
+  pick(":SAN-1d1");
+  expect(input.value).toBe(":SAN-1d1");
+  pick(":SAN-1d1");
+  await wait(()=>expect(lines().some(b=>b.title==="CCB<=59 【正気度判定】")).toBe(true));
+  expect(await stored()).toEqual([59,60]);
+  const command="CCB<=59 【正気度判定】";
+  pick(command);
+  expect(input.value).toBe(command);
+  pick(command);
+  await wait(()=>expect(board("#log").textContent).toContain(command));
+  expect((await DB.prepare("SELECT type FROM logs ORDER BY sequence").all()).results.map(r=>r.type)).toEqual(["chat","status","dice"]);
+}),15000);
+
+it("再選択の送信はタブや発言者を往復した後と入力を直した後には発生しない",()=>withRoom(async({page,wait,edit,send,boardId,DB})=>{
+  await send("paste-before",{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:1,text:"| 確認中"});
+  const board=page("board",undefined,true);
+  await wait(()=>expect(board(".bd-chat-tab-add")).toBeTruthy());
+  board(".bd-chat-tab-add").click();
+  edit(board("#chat-tab-name"),"相談");
+  board("#chat-tab-ok").click();
+  const tab='#chat-tabs [data-tab-id]:not([data-tab-id="main"])';
+  await wait(()=>expect(board(tab)?.getAttribute("aria-selected")).toBe("true"));
+  edit(board("#speaker"),"探索者");
+  board("#palette-open").click();
+  const pick=()=>board('.bd-palette-line[title="確認中"]').click();
+  pick();
+  board('[data-tab-id="main"]').click();
+  board(tab).click();
+  pick();
+  expect(board("#send").disabled).toBe(false);
+  edit(board("#speaker"),"本人");
+  edit(board("#speaker"),"探索者");
+  pick();
+  expect(board("#send").disabled).toBe(false);
+  edit(board("#text"),"変更後");
+  pick();
+  expect(board("#text").value).toBe("変更後");
+  expect(await DB.prepare("SELECT count(*) n FROM logs").first("n")).toBe(0);
+  edit(board("#text"),"");
+  pick(); pick(); pick();
+  await wait(()=>expect(board("#log").textContent).toContain("確認中"));
+  expect(await DB.prepare("SELECT count(*) n FROM logs WHERE chat_tab_id IS NOT NULL").first("n")).toBe(1);
+}));
+
+it("貼り付け中に別の更新があったら下書きを残して保存を拒否する",()=>withRoom(async({page,wait,edit,send,boardId,DB})=>{
+  const board=page("board");
+  await wait(()=>expect(board("#send").disabled).toBe(false));
+  edit(board("#speaker"),"探索者");
+  board("#palette-open").click();
+  board("#palette-paste").click();
+  const dialog=board(".bd-palette-paste");
+  const draft=dialog.querySelectorAll("textarea")[1];
+  edit(draft,"| 手元の行");
+  await send("other",{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:1,text:"| 別端末の行"});
+  await wait(()=>expect(board('.bd-palette-line[title="別端末の行"]')).toBeTruthy());
+  dialog.querySelector(".ce-primary").click();
+  await wait(()=>expect(dialog.querySelector("[role=alert]").textContent).toContain("先に"));
+  expect(draft.value).toBe("| 手元の行");
+  expect(await DB.prepare("SELECT additional_palette_json FROM board_characters").first("additional_palette_json")).toBe(JSON.stringify([{name:"",expression:"別端末の行"}]));
+  board("#logout").click();
+  expect(board(".bd-palette-paste")).toBeNull();
+}));
+
+it("貼り付け欄の未反映入力と全消去の取消を保護し、確認後だけ追加行を消す",()=>withRoom(async({page,wait,edit,send,boardId,DB})=>{
+  await send("seed-palette",{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:1,text:"| あいさつ\n判定 1D6"});
+  const board=page("board");
+  await wait(()=>expect(board("#send").disabled).toBe(false));
+  edit(board("#speaker"),"探索者");
+  board("#palette-open").click();
+  board("#palette-paste").click();
+  const dialog=board(".bd-palette-paste");
+  const [source,draft]=dialog.querySelectorAll("textarea");
+  const save=dialog.querySelector(".ce-primary");
+  const confirm=vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  dialog.ownerDocument.defaultView.confirm=confirm;
+  const sent=[];
+  board.transport.intercept=cmd=>{sent.push(cmd.event);return false;};
+  edit(draft,"　\n ");
+  edit(source,"まだ追加していない行");
+  save.click();
+  expect(confirm).not.toHaveBeenCalled();
+  edit(source,"");
+  save.click();
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("全2件"));
+  expect(sent).toEqual([]);
+  expect(dialog.open).toBe(true);
+  expect(draft.value).toBe("　\n ");
+  save.click();
+  await wait(()=>expect(board('.bd-palette-line[title="あいさつ"]')).toBeNull());
+  expect(sent).toEqual([{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:2,text:""}]);
+  expect(await DB.prepare("SELECT additional_palette_json FROM board_characters").first("additional_palette_json")).toBe("[]");
+  expect(board('.bd-palette-line[title="CCB<=60 【正気度判定】"]')).toBeTruthy();
 }));

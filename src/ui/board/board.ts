@@ -1,3 +1,4 @@
+import { openPalettePaste } from "./palette-dialog";
 import { isStatusCommand, parseStatusCommand } from "../../shared/status-command";
 import { tokenElement } from "./tokens";
 // 盤面の画面（Issue #55 / TASKS 2-1 の初回実装）。
@@ -40,8 +41,7 @@ import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./init
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
-import { type PaletteLine, additionalLines, chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, onlyPaletteLine, paletteText, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
-import { parseBoardPalette, type PaletteLineError } from "../../shared/board-palette";
+import { type PaletteLine, additionalPaletteLines, chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
@@ -122,7 +122,6 @@ function showLogin(text: string) {
   previousOrder = [];
   manualSync.close();
   closeCharacter();
-  closePaletteEditor();
   document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
   connection?.close(); connection = null; state = null;
   session?.urls.clear(); session = null;
@@ -133,6 +132,8 @@ function showLogin(text: string) {
   byId("speaker-icon").replaceChildren();
   clearSpeakerDraft();
   clearSanButton();
+  pasteDialog?.close();
+  characterPalette?.close();
   setPalette(false);
   favoriteCache.clear();
   activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = "";
@@ -212,6 +213,7 @@ async function open(base: string, token: string) {
     onStatus: (next, detail) => {
       status = next;
       if (next !== "open") {
+        palettePick = null;
         exportDialog().close();
         manualSync.close();
         const sync = valuesDialog().querySelector<HTMLButtonElement>(".sync-open");
@@ -263,7 +265,6 @@ function renderStatus(detail?: string) {
   const writable = !!session && canWrite(viewer());
   byId<HTMLButtonElement>("send").disabled = sending || !writable || status !== "open";
   updateSanDisabled();
-  updatePaletteEditor();
 }
 
 function render() {
@@ -275,7 +276,7 @@ function render() {
   renderSpeakers();
   refreshValues();
   refreshPresentation();
-  refreshPaletteEditor();
+  refreshCharacterPalette();
   if (growthDialog().open) renderGrowth();
   renderPalette();
 }
@@ -1050,6 +1051,7 @@ function closeSpeakerList() {
 }
 
 function speakerChanged() {
+  palettePick = null;
   saveSpeaker();
   renderSpeakerIcon();
   renderSpeakerHint();
@@ -1171,6 +1173,7 @@ async function sendMessage(event: Event, instant?: string) {
   if (!session || !state || !connection) return;
   const input = byId<HTMLTextAreaElement>("text");
   if (byId<HTMLButtonElement>("send").disabled) return;
+  palettePick = null;
   const text = instant ?? input.value;
   if (!text.trim()) return;
   if (pendingTab || (activeTab !== MAIN_TAB && !state.chatTabs.some(t => t.id === activeTab))) {
@@ -1463,8 +1466,8 @@ function buildCharacterHead(c: PresentedCharacter) {
   const menu = byId("values-menu");
   menu.replaceChildren();
   if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開範囲設定", () => openPresentation(c.id), "ce-small"));
-  // 観戦者も、自分が作ったキャラなら開ける（値は変えられないので、この画面からだけ入れる）。
-  if (canEditPalette(c, viewer())) menu.appendChild(button("追加チャットパレット", () => openPaletteEditor(c.id), "ce-small"));
+  // キャラの画面からも追加パレットを編集できる（DICE_PROCESSING_SPEC §5.1「編集画面」）。観戦者も自分が作ったキャラなら開ける。
+  if (canEditPalette(c, viewer())) menu.appendChild(button("追加チャットパレット", () => openCharacterPalette(c.id), "ce-small"));
   if (valueEvents && canEditValues(c,viewer())) {
     const sync = button("キャラクター管理画面へ反映…", () => {
       if (!connection || !canStartSync() || !session || !valuesDialog().open ||
@@ -1932,107 +1935,6 @@ async function savePresentation() {
   }
 }
 
-// ---------- 追加チャットパレット（#123、API_CONTRACT_M2 §17） ----------
-// 盤面の駒ごとに「名前 式」の行を足す。全行をまとめて送り、直す行が1つでもあれば何も保存しない。
-// 開いているあいだにほかの人が同じパレットを変えたら、打った内容を上書きせずに知らせる。
-const paletteEditor = () => byId<HTMLDialogElement>("palette-editor");
-const paletteEditorText = () => byId<HTMLTextAreaElement>("palette-editor-text");
-let paletteEditing: { id: string; baseText: string; sending: boolean } | null = null;
-const PALETTE_MAX = 20;
-
-function openPaletteEditor(id: string) {
-  const c = findBoardCharacter(id);
-  if (!c || !canEditPalette(c, viewer())) return;
-  const text = paletteText(c.additionalPalette);
-  paletteEditing = { id, baseText: text, sending: false };
-  byId("palette-editor-name").textContent = cardView(c, viewer(), libraryLookup).name;
-  paletteEditorText().value = text;
-  byId("palette-editor-stale").hidden = true;
-  showPaletteErrors([]);
-  updatePaletteEditor();
-  if (!paletteEditor().open) paletteEditor().showModal();
-  paletteEditorText().focus();
-}
-function closePaletteEditor() {
-  paletteEditing = null;
-  if (paletteEditor().open) paletteEditor().close();
-}
-function showPaletteErrors(errors: PaletteLineError[]) {
-  byId("palette-editor-error-list").replaceChildren(...errors.map(e => {
-    const input = e.input.trim();
-    const shown = input.length > 24 ? input.slice(0, 24) + "…" : input;
-    return h("li", { textContent: `${e.line}行目${shown ? `「${shown}」` : ""}: ${e.reason}` });
-  }));
-  byId("palette-editor-errors").hidden = !errors.length;
-}
-function updatePaletteEditor() {
-  if (!paletteEditing) return;
-  const text = paletteEditorText().value;
-  const count = text.split(/\r\n?|\n/).filter(line => line.trim()).length;
-  const counter = byId("palette-editor-count");
-  counter.textContent = `${count} / ${PALETTE_MAX}件`;
-  counter.dataset.over = String(count > PALETTE_MAX);
-  const { entries, errors } = parseBoardPalette(text);
-  const unchanged = !errors.length && paletteText(entries) === paletteEditing.baseText;
-  const ok = byId<HTMLButtonElement>("palette-editor-ok");
-  ok.disabled = paletteEditing.sending || status !== "open" || unchanged || !byId("palette-editor-stale").hidden;
-  ok.textContent = paletteEditing.sending ? "保存しています…" : "変更を保存";
-}
-/** 部屋の状態が変わるたびに呼ぶ。編集できなくなったら閉じ、ほかの人の保存は打っていなければ取りこむ。 */
-function refreshPaletteEditor() {
-  if (!paletteEditing || !paletteEditor().open) return;
-  const c = findBoardCharacter(paletteEditing.id);
-  if (!c || !canEditPalette(c, viewer())) {
-    closePaletteEditor();
-    notify("この追加チャットパレットはもう編集できません。");
-    return;
-  }
-  const now = paletteText(c.additionalPalette);
-  if (now !== paletteEditing.baseText && !paletteEditing.sending) {
-    if (paletteEditorText().value === paletteEditing.baseText) {
-      paletteEditorText().value = now;
-      paletteEditing.baseText = now;
-      showPaletteErrors([]);
-    } else byId("palette-editor-stale").hidden = false;
-  }
-  updatePaletteEditor();
-}
-async function savePaletteEditor() {
-  const editing = paletteEditing;
-  const c = editing && findBoardCharacter(editing.id);
-  if (!editing || editing.sending || !c || !connection || !canEditPalette(c, viewer())) return;
-  const text = paletteEditorText().value;
-  // サーバーと同じ検証（shared/board-palette）を先にかけ、直す行があれば送らない。
-  const { errors } = parseBoardPalette(text);
-  showPaletteErrors(errors);
-  if (errors.length) return;
-  editing.sending = true;
-  updatePaletteEditor();
-  try {
-    await connection.send({ kind: "board-character:set-palette", boardCharacterId: c.id, expectedBoardRevision: c.boardRevision, text });
-    if (paletteEditing !== editing) return;
-    closePaletteEditor();
-    notify("追加チャットパレットを保存しました。");
-  } catch (error) {
-    if (paletteEditing !== editing) return;
-    editing.sending = false;
-    if (error instanceof RoomCommandError && error.code === "INVALID_PALETTE" && error.errors.length) showPaletteErrors(error.errors);
-    else if (error instanceof RoomCommandError && error.code === "FORBIDDEN") {
-      closePaletteEditor();
-      notify("この追加チャットパレットは編集できません。");
-      return;
-    } else notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "追加チャットパレットを保存できませんでした。");
-    refreshPaletteEditor();
-  }
-}
-function setupPaletteEditor() {
-  paletteEditorText().oninput = updatePaletteEditor;
-  byId("palette-editor-cancel").onclick = () => closePaletteEditor();
-  byId("palette-editor-ok").onclick = () => void savePaletteEditor();
-  byId("palette-editor-reload").onclick = () => { if (paletteEditing) openPaletteEditor(paletteEditing.id); };
-  paletteEditor().addEventListener("close", () => { if (paletteEditing && !paletteEditing.sending) paletteEditing = null; });
-}
-
 // ---------- 成長チェック（チャットを遡って成功した技能を集める） ----------
 const growthDialog = () => byId<HTMLDialogElement>("growth");
 function growthExcludedText(): string {
@@ -2088,14 +1990,16 @@ function updateDiceCounts() {
 
 // ---------- チャットパレット ----------
 // 夏目 12-19「キャラクターが持っている技能を参照し、チャットパレットで入力できるようにして」（ココフォリアのチャットパレットが手本）。
-// 発言者に選んだキャラの技能・正気度・幸運・能力値×5 などを並べ、押すとその1行が発言欄に入る（送るのは自分で）。
+// 同じ行を続けて選んだときだけ送信する。行の本文だけでは重複行を区別できない。
+let palettePick: { id:string; character:string; tab:string; command:string; revision:number } | null = null;
+let pasteDialog: HTMLDialogElement | undefined;
 // 書きかけがあれば消さずに、式のうしろへコメントとして残す（insertPaletteLine）。
 const paletteOpen = () => !byId("palette").hidden;
 function setPalette(open: boolean) {
   byId("palette").hidden = !open;
   byId("palette-open").setAttribute("aria-expanded", String(open));
   if (open) { renderPalette(); byId<HTMLInputElement>("palette-search").focus(); }
-  else { paletteView = null; byId("palette-list").replaceChildren(); }
+  else { palettePick = null; paletteView = null; byId("palette-list").replaceChildren(); }
 }
 let paletteView: { character?: BoardCharacter; query: string } | null = null;
 const favoriteCache = new Map<string, Set<string>>();
@@ -2138,6 +2042,9 @@ function renderPalette() {
   const found = id ? state.characters.find(x => x.id === id) : undefined;
   const c = found && !isHidden(found) ? found : undefined;
   const secret = !!c && (c.libraryVisibility === "creator" || c.secretPresentation === "anonymous");
+  if (palettePick && (palettePick.character !== id || palettePick.revision !== c?.boardRevision)) palettePick = null;
+  if (pasteDialog?.open && pasteDialog.dataset.character !== c?.id) pasteDialog.close();
+  byId("palette-paste").hidden = !c || c.creatorPlayerId !== viewer().playerId;
   const currentSan = c?.snapshot.derived.san.current ?? null;
   const command = canWrite(viewer()) ? sanCheck(currentSan, secret) : null;
   if (currentSan !== null && command) {
@@ -2154,9 +2061,6 @@ function renderPalette() {
     updateSanDisabled();
   } else clearSanButton();
 
-  const edit = byId<HTMLButtonElement>("palette-edit");
-  edit.hidden = !c || !canEditPalette(c, viewer());
-  edit.onclick = () => { if (c) openPaletteEditor(c.id); };
   const list = byId("palette-list");
   if (!paletteOpen()) return;
   const query = byId<HTMLInputElement>("palette-search").value;
@@ -2166,21 +2070,17 @@ function renderPalette() {
   paletteView = { character: c, query };
   const key = c ? favoriteKey(viewer().playerId, c.libraryCharacterId) : "";
   const stars = c ? favorites(key, viewer().playerId, c.libraryCharacterId) : new Set<string>();
-  // 追加の行は自動の行の下に、足した順で並べる。★を付ければ自動の行と同じく上に来る（夏目 12-29）。
-  const added = c ? additionalLines(c.additionalPalette, secret) : [];
-  const lines = c ? favoritesFirst<PaletteLine & { alone?: boolean }>([...chatPalette(c.snapshot, secret), ...added], stars) : [];
+  const lines = c ? favoritesFirst([...chatPalette(c.snapshot, secret), ...additionalPaletteLines(c)], stars) : [];
   list.replaceChildren();
   const filtered = filterPalette(lines, query);
   const empty = byId("palette-empty");
   empty.hidden = filtered.length > 0;
-  empty.textContent = c ? "当てはまる行はありません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
-  // ★の行・自動の行・追加の行の境目に、少し太い線を引く。
-  let previousGroup = "";
+  empty.textContent = c ? "当てはまる行はありません。" : "発言者にキャラを選ぶと、そのキャラのパレットが出ます。";
+  let previousStarred = false;
   for (const line of filtered) {
     const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
       h("b", { textContent: line.label }), h("span", { textContent: line.target }));
-    const extra = line.id.startsWith("add:");
-    row.onclick = () => usePaletteLine(line.command, line.alone);
+    row.onclick = () => { if (c && row.isConnected) usePaletteLine(line, c); };
     const starred = stars.has(line.id);
     const star = h("button", { type: "button", className: "bd-star", textContent: starred ? "★" : "☆",
       title: starred ? "よく使うから外す" : "よく使うに追加" });
@@ -2198,30 +2098,72 @@ function renderPalette() {
       Array.from(list.querySelectorAll<HTMLButtonElement>(".bd-star")).find(b => b.dataset.id === line.id)?.focus();
     };
     const item = h("li", {}, row, star);
-    const group = starred ? "starred" : extra ? "added" : "rest";
-    item.classList.toggle("bd-palette-added", extra);
-    if (previousGroup && group !== previousGroup) item.classList.add("bd-palette-rest");
-    previousGroup = group;
+    // ★の行のあと、ほかの行との境目に少し太い線を引く。
+    if (!starred && previousStarred) item.className = "bd-palette-rest";
+    previousStarred = starred;
     list.appendChild(item);
   }
   list.scrollTop = scroll;
 }
-/** 後ろに何も足せない行（空白区切りの choice）を最後に入れたときの中身。そのままなら、次の行で差しかえる。 */
-let aloneLine = "";
-function usePaletteLine(command: string, alone = false) {
+function usePaletteLine(line: PaletteLine, c: BoardCharacter) {
+  if (sending || !session || !canWrite(viewer()) || speakerId() !== c.id || findBoardCharacter(c.id) !== c) return;
   const input = byId<HTMLTextAreaElement>("text");
-  const current = aloneLine && input.value.trim() === aloneLine ? "" : input.value;
-  if (alone && !onlyPaletteLine(current)) {
-    notify("この行は書きかけの文と一緒に入れられません。発言欄を空にしてから押してください。");
+  const previous = palettePick;
+  palettePick = null;
+  const untouched = previous && previous.character === c.id && previous.tab === activeTab &&
+    previous.revision === c.boardRevision && input.value === previous.command;
+  if (untouched && previous.id === line.id && previous.command === line.command) {
+    byId<HTMLFormElement>("composer").requestSubmit();
     return;
   }
-  input.value = alone ? command : insertPaletteLine(current, command);
-  aloneLine = alone ? command : "";
+  if (untouched || !input.value.trim() || input.value === line.command) {
+    input.value = line.command;
+  } else if (line.id.startsWith("extra:")) {
+    notify("書きかけの発言があります。送信するか、入力欄を空にしてください。");
+    input.focus();
+    return;
+  } else {
+    input.value = insertPaletteLine(input.value, line.command);
+  }
   fitText();
+  renderFoldLabel();
+  if (input.value === line.command) {
+    palettePick = {id:line.id, character:c.id, command:line.command, tab:activeTab, revision:c.boardRevision};
+  }
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
 }
+/** キャラの画面から開いた追加パレットの編集。発言者とは関係なく開くので、パレットの貼り付けとは別に持つ。 */
+let characterPalette: HTMLDialogElement | undefined;
+function openCharacterPalette(id: string) {
+  const c = findBoardCharacter(id);
+  if (!session || !connection || !c || !canEditPalette(c, viewer())) return;
+  characterPalette?.close();
+  const dialog = openPalettePaste(c, connection);
+  dialog.dataset.character = c.id;
+  characterPalette = dialog;
+  dialog.addEventListener("close", () => { if (characterPalette === dialog) characterPalette = undefined; }, {once:true});
+}
+/** 駒が外れた・編集できなくなったら閉じる。 */
+function refreshCharacterPalette() {
+  if (!characterPalette?.open) return;
+  const c = findBoardCharacter(characterPalette.dataset.character ?? "");
+  if (c && canEditPalette(c, viewer())) return;
+  characterPalette.close();
+  notify("この追加チャットパレットはもう編集できません。");
+}
 function setupPalette() {
+  byId("palette-paste").onclick = () => {
+    const id = speakerId();
+    const c = id && findBoardCharacter(id);
+    if (!session || !connection || !c || isHidden(c) || c.creatorPlayerId !== viewer().playerId) return;
+    palettePick = null;
+    pasteDialog = openPalettePaste(c, connection);
+    pasteDialog.dataset.character = c.id;
+    pasteDialog.addEventListener("close", event => {
+      if (pasteDialog === event.target) pasteDialog = undefined;
+    }, {once:true});
+  };
   byId("palette-open").onclick = () => setPalette(!paletteOpen());
   byId("palette-close").onclick = () => { setPalette(false); byId("palette-open").focus(); };
   const search = byId<HTMLInputElement>("palette-search");
@@ -2230,6 +2172,7 @@ function setupPalette() {
   search.onkeydown = (event) => {
     if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
+    if (event.repeat) return;
     byId("palette-list").querySelector<HTMLButtonElement>(".bd-palette-line")?.click();
   };
   // 同じキャラを別の部屋（別のタブ）でも開いているとき、★の付け外しをこちらにも映す。
@@ -2249,6 +2192,7 @@ function setupPalette() {
 
 /** 入力に合わせて発言欄の高さを伸ばす（上限は CSS の max-height）。 */
 function fitText() {
+  palettePick = null;
   const input = byId<HTMLTextAreaElement>("text");
   input.style.height = "";
   if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`;
@@ -2423,6 +2367,7 @@ function renderChatTabs() {
     }
     activeTab = MAIN_TAB;
   }
+  if (palettePick && palettePick.tab !== activeTab) palettePick = null;
   // 変えている途中のタブが（ほかの画面で）消えたら、ダイアログを閉じて知らせる。自分で消しているときは閉じる処理に任せる。
   const tabDialog = byId<HTMLDialogElement>("chat-tab-create");
   if (tabDialog.open && editingTab && editingTab !== deletingTab && !tabs.some((t) => t.id === editingTab)) {
@@ -2769,7 +2714,6 @@ export function boot(options: BoardBoot = {}) {
   setupSpeakerIcons();
   setupComposer();
   setupPalette();
-  setupPaletteEditor();
   setupComposerFold();
   setupChatFold();
   setupChatTabs();

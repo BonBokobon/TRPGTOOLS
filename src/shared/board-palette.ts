@@ -4,6 +4,11 @@ export interface PaletteLineError { line: number; input: string; reason: string 
 const segments = new Intl.Segmenter("ja", {granularity:"grapheme"});
 const encoder = new TextEncoder();
 
+/** A single pipe denotes an unnamed row. Escape names consisting only of pipes. */
+export function formatPaletteEntry({ name, expression }: PaletteEntry) {
+  return (/^\|*$/.test(name) ? "|" + name : name) + " " + expression;
+}
+
 /** Validate the complete editor input without resolving variables or rolling dice. */
 export function parseBoardPalette(text: string): { entries: PaletteEntry[]; errors: PaletteLineError[] } {
   const entries: PaletteEntry[] = [];
@@ -13,7 +18,8 @@ export function parseBoardPalette(text: string): { entries: PaletteEntry[]; erro
     const row = input.trim();
     if (!row) continue;
     const split = row.search(/[ \t　]/);
-    const name = split < 0 ? row : row.slice(0, split);
+    const token = split < 0 ? row : row.slice(0, split);
+    const name = /^\|+$/.test(token) ? token.slice(1) : token;
     const expression = split < 0 ? "" : row.slice(split).trim();
     const reasons: string[] = [];
     if (++count > 20) reasons.push("コマンドは20件までです。");
@@ -22,8 +28,8 @@ export function parseBoardPalette(text: string): { entries: PaletteEntry[]; erro
     for (const _ of segments.segment(name)) {
       if (++length > 20) { reasons.push("名前は20文字以内にしてください。"); break; }
     }
-    if (!expression) reasons.push("名前の後に空白を入れて式を指定してください。");
-    else if (encoder.encode(expression).length > 4096) reasons.push("式はUTF-8で4096バイト以内にしてください。");
+    if (!expression) reasons.push("名前か「|」の後に空白を入れて本文を指定してください。");
+    else if (encoder.encode(expression).length > 4096) reasons.push("本文はUTF-8で4096バイト以内にしてください。");
     if (reasons.length) errors.push({line:index+1,input,reason:reasons.join("")});
     else entries.push({name,expression});
   }
