@@ -33,9 +33,43 @@
 .tp-foot p{position:relative;margin:0;max-width:823px}
 .tp-foot nav{position:relative;display:flex;flex-wrap:wrap;gap:4px 10px}.tp-foot nav a{color:#3171B2;text-decoration:none}.tp-foot nav a:hover{text-decoration:underline}
 @media (max-width:760px){.tp-hero{padding:40px 16px}.tp-titles span{padding:10px 14px}.tp-main{padding:40px 16px 56px}.tp-foot .body{padding:28px 16px}.tp-foot .art{left:auto;right:-80px}}
+.tp-bgm{position:absolute;right:32px;bottom:14px;display:flex;align-items:center;gap:10px;min-height:40px;padding:0 14px;background:var(--box);border:1px solid var(--line);border-radius:20px;color:var(--w0);font:600 13px var(--font);cursor:pointer}
+.tp-bgm:hover,.tp-bgm:focus-visible{border-color:var(--acc)}
+.tp-bgm::before{content:"";border:6px solid transparent;border-left:10px solid var(--acc);border-right:0}
+.tp-bgm[aria-pressed=true]::before{border:solid var(--acc);border-width:0 3px;width:4px;height:12px;box-sizing:content-box}
+@media(max-width:760px){.tp-hero{padding-bottom:68px}.tp-bgm{right:16px;bottom:12px}}
 </style>
 <header class="tp-bar"><div class="tp-logo"><span class="en">Cheese Nan Ver4.0.0β</span><a class="tp-manual" href="manual/index.html">マニュアル</a></div><span class="tp-login" aria-disabled="true" title="あとで対応します">Login（後対応）</span></header>
-<section class="tp-hero"><img src="manual/assets/top-hero.jpg" alt=""><h1 class="tp-titles"><span class="s">Table talk Role Playing Game’s Session Tools</span><span class="s">Call of Cthulhu 6th Edition</span><span class="l">Cheese Nan Ver.4.0.0β</span></h1></section>
+<section class="tp-hero"><img src="manual/assets/top-hero.jpg" alt=""><h1 class="tp-titles"><span class="s">Table talk Role Playing Game’s Session Tools</span><span class="s">Call of Cthulhu 6th Edition</span><span class="l">Cheese Nan Ver.4.0.0β</span></h1>
+<audio id="top-music" loop preload="none" src="manual/assets/baeb-steps.mp3"></audio>
+<button class="tp-bgm" type="button" aria-pressed="false" title="Baeb Steps — Noir Et Blanc Vie">BGMを再生</button>
+</section>
+<script>
+if (!location.hash.startsWith("#invite=")) {
+  const music = document.getElementById("top-music");
+  const button = document.querySelector(".tp-bgm");
+  const preference = "trpgtools.top.bgm";
+  music.volume = 0.25;
+  function update() {
+    button.setAttribute("aria-pressed", String(!music.paused));
+    button.textContent = music.paused ? "BGMを再生" : "BGMを停止";
+  }
+  function play() {
+    music.play().catch(update);
+  }
+  music.addEventListener("play", update);
+  music.addEventListener("pause", update);
+  button.addEventListener("click", () => {
+    const start = music.paused;
+    if (start) play();
+    else music.pause();
+    try { localStorage.setItem(preference, start ? "on" : "off"); } catch {}
+  });
+  let enabled = true;
+  try { enabled = localStorage.getItem(preference) !== "off"; } catch {}
+  if (enabled) play();
+}
+</script>
 <main class="tp-main">
 <section class="tp-sec" aria-labelledby="join"><header><p>ルームに参加する</p><h2 class="en" id="join">Join games</h2></header>
 <ol class="steps"><li><span><b>KPから招待リンクか招待コードを受け取る</b>招待リンクなら、開くだけで入室画面にコードが入ります。招待コードは人に渡さないでください。</span></li>
@@ -48,4 +82,5 @@
 </main>
 <footer class="tp-foot"><div class="body"><img class="art" src="manual/assets/top-footer.png" alt="">
 <p>本サイトは、「株式会社アークライト」及び「株式会社KADOKAWA」が権利を有する『クトゥルフ神話TRPG』シリーズの二次創作物です。<br>Call of Cthulhu is copyright ©1981, 2015, 2019 by Chaosium Inc. ;all rights reserved. Arranged by Arclight Inc. Call of Cthulhu is a registered trademark of Chaosium Inc. PUBLISHED BY KADOKAWA CORPORATION　「クトゥルフ神話TRPG」「新クトゥルフ神話TRPG」</p>
+<p>BGM　Baeb Steps — Noir Et Blanc Vie</p>
 <nav aria-label="関連サイト"><a href="https://ccfolia.com/rooms/2YfkXmfAa" target="_blank" rel="noopener">“Cheese Nan 2”ココフォリアルーム</a><a href="https://ccfolia.com/rooms/Pkr6ZKn85" target="_blank" rel="noopener">“Cheese Nan 3”ココフォリアルーム</a><a href="https://iachara.com/" target="_blank" rel="noopener">いあきゃらホームサイト</a><a href="https://ccfolia.com/" target="_blank" rel="noopener">CCFOLIA</a></nav></div></footer></body></html>
