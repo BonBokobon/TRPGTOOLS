@@ -1,3 +1,4 @@
+import { STATUS_COMMAND_ERROR } from "../../shared/status-command";
 import type { BoardPlacement } from "../../shared/placement";
 // 盤面の状態と、画面に出す形への変換（Issue #55 の初回実装）。DOM を使わない部分だけをここに置き、テストする。
 // サーバーは受け取る人ごとにキャラを隠して送る（room-protocol の presentCharacter・presentEvent）。この画面はその結果をそのまま使い、
@@ -354,6 +355,7 @@ export function upsertEvent(character: LibraryCharacter, roomId: string, present
 }
 
 export const ROOM_ERROR_MESSAGES: Record<string, string> = {
+  ...STATUS_COMMAND_ERROR,
   FORBIDDEN: "この操作はできません。",
   INVALID_CHAT_TAB: "タブを保存できません。名前の重複や参加者を確認してください。",
   CHAT_TAB_LIMIT: "この部屋のチャットタブはメインのほかに10個までです。",
