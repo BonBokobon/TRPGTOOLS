@@ -141,6 +141,38 @@ describe("board image color and other-room count (contract 12)", () => {
     });
   });
 
+  it("resyncs live rooms exactly once for name, occupation, clearing and combined updates", async () => {
+    const c = await createCharacter(kpToken, "探索者");
+    const second = await createRoom("別室"), removed = await createRoom("撤去済み");
+    const live = [await putOnBoard(roomId, c.id), await putOnBoard(second, c.id)];
+    const tomb = await putOnBoard(removed, c.id, {removed:true});
+    const initial = await boardRow(tomb);
+    const patch = (revision:number, patch:object) => call("/api/characters/"+c.id, kpToken, {
+      method:"PATCH", headers:json, body:JSON.stringify({revision,patch}),
+    });
+    let revision = c.revision;
+    for (const change of [{name:"新しい名前"}, {data:{occupation:"医師"}},
+      {data:{occupation:""}}, {name:"改名",data:{occupation:"記者",imageColor:"#2255aa"}}]) {
+      notified = [];
+      const before = await Promise.all(live.map(boardRow));
+      expect((await patch(revision++,change)).status).toBe(200);
+      expect(notified.map(n=>n.roomId).sort()).toEqual([roomId,second].sort());
+      for (const [i,id] of live.entries()) {
+        const after = await boardRow(id);
+        expect(after.board_revision).toBe(before[i].board_revision+1);
+        expect(after.snapshot_json).toBe(before[i].snapshot_json);
+        if (change.name) expect(await env.DB.prepare("SELECT name FROM board_characters WHERE id=?")
+          .bind(id).first("name")).toBe(change.name);
+      }
+      expect(await boardRow(tomb)).toEqual(initial);
+      expect(await roomRevision(removed)).toBe(10);
+    }
+    notified = [];
+    expect((await patch(revision,{name:"改名",data:{occupation:"記者"}})).status).toBe(200);
+    expect((await patch(c.revision,{name:"古い版"})).status).toBe(409);
+    expect(notified).toEqual([]);
+  });
+
   describe("PATCH imageColor", () => {
     it("bumps revisions and notifies only the rooms where the character is live, without touching board values", async () => {
       const character = await createCharacter(kpToken, "色の探索者");
@@ -195,7 +227,7 @@ describe("board image color and other-room count (contract 12)", () => {
       expect(await boardRow(id)).toEqual(before);
     });
 
-    it("does nothing to rooms when the color stays the same", async () => {
+    it("does nothing to rooms when only a memo changes", async () => {
       const character = await createCharacter(kpToken, "色の探索者");
       const live = await putOnBoard(roomId, character.id);
       const first = await call(`/api/characters/${character.id}`, kpToken, {
@@ -206,7 +238,7 @@ describe("board image color and other-room count (contract 12)", () => {
       const revision = await roomRevision(roomId);
       const row = await boardRow(live);
       const second = await call(`/api/characters/${character.id}`, kpToken, {
-        method: "PATCH", headers: json, body: JSON.stringify({ revision: first.body.data.revision, patch: { name: "名前だけ変える" } }),
+        method: "PATCH", headers: json, body: JSON.stringify({ revision: first.body.data.revision, patch: { data: { memo: "メモだけ変える" } } }),
       });
       expect(second.status).toBe(200);
       expect(await roomRevision(roomId)).toBe(revision);

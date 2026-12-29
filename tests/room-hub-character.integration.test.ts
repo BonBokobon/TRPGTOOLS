@@ -473,6 +473,85 @@ describe("RoomHub character protocol against D1",()=>{
     expect((await api("history")).data.items[0].state).toBe("interrupted");
   });
 
+  it.each([
+    ["everyone","name-and-portrait",null],
+    ["everyone","name-and-portrait","通称"],
+    ["creator","name-and-portrait",null],
+    ["creator","anonymous",null],
+  ] as const)("refreshes names and occupations without rewriting speakers (%s / %s / %s)",async(visibility,presentation,alias)=>{
+    const library=await createLibraryCharacter(),id=crypto.randomUUID();
+    const creator=socket(creatorId,roomId,"kp"),peer=socket("guest",roomId,"player");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO players VALUES('guest','guest',0,'now','now')"),
+      env.DB.prepare("INSERT INTO room_players VALUES(?,'guest','player','now')").bind(roomId),
+      env.DB.prepare("UPDATE library_characters SET visibility=?,data_json=json_set(data_json,'$.occupation','作家') WHERE id=?")
+        .bind(visibility,library.id),
+    ]);
+    const state={storage:{get:async()=>undefined,put:async()=>{},getAlarm:async()=>null,setAlarm:async()=>{}},
+      getWebSockets:()=>[creator,peer]} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    env.ROOM_HUB={idFromName:(name:string)=>name,get:()=>({
+      fetch:(url:string,init:RequestInit)=>hub.fetch(new Request(url,init)),
+    })} as unknown as DurableObjectNamespace;
+    const send=async(event:object)=>{
+      const expectedRevision=(await hub["getRoom"](roomId)).revision;
+      creator.messages.length=peer.messages.length=0;
+      await hub.webSocketMessage(creator as unknown as WebSocket,JSON.stringify({
+        type:"room:command",commandId:crypto.randomUUID(),expectedRevision,event}));
+      expect(creator.messages.find(m=>m.type==="room:error")).toBeUndefined();
+    };
+    const patch=async(revision:number,name:string,occupation:string)=>{
+      creator.messages.length=peer.messages.length=0;
+      const response=await worker.fetch(new Request("https://api.example.test/api/characters/"+library.id,{
+        method:"PATCH",headers:{authorization:"Bearer "+creatorToken,"content-type":"application/json"},
+        body:JSON.stringify({revision,patch:{name,data:{occupation}}}),
+      }),env,{} as ExecutionContext);
+      expect(response.status).toBe(200);
+    };
+    const place=(revision:number)=>send({kind:"board-character:upsert",character:{id,roomId,
+      libraryCharacterId:library.id,revision,secretPresentation:presentation,displayNameOverride:alias}});
+    const talk=()=>send({kind:"log:append",log:{type:"chat",id:crypto.randomUUID(),content:"こんにちは",
+      boardCharacterId:id,visibility:"everyone",visibleToPlayerIds:[],payload:{}}});
+    const roll=()=>send({kind:"dice:roll",expression:"1D6",boardCharacterId:id});
+    await place(1);
+    expect(creator.messages[0].event.character).toMatchObject({occupation:"作家"});
+    if(visibility==="creator")expect(peer.messages[0].event.character).not.toHaveProperty("occupation");
+    await talk();
+    await roll();
+    await patch(1,"新しい名前","医師");
+    for(const client of [creator,peer]){
+      expect(client.messages).toHaveLength(1);
+      expect(client.messages[0].event).toEqual({kind:"room.sync-required",type:"character.updated",
+        eventId:expect.any(String),roomId,roomRevision:3});
+    }
+    const room=await hub["getRoom"](roomId);
+    const current={name:"新しい名前",occupation:"医師",boardRevision:2,displayNameOverride:alias};
+    expect(room.boardCharacters[id]).toMatchObject(current);
+    const other=(await hub["snapshot"](room,"guest","player")).boardCharacters[id];
+    if(visibility==="everyone")expect(other).toMatchObject(current);
+    else if(presentation==="anonymous")expect(other).toEqual({id,secret:true,displayName:"？？？"});
+    else expect(other).toEqual({id,secret:true,displayName:"新しい名前",portraitAssetId:null,imageColor:null});
+
+    // Simulate a pre-upgrade board copy with an obsolete name.
+    await env.DB.prepare("UPDATE board_characters SET name='古いコピー' WHERE id=?").bind(id).run();
+    await talk();
+    await roll();
+    await send({kind:"board-character:update-values",boardCharacterId:id,expectedBoardRevision:2,
+      patch:{currentValues:{hp:4}},logValues:true});
+    const snapshot=await hub["snapshot"](await hub["getRoom"](roomId),creatorId,"kp");
+    const old=presentation==="anonymous"?"？？？":alias??"秘匿の探索者";
+    const fresh=presentation==="anonymous"?"？？？":alias??"新しい名前";
+    expect(snapshot.logs.map(l=>[l.type,l.speakerDisplayName])).toEqual([
+      ["chat",old],["dice",old],["chat",fresh],["dice",fresh],
+      ...(visibility==="everyone"?[["status",fresh]]:[]),
+    ]);
+    await send({kind:"board-character:remove",boardCharacterId:id});
+    await patch(2,"再登場","記者");
+    expect(peer.messages).toEqual([]);
+    await place(3);
+    expect(creator.messages[0].event.character).toMatchObject({name:"再登場",occupation:"記者"});
+  });
+
   it("invalidates live dice details when only Library visibility changes",async()=>{
     const library=await createLibraryCharacter();
     const boardId=crypto.randomUUID();

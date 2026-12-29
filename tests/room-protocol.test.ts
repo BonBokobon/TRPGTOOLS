@@ -8,7 +8,7 @@ const baseLog=(overrides:Partial<Log>={}):Log=>({
  content:"hello",visibility:"everyone",visibleToPlayerIds:[],payload:{},createdAt:"2026-12-13T00:00:00.000Z",speakerDisplayName:"？？？",isAnonymous:false,...overrides
 });
 const character=(overrides:Partial<BoardCharacter>={}):BoardCharacter=>({
- id:"bc-1",roomId:"room-1",libraryCharacterId:"lc-1",name:"探索者",
+ id:"bc-1",roomId:"room-1",occupation: "医師", libraryCharacterId:"lc-1",name:"探索者",
  snapshot:{} as BoardCharacter["snapshot"],
  statusSettings:{maxOverrides:{hp:42},additionalStatuses:[],displayedStatusIds:["hp"]},
  syncSummary:{libraryRevision:2,categories:{currentValues:{changed:true,bothChanged:true},skills:{changed:false,bothChanged:false},

@@ -28,6 +28,7 @@ interface BoardRow extends PlacementRow {
  library_visibility:"everyone"|"creator"; creator_player_id:string; library_revision:number;
  board_revision:number; created_at:string; updated_at:string; is_removed:number; image_color:string|null; sync_baseline_json?:string|null; library_data_json?:string; library_status?:CharacterStatus; library_revision_current?:number;
 }
+type ProfileRow = BoardRow & {library_name:string; library_data_json:string};
 interface VariableRow { id:string; room_id:string; name:string; expression:string; updated_by_player_id:string; updated_at:string; }
 interface LogRow {
  chat_tab_id:string|null;
@@ -73,7 +74,7 @@ function parseJson<T>(value:string|null|undefined,fallback:T):T {
  if(!value)return fallback;
  try{return JSON.parse(value) as T;}catch{return fallback;}
 }
-function boardFromRow(row:BoardRow):BoardCharacter {
+function boardFromRow(row:BoardRow,occupation:string):BoardCharacter {
  const snapshot=parseJson(row.snapshot_json,{derived:{} as BoardCharacter["snapshot"]["derived"],skills:[],nativeLanguageName:"日本語",inventory:[],status:"alive"} as unknown as BoardCharacter["snapshot"]);
  const nativeSkill=snapshot.skills.find(skill=>skill.key==="nativeLanguage"||skill.name==="母国語"||/^母国語[（(].+[）)]$/u.test(skill.name));
  if(typeof snapshot.nativeLanguageName!=="string"||!snapshot.nativeLanguageName.trim()||Array.from(snapshot.nativeLanguageName.trim()).length>64){
@@ -84,6 +85,7 @@ function boardFromRow(row:BoardRow):BoardCharacter {
  }
  snapshot.skills=snapshot.skills.map(skill=>skill.key==="nativeLanguage"||skill.name==="母国語"||/^母国語[（(].+[）)]$/u.test(skill.name)?{...skill,key:"nativeLanguage",name:"母国語",category:"social",specialty:null,isCustom:false}:skill);
  return {
+  occupation,
   id:row.id,roomId:row.room_id,libraryCharacterId:row.library_character_id,name:row.name,
   additionalPalette:parseJson(row.additional_palette_json,[]),
   snapshot,statusSettings:parseJson(row.status_settings_json,defaultSettings()),
@@ -750,7 +752,7 @@ export class RoomHub {
     let speakerDisplayName="？？？";
     let isAnonymous=false;
     if(clientLog.boardCharacterId){
-     const character=await db.prepare("SELECT creator_player_id,library_visibility,name,display_name_override,secret_presentation FROM board_characters WHERE id=? AND room_id=? AND is_removed=0")
+     const character=await db.prepare("SELECT lc.creator_player_id,lc.visibility AS library_visibility,lc.name,bc.display_name_override,bc.secret_presentation FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0")
       .bind(clientLog.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string;name:string;display_name_override:string|null;secret_presentation:"name-and-portrait"|"anonymous"}>();
      if(!character)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
      if(character.library_visibility==="creator"&&character.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
@@ -812,6 +814,7 @@ export class RoomHub {
       scars:data.scars,insanityRecords:data.insanityRecords,status:library.status
      };
      const character:BoardCharacter={
+      occupation:data.occupation,
       id:requestedId,roomId,libraryCharacterId:library.id,name:library.name,snapshot,
       additionalPalette:preserveExisting?parseJson(existing!.additional_palette_json,[]):[],
       statusSettings:preserveExisting?parseJson(existing!.status_settings_json,defaultSettings()):entrySettings(data.derived),
@@ -944,7 +947,7 @@ export class RoomHub {
   const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json,scene_validated FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,recent]=await Promise.all([
-   this.env.DB.prepare("SELECT bc.*,bp.x,bp.y,bp.z_index,bp.position_revision,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc LEFT JOIN board_placements bp ON bp.board_id=bc.id JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<BoardRow>(),
+   this.env.DB.prepare("SELECT bc.*,lc.name AS library_name,bp.x,bp.y,bp.z_index,bp.position_revision,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc LEFT JOIN board_placements bp ON bp.board_id=bc.id JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<ProfileRow>(),
    this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY name").bind(roomId).all<VariableRow>(),
    this.state.storage.get<string[]>("recentCommandIds")
   ]);
@@ -954,9 +957,10 @@ export class RoomHub {
   state.placements={};
   for(const row of boardRows.results??[]){
    if(row.position_revision!=null)state.placements[row.id]=placementOf(row);
-   const character=boardFromRow(row);
-   if(row.library_data_json&&row.library_status&&row.library_revision_current!==undefined){
-    const data=normalizeLegacyCharacterData(parseJson(row.library_data_json,{}),row.library_character_id);
+   // Read through to the Library even for old rows whose copied name is stale.
+   const data=normalizeLegacyCharacterData(parseJson(row.library_data_json,{}),row.library_character_id);
+   const character=boardFromRow({...row,name:row.library_name},data.occupation);
+   if(row.library_status&&row.library_revision_current!==undefined){
     const baseline=parseJson<BoardCharacter["snapshot"]>(row.sync_baseline_json,character.snapshot);
     if(!isSyncSnapshot(character.snapshot)||!isSyncSnapshot(baseline)){state.boardCharacters[character.id]=character;continue;}
     const preview=previewSync(baseline,character.snapshot,librarySnapshot(data,row.library_status),character.boardRevision,Number(row.library_revision_current),"to-board");
