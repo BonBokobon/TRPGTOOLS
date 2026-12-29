@@ -14,6 +14,7 @@ Each room is routed to one SQLite-backed Durable Object by deterministic name (`
 ## Initial event kinds
 - `log:append` — sender identity, roomId, sequence, and createdAt are server-owned. The server validates that a non-null boardCharacterId belongs to this room and is visible to the sender.
 - `board-character:upsert` / `board-character:remove` — clients send a character reference; canonical sheet data, creator and visibility are resolved from D1.
+- `board-character:set-palette` — replace the full board-only command list using `expectedBoardRevision` and `text`. See [M2 §17](API_CONTRACT_M2.md) for access, line errors and resync.
 - `room:patch` — KP only.
 - `room-variable:upsert` / `room-variable:remove` — KP only. Players and spectators receive the definitions but cannot modify them.
 
@@ -24,4 +25,10 @@ Each room is routed to one SQLite-backed Durable Object by deterministic name (`
 - Invite revoke/reissue increments the invite version, invalidates outstanding tickets, and closes the player's active sockets in every room.
 - The Worker allows CORS only from the configured `APP_ORIGIN`; WebSocket upgrades also validate the `Origin` header.
 
-Spectators are read-only. D1 is canonical for room scene state (`rooms.scene_json`), board characters, room variables, logs, and room revision. The DO serializes mutations and broadcasts events; it keeps only recent command IDs as deduplication metadata. Snapshots include the latest 5,000 logs, while the complete log history remains in D1. Removed board characters are retained as tombstones (`is_removed=1`) so historical log foreign keys remain valid; they are omitted from active board snapshots and can be reactivated if the same library character is brought back.
+Spectators are read-only except for `board-character:set-palette` on a live board character they created in the Library. This does not grant permission to speak, roll dice or change board values. D1 is canonical for room scene state (`rooms.scene_json`), board characters, room variables, logs, and room revision. The DO serializes mutations and broadcasts events; it keeps only recent command IDs as deduplication metadata. Snapshots include the latest 5,000 logs, while the complete log history remains in D1. Removed board characters are retained as tombstones (`is_removed=1`) so historical log foreign keys remain valid; they are omitted from active board snapshots and can be reactivated if the same library character is brought back.
+
+## Speaker name (#114)
+
+Use optional `log:append.log.speakerName` or `dice:roll.speakerName` only with `boardCharacterId: null`. Trim the string. An omitted or blank value uses the player's current display name. Reject non-strings, more than 40 UTF-16 units or invalid characters under `playerName()` with `INVALID_INPUT` before writing or rolling. Names need not be unique. A typed name changes only the displayed label, never the authenticated actor, permissions or anonymity.
+
+With a character, ignore this field completely and use the existing character name or anonymous label. Render only the stored `speakerDisplayName` across live events, snapshots, history and publication. The raw input field is never echoed.

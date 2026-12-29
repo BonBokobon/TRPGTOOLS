@@ -766,3 +766,31 @@ type TabCommand =
 - 既定の共有用では、各タブ内で `visibility="everyone"` の行だけを使う。限定タブを含む場合は共有先への注意を表示する。各タブの会話を部屋全員に公開する操作は行わない。
 - ダイスのライブ配信・snapshotとも、通常公開で匿名でも参照式でもない場合だけ `log.payload.shareFullDice=true` を付け、共有用に本文を使える。公開済みの秘匿ダイス、匿名・参照式の公開ダイスには `log.payload.sharedDiceResult` として公開範囲の出目・判定（秘匿choiceは番号のみ）を渡す。共有用ではこの文字列だけを使い、情報がない場合は詳細を伏せる。未公開の秘匿ダイスにはどちらも付けない。
 - 自分用を明示したときだけ、その人に配信されたログ本文を限定発言・秘匿結果も含めて保存する。ダイス詳細履歴の取得やpayload全体の出力はしない。保存のたびに共有用へ戻す。切断・権限変更時は確認画面を閉じる。
+
+## 17. 追加チャットパレット（#114）
+
+### 17.1 取得と保存
+
+`room:snapshot` の各 `BoardCharacter.additionalPalette` は入力順の `{name:string, expression:string}[]`。新規と通常再投入は空配列。公開かつ名前・立ち絵を表示する駒は観戦者を含む全員が閲覧でき、KP・PLが編集できる。作成者のみ公開または匿名の駒では、作成者以外にこのフィールドを配信しない。編集も作成者だけに限る。観戦者は公開設定・見せ方を問わず、キャラ庫で自分が作成したキャラの駒に限り、追加パレットを編集できる。この例外は `board-character:set-palette` だけに適用し、盤面値の編集・発言・ダイス実行などは許可しない。
+
+盤面の接続で `connection.send(event)` に次のイベントを渡す。編集中の駒の `boardRevision` を指定し、全行を一括で置換する。空文字・空行だけなら全消去。
+
+```json
+{
+  "kind": "board-character:set-palette",
+  "boardCharacterId": "board-id",
+  "expectedBoardRevision": 3,
+  "text": "回避 1D100<={回避}\n行き先 choice 東 西"
+}
+```
+
+- 保存形式と入力規則は `DICE_PROCESSING_SPEC.md` §5。式は1件あたりUTF-8で4096バイト以内。通常のWebSocketコマンドと同じく、JSON全体の上限は64 KiB。上限を超えるメッセージは行の検証前に `INVALID_MESSAGE` となる。
+- 行の不備は送信者だけに `room:error` の `code: "INVALID_PALETTE"` と `errors: [{line, input, reason}]` で全件返す。画面は `RoomCommandError.errors` を使用する。行番号は空行も含めて1から数え、入力は前後の空白を含む元の行。保存済みの行は一切変更しない。
+- 権限違反や撤去済みの駒は `FORBIDDEN`。版違いは `BOARD_REVISION_CONFLICT` と最新のsnapshotを返す。編集内容を自動で上書きしない。
+- 正規化後の行が同じなら `room:ack` の `result: "noop"`。変更時は駒と部屋の版を1ずつ進め、`result: "changed"` と `room.sync-required` を使って再取得する。§13と同じ再送判定を使う。保存時にダイスを振らず、ログにも残さない。
+
+### 17.2 保存期間と他機能との関係
+
+移行 `0019_board_palette.sql` で盤面専用列 `board_characters.additional_palette_json` を追加する。駒の表示名変更や手動反映では保持し、キャラ庫・反映基準値・別の部屋にはコピーしない。取り外した駒は配信・編集対象から外す。取り外し直前の行は将来のUndo用に撤去済みの駒にだけ保持し、通常の再投入時には消去する。Undoの操作と復元試験はM4。
+
+実行は該当駒のIDと式を指定する通常の `dice:roll`。変数展開と秘匿判定は実行時に行う。パレットの閲覧権限によって発言・実行権限が増えることはない。

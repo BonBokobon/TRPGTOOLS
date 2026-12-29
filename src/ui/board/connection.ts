@@ -1,3 +1,4 @@
+import type { PaletteLineError } from "../../shared/board-palette";
 // 部屋への WebSocket 接続（docs/REALTIME.md の手順どおり）。
 // 1. socket-ticket を取る → 2. ticket 付きで接続 → 3. room:snapshot を受ける → 4. room:command を送る（expectedRevision 付き）。
 // 送る操作は1つずつ順番に送り、ほかの人の操作と重なった（REVISION_CONFLICT）ときは、最新のスナップショットを受けてから送り直す。場面変更と駒移動は自動再送せず再確認する。
@@ -11,7 +12,7 @@ import { applyRoomEvent, asParticipants, fromSnapshot, type BoardState, type Sna
 
 export type ConnectionStatus = "connecting" | "open" | "reconnecting" | "closed";
 export class RoomCommandError extends Error {
-  constructor(readonly code: string, message: string) { super(message); }
+  constructor(readonly code: string, message: string, readonly errors: PaletteLineError[] = []) { super(message); }
 }
 export interface ConnectionHandlers {
   onDiceUnconfirmed?(retry: (()=>void) | null): void;
@@ -35,7 +36,7 @@ type PreviewRequest = Pick<SyncReview, "boardCharacterId" | "direction"> & { kin
 export type OutgoingEvent = Exclude<ClientRoomEvent, {kind:"board-character:sync-preview" | "board-character:sync"}> | BoardValuesEvent
   | { kind:"board-character:sync"; boardCharacterId:string; direction:SyncDirection; categories:SyncCategory[];
       expectedBoardRevision:number; expectedLibraryRevision:number }
-  | {kind:"dice:roll"; expression:string; boardCharacterId:string|null; chatTabId?:string}
+  | {kind:"dice:roll"; expression:string; boardCharacterId:string|null; speakerName?:string; chatTabId?:string}
   | {kind:"dice:publish"; rollId:string; previewId:string};
 export interface Connection {
   refreshSnapshot(): void;
@@ -230,7 +231,8 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
             inFlight = null;
             return;
           }
-          finish(new RoomCommandError(code, String(data.message ?? "")));
+          finish(new RoomCommandError(code, String(data.message ?? ""),
+            code === "INVALID_PALETTE" && Array.isArray(data.errors) ? data.errors : []));
           break;
         }
         case "room:presence":

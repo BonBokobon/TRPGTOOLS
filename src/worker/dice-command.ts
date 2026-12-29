@@ -1,3 +1,4 @@
+import { chatSpeakerName } from "../shared/player-name";
 import { chatScope, tabAccess } from "./chat-tabs";
 import { evaluate, expand, RollError } from "./dice-engine";
 import { diceAudience, notifyRestriction } from "./dice-notices";
@@ -123,7 +124,7 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
     if (published?.state==="changed" && published.id===id) await deliverDice(db,peers,roomId,row.id,commandId);
     return reply(published);
   }
-  if (event.kind!=="dice:roll" || !allowed(event,["kind","expression","boardCharacterId","chatTabId"]) ||
+  if (event.kind!=="dice:roll" || !allowed(event,["kind","expression","boardCharacterId","chatTabId","speakerName"]) ||
       typeof event.expression!=="string" || !event.expression.trim() || new TextEncoder().encode(event.expression).length>4096 ||
       (event.boardCharacterId!==null && !validId(event.boardCharacterId))) return error("INVALID_MESSAGE");
   const tabId=event.chatTabId??null;
@@ -142,12 +143,16 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
         (authority.visibility==="creator" && authority.creator_player_id!==playerId)) return error("FORBIDDEN");
     character={...room.boardCharacters[characterId] as BoardCharacter,libraryVisibility:authority.visibility,creatorPlayerId:authority.creator_player_id};
   }
+  const speakerDisplayName=character
+    ? (character.secretPresentation==="anonymous"?"？？？":character.displayNameOverride?.trim()||character.name)
+    : chatSpeakerName(event.speakerName,member.display_name);
+  if(speakerDisplayName===null)return error("INVALID_INPUT");
   const {detail,referenced,invalid}=expand(event.expression,Object.values(room.variables),character);
   const secret=/^s/i.test(event.expression.trim());
   const anonymous=character?.secretPresentation==="anonymous";
   const data:RollData={members:[...ids],viewers:[],restricted:secret,referenced,characterId,
     creator:character?.creatorPlayerId??null,isAnonymous:anonymous,
-    speakerDisplayName:anonymous?"？？？":character?.displayNameOverride?.trim()||character?.name||member.display_name,
+    speakerDisplayName,
     detail,dice:[],outcome:""};
   const context={roomId,members:ids,secret,commandId,revision,sender,sockets:peers(),
     references:referenced && character?[character]:[]};
@@ -216,10 +221,10 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
     const statements=[db.prepare(`UPDATE dice_commands SET state=?,data=?,generation=NULL,deadline=NULL,drawing=0
     WHERE id=? AND generation=? AND state='pending' AND deadline>? AND stage=?`)
     .bind(terminal,payload,id,generation,Date.now(),stage)];
-    // Empty, invisible placeholder. Only the recipient projection can supply its contents.
+    // Keep dice contents invisible until recipient projection. Freeze the display name at roll time.
     if (!data.code) statements.push(db.prepare(`INSERT INTO logs(id,room_id,sequence,type,content,visibility,created_at,speaker_display_name,chat_tab_id)
-      SELECT id,room_id,(SELECT COALESCE(MAX(sequence),0)+1 FROM logs WHERE room_id=?),'dice','','players',created_at,'',chat_tab_id
-      FROM dice_commands WHERE id=? AND state='success' AND changes()=1`).bind(roomId,id));
+      SELECT id,room_id,(SELECT COALESCE(MAX(sequence),0)+1 FROM logs WHERE room_id=?),'dice','','players',created_at,?,chat_tab_id
+      FROM dice_commands WHERE id=? AND state='success' AND changes()=1`).bind(roomId,speakerDisplayName,id));
     const [done]=await db.batch(statements);
     return done.meta.changes===1;
   },row=>row.state===terminal && row.data===payload);
