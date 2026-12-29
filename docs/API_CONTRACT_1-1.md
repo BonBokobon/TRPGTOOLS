@@ -452,7 +452,7 @@ interface PatchCharacterRequest {
 - skills配列は3.3.3の永続化規則を適用する。クトゥルフ神話技能の既存行は削除不可。
 - templateはPATCH対象外。戸鈴テンプレートの場合、occupationと固定技能otherPointsが3.6.1に適合しないPATCHは422とし、欠落した固定技能行はサーバーが補完する。tagsを変更してもtemplateは変更しない。
 - spectatorは403。creator-onlyキャラクターを閲覧・編集できるのはcreatorのみ。creator以外が切り替えた場合も直後から閲覧・編集不可となる。削除できるのはownerまたはcreatorのみ。
-- revision不一致は409 `CHARACTER_REVISION_CONFLICT`。
+- 書き込み時にrevisionが一致しなければ409 `CHARACTER_REVISION_CONFLICT`。成功時はその書き込みで確定した版を返す（公開範囲を変更した場合は5.6に従う）。応答前に次の編集が保存されても、先の保存を競合扱いにせず、必要な盤面への再取得通知も省かない。
 - 同値PATCHは保存値・revision・updatedAt・通知を変更せず、現在のLibraryCharacterを返す。
 - 値が変化した場合のみ1トランザクションで保存しrevisionを1増加、updatedAtを更新する。
 - portraitAssetId更新APIと画像UIは同一リリース単位で切り替える。旧専用経路は設けず、旧形式と新形式を同一稼働期間に混在させない。

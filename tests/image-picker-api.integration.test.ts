@@ -1,3 +1,4 @@
+import { applyRoomEvent, cardView, fromSnapshot } from "../src/ui/board/state";
 import { RoomHub } from "../src/worker/room-hub";
 /** 画面が使う通信・状態のコードを、実際の Worker + D1 + R2（Miniflare）につないで確認する。 */
 import { Miniflare } from "miniflare";
@@ -140,6 +141,97 @@ describe("image picker against the real Worker", () => {
     expect(portrait.state).toMatchObject({ known: true, assetId: null });
     expect(await references()).toEqual([]);
     await api.remove(asset.id);
+  });
+
+  it.each([
+    ["everyone", "name-and-portrait"],
+    ["creator", "name-and-portrait"],
+    ["creator", "anonymous"],
+  ])("keeps a committed portrait swap and its board notification across a later edit (%s / %s)", async (visibility, presentation) => {
+    const { api } = setup();
+    const guest = await invite("PL");
+    const viewer = setup((await consumeInvite(BASE, guest.token)).sessionToken).api;
+    const first = await api.upload(png("before.png"));
+    const second = await api.upload(png("after.png"));
+    await env.DB.prepare("UPDATE library_characters SET visibility=? WHERE id=?").bind(visibility, characterId).run();
+    const original = await api.setPortrait(characterId, first.id, 1);
+    const anonymous = presentation === "anonymous";
+    const boardId = crypto.randomUUID();
+    const messages: Array<{ revision: number; event: unknown }> = [];
+    const socket = (playerId: string, role: string) => ({
+      deserializeAttachment: () => ({ v: 2, roomId, playerId, role, inviteId: null }),
+      send: (raw: string) => { if (role === "player") messages.push(JSON.parse(raw)); },
+    }) as unknown as WebSocket;
+    const kp = socket(kpId, "kp"), pl = socket(guest.playerId, "player");
+    const hub = new RoomHub({
+      getWebSockets: () => [kp, pl], storage: { get: async () => undefined, put: async () => {} },
+    } as unknown as DurableObjectState, env);
+    env.ROOM_HUB = {
+      idFromName: (id: string) => id,
+      get: (id: string) => ({ fetch: (url: string, init: RequestInit) => {
+        if (id !== roomId) throw Error("unexpected room");
+        return hub.fetch(new Request(url, init));
+      } }),
+    } as unknown as DurableObjectNamespace;
+    await hub.webSocketMessage(kp, JSON.stringify({
+      type: "room:command", commandId: "place", expectedRevision: 0,
+      event: { kind: "board-character:upsert", character: {
+        id: boardId, roomId, libraryCharacterId: characterId, revision: original.revision,
+        secretPresentation: presentation, displayNameOverride: null,
+      } },
+    }));
+    const snapshot = async () => {
+      const room = await hub["getRoom"](roomId);
+      return fromSnapshot(await hub["snapshot"](room, guest.playerId, "player"), room.revision);
+    };
+    const before = await snapshot();
+    const concealed = { id: boardId, secret: true, displayName: "？？？" };
+    if (anonymous) expect(before.characters[0]).toEqual(concealed);
+    else expect(before.characters[0]).toMatchObject({ portraitAssetId: first.id });
+    messages.length = 0;
+
+    // The second client reads the committed version, then edits only the memo (no resync of its own).
+    const db = env.DB;
+    env.DB = new Proxy(db, {
+      get(target, key) {
+        if (key === "batch") return async (statements: D1PreparedStatement[]) => {
+          const result = await db.batch(statements);
+          env.DB = db;
+          const editor = visibility === "everyone" ? viewer : setup().api;
+          const current = await editor.character(characterId);
+          await editor.patchCharacter(characterId, current.revision, { data: { memo: "後続の編集" } });
+          return result;
+        };
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const saved = await api.setPortrait(characterId, second.id, original.revision);
+    expect(saved).toMatchObject({ revision: original.revision + 1, data: { portraitAssetId: second.id, memo: "" } });
+    expect(await api.character(characterId)).toMatchObject({
+      revision: saved.revision + 1, data: { portraitAssetId: second.id, memo: "後続の編集" },
+    });
+    await expect(api.setPortrait(characterId, first.id, saved.revision))
+      .rejects.toMatchObject({ code: "CHARACTER_REVISION_CONFLICT" });
+    expect(messages).toHaveLength(1);
+    const signal = messages[0]!;
+    expect(signal.event).toEqual({ kind: "room.sync-required", type: "character.updated",
+      roomId, roomRevision: before.revision + 1, eventId: expect.any(String) });
+    expect(applyRoomEvent(before, signal.event, signal.revision)).toEqual({ kind: "resync" });
+    const after = await snapshot();
+    expect(after.revision).toBe(signal.revision);
+    const owner = await hub["snapshot"](await hub["getRoom"](roomId), kpId, "kp");
+    expect(owner.boardCharacters[boardId]).toMatchObject({ portraitAssetId: second.id, boardRevision: 2 });
+    if (anonymous) expect(after.characters[0]).toEqual(concealed);
+    else if (visibility === "creator") expect(after.characters[0]).toEqual({
+      id: boardId, secret: true, displayName: "探索者", imageColor: null, portraitAssetId: second.id,
+    });
+    expect(cardView(after.characters[0]!, { playerId: guest.playerId, role: "player" }, () => undefined))
+      .toMatchObject({ portraitAssetId: anonymous ? null : second.id, secretArt: anonymous });
+    await expect(viewer.content(first.id)).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+    if (anonymous) await expect(viewer.content(second.id)).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+    else expect((await viewer.content(second.id)).size).toBeGreaterThan(0);
+    await api.remove(first.id);
   });
 
   it("shows another player's portrait without listing it, and hides creator-only characters", async () => {
