@@ -16,6 +16,7 @@ export type ClientRoomEvent =
  | { kind:"board-character:sync-preview"; boardCharacterId:unknown; direction:unknown }
  | { kind:"board-character:sync"; boardCharacterId:unknown; direction:unknown; categories:unknown; expectedBoardRevision:unknown; expectedLibraryRevision:unknown }
  | { kind:"board-character:update-values"|"board-character:update-statuses"; boardCharacterId:unknown; expectedBoardRevision:unknown; patch:unknown; logValues:unknown }
+ | { kind:"board-character:status-command"; boardCharacterId:string; expectedBoardRevision:number; text:string }
  | { kind:"board-character:set-palette"; boardCharacterId:string; expectedBoardRevision:number; text:string }
  | { kind:"board-character:set-presentation"; boardCharacterId:unknown; expectedBoardRevision:unknown; secretPresentation:unknown }
  | { kind:"room:patch"; patch:Record<string,unknown> }
@@ -117,6 +118,7 @@ export function parseCommand(raw:string):ClientCommand|null{
    case "board-character:sync": break;
    case "board-character:update-statuses":
    case "board-character:update-values": break;
+   case "board-character:status-command":
    case "board-character:set-palette":
    case "board-character:set-presentation": break;
    case "room:patch": if(!isRecord(e.patch)||!safeValue(e.patch))return null;break;

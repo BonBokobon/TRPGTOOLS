@@ -1,3 +1,4 @@
+import { isStatusCommand, parseStatusCommand } from "../../shared/status-command";
 import { tokenElement } from "./tokens";
 // 盤面の画面（Issue #55 / TASKS 2-1 の初回実装）。
 // 招待リンクで入った部屋をそのまま盤面として出す（当面1部屋。部屋の一覧・作成は 4-1）。
@@ -1179,7 +1180,25 @@ async function sendMessage(event: Event, instant?: string) {
   const boardCharacterId = speakerId();
   const named = speakerNameField(boardCharacterId, speakerInput().value);
   if ("error" in named) { notify(named.error); return; }
-  const dice = diceInput(text);
+  const speaker = boardCharacterId ? findBoardCharacter(boardCharacterId) : undefined;
+  const additional = speaker && !isHidden(speaker) ? speaker.statusSettings?.additionalStatuses ?? [] : [];
+  const statusInput = isStatusCommand(text, additional);
+  const target = statusInput ? speaker : undefined;
+  if (statusInput) {
+    if (activeTab !== MAIN_TAB) {
+      notify("ステータス操作はメインで行ってください。公開キャラの変更は全員に表示されます。");
+      return;
+    }
+    if (!target || !canEditValues(target, viewer())) {
+      notify("ステータス操作の対象キャラクターが選択されていません。");
+      return;
+    }
+    if (!parseStatusCommand(text, additional)) {
+      notify(roomErrorMessage("INVALID_STATUS_COMMAND"));
+      return;
+    }
+  }
+  const dice = statusInput ? null : diceInput(text);
   if (dice && "error" in dice) { notify(dice.error); return; }
   // 開いていたタブが消えた・外れた直後は、1回目の送信をメインへ流さず止める（Issue #96「黙ってメイン宛てに落ちない」）。
   if (lostTabName !== null) {
@@ -1198,7 +1217,10 @@ async function sendMessage(event: Event, instant?: string) {
   const field = tabField();
   const sentTabName = field.chatTabId ? activeTabName : "";
   try {
-    if (dice) {
+    if (target && !isHidden(target)) {
+      await connection.send({kind:"board-character:status-command",boardCharacterId:target.id,
+        expectedBoardRevision:target.boardRevision,text});
+    } else if (dice) {
       await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId,...named,...field});
     } else {
       await connection.send({kind:"log:append",log:{id:crypto.randomUUID(),boardCharacterId,
