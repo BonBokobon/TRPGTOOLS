@@ -21,7 +21,8 @@ export type ClientRoomEvent =
  | { kind:"board-character:set-presentation"; boardCharacterId:unknown; expectedBoardRevision:unknown; secretPresentation:unknown }
  | { kind:"room:patch"; patch:Record<string,unknown> }
  | { kind:"room-variable:upsert"; variable:Pick<RoomVariable,"id"|"name"|"expression"> }
- | { kind:"room-variable:remove"; variableId:string };
+ | { kind:"room-variable:remove"; variableId:string }
+ | { kind:"room-variable:remove-many"; variableIds:string[] };
 
 export type RoomEvent =
  | { kind:"board-character:move"; boardCharacterId:string; placement:BoardPlacement }
@@ -30,7 +31,8 @@ export type RoomEvent =
  | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string; secretPresentation:"name-and-portrait"|"anonymous"; libraryVisibility:"everyone"|"creator"; creatorPlayerId:string }
  | { kind:"room:patch"; patch:Record<string,unknown>; actorPlayerId:string }
  | { kind:"room-variable:upsert"; variable:RoomVariable; systemLog?:Log; actorPlayerId:string }
- | { kind:"room-variable:remove"; variableId:string; systemLog?:Log; actorPlayerId:string };
+ | { kind:"room-variable:remove"; variableId:string; systemLog?:Log; actorPlayerId:string }
+ | { kind:"room-variable:remove-many"; variableIds:string[]; systemLog?:Log; actorPlayerId:string };
 
 export interface RoomSnapshot {
  roomId:string; revision:number; scene:Record<string,unknown>;
@@ -124,6 +126,10 @@ export function parseCommand(raw:string):ClientCommand|null{
    case "room:patch": if(!isRecord(e.patch)||!safeValue(e.patch))return null;break;
    case "room-variable:upsert":
     if(e.chatTabId!=null||!isRecord(e.variable)||!shortString(e.variable.id,100)||forbiddenKeys.has(e.variable.id)||!shortString(e.variable.name,100)||!shortString(e.variable.expression,1000))return null;break;
+   case "room-variable:remove-many":
+    if(e.chatTabId!=null || !Array.isArray(e.variableIds) || !e.variableIds.length || e.variableIds.length>50 ||
+      e.variableIds.some(id=>!shortString(id,100)||forbiddenKeys.has(id)) || new Set(e.variableIds).size!==e.variableIds.length)return null;
+    break;
    case "room-variable:remove": if(e.chatTabId!=null||!shortString(e.variableId,100)||forbiddenKeys.has(e.variableId))return null;break;
    default:return null;
   }
@@ -153,6 +159,7 @@ export function applyEvent(state:StoredRoomState,event:RoomEvent):StoredRoomStat
    break;
   case "room:patch":Object.assign(next.scene,event.patch);break;
   case "room-variable:upsert":next.variables[event.variable.id]=event.variable;break;
+  case "room-variable:remove-many":for(const id of event.variableIds)delete next.variables[id];break;
   case "room-variable:remove":delete next.variables[event.variableId];break;
  }
  if ("systemLog" in event && event.systemLog) {

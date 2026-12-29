@@ -1,9 +1,9 @@
 import { variableCallers, variableProblem, VARIABLE_ERRORS } from "../../shared/room-variable";
-import type { RoomRole } from "../../shared/models";
+import type { RoomRole, RoomVariable } from "../../shared/models";
 import { isHidden, type BoardState } from "./state";
 import type { OutgoingEvent } from "./connection";
 
-type Mutation = Extract<OutgoingEvent, {kind:"room-variable:upsert"|"room-variable:remove"}>;
+type Mutation = Extract<OutgoingEvent, {kind:`room-variable:${string}`}>;
 
 /** undefined は通常の送信へ、false は確認の取り消し、文字列は送信せずに表示する案内。 */
 export function prepareVariable(text:string, state:BoardState, role:RoomRole, main:boolean):Mutation | string | false | undefined {
@@ -18,11 +18,26 @@ export function prepareVariable(text:string, state:BoardState, role:RoomRole, ma
   const old = definitions.find(v => v.name === name);
   if (!expression) {
     if (!old) return VARIABLE_ERRORS.ROOM_VARIABLE_NOT_FOUND;
-    const users = variableCallers(definitions, name);
-    const warning = users.length ? "\n参照している変数　"+users.join("、")+"\nキャラにも値がない場合は0になります。" : "";
-    if (!window.confirm(`ルーム変数「${name}」（${old.expression}）を削除しますか？${warning}`)) return false;
-    return {kind:"room-variable:remove",variableId:old.id};
+    return prepareRemoval(state, [old]);
   }
+  return prepareSave(state, old, name, expression);
+}
+
+export function prepareRemoval(state:BoardState, targets:RoomVariable[]) {
+  const ids = targets.map(v => v.id);
+  const names = new Set(targets.map(v => v.name));
+  const definitions = Object.values(state.variables);
+  const users = new Set(targets.flatMap(v => variableCallers(definitions,v.name)).filter(n => !names.has(n)));
+  const warning = users.size ? "\n参照している変数　"+[...users].join("、")+"\nキャラにも値がない場合は0になります。" : "";
+  const description = targets.map(v => `「${v.name}」（${v.expression}）`).join("、");
+  if (!window.confirm(`ルーム変数${description}を削除しますか？${warning}`)) return false;
+  return ids.length === 1 ? {kind:"room-variable:remove",variableId:ids[0]} as const
+    : {kind:"room-variable:remove-many",variableIds:ids} as const;
+}
+
+export function prepareSave(state:BoardState, old:RoomVariable | undefined, name:string, expression:string):Mutation | string | false {
+  const definitions = Object.values(state.variables);
+  if (!expression) return "値を入力してください。";
   if (expression.length > 1000 || name.length > 100) return "名前は30文字、値は1000文字以内で入力してください。";
   const variable = {id:old?.id ?? crypto.randomUUID(),name,expression};
   const problem = variableProblem(definitions,variable);

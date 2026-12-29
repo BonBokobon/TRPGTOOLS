@@ -3,22 +3,27 @@ import { variableProblem } from "../shared/room-variable";
 import type { Log, RoomVariable } from "../shared/models";
 import type { ClientRoomEvent, RoomEvent, StoredRoomState } from "./room-protocol";
 
-type Mutation = Extract<ClientRoomEvent, {kind:"room-variable:upsert"|"room-variable:remove"}>;
+type Mutation = Extract<ClientRoomEvent, {kind:`room-variable:${string}`}>;
 
 export async function saveVariable(db:D1Database, room:StoredRoomState, actorPlayerId:string, input:Mutation, updatedAt:string):Promise<RoomEvent|null> {
   const {roomId} = room;
-  const id = input.kind === "room-variable:remove" ? input.variableId : input.variable.id;
   const definitions = Object.values(room.variables);
-  const old = definitions.find(v => v.id === id);
   let mutation:D1PreparedStatement;
   let content:string;
   let event:RoomEvent;
-  if (input.kind === "room-variable:remove") {
-    if (!old) throw new Error("ROOMHUB:ROOM_VARIABLE_NOT_FOUND");
-    mutation = db.prepare("DELETE FROM room_variables WHERE id=? AND room_id=?").bind(id,roomId);
-    content = `Deleted room variable "${old.name}".`;
-    event = {kind:input.kind,variableId:id,actorPlayerId};
+  if (input.kind === "room-variable:remove" || input.kind === "room-variable:remove-many") {
+    const ids = input.kind === "room-variable:remove" ? [input.variableId] : input.variableIds;
+    const targets = definitions.filter(v => ids.includes(v.id));
+    if (targets.length !== ids.length) throw new Error("ROOMHUB:ROOM_VARIABLE_NOT_FOUND");
+    mutation = db.prepare("DELETE FROM room_variables WHERE room_id=? AND id IN (SELECT value FROM json_each(?))")
+      .bind(roomId, JSON.stringify(ids));
+    content = targets.length === 1 ? `Deleted room variable "${targets[0].name}".`
+      : `Deleted room variables ${targets.map(v => '"'+v.name+'"').join(", ")}.`;
+    event = input.kind === "room-variable:remove" ? {kind:input.kind,variableId:input.variableId,actorPlayerId}
+      : {kind:input.kind,variableIds:ids,actorPlayerId};
   } else {
+    const id = input.variable.id;
+    const old = definitions.find(v => v.id === id);
     const name = input.variable.name.trim();
     const expression = variableExpression(input.variable.expression);
     if (expression === null) throw new Error("ROOMHUB:VARIABLE_VALUE");

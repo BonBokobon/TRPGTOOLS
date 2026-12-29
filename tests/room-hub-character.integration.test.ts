@@ -333,6 +333,34 @@ describe("RoomHub character protocol against D1",()=>{
     expect((await hub["snapshot"](after,creatorId,"kp")).logs).toEqual([]);
   });
 
+  it("limits bulk variable removal to the KP, refusing the whole selection on conflict",async()=>{
+    const kp=socket(creatorId,roomId,"kp"),pl=socket("pl",roomId,"player"),watch=socket("watch",roomId,"spectator");
+    const hub=new RoomHub({getWebSockets:()=>[kp,pl,watch],storage:{get:async()=>undefined,put:async()=>{}}} as unknown as DurableObjectState,env);
+    const send=async(peer:typeof kp,event:object,expectedRevision:number)=>{
+      peer.messages.length=0;
+      await hub.webSocketMessage(peer as unknown as WebSocket,JSON.stringify({
+        type:"room:command",commandId:crypto.randomUUID(),expectedRevision,event}));
+      return peer.messages[0];
+    };
+    for (const [index,id] of ["A","B","C"].entries()) {
+      expect((await send(kp,{kind:"room-variable:upsert",variable:{id,name:id,expression:"3"}},index)).revision).toBe(index+1);
+    }
+    const remove=(...variableIds:string[])=>({kind:"room-variable:remove-many",variableIds});
+    for(const peer of [pl,watch]) expect((await send(peer,remove("A","B"),3)).code).toBe("FORBIDDEN");
+    for(const invalid of [remove(),remove("A","A"),{...remove("A","B"),chatTabId:"secret"}]){
+      expect((await send(kp,invalid,3)).code).toBe("INVALID_MESSAGE");
+    }
+    expect((await send(kp,remove("A","B"),2)).code).toBe("REVISION_CONFLICT");
+    expect((await send(kp,remove("A","unknown"),3)).code).toBe("ROOM_VARIABLE_NOT_FOUND");
+    expect(Object.keys((await hub["getRoom"](roomId)).variables)).toEqual(["A","B","C"]);
+    expect(await send(kp,remove("A","C"),3)).toMatchObject({type:"room:event",revision:4});
+    expect(watch.messages.at(-1)?.event).toMatchObject({kind:"room-variable:remove-many",variableIds:["A","C"],
+      systemLog:{sequence:0,content:'Deleted room variables "A", "C".'}});
+    const room=await hub["getRoom"](roomId);
+    expect(Object.keys(room.variables)).toEqual(["B"]);
+    expect((await hub["snapshot"](room,creatorId,"kp")).logs).toHaveLength(4);
+  });
+
   it("#69 restricts variable writes to the room KP and records zero substitution after deletion",async()=>{
     const kp=socket(creatorId,roomId,"kp"),pl=socket("pl",roomId,"player"),watch=socket("watch",roomId,"spectator");
     await env.DB.batch([pl,watch].flatMap(peer=>{

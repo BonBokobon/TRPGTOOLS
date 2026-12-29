@@ -279,7 +279,7 @@ export class RoomHub {
     socket.send(this.error("FORBIDDEN","Spectators may edit only their own character palettes.",command.commandId));return;
    }
   }
-  if(command.event.kind==="room-variable:upsert"||command.event.kind==="room-variable:remove"){
+  if(command.event.kind.startsWith("room-variable:")){
    // Check current membership before disclosing variable conflicts or accepting a replay.
    if(identity.role!=="kp" || !await this.env.DB.prepare("SELECT 1 FROM room_players WHERE room_id=? AND player_id=? AND role='kp'")
     .bind(identity.roomId,identity.playerId).first()){
@@ -923,6 +923,7 @@ export class RoomHub {
     const patch=await saveScene(db,identity,room.revision,readScene(room.scene,true),input.patch,timestamp);
     return patch?{kind:"room:patch",patch,actorPlayerId:identity.playerId}:null;
    }
+   case "room-variable:remove-many":
    case "room-variable:upsert":
    case "room-variable:remove":return saveVariable(db,room,identity.playerId,input,timestamp);
    default:return null;

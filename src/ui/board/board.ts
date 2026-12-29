@@ -1,3 +1,4 @@
+import { variableManager } from "./variable-manager";
 import { prepareVariable } from "./room-variable";
 import { openPalettePaste } from "./palette-dialog";
 import { isStatusCommand, parseStatusCommand } from "../../shared/status-command";
@@ -191,7 +192,7 @@ async function open(base: string, token: string) {
     },
     onDiceInvalidate: ()=>{
       exportDialog().close();
-      document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
+      document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog:not(#variable-list)").forEach(dialog=>dialog.close());
       byId("dice-pops").replaceChildren();
       if (state) {
         state={...state,logs:state.logs.filter(log=>log.type!=="dice")};
@@ -624,15 +625,28 @@ function confirmPublication(visible:string,tabName?:string) {
 }
 
 let variableDialog: HTMLDialogElement | undefined;
+let refreshManager: ReturnType<typeof variableManager> | undefined;
 function showVariables() {
   if (!session || !state) return;
   const dialog = diceDialog("ルーム変数", true);
   dialog.id = "variable-list";
   dialog.appendChild(h("p", {textContent:"全員が参照できます。ダイス式では {目標値} のように書きます。"}));
   if (viewer().role === "kp") dialog.appendChild(h("p", {textContent:"メインで「/ var 目標値 60」と送ると登録・変更、「/ var 目標値」で削除の確認ができます。変更は全員のログに残ります。"}));
-  dialog.appendChild(h("ol"));
+  const list = dialog.appendChild(h("ol"));
+  refreshManager = undefined;
+  if (viewer().role === "kp") {
+    const manage = button("ルーム変数を管理", () => {
+      if (!state || !connection || !session || viewer().role !== "kp") return;
+      list.remove();
+      manage.remove();
+      dialog.classList.add("bd-variable-manager");
+      dialog.querySelector("h2")!.textContent = "ルーム設定　ルーム変数";
+      refreshManager = variableManager(dialog, connection, state);
+    }, "ce-primary-soft");
+    dialog.insertBefore(manage, list);
+  }
   dialog.addEventListener("close", () => {
-    if (variableDialog === dialog) variableDialog = undefined;
+    if (variableDialog === dialog) { variableDialog = undefined; refreshManager = undefined; }
   }, {once:true});
   variableDialog = dialog;
   dialog.showModal();
@@ -641,6 +655,7 @@ function showVariables() {
 
 function renderVariables() {
   if (!variableDialog?.open || !state) return;
+  if (refreshManager) { refreshManager(state); return; }
   const list = variableDialog.querySelector("ol")!;
   const variables = Object.values(state.variables);
   list.replaceChildren(...variables.map(v => h("li", {}, h("strong", {textContent:v.name}), "　", v.expression)));
