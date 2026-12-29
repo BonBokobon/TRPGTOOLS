@@ -1359,3 +1359,55 @@ it("ほかのKP画面で変わった変数を古い下書きで上書きせず�
   expect(kp("#variable-value").value).toBe("55");
   expect(await DB.prepare("SELECT expression FROM room_variables").first("expression")).toBe("60");
 }),15000);
+
+it("変数の並べ替えと空白入りの改名を全員に同期し、旧名への参照は残す",()=>withRoom(async({page,wait,edit,invitePlayer,DB})=>{
+  const actor=await invitePlayer();
+  const kp=page("board"), pl=page("board",actor);
+  for(const board of [kp,pl]){
+    await wait(()=>expect(board("#send").disabled).toBe(false));
+    board("#room-variables").click();
+  }
+  kp("#variable-list .ce-primary-soft").click();
+  const win=kp("#variable-name").ownerDocument.defaultView;
+  const submit=()=>kp("#variable-list button[type=submit]").click();
+  const save=async(name,value)=>{
+    edit(kp("#variable-name"),name);
+    edit(kp("#variable-value"),value);
+    submit();
+    await wait(()=>expect(kp("#variable-value").value).toBe(""));
+  };
+  const labels=board=>[...board("#variable-list ol").querySelectorAll("strong")].map(el=>el.textContent);
+  await save("敵 HP","10");
+  await save("補正","{敵 HP}+1");
+  expect(kp('[aria-label="敵 HPを上へ"]').disabled).toBe(true);
+  kp('[aria-label="補正を上へ"]').click();
+  await wait(()=>expect(labels(pl)).toEqual(["補正","敵 HP"]));
+  expect(await DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(2);
+  kp('[aria-label="敵 HPを編集"]').click();
+  edit(kp("#variable-name"),"敵 残りHP");
+  win.confirm=vi.fn(()=>false);
+  submit();
+  expect(win.confirm).toHaveBeenCalledWith(expect.stringContaining("参照している変数　補正"));
+  expect(labels(pl)).toEqual(["補正","敵 HP"]);
+  win.confirm=()=>true;
+  submit();
+  await wait(()=>expect(labels(pl)).toEqual(["補正","敵 残りHP"]));
+  await save("追加","1");
+  const rejoined=page("board",actor);
+  await wait(()=>expect(rejoined("#send").disabled).toBe(false));
+  rejoined("#room-variables").click();
+  expect(labels(rejoined)).toEqual(["補正","敵 残りHP","追加"]);
+  expect(rejoined("#variable-list ol").textContent).toContain("{敵 HP}+1");
+  expect(await DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(4);
+  edit(kp("#variable-name"),"超過");
+  edit(kp("#variable-value"),"1D6+1000000000000.000001");
+  submit();
+  await wait(()=>expect(kp("#variable-list [role=alert]").textContent).toContain("1兆"));
+  expect(kp("#variable-value").value).toBe("1D6+1000000000000.000001");
+  for (const board of [kp,pl,rejoined]) board("#log").ownerDocument.defaultView.localStorage.setItem("trpgtools.board.diceSound","off");
+  rejoined("#variable-list").close();
+  edit(rejoined("#text"),"1D1+{敵 残りHP}+{補正}");
+  rejoined("#send").click();
+  // New name resolves to 10; the unchanged definition of 補正 resolves the old name to 0.
+  await wait(()=>expect(rejoined("#log").textContent).toContain("＞ 12"));
+}),15000);

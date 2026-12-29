@@ -1,4 +1,4 @@
-import { VARIABLE_ERRORS } from "../../shared/room-variable";
+import { reorderedVariables, VARIABLE_ERRORS } from "../../shared/room-variable";
 import { STATUS_COMMAND_ERROR } from "../../shared/status-command";
 import type { BoardPlacement } from "../../shared/placement";
 // 盤面の状態と、画面に出す形への変換（Issue #55 の初回実装）。DOM を使わない部分だけをここに置き、テストする。
@@ -114,6 +114,13 @@ export function applyRoomEvent(state: BoardState, event: unknown, revision: numb
       const variable = e.variable as RoomVariable;
       next.variables = { ...state.variables, [variable.id]: variable };
       return { kind: "applied", state: next };
+    }
+    case "room-variable:reorder": {
+      const ids = e.variableIds;
+      if (!Array.isArray(ids) || ids.length !== Object.keys(state.variables).length ||
+          new Set(ids).size !== ids.length || ids.some(id => !Object.hasOwn(state.variables,id))) return {kind:"resync"};
+      next.variables = reorderedVariables(state.variables,ids);
+      return {kind:"applied",state:next};
     }
     case "room-variable:remove-many": {
       if (!Array.isArray(e.variableIds)) return { kind:"resync" };

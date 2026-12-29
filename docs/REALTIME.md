@@ -24,7 +24,9 @@ The main chat translates `/ var` into `room-variable:upsert` with `variable: { i
 
 The KP variable manager can also send `room-variable:remove-many` with `variableIds`, an array of 1 to 50 distinct IDs. The server checks the current KP membership and expected room revision, then verifies that every ID belongs to the current room. If any ID is missing, the server returns `ROOM_VARIABLE_NOT_FOUND` without deleting any rows. A successful batch emits one event with the same IDs, one main-chat log and one revision increment. The client excludes variables being removed from the dependency warning.
 
-Each change and its main-chat system log are saved in one D1 batch with a single revision increment. The variable event includes the server-generated `systemLog` with local sequence placeholder 0. Snapshots include the persisted message in the ordinary log stream. Only the definition is displayed, never resolved character values.
+The KP sends `room-variable:reorder` with `variableIds` in the desired order. The list must contain every variable in the current room exactly once. The server broadcasts that order to all participants and persists it in `room_variables.sort_order` (migration 0020). Snapshots and upserts expose `sortOrder`. Additions go last. Reordering advances the room revision only if the order changes, without a chat log or a change to the definitions’ timestamps.
+
+Each definition change and its main-chat system log are saved in one D1 batch with a single revision increment. The variable event includes the server-generated `systemLog` with local sequence placeholder 0. Snapshots include the persisted message in the ordinary log stream. Only the definition is displayed, never resolved character values.
 
 The existing wire limits are 100 UTF-16 units for the name and 1,000 for the expression. See [dice rules §3](DICE_PROCESSING_SPEC.md) for the 30-grapheme label limit, 50 definitions per room and two-level reference limit. Validation errors use `VARIABLE_LABEL`, `VARIABLE_NAME_CONFLICT`, `VARIABLE_LIMIT`, `VARIABLE_VALUE`, `VARIABLE_CYCLE`, `VARIABLE_DEPTH` or `ROOM_VARIABLE_NOT_FOUND`.
 

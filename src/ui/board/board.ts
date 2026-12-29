@@ -1,3 +1,4 @@
+import { orderedVariables } from "../../shared/room-variable";
 import { variableManager } from "./variable-manager";
 import { prepareVariable } from "./room-variable";
 import { openPalettePaste } from "./palette-dialog";
@@ -657,7 +658,7 @@ function renderVariables() {
   if (!variableDialog?.open || !state) return;
   if (refreshManager) { refreshManager(state); return; }
   const list = variableDialog.querySelector("ol")!;
-  const variables = Object.values(state.variables);
+  const variables = orderedVariables(state.variables);
   list.replaceChildren(...variables.map(v => h("li", {}, h("strong", {textContent:v.name}), "　", v.expression)));
   if (!variables.length) list.appendChild(h("li", {textContent:"まだルーム変数はありません。"}));
 }

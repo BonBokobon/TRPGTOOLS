@@ -31,7 +31,7 @@ interface BoardRow extends PlacementRow {
  board_revision:number; created_at:string; updated_at:string; is_removed:number; image_color:string|null; sync_baseline_json?:string|null; library_data_json?:string; library_status?:CharacterStatus; library_revision_current?:number;
 }
 type ProfileRow = BoardRow & {library_name:string; library_data_json:string};
-interface VariableRow { id:string; room_id:string; name:string; expression:string; updated_by_player_id:string; updated_at:string; }
+interface VariableRow { sort_order:number; id:string; room_id:string; name:string; expression:string; updated_by_player_id:string; updated_at:string; }
 interface LogRow {
  chat_tab_id:string|null;
  id:string; room_id:string; sequence:number; type:Log["type"]; player_id:string|null;
@@ -98,7 +98,7 @@ function boardFromRow(row:BoardRow,occupation:string):BoardCharacter {
  };
 }
 function variableFromRow(row:VariableRow):RoomVariable {
- return {id:row.id,roomId:row.room_id,name:row.name,expression:row.expression,updatedByPlayerId:row.updated_by_player_id,updatedAt:row.updated_at};
+ return {id:row.id,roomId:row.room_id,name:row.name,expression:row.expression,sortOrder:row.sort_order,updatedByPlayerId:row.updated_by_player_id,updatedAt:row.updated_at};
 }
 function logFromRow(row:LogRow):Log {
  return {
@@ -923,6 +923,7 @@ export class RoomHub {
     const patch=await saveScene(db,identity,room.revision,readScene(room.scene,true),input.patch,timestamp);
     return patch?{kind:"room:patch",patch,actorPlayerId:identity.playerId}:null;
    }
+   case "room-variable:reorder":
    case "room-variable:remove-many":
    case "room-variable:upsert":
    case "room-variable:remove":return saveVariable(db,room,identity.playerId,input,timestamp);
@@ -945,7 +946,7 @@ export class RoomHub {
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,recent]=await Promise.all([
    this.env.DB.prepare("SELECT bc.*,lc.name AS library_name,bp.x,bp.y,bp.z_index,bp.position_revision,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc LEFT JOIN board_placements bp ON bp.board_id=bc.id JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<ProfileRow>(),
-   this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY rowid").bind(roomId).all<VariableRow>(),
+   this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY sort_order,rowid").bind(roomId).all<VariableRow>(),
    this.state.storage.get<string[]>("recentCommandIds")
   ]);
   const state=initialRoomState(roomId);

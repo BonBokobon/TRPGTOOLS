@@ -320,7 +320,7 @@ describe("RoomHub character protocol against D1",()=>{
     const hub=new RoomHub({getWebSockets:()=>[kp],storage:{get:async()=>undefined,put:async()=>{}}} as unknown as DurableObjectState,env);
     // Seed the legacy three-level graph directly, since new writes cannot create it.
     await env.DB.batch(rows.map(([key,value])=>env.DB.prepare(
-      "INSERT INTO room_variables VALUES(?,?,?,?,?,?)").bind(key,roomId,key,value,creatorId,"now")));
+      "INSERT INTO room_variables(id,room_id,name,expression,updated_by_player_id,updated_at) VALUES(?,?,?,?,?,?)").bind(key,roomId,key,value,creatorId,"now")));
     const before=await hub["getRoom"](roomId);
     await hub.webSocketMessage(kp as unknown as WebSocket,JSON.stringify({
       type:"room:command",commandId:"change",expectedRevision:before.revision,
@@ -331,6 +331,36 @@ describe("RoomHub character protocol against D1",()=>{
     expect(after.variables).toEqual(before.variables);
     expect(after.revision).toBe(before.revision);
     expect((await hub["snapshot"](after,creatorId,"kp")).logs).toEqual([]);
+  });
+
+  it("preserves registration order in 0020 and accepts only a KP permutation of this room",async()=>{
+    const kp=socket(creatorId,roomId,"kp"),pl=socket("pl",roomId,"player"),watch=socket("watch",roomId,"spectator");
+    const hub=new RoomHub({getWebSockets:()=>[kp,pl,watch],storage:{get:async()=>undefined,put:async()=>{}}} as unknown as DurableObjectState,env);
+    await env.DB.prepare("ALTER TABLE room_variables DROP COLUMN sort_order").run();
+    for (const id of ["z","a","b"]) {
+      await env.DB.prepare("INSERT INTO room_variables VALUES(?,?,?,?,?,?)").bind(id,roomId,id,"4",creatorId,"old").run();
+    }
+    await applyMigrations(env.DB,name=>name.startsWith("0020_"));
+    const rows=async()=> (await env.DB.prepare("SELECT id,sort_order,updated_at FROM room_variables ORDER BY sort_order").all()).results;
+    const expected=(ids:string[])=>ids.map((id,i)=>({id,sort_order:i+1,updated_at:"old"}));
+    expect(await rows()).toEqual(expected(["z","a","b"]));
+    const reorder=async(peer:typeof kp,variableIds:string[],expectedRevision=0)=>{
+      peer.messages.length=0;
+      await hub.webSocketMessage(peer as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:crypto.randomUUID(),
+        expectedRevision,event:{kind:"room-variable:reorder",variableIds}}));
+      return peer.messages[0];
+    };
+    const order=["a","b","z"];
+    for(const other of [pl,watch]) expect((await reorder(other,order)).code).toBe("FORBIDDEN");
+    expect((await reorder(kp,["a","a","z"])).code).toBe("INVALID_MESSAGE");
+    for(const ids of [["z","b"],["z","a","outside"]]) expect((await reorder(kp,ids)).code).toBe("ROOM_VARIABLE_NOT_FOUND");
+    expect(await rows()).toEqual(expected(["z","a","b"]));
+    expect(await reorder(kp,order)).toMatchObject({type:"room:event",revision:1});
+    expect(watch.messages.at(-1)?.event).toMatchObject({kind:"room-variable:reorder",variableIds:order});
+    expect(await reorder(kp,order,1)).toMatchObject({type:"room:ack",revision:1});
+    expect((await reorder(kp,["a","z","b"])).code).toBe("REVISION_CONFLICT");
+    expect(await rows()).toEqual(expected(order));
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(0);
   });
 
   it("limits bulk variable removal to the KP, refusing the whole selection on conflict",async()=>{

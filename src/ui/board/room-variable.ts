@@ -42,7 +42,12 @@ export function prepareSave(state:BoardState, old:RoomVariable | undefined, name
   const variable = {id:old?.id ?? crypto.randomUUID(),name,expression};
   const problem = variableProblem(definitions,variable);
   if (problem) return VARIABLE_ERRORS[problem];
-  const conflict = !old && state.characters.some(c => !isHidden(c) && (
+  if (old && old.name !== name) {
+    const users = variableCallers(definitions, old.name);
+    const warning = users.length ? "\n参照している変数　"+users.join("、") : "";
+    if (!window.confirm(`「${old.name}」を「${name}」に変更しますか？${warning}\n式の {${old.name}} は書き換えません。キャラにも値がなければ0になります。`)) return false;
+  }
+  const conflict = old?.name !== name && state.characters.some(c => !isHidden(c) && (
     ["HP","MP","SAN"].includes(name) || c.statusSettings?.additionalStatuses.some(s=>s.label===name) ||
     Object.keys(c.snapshot.abilities ?? {}).some(k=>k.toUpperCase()===name) || c.snapshot.skills?.some(s=>s.name===name)
   ));

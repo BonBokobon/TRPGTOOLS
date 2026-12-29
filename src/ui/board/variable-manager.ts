@@ -1,3 +1,4 @@
+import { orderedVariables } from "../../shared/room-variable";
 import type { RoomVariable } from "../../shared/models";
 import { button, h } from "../characters/dom";
 import { RoomCommandError, type Connection, type OutgoingEvent } from "./connection";
@@ -18,10 +19,12 @@ export function variableManager(dialog: HTMLDialogElement, connection: Connectio
   const reset = button("取り消す", () => clearDraft(), "ce-small");
   const save = h("button", {type:"submit", className:"ce-primary", textContent:"追加"});
   const remove = button("選択した変数を削除", () => {
-    const targets = Object.values(state.variables).filter(v => selected.has(v.id));
+    const targets = orderedVariables(state.variables).filter(v => selected.has(v.id));
     if (targets.length) void submit(prepareRemoval(state, targets), "削除しました。");
   }, "ce-small ce-danger");
-  const controls = h("fieldset", {}, h("form", {onsubmit:(event:Event) => {
+  const controls = h("fieldset", {},
+    h("p", {textContent:"空白を含む名前も登録できます。矢印で並べ替えると、全員の一覧に反映されます。"}),
+    h("form", {onsubmit:(event:Event) => {
     event.preventDefault();
     if (busy) return;
     if (editing && state.variables[editing.id]?.updatedAt !== editing.updatedAt) {
@@ -80,20 +83,35 @@ export function variableManager(dialog: HTMLDialogElement, connection: Connectio
       if (!next.variables[id] || state.variables[id]?.updatedAt !== next.variables[id].updatedAt) selected.delete(id);
     }
     state = next;
-    const rows = Object.values(state.variables);
-    list.replaceChildren(...rows.map(v => {
+    const rows = orderedVariables(state.variables);
+    list.replaceChildren(...rows.map((v,index) => {
       const mark = h("input", {type:"checkbox", ariaLabel:v.name+"を選択", checked:selected.has(v.id)});
       mark.onchange = () => {
         if (mark.checked) selected.add(v.id);
         else selected.delete(v.id);
         updateSelection();
       };
+      function move(delta:-1|1) {
+        const dest = index+delta;
+        const arrow = button(delta < 0 ? "↑" : "↓", async () => {
+          const ids = rows.map(row=>row.id);
+          [ids[index],ids[dest]] = [ids[dest],ids[index]];
+          await submit({kind:"room-variable:reorder",variableIds:ids},"並び順を変更しました。");
+          const current = Array.from(list.children).find(row => row.getAttribute("data-id") === v.id);
+          const key = delta < 0 ? ".up" : ".down";
+          const same = current?.querySelector<HTMLButtonElement>(key);
+          (same?.disabled ? current?.querySelector<HTMLButtonElement>("button:enabled") : same)?.focus();
+        }, "ce-small "+(delta < 0 ? "up" : "down"));
+        arrow.setAttribute("aria-label", v.name+(delta < 0 ? "を上へ" : "を下へ"));
+        arrow.disabled = dest < 0 || dest >= rows.length;
+        return arrow;
+      }
       const change = button("編集", () => edit(v), "ce-small");
       change.setAttribute("aria-label", v.name+"を編集");
       const del = button("削除", () => void submit(prepareRemoval(state,[v]),"削除しました。"), "ce-small ce-danger");
       del.setAttribute("aria-label", v.name+"を削除");
       return h("li", {dataset:{id:v.id}}, mark, h("div", {}, h("strong",{textContent:v.name}),h("div",{textContent:v.expression})),
-        h("div", {className:"bd-variable-actions"},change,del));
+        h("div", {className:"bd-variable-actions"},move(-1),move(1),change,del));
     }));
     if (!rows.length) list.appendChild(h("li", {textContent:"まだルーム変数はありません。"}));
     updateSelection();

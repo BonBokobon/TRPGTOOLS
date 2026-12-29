@@ -58,3 +58,10 @@ it("rechecks the entire affected branch but still permits repairing legacy defin
   expect(variableProblem(defs,def("別件","1"),valid)).toBeUndefined();
   expect(variableProblem([def("B","{A}D6")],def("A","0"),valid)).toBe("VARIABLE_VALUE");
 });
+
+it("limits each numeric literal, not reference labels or arithmetic results",()=>{
+  for (const expression of ["(1000000000001)", "1D6-1000000000000.000001","{運}+(-1000000000001)"])
+    expect(variableExpression(expression)).toBeNull();
+  for (const expression of ["1D6+1000000000000","1000000000000*2","{1000000000001}+1","(999999999999.999999)"])
+    expect(variableExpression(expression)).toBe(expression);
+});
