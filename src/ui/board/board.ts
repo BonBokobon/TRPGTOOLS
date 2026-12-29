@@ -28,11 +28,11 @@ import { diceIcon } from "./dice-icons";
 import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, historyResult, historyTime, SHORTCUT_SIDES } from "./dice";
 import {
   ANONYMOUS_NAME, allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
-  matchSpeakers, removalWarning, resolveSpeaker, roomErrorMessage, speakerCandidates, speakerKey, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
+  matchSpeakers, removalWarning, resolveSpeaker, roomErrorMessage, speakerCandidates, speakerKey, speakerNameField, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
   type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type ResourceValue, type SpeakerCandidate, type Viewer,
 } from "./state";
 import {
-  addExtra, canEditValues, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
+  addExtra, canEditPalette, canEditValues, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
   moveDisplayed, newExtraProblem, presentationEvent, presentationNotes, removeExtra, saveEvents, statusRows, toggleDisplayed, PRESENTATION_LABELS,
   CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
@@ -133,6 +133,7 @@ function showLogin(text: string) {
   clearSpeakerDraft();
   clearSanButton();
   pasteDialog?.close();
+  characterPalette?.close();
   setPalette(false);
   favoriteCache.clear();
   activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = "";
@@ -275,6 +276,7 @@ function render() {
   renderSpeakers();
   refreshValues();
   refreshPresentation();
+  refreshCharacterPalette();
   if (growthDialog().open) renderGrowth();
   renderPalette();
 }
@@ -901,7 +903,7 @@ function setupPlayerName() {
 // ---------- 発言者の名前 ----------
 // メニューで選ぶ代わりに名前を打つ（夏目 12-25）。自分のキャラと名前が同じなら、そのキャラで発言する（ほかの人のキャラは選べない）。
 // 全角と半角・前後の空白は同じとみなす。同じ名前が2体なら、候補から選んだほう、打っただけなら盤面で上のほう。
-// 一致しなければキャラなし。打った名前のまま発言するにはサーバー側の対応が要るので、いまはプレイヤー名で出る。
+// 一致しなければキャラなしで、打った名前だけをログの発言者名にする（発言もダイスも。#123、夏目 12-29）。
 // 端末には部屋・本人ごとにキャラのIDだけを保存し、最初の部屋データで一度だけ復元する（#113）。
 let speakerPicked: { id: string; name: string } | null = null;
 let speakerRestored = false;
@@ -1002,7 +1004,7 @@ function renderSpeakerHint() {
   const c = id ? myCandidates().find(x => x.id === id) : undefined;
   let text = "";
   if (c?.anonymous) text = `ログでは「${ANONYMOUS_NAME}」で出ます。`;
-  else if (!id && speakerKey(speakerInput().value)) text = `自分のキャラに同じ名前がないので、キャラなし（${session.identity.player.displayName}）で発言します。`;
+  else if (!id && speakerKey(speakerInput().value)) text = "自分のキャラに同じ名前がないので、キャラなしでこの名前のまま発言します。";
   hint.textContent = text;
   hint.hidden = !text;
 }
@@ -1179,6 +1181,8 @@ async function sendMessage(event: Event, instant?: string) {
     return;
   }
   const boardCharacterId = speakerId();
+  const named = speakerNameField(boardCharacterId, speakerInput().value);
+  if ("error" in named) { notify(named.error); return; }
   const speaker = boardCharacterId ? findBoardCharacter(boardCharacterId) : undefined;
   const additional = speaker && !isHidden(speaker) ? speaker.statusSettings?.additionalStatuses ?? [] : [];
   const statusInput = isStatusCommand(text, additional);
@@ -1220,10 +1224,10 @@ async function sendMessage(event: Event, instant?: string) {
       await connection.send({kind:"board-character:status-command",boardCharacterId:target.id,
         expectedBoardRevision:target.boardRevision,text});
     } else if (dice) {
-      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId,...field});
+      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId,...named,...field});
     } else {
       await connection.send({kind:"log:append",log:{id:crypto.randomUUID(),boardCharacterId,
-        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{},...field}});
+        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{},...named,...field}});
     }
     if (!instant && input.value===text) input.value = "";
     fitText();
@@ -1462,6 +1466,8 @@ function buildCharacterHead(c: PresentedCharacter) {
   const menu = byId("values-menu");
   menu.replaceChildren();
   if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開範囲設定", () => openPresentation(c.id), "ce-small"));
+  // キャラの画面からも追加パレットを編集できる（DICE_PROCESSING_SPEC §5.1「編集画面」）。観戦者も自分が作ったキャラなら開ける。
+  if (canEditPalette(c, viewer())) menu.appendChild(button("追加チャットパレット", () => openCharacterPalette(c.id), "ce-small"));
   if (valueEvents && canEditValues(c,viewer())) {
     const sync = button("キャラクター管理画面へ反映…", () => {
       if (!connection || !canStartSync() || !session || !valuesDialog().open ||
@@ -2126,6 +2132,25 @@ function usePaletteLine(line: PaletteLine, c: BoardCharacter) {
   }
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
+}
+/** キャラの画面から開いた追加パレットの編集。発言者とは関係なく開くので、パレットの貼り付けとは別に持つ。 */
+let characterPalette: HTMLDialogElement | undefined;
+function openCharacterPalette(id: string) {
+  const c = findBoardCharacter(id);
+  if (!session || !connection || !c || !canEditPalette(c, viewer())) return;
+  characterPalette?.close();
+  const dialog = openPalettePaste(c, connection);
+  dialog.dataset.character = c.id;
+  characterPalette = dialog;
+  dialog.addEventListener("close", () => { if (characterPalette === dialog) characterPalette = undefined; }, {once:true});
+}
+/** 駒が外れた・編集できなくなったら閉じる。 */
+function refreshCharacterPalette() {
+  if (!characterPalette?.open) return;
+  const c = findBoardCharacter(characterPalette.dataset.character ?? "");
+  if (c && canEditPalette(c, viewer())) return;
+  characterPalette.close();
+  notify("この追加チャットパレットはもう編集できません。");
 }
 function setupPalette() {
   byId("palette-paste").onclick = () => {

@@ -276,6 +276,21 @@ export function resolveSpeaker(candidates: SpeakerCandidate[], typed: string, pi
   return (same.find(c => c.id === pickedId) ?? same[0])?.id ?? null;
 }
 
+/**
+ * キャラなしで送るときの名前（#114、サーバーは #123）。打った名前だけをログの発言者名にし、プレイヤー名は足さない（夏目 12-29）。
+ * キャラで発言するとき・欄が空のときは送らない（サーバーが本人の表示名にする）。
+ * サーバーと同じ規則（playerName: 40文字まで、改行などは不可）に合わないときは error を返し、送らずに知らせる。
+ */
+export function speakerNameField(boardCharacterId: string | null, typed: string): { speakerName?: string } | { error: string } {
+  const name = typed.trim();
+  if (boardCharacterId !== null || !name) return {};
+  if (name.length > SPEAKER_NAME_MAX) return { error: `発言者の名前は${SPEAKER_NAME_MAX}文字までです。` };
+  if (/[\x00-\x1f\x7f\u2028\u2029]/.test(name)) return { error: "発言者の名前に使えない文字が入っています。" };
+  return { speakerName: name };
+}
+/** サーバーの playerName() と同じ上限（UTF-16 の長さ）。 */
+export const SPEAKER_NAME_MAX = 40;
+
 /** 庫の取得失敗時にも、受信済みの未反映分類と盤面専用設定は警告する。 */
 export function removalWarning(c: PresentedCharacter, library: LibraryLookup): string[] {
   if (isHidden(c)) return [];
@@ -365,6 +380,8 @@ export const ROOM_ERROR_MESSAGES: Record<string, string> = {
   SECRET_PRESENTATION_CONFLICT: "公開範囲設定は、前に盤面へ出したときのまま変えられません。",
   ASSET_NOT_FOUND: "立ち絵の画像が見つかりません。",
   INVALID_MESSAGE: "送れない内容です。",
+  INVALID_INPUT: "発言者の名前を使えません。40文字以内で、改行を入れずに打ってください。",
+  INVALID_PALETTE: "追加チャットパレットに直す行があります。",
   // 2-5・2-3 の値の変更（API_CONTRACT_M2 13.6）。
   BOARD_REVISION_CONFLICT: "ほかの人が先にこのキャラの値を変えました。今の値を見てから、もう一度変えてください。",
   INVALID_BOARD_VALUES_PATCH: "入れた値を受け付けられませんでした。数や名前を見直してください。",

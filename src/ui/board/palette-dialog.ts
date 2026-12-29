@@ -61,7 +61,7 @@ export function openPalettePaste(c: BoardCharacter, connection: Connection) {
     h("p", {textContent:"保存した内容は、このキャラのシートを見られる人に公開されます。秘密の情報に注意してください。"}),
     h("label", {}, "ココフォリアのパレットまたは駒JSON", source), append, message,
     h("label", {}, "保存する下書き（合計20行まで）", draft),
-    h("p", {textContent:"1行に「名前 本文」を入力します。名前なしは「| 本文」と書きます。下書きを空にして保存すると、確認後に追加行をすべて消せます。駒JSONのパラメータは移しません。未定義の変数はロール時に0になります。"}),
+    h("p", {textContent:"1行に「名前 本文」を入力します。名前なしなら1語はそのまま、空白を含む本文は「| 本文」と書きます。下書きを空にして保存すると、確認後に追加行をすべて消せます。駒JSONのパラメータは移しません。未定義の変数はロール時に0になります。"}),
     error, h("div", {className:"bd-dialog-actions"}, close, save));
   dialog.oncancel = e => { if (save.disabled) e.preventDefault(); };
   dialog.onclose = () => dialog.remove();

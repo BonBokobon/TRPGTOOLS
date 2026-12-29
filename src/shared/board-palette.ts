@@ -18,9 +18,15 @@ export function parseBoardPalette(text: string): { entries: PaletteEntry[]; erro
     const row = input.trim();
     if (!row) continue;
     const split = row.search(/[ \t　]/);
-    const token = split < 0 ? row : row.slice(0, split);
-    const name = /^\|+$/.test(token) ? token.slice(1) : token;
-    const expression = split < 0 ? "" : row.slice(split).trim();
+    // A bare word is the whole message. Keep the standalone unnamed marker incomplete.
+    const bare = split < 0 && row !== "|" && !/\s/.test(row);
+    let name = "";
+    let expression = row;
+    if (!bare) {
+      const token = split < 0 ? row : row.slice(0, split);
+      name = /^\|+$/.test(token) ? token.slice(1) : token;
+      expression = split < 0 ? "" : row.slice(split).trim();
+    }
     const reasons: string[] = [];
     if (++count > 20) reasons.push("コマンドは20件までです。");
     if (/[\s\x00-\x1f\x7f]/.test(name)) reasons.push("名前に空白や制御文字は使えません。");

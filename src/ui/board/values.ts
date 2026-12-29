@@ -22,6 +22,16 @@ export function canEditValues(c: PresentedCharacter, viewer: Viewer): c is Board
   return c.libraryVisibility === "everyone" || mine;
 }
 
+/**
+ * 追加チャットパレットを編集できるか（API_CONTRACT_M2 §17）。値を変えられる人と同じ。
+ * 例外として観戦者も、キャラクター管理画面で自分が作ったキャラの駒だけは編集できる（発言・ダイス・値の変更はできない）。
+ * 見られない人にはサーバーが additionalPalette を送らないので、それも見る。
+ */
+export function canEditPalette(c: PresentedCharacter, viewer: Viewer): c is BoardCharacter {
+  if (isHidden(c) || !Array.isArray(c.additionalPalette)) return false;
+  return c.creatorPlayerId === viewer.playerId || canEditValues(c, viewer);
+}
+
 /** 見せ方（名前と立ち絵／？？？）を切り替えられるか。作成者本人だけ（SPEC 3.11、契約 1-1 の 4.4）。観戦中はできない。 */
 export function canSwitchPresentation(c: PresentedCharacter, viewer: Viewer): c is BoardCharacter {
   return !isHidden(c) && canWrite(viewer) && c.creatorPlayerId === viewer.playerId;

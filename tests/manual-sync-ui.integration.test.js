@@ -586,7 +586,7 @@ it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し�
   expect(board("#roll-san").hidden).toBe(false);
   edit(speaker,"探索");
   expect(board("#roll-san").hidden).toBe(true);
-  expect(board("#speaker-hint").textContent).toBe("自分のキャラに同じ名前がないので、キャラなし（KP）で発言します。");
+  expect(board("#speaker-hint").textContent).toBe("自分のキャラに同じ名前がないので、キャラなしでこの名前のまま発言します。");
   edit(speaker,"探索者");
   edit(board("#text"),"キャラで話す");
   board("#send").click();
@@ -598,9 +598,21 @@ it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し�
   edit(other,"探索者");
   expect(pl("#speaker-list").hidden).toBe(true);
   expect(pl("#speaker-hint").hidden).toBe(false);
+  // キャラなしの発言とダイスは、打った名前だけで出る（プレイヤー名は足さない。夏目 12-29、#123）。
   edit(pl("#text"),"名前だけ");
   pl("#send").click();
-  await wait(()=>expect(board("#log").textContent).toMatch(/PL\d\d:\d\d名前だけ/));
+  await wait(()=>expect(board("#log").textContent).toMatch(/探索者\d\d:\d\d名前だけ/));
+  edit(other,"通りすがりの店主");
+  edit(pl("#text"),"1D6");
+  pl("#send").click();
+  await wait(()=>expect([...board("#log").querySelectorAll(".bd-log-item[data-type=dice]")].map(li=>li.textContent).join("")).toContain("通りすがりの店主"));
+  expect(board("#log").textContent).not.toMatch(/PL\d\d:\d\d/);
+  // 41文字は送らずに知らせる（サーバーと同じ上限）。
+  edit(other,"あ".repeat(41));
+  edit(pl("#text"),"長すぎる名前");
+  pl("#send").click();
+  expect(pl("#notice").textContent).toBe("発言者の名前は40文字までです。");
+  expect(pl("#text").value).toBe("長すぎる名前");
   // 選んだキャラは部屋と本人ごとにIDだけ端末に残る（#113）。
   expect(win.localStorage.getItem("trpgtools.board.speaker."+JSON.stringify([roomId,playerId]))).toBe(boardId);
 }),15000);
@@ -715,6 +727,23 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
   expect(win.localStorage.getItem(key)).toBeNull();
 },{skills:[{id:crypto.randomUUID(),key:null,name:"見張り",specialty:null,category:"exploration",isCustom:true,
   baseValue:25,baseValueAdjustment:-5,occupationPoints:15,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false}]}),15000);
+
+it("キャラの画面の「追加チャットパレット」から貼り付けと同じ画面を開き、保存できる（#123）",()=>withRoom(async({page,wait,edit,DB,boardId})=>{
+  const board=page("board");
+  await wait(()=>expect(board(".bd-st-icon")).toBeTruthy());
+  board(".bd-st-icon").click();
+  const menu=[...board("#values-menu").querySelectorAll("button")].find(b=>b.textContent==="追加チャットパレット");
+  expect(menu).toBeTruthy();
+  menu.click();
+  const dialog=board(".bd-palette-paste");
+  expect(dialog?.open).toBe(true);
+  const [,draft]=dialog.querySelectorAll("textarea");
+  edit(draft,"回避 1D100<=50\nこんにちは");
+  [...dialog.querySelectorAll("button")].find(b=>b.textContent==="保存").click();
+  await wait(()=>expect(board(".bd-palette-paste")).toBeNull());
+  const row=await DB.prepare("SELECT additional_palette_json FROM board_characters WHERE id=?").bind(boardId).first();
+  expect(JSON.parse(row.additional_palette_json)).toEqual([{name:"回避",expression:"1D100<=50"},{name:"",expression:"こんにちは"}]);
+}),15000);
 
 it("盤面SANを0・負数・1000へ変えると即振りと開いたパレットが一緒に切り替わる",()=>withRoom(async({page,wait,send,boardId})=>{
   const board=page("board");

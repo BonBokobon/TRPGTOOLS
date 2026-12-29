@@ -942,7 +942,7 @@ describe("RoomHub character protocol against D1",()=>{
       expect(await send(palette,watch,"save")).toMatchObject({type:"room:ack",result:"changed",revision:2});
       expect(await send(palette,watch,"save")).toMatchObject({result:"changed",revision:2});
       expect(await send({...palette,expectedBoardRevision:2})).toMatchObject({result:"noop"});
-      expect(await send({...palette,expectedBoardRevision:2,text:"式なし"})).toMatchObject({code:"INVALID_PALETTE"});
+      expect(await send({...palette,expectedBoardRevision:2,text:"|"})).toMatchObject({code:"INVALID_PALETTE"});
       for(const event of [
         {kind:"board-character:update-values",patch:{currentValues:{hp:1}},logValues:false},
         {kind:"board-character:update-statuses",patch:{maxOverrides:{hp:1}},logValues:false},
@@ -1077,8 +1077,8 @@ describe("RoomHub character protocol against D1",()=>{
     const {library,id,kp,pl,watch,visible,upsert,send,card}=await boardWithAudience(visibility,presentation);
     const palette=(text:string,expectedBoardRevision=1)=>({
       kind:"board-character:set-palette",boardCharacterId:id,text,expectedBoardRevision});
-    const text="秘密の行　S1D6+{攻撃力}\n秘密の行\tchoice A  B";
-    const rows=[{name:"秘密の行",expression:"S1D6+{攻撃力}"},{name:"秘密の行",expression:"choice A  B"}];
+    const text="秘密の行　S1D6+{攻撃力}\n秘密の行\tchoice A  B\nこんにちは";
+    const rows=[{name:"秘密の行",expression:"S1D6+{攻撃力}"},{name:"秘密の行",expression:"choice A  B"},{name:"",expression:"こんにちは"}];
     const editor=visible?pl:kp;
     expect((await send(watch,palette(text))).code).toBe("FORBIDDEN");
     if(!visible)expect((await send(pl,palette("invalid"))).code).toBe("FORBIDDEN");
@@ -1089,9 +1089,9 @@ describe("RoomHub character protocol against D1",()=>{
     expect((await send(editor,palette("",2),2,"save")).code).toBe("COMMAND_ID_REUSE");
     expect((await send(editor,palette(text,2))).result).toBe("noop");
     expect((await send(editor,palette(""))).code).toBe("BOARD_REVISION_CONFLICT");
-    const invalid=await send(editor,palette("修正 1D6\n\n 未入力 \n式なし",2));
+    const invalid=await send(editor,palette("修正 1D6\n\n | \na\u00a0b 1D6",2));
     expect(invalid).toMatchObject({code:"INVALID_PALETTE",errors:[
-      {line:3,input:" 未入力 ",reason:expect.any(String)},{line:4,input:"式なし",reason:expect.any(String)}]});
+      {line:3,input:" | ",reason:expect.any(String)},{line:4,input:"a\u00a0b 1D6",reason:expect.any(String)}]});
     expect(watch.messages).toEqual([]);
     expect(await card(kp)).toMatchObject({boardRevision:2,additionalPalette:rows});
     for(const peer of [pl,watch]){
