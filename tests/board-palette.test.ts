@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { BoardCharacterSnapshot, LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
+import type { BoardCharacter, BoardCharacterSnapshot, LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import { expand, evaluate } from "../src/worker/dice-engine";
 import { diceInput } from "../src/ui/board/dice";
-import { chatPalette, sanCheck, filterPalette, favoriteKey, favoritesFirst, insertPaletteLine, legacyFavorites, readFavorites } from "../src/ui/board/palette";
+import { additionalPaletteLines, chatPalette, sanCheck, filterPalette, favoriteKey, favoritesFirst, insertPaletteLine, legacyFavorites, readFavorites } from "../src/ui/board/palette";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 function emptyData(): LibraryCharacterData {
@@ -178,4 +178,13 @@ describe("即振りと★", () => {
       expect(diceInput(out)).toEqual({ expression: out });
     }
   });
+});
+
+it("追加行は秘匿駒のダイスだけにSを補い、本文や表示名を混ぜない",()=>{
+  const additionalPalette=["1D6","S1D6","Ｓ１Ｄ６","こんにちは",":SAN-1d6","S 1D6"].map(expression=>({name:"同じ名前",expression}));
+  const c={id:ID,additionalPalette,libraryVisibility:"everyone",secretPresentation:"name-and-portrait"} as BoardCharacter;
+  expect(additionalPaletteLines(c).map(l=>l.command)).toEqual(additionalPalette.map(e=>e.expression));
+  const expected=["S1D6","S1D6","Ｓ１Ｄ６","こんにちは",":SAN-1d6","S 1D6"];
+  expect(additionalPaletteLines({...c,secretPresentation:"anonymous"}).map(l=>l.command)).toEqual(expected);
+  expect(additionalPaletteLines({...c,libraryVisibility:"creator"}).map(l=>l.command)).toEqual(expected);
 });

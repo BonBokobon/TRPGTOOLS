@@ -1,3 +1,5 @@
+import { previewCcfoliaPalette } from "../src/ui/board/palette-paste";
+import { parseBoardPalette } from "../src/shared/board-palette";
 import { describe, expect, it } from "vitest";
 import type { LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import { ccfoliaText, legacyDamageBonus, signedDamageBonus, skillLabel, toCcfoliaPiece } from "../src/ui/characters/ccfolia";
@@ -43,6 +45,18 @@ function filled(): LibraryCharacter {
 }
 
 describe("ココフォリアのコマ形式", () => {
+  it("書き出した駒のcommandsだけを盤面の追加パレットへ移せる",()=>{
+    const result=previewCcfoliaPalette("",ccfoliaText(filled()));
+    if(!result.ok)throw new Error(JSON.stringify(result.errors));
+    const {entries,errors}=parseBoardPalette(result.draft);
+    expect(errors).toEqual([]);
+    expect(entries).toHaveLength(17);
+    expect(entries).toContainEqual({name:"STR×5",expression:"CCB<={STR}*5"});
+    expect(entries).toContainEqual({name:"幸運",expression:"CCB<={幸運}"});
+    expect(entries).toContainEqual({name:"キックダメージ",expression:"1d6{DB}"});
+    expect(entries).toContainEqual({name:"運転（自動車）",expression:"CCB<=30"});
+    expect(result.draft).not.toContain("神宮寺");
+  });
   it("公式のクリップボード形式（kind と data）になる", () => {
     const piece = JSON.parse(ccfoliaText(filled()));
     expect(piece.kind).toBe("character");

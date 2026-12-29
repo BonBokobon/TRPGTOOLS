@@ -1,3 +1,4 @@
+import { openPalettePaste } from "./palette-dialog";
 import { isStatusCommand, parseStatusCommand } from "../../shared/status-command";
 import { tokenElement } from "./tokens";
 // 盤面の画面（Issue #55 / TASKS 2-1 の初回実装）。
@@ -40,7 +41,7 @@ import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./init
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
-import { chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
+import { type PaletteLine, additionalPaletteLines, chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
@@ -131,6 +132,7 @@ function showLogin(text: string) {
   byId("speaker-icon").replaceChildren();
   clearSpeakerDraft();
   clearSanButton();
+  pasteDialog?.close();
   setPalette(false);
   favoriteCache.clear();
   activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = "";
@@ -210,6 +212,7 @@ async function open(base: string, token: string) {
     onStatus: (next, detail) => {
       status = next;
       if (next !== "open") {
+        palettePick = null;
         exportDialog().close();
         manualSync.close();
         const sync = valuesDialog().querySelector<HTMLButtonElement>(".sync-open");
@@ -1046,6 +1049,7 @@ function closeSpeakerList() {
 }
 
 function speakerChanged() {
+  palettePick = null;
   saveSpeaker();
   renderSpeakerIcon();
   renderSpeakerHint();
@@ -1167,6 +1171,7 @@ async function sendMessage(event: Event, instant?: string) {
   if (!session || !state || !connection) return;
   const input = byId<HTMLTextAreaElement>("text");
   if (byId<HTMLButtonElement>("send").disabled) return;
+  palettePick = null;
   const text = instant ?? input.value;
   if (!text.trim()) return;
   if (pendingTab || (activeTab !== MAIN_TAB && !state.chatTabs.some(t => t.id === activeTab))) {
@@ -1979,14 +1984,16 @@ function updateDiceCounts() {
 
 // ---------- チャットパレット ----------
 // 夏目 12-19「キャラクターが持っている技能を参照し、チャットパレットで入力できるようにして」（ココフォリアのチャットパレットが手本）。
-// 発言者に選んだキャラの技能・正気度・幸運・能力値×5 などを並べ、押すとその1行が発言欄に入る（送るのは自分で）。
+// 同じ行を続けて選んだときだけ送信する。行の本文だけでは重複行を区別できない。
+let palettePick: { id:string; character:string; tab:string; command:string; revision:number } | null = null;
+let pasteDialog: HTMLDialogElement | undefined;
 // 書きかけがあれば消さずに、式のうしろへコメントとして残す（insertPaletteLine）。
 const paletteOpen = () => !byId("palette").hidden;
 function setPalette(open: boolean) {
   byId("palette").hidden = !open;
   byId("palette-open").setAttribute("aria-expanded", String(open));
   if (open) { renderPalette(); byId<HTMLInputElement>("palette-search").focus(); }
-  else { paletteView = null; byId("palette-list").replaceChildren(); }
+  else { palettePick = null; paletteView = null; byId("palette-list").replaceChildren(); }
 }
 let paletteView: { character?: BoardCharacter; query: string } | null = null;
 const favoriteCache = new Map<string, Set<string>>();
@@ -2029,6 +2036,9 @@ function renderPalette() {
   const found = id ? state.characters.find(x => x.id === id) : undefined;
   const c = found && !isHidden(found) ? found : undefined;
   const secret = !!c && (c.libraryVisibility === "creator" || c.secretPresentation === "anonymous");
+  if (palettePick && (palettePick.character !== id || palettePick.revision !== c?.boardRevision)) palettePick = null;
+  if (pasteDialog?.open && pasteDialog.dataset.character !== c?.id) pasteDialog.close();
+  byId("palette-paste").hidden = !c || c.creatorPlayerId !== viewer().playerId;
   const currentSan = c?.snapshot.derived.san.current ?? null;
   const command = canWrite(viewer()) ? sanCheck(currentSan, secret) : null;
   if (currentSan !== null && command) {
@@ -2054,17 +2064,17 @@ function renderPalette() {
   paletteView = { character: c, query };
   const key = c ? favoriteKey(viewer().playerId, c.libraryCharacterId) : "";
   const stars = c ? favorites(key, viewer().playerId, c.libraryCharacterId) : new Set<string>();
-  const lines = c ? favoritesFirst(chatPalette(c.snapshot, secret), stars) : [];
+  const lines = c ? favoritesFirst([...chatPalette(c.snapshot, secret), ...additionalPaletteLines(c)], stars) : [];
   list.replaceChildren();
   const filtered = filterPalette(lines, query);
   const empty = byId("palette-empty");
   empty.hidden = filtered.length > 0;
-  empty.textContent = c ? "当てはまる技能はありません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
+  empty.textContent = c ? "当てはまる行はありません。" : "発言者にキャラを選ぶと、そのキャラのパレットが出ます。";
   let previousStarred = false;
   for (const line of filtered) {
     const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
       h("b", { textContent: line.label }), h("span", { textContent: line.target }));
-    row.onclick = () => usePaletteLine(line.command);
+    row.onclick = () => { if (c && row.isConnected) usePaletteLine(line, c); };
     const starred = stars.has(line.id);
     const star = h("button", { type: "button", className: "bd-star", textContent: starred ? "★" : "☆",
       title: starred ? "よく使うから外す" : "よく使うに追加" });
@@ -2089,14 +2099,46 @@ function renderPalette() {
   }
   list.scrollTop = scroll;
 }
-function usePaletteLine(command: string) {
+function usePaletteLine(line: PaletteLine, c: BoardCharacter) {
+  if (sending || !session || !canWrite(viewer()) || speakerId() !== c.id || findBoardCharacter(c.id) !== c) return;
   const input = byId<HTMLTextAreaElement>("text");
-  input.value = insertPaletteLine(input.value, command);
+  const previous = palettePick;
+  palettePick = null;
+  const untouched = previous && previous.character === c.id && previous.tab === activeTab &&
+    previous.revision === c.boardRevision && input.value === previous.command;
+  if (untouched && previous.id === line.id && previous.command === line.command) {
+    byId<HTMLFormElement>("composer").requestSubmit();
+    return;
+  }
+  if (untouched || !input.value.trim() || input.value === line.command) {
+    input.value = line.command;
+  } else if (line.id.startsWith("extra:")) {
+    notify("書きかけの発言があります。送信するか、入力欄を空にしてください。");
+    input.focus();
+    return;
+  } else {
+    input.value = insertPaletteLine(input.value, line.command);
+  }
   fitText();
+  renderFoldLabel();
+  if (input.value === line.command) {
+    palettePick = {id:line.id, character:c.id, command:line.command, tab:activeTab, revision:c.boardRevision};
+  }
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
 }
 function setupPalette() {
+  byId("palette-paste").onclick = () => {
+    const id = speakerId();
+    const c = id && findBoardCharacter(id);
+    if (!session || !connection || !c || isHidden(c) || c.creatorPlayerId !== viewer().playerId) return;
+    palettePick = null;
+    pasteDialog = openPalettePaste(c, connection);
+    pasteDialog.dataset.character = c.id;
+    pasteDialog.addEventListener("close", event => {
+      if (pasteDialog === event.target) pasteDialog = undefined;
+    }, {once:true});
+  };
   byId("palette-open").onclick = () => setPalette(!paletteOpen());
   byId("palette-close").onclick = () => { setPalette(false); byId("palette-open").focus(); };
   const search = byId<HTMLInputElement>("palette-search");
@@ -2105,6 +2147,7 @@ function setupPalette() {
   search.onkeydown = (event) => {
     if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
+    if (event.repeat) return;
     byId("palette-list").querySelector<HTMLButtonElement>(".bd-palette-line")?.click();
   };
   // 同じキャラを別の部屋（別のタブ）でも開いているとき、★の付け外しをこちらにも映す。
@@ -2124,6 +2167,7 @@ function setupPalette() {
 
 /** 入力に合わせて発言欄の高さを伸ばす（上限は CSS の max-height）。 */
 function fitText() {
+  palettePick = null;
   const input = byId<HTMLTextAreaElement>("text");
   input.style.height = "";
   if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`;
@@ -2298,6 +2342,7 @@ function renderChatTabs() {
     }
     activeTab = MAIN_TAB;
   }
+  if (palettePick && palettePick.tab !== activeTab) palettePick = null;
   // 変えている途中のタブが（ほかの画面で）消えたら、ダイアログを閉じて知らせる。自分で消しているときは閉じる処理に任せる。
   const tabDialog = byId<HTMLDialogElement>("chat-tab-create");
   if (tabDialog.open && editingTab && editingTab !== deletingTab && !tabs.some((t) => t.id === editingTab)) {

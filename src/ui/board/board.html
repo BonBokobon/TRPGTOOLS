@@ -154,10 +154,12 @@
         <div id="palette" class="bd-palette" role="region" aria-labelledby="bd-palette-title" hidden>
           <div class="bd-palette-head">
             <h2 id="bd-palette-title">チャットパレット</h2>
+            <button type="button" id="palette-paste" class="ce-small" hidden>貼り付け</button>
             <button type="button" id="palette-close" class="ce-small">閉じる</button>
           </div>
-          <label class="ce-visually-hidden" for="palette-search">技能を絞り込む</label>
-          <input id="palette-search" type="search" autocomplete="off" placeholder="技能を絞り込む（例: 目星）">
+          <label class="ce-visually-hidden" for="palette-search">パレットを絞り込む</label>
+          <input id="palette-search" type="search" autocomplete="off" placeholder="パレットを絞り込む（例: 目星）">
+          <p class="bd-palette-hint">1回で入力、同じ行をもう1回選ぶと送信</p>
           <ul id="palette-list" class="bd-palette-list"></ul>
           <p id="palette-empty" class="bd-palette-empty" hidden></p>
         </div>
