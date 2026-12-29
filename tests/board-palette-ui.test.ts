@@ -25,7 +25,7 @@ describe("追加チャットパレットの画面側（#123）", () => {
   });
   it("一覧の行は保存した順で、式をそのまま右に出す", () => {
     const lines = additionalLines([{ name: "b", expression: "1D6" }, { name: "a", expression: "2D6" }], false);
-    expect(lines.map(l => [l.id, l.label, l.target, l.command])).toEqual([["add:0", "b", "1D6", "1D6 【b】"], ["add:1", "a", "2D6", "2D6 【a】"]]);
+    expect(lines.map(l => [l.label, l.target, l.command])).toEqual([["b", "1D6", "1D6 【b】"], ["a", "2D6", "2D6 【a】"]]);
     expect(additionalLines(undefined, false)).toEqual([]);
   });
   it("前に入れたパレットの行だけのときは差しかえてよく、書きかけがあればそう答えない", () => {
@@ -47,5 +47,16 @@ describe("キャラなしで打った名前（#123）", () => {
     expect(speakerNameField(null, "あ".repeat(40))).toEqual({ speakerName: "あ".repeat(40) });
     expect(speakerNameField(null, "あ".repeat(41))).toEqual({ error: "発言者の名前は40文字までです。" });
     expect(speakerNameField(null, "a\u0007b")).toEqual({ error: "発言者の名前に使えない文字が入っています。" });
+  });
+});
+
+describe("追加の行の★（夏目 12-29）", () => {
+  it("★は名前と式で覚え、行の順番が変わってもずれない", async () => {
+    const { favoritesFirst } = await import("../src/ui/board/palette");
+    const a = { name: "回避", expression: "CCB<=48" }, b = { name: "幸運", expression: "CCB<=70" };
+    const first = additionalLines([a, b], false), moved = additionalLines([b, a], false);
+    expect(first[0]!.id).toBe(moved[1]!.id);
+    const stars = new Set([first[1]!.id]);
+    expect(favoritesFirst(moved, stars).map(l => l.label)).toEqual(["幸運", "回避"]);
   });
 });

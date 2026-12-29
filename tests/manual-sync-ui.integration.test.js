@@ -758,8 +758,16 @@ it("追加チャットパレットを全行まとめて保存し、一番上に�
   const row=await DB.prepare("SELECT additional_palette_json FROM board_characters WHERE id=?").bind(boardId).first();
   expect(JSON.parse(row.additional_palette_json)).toEqual([{name:"回避",expression:"1D100<=50"},{name:"行き先",expression:"choice 東 西"}]);
   await wait(()=>expect([...board("#palette-list").querySelectorAll(".bd-palette-added b")].map(b=>b.textContent)).toEqual(["回避","行き先"]));
-  // 追加の行のあと、自動の行との境目に線を引く。
-  expect(board(".bd-palette-added + li:not(.bd-palette-added)").className).toBe("bd-palette-rest");
+  // 追加の行は自動の行の下に並び、境目に線を引く（夏目 12-29）。
+  const items=()=>[...board("#palette-list").children];
+  expect(items().slice(-2).map(li=>li.querySelector("b").textContent)).toEqual(["回避","行き先"]);
+  expect(items().at(-2).classList.contains("bd-palette-rest")).toBe(true);
+  // ★を付けると、自動の行と同じく一番上に来る。名前と式で覚えるので、行を足しても★はずれない。
+  items().at(-1).querySelector(".bd-star").click();
+  expect(items()[0].querySelector("b").textContent).toBe("行き先");
+  expect(items()[0].classList.contains("bd-palette-added")).toBe(true);
+  items()[0].querySelector(".bd-star").click();
+  expect(items().at(-1).querySelector("b").textContent).toBe("行き先");
   const [dodge,choice]=board("#palette-list").querySelectorAll(".bd-palette-added .bd-palette-line");
   dodge.click();
   expect(board("#text").value).toBe("1D100<=50 【回避】");

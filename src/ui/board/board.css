@@ -615,7 +615,6 @@ button.bd-token:focus-visible{outline:3px solid white;outline-offset:3px}
 .bd-palette-editor #palette-editor-error-list li{overflow-wrap:anywhere}
 .bd-palette-editor .bd-warning[hidden]{display:none}
 .bd-palette-list li.bd-palette-added .bd-palette-line span{max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bd-palette-list li.bd-palette-added::after{content:"";flex:none;width:36px} /* ★の列をそろえる */
 @media (max-width:760px){.bd-palette-editor textarea{font-size:16px}}
 .bd-palette-head #palette-edit{margin-left:auto}
 .bd-palette-editor>p.bd-muted{margin:0 0 8px}

@@ -85,7 +85,7 @@ export function legacyFavorites(keys: string[], read: (key: string) => string | 
   return { stars, legacy };
 }
 
-export function favoritesFirst(lines: PaletteLine[], stars: Set<string>): PaletteLine[] {
+export function favoritesFirst<T extends PaletteLine>(lines: T[], stars: Set<string>): T[] {
   return [...lines.filter(l => stars.has(l.id)), ...lines.filter(l => !stars.has(l.id))];
 }
 
@@ -138,13 +138,17 @@ export function additionalCommand(entry: PaletteEntry, secret: boolean): { comma
   return { command: `${head} 【${entry.name.replace(/[【】]/g, "")}】`, alone: false };
 }
 
-/** パレットの一覧に出す追加の行。自動の行より上に、保存した順で並べる。★は付けない。 */
+/**
+ * パレットの一覧に出す追加の行。自動の行の下に、保存した順で並べる。
+ * ★は名前と式で覚える（並べ替えや行の追加で★がずれないように）。同じ名前と式の行は★も一緒。
+ */
 export function additionalLines(entries: readonly PaletteEntry[] | undefined, secret: boolean): (PaletteLine & { alone: boolean })[] {
-  return (entries ?? []).map((entry, i) => {
+  return (entries ?? []).map((entry) => {
     const { command, alone } = additionalCommand(entry, secret);
-    return { id: `add:${i}`, label: entry.name, target: entry.expression, command, alone };
+    return { id: additionalLineId(entry), label: entry.name, target: entry.expression, command, alone };
   });
 }
+export const additionalLineId = (entry: PaletteEntry) => "add:" + JSON.stringify([entry.name, entry.expression]);
 
 /** 前に入れたパレットの行だけ（書きかけなし）が発言欄にあるか。choice のように後ろに何も足せない行は、これのときだけ差しかえる。 */
 export function onlyPaletteLine(current: string): boolean {

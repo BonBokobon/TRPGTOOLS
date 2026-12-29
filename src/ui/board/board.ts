@@ -39,7 +39,7 @@ import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./init
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
-import { additionalLines, chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, onlyPaletteLine, paletteText, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
+import { type PaletteLine, additionalLines, chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, onlyPaletteLine, paletteText, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
 import { parseBoardPalette, type PaletteLineError } from "../../shared/board-palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
@@ -2144,26 +2144,21 @@ function renderPalette() {
   paletteView = { character: c, query };
   const key = c ? favoriteKey(viewer().playerId, c.libraryCharacterId) : "";
   const stars = c ? favorites(key, viewer().playerId, c.libraryCharacterId) : new Set<string>();
-  const lines = c ? favoritesFirst(chatPalette(c.snapshot, secret), stars) : [];
+  // 追加の行は自動の行の下に、足した順で並べる。★を付ければ自動の行と同じく上に来る（夏目 12-29）。
+  const added = c ? additionalLines(c.additionalPalette, secret) : [];
+  const lines = c ? favoritesFirst<PaletteLine & { alone?: boolean }>([...chatPalette(c.snapshot, secret), ...added], stars) : [];
   list.replaceChildren();
-  // 追加の行は、自分で足した順のまま一番上に置く（★は付けない）。
-  const added = c ? filterPalette(additionalLines(c.additionalPalette, secret), query) : [];
-  for (const line of added) {
-    const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
-      h("b", { textContent: line.label }), h("span", { textContent: line.target }));
-    row.onclick = () => usePaletteLine(line.command, line.alone);
-    list.appendChild(h("li", { className: "bd-palette-added" }, row));
-  }
   const filtered = filterPalette(lines, query);
   const empty = byId("palette-empty");
-  empty.hidden = filtered.length + added.length > 0;
-  empty.textContent = c ? "当てはまる技能はありません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
-  // 追加の行・★の行・ほかの行の境目に、少し太い線を引く。
-  let previousGroup = added.length ? "added" : "";
+  empty.hidden = filtered.length > 0;
+  empty.textContent = c ? "当てはまる行はありません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
+  // ★の行・自動の行・追加の行の境目に、少し太い線を引く。
+  let previousGroup = "";
   for (const line of filtered) {
     const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
       h("b", { textContent: line.label }), h("span", { textContent: line.target }));
-    row.onclick = () => usePaletteLine(line.command);
+    const extra = line.id.startsWith("add:");
+    row.onclick = () => usePaletteLine(line.command, line.alone);
     const starred = stars.has(line.id);
     const star = h("button", { type: "button", className: "bd-star", textContent: starred ? "★" : "☆",
       title: starred ? "よく使うから外す" : "よく使うに追加" });
@@ -2181,8 +2176,9 @@ function renderPalette() {
       Array.from(list.querySelectorAll<HTMLButtonElement>(".bd-star")).find(b => b.dataset.id === line.id)?.focus();
     };
     const item = h("li", {}, row, star);
-    const group = starred ? "starred" : "rest";
-    if (previousGroup && group !== previousGroup) item.className = "bd-palette-rest";
+    const group = starred ? "starred" : extra ? "added" : "rest";
+    item.classList.toggle("bd-palette-added", extra);
+    if (previousGroup && group !== previousGroup) item.classList.add("bd-palette-rest");
     previousGroup = group;
     list.appendChild(item);
   }
