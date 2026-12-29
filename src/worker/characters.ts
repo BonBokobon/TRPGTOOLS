@@ -783,11 +783,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const same=JSON.stringify({...next,revision:before.revision,updatedAt:before.updatedAt})===JSON.stringify(before);
  if(same){
   const usedAt=uniqueTimestamp();
-  const saved=await env.DB.prepare("UPDATE library_characters SET last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)")
-   .bind(usedAt,characterId,existing.revision,auth.player.id).run();
-  if(saved.meta.changes!==1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
-  const used=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
-  return used?ok(fromRow(used)):fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+  const used=await env.DB.prepare(`UPDATE library_characters SET last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?) RETURNING ${columns}`)
+   .bind(usedAt,characterId,existing.revision,auth.player.id).first<Row>();
+  return used?ok(fromRow(used)):fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
  }
  const foreignPortrait=nextVisibility==="creator"&&before.visibility!=="creator"&&!!next.data.portraitAssetId&&
   (imported ? imported.playerId!==existing.creator_player_id :
@@ -802,7 +800,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const liveFilter=liveRowsOnly?" AND is_removed=0":"";
   const statements:any[]=[
    env.DB.prepare(`SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?${liveFilter}`).bind(characterId),
-   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)${imported ? ' AND EXISTS(SELECT 1 FROM player_assets WHERE id=?) RETURNING '+columns : ''}`)
+   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)${imported ? ' AND EXISTS(SELECT 1 FROM player_assets WHERE id=?)' : ''} RETURNING ${columns}`)
     .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,timestamp,characterId,Number(body.revision),auth.player.id,...(imported?[imported.id]:[]))
   ];
   if(boardPresentationChanged){
@@ -832,13 +830,12 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
     return fail(413,"PLAYER_QUOTA_EXCEEDED","Image quota exceeded.");
    return fail(503,"IMPORT_SAVE_FAILED","Check the saved character before trying again.");
   }
-  if(imported && !batchResults[2].results.length){
-   await discardUncommittedImage(env,imported);
+  // A later edit can commit before a separate SELECT, masking this write and suppressing its resync.
+  const update=batchResults[imported?2:1].results[0] as Row | undefined;
+  if(!update){
+   if(imported)await discardUncommittedImage(env,imported);
    return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
   }
-  const update=imported ? batchResults[2].results[0] as Row | undefined :
-    await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
-  if(!update||update.revision!==Number(body.revision)+1||update.updated_at!==timestamp)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
   const roomRows=(batchResults[0]?.results??[]) as Array<{room_id:string}>;
   const rooms=[...new Set(roomRows.map(row=>row.room_id))];
   const revisions:Record<string,number>={};
