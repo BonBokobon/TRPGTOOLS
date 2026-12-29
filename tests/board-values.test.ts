@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AbilityKey, AbilityScores, BoardCharacter, CoC6Derived, Skill } from "../src/shared/models";
 import type { HiddenBoardCharacter, Viewer } from "../src/ui/board/state";
 import {
-  canEditValues, canLogValues, canSwitchPresentation, diffValues, draftOf, growthRows, maxValues, presentationEvent, presentationNotes, skillName, stepCount, stepCurrentValue,
+  canEditPalette, canEditValues, canLogValues, canSwitchPresentation, diffValues, draftOf, growthRows, maxValues, presentationEvent, presentationNotes, skillName, stepCount, stepCurrentValue,
   valuesEvent, CURRENT_VALUE_LIMIT,
 } from "../src/ui/board/values";
 
@@ -51,6 +51,18 @@ describe("who can change board values (SPEC 3.11)", () => {
     expect(canEditValues(board({ secretPresentation: "anonymous" }), me)).toBe(true);
     expect(canEditValues(board({ secretPresentation: "anonymous" }), other)).toBe(false);
     expect(canEditValues(hidden, other)).toBe(false);
+  });
+  it("lets value editors and a spectator who created the character edit the additional palette (#123)", () => {
+    const palette = { additionalPalette: [] };
+    expect(canEditPalette(board(palette), me)).toBe(true);
+    expect(canEditPalette(board(palette), other)).toBe(true);
+    expect(canEditPalette(board({ ...palette, creatorPlayerId: "p-3" }), spectator)).toBe(true);
+    expect(canEditPalette(board(palette), spectator)).toBe(false);
+    expect(canEditPalette(board({ ...palette, secretPresentation: "anonymous" }), other)).toBe(false);
+    expect(canEditPalette(board({ ...palette, libraryVisibility: "creator" }), me)).toBe(true);
+    // サーバーが配らなかった（見られない）駒は編集させない。
+    expect(canEditPalette(board(), me)).toBe(false);
+    expect(canEditPalette(hidden, me)).toBe(false);
   });
   it("lets only the creator switch the presentation, never a spectator", () => {
     expect(canSwitchPresentation(board(), me)).toBe(true);

@@ -154,6 +154,7 @@
         <div id="palette" class="bd-palette" role="region" aria-labelledby="bd-palette-title" hidden>
           <div class="bd-palette-head">
             <h2 id="bd-palette-title">チャットパレット</h2>
+            <button type="button" id="palette-edit" class="ce-small" hidden>追加パレットを編集</button>
             <button type="button" id="palette-close" class="ce-small">閉じる</button>
           </div>
           <label class="ce-visually-hidden" for="palette-search">技能を絞り込む</label>
@@ -235,6 +236,27 @@
   <div id="values-actions" class="bd-dialog-actions">
     <button type="button" id="values-cancel">やめる</button>
     <button type="button" id="values-ok" class="ce-primary" disabled>変える</button>
+  </div>
+</dialog>
+
+<!-- 追加チャットパレット（#123、API_CONTRACT_M2 §17）。盤面のこのキャラだけに保存する。全行をまとめて保存し、直す行が1つでもあれば何も保存しない。 -->
+<dialog id="palette-editor" class="ce-dialog bd-remove bd-palette-editor" aria-labelledby="bd-palette-editor-title">
+  <h2 id="bd-palette-editor-title"><span id="palette-editor-name"></span> の追加チャットパレット</h2>
+  <p class="bd-muted">1行に「名前 式」を1つ書きます。20件まで、このキャラの盤面だけで使えます。</p>
+  <label class="ce-visually-hidden" for="palette-editor-text">追加チャットパレットの行</label>
+  <textarea id="palette-editor-text" rows="8" autocomplete="off" spellcheck="false" placeholder="回避 CCB<={回避}&#10;行き先 choice 東 西"></textarea>
+  <p id="palette-editor-count" class="bd-muted bd-palette-editor-count" aria-live="polite"></p>
+  <div id="palette-editor-errors" class="bd-warning" role="alert" hidden>
+    <p>直す行があるので、保存していません。</p>
+    <ul id="palette-editor-error-list"></ul>
+  </div>
+  <div id="palette-editor-stale" class="bd-warning" role="alert" hidden>
+    <p>ほかの人がこの追加チャットパレットを変えました。</p>
+    <button type="button" id="palette-editor-reload" class="ce-small">今の内容で開き直す（入れた変更は消えます）</button>
+  </div>
+  <div class="bd-dialog-actions">
+    <button type="button" id="palette-editor-cancel">やめる</button>
+    <button type="button" id="palette-editor-ok" class="ce-primary" disabled>変更を保存</button>
   </div>
 </dialog>
 

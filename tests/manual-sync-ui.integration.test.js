@@ -586,7 +586,7 @@ it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し�
   expect(board("#roll-san").hidden).toBe(false);
   edit(speaker,"探索");
   expect(board("#roll-san").hidden).toBe(true);
-  expect(board("#speaker-hint").textContent).toBe("自分のキャラに同じ名前がないので、キャラなし（KP）で発言します。");
+  expect(board("#speaker-hint").textContent).toBe("自分のキャラに同じ名前がないので、キャラなしでこの名前のまま発言します。");
   edit(speaker,"探索者");
   edit(board("#text"),"キャラで話す");
   board("#send").click();
@@ -598,9 +598,21 @@ it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し�
   edit(other,"探索者");
   expect(pl("#speaker-list").hidden).toBe(true);
   expect(pl("#speaker-hint").hidden).toBe(false);
+  // キャラなしの発言とダイスは、打った名前だけで出る（プレイヤー名は足さない。夏目 12-29、#123）。
   edit(pl("#text"),"名前だけ");
   pl("#send").click();
-  await wait(()=>expect(board("#log").textContent).toMatch(/PL\d\d:\d\d名前だけ/));
+  await wait(()=>expect(board("#log").textContent).toMatch(/探索者\d\d:\d\d名前だけ/));
+  edit(other,"通りすがりの店主");
+  edit(pl("#text"),"1D6");
+  pl("#send").click();
+  await wait(()=>expect([...board("#log").querySelectorAll(".bd-log-item[data-type=dice]")].map(li=>li.textContent).join("")).toContain("通りすがりの店主"));
+  expect(board("#log").textContent).not.toMatch(/PL\d\d:\d\d/);
+  // 41文字は送らずに知らせる（サーバーと同じ上限）。
+  edit(other,"あ".repeat(41));
+  edit(pl("#text"),"長すぎる名前");
+  pl("#send").click();
+  expect(pl("#notice").textContent).toBe("発言者の名前は40文字までです。");
+  expect(pl("#text").value).toBe("長すぎる名前");
   // 選んだキャラは部屋と本人ごとにIDだけ端末に残る（#113）。
   expect(win.localStorage.getItem("trpgtools.board.speaker."+JSON.stringify([roomId,playerId]))).toBe(boardId);
 }),15000);
@@ -715,6 +727,83 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
   expect(win.localStorage.getItem(key)).toBeNull();
 },{skills:[{id:crypto.randomUUID(),key:null,name:"見張り",specialty:null,category:"exploration",isCustom:true,
   baseValue:25,baseValueAdjustment:-5,occupationPoints:15,interestPoints:0,growthPoints:0,otherPoints:0,growthChecked:false}]}),15000);
+
+it("追加チャットパレットを全行まとめて保存し、一番上に並べて発言欄に入れる（#123）",()=>withRoom(async({page,wait,edit,send,DB,boardId})=>{
+  const board=page("board");
+  await wait(()=>expect(board("#send").disabled).toBe(false));
+  const speaker=board("#speaker");
+  const win=speaker.ownerDocument.defaultView;
+  win.localStorage.setItem("trpgtools.board.diceSound","off");
+  speaker.value="探索者";
+  speaker.dispatchEvent(new win.Event("input"));
+  board("#palette-open").click();
+  expect(board("#palette-edit").hidden).toBe(false);
+  board("#palette-edit").click();
+  const dialog=board("#palette-editor"), area=board("#palette-editor-text"), ok=board("#palette-editor-ok");
+  expect(dialog.open).toBe(true);
+  expect(board("#palette-editor-name").textContent).toBe("探索者");
+  expect(area.value).toBe("");
+  expect(ok.disabled).toBe(true);
+  // 直す行が1つでもあれば送らず、何行目かを出す。
+  edit(area,"回避 1D100<=50\n\n名前だけ");
+  expect(board("#palette-editor-count").textContent).toBe("2 / 20件");
+  ok.click();
+  expect(board("#palette-editor-errors").hidden).toBe(false);
+  expect(board("#palette-editor-error-list").textContent).toBe("3行目「名前だけ」: 名前の後に空白を入れて式を指定してください。");
+  expect(dialog.open).toBe(true);
+  edit(area,"回避 1D100<=50\n行き先 choice 東 西");
+  ok.click();
+  await wait(()=>expect(dialog.open).toBe(false));
+  expect(board("#notice").textContent).toBe("追加チャットパレットを保存しました。");
+  const row=await DB.prepare("SELECT additional_palette_json FROM board_characters WHERE id=?").bind(boardId).first();
+  expect(JSON.parse(row.additional_palette_json)).toEqual([{name:"回避",expression:"1D100<=50"},{name:"行き先",expression:"choice 東 西"}]);
+  await wait(()=>expect([...board("#palette-list").querySelectorAll(".bd-palette-added b")].map(b=>b.textContent)).toEqual(["回避","行き先"]));
+  // 追加の行のあと、自動の行との境目に線を引く。
+  expect(board(".bd-palette-added + li:not(.bd-palette-added)").className).toBe("bd-palette-rest");
+  const [dodge,choice]=board("#palette-list").querySelectorAll(".bd-palette-added .bd-palette-line");
+  dodge.click();
+  expect(board("#text").value).toBe("1D100<=50 【回避】");
+  // 空白区切りの choice は書きかけと一緒に入れない。パレットの行だけなら差しかえる。
+  choice.click();
+  expect(board("#text").value).toBe("choice 東 西");
+  dodge.click();
+  expect(board("#text").value).toBe("1D100<=50 【回避】");
+  edit(board("#text"),"書きかけ");
+  choice.click();
+  expect(board("#text").value).toBe("書きかけ");
+  expect(board("#notice").textContent).toBe("この行は書きかけの文と一緒に入れられません。発言欄を空にしてから押してください。");
+  edit(board("#text"),"");
+  dodge.click();
+  board("#send").click();
+  await wait(()=>expect(board("#log").textContent).toContain("1D100<=50 【回避】"));
+  // 絞り込みにも追加の行が出る。
+  edit(board("#palette-search"),"行き");
+  expect([...board("#palette-list").querySelectorAll(".bd-palette-line b")].map(b=>b.textContent)).toEqual(["行き先"]);
+  edit(board("#palette-search"),"");
+  // キャラの画面からも開ける。開いているあいだにほかの人が変えたら、打った内容は上書きせずに知らせる。
+  board(".bd-st-icon").click();
+  const menu=[...board("#values-menu").querySelectorAll("button")].find(b=>b.textContent==="追加チャットパレット");
+  expect(menu).toBeTruthy();
+  menu.click();
+  expect(area.value).toBe("回避 1D100<=50\n行き先 choice 東 西");
+  edit(area,"回避 1D100<=60");
+  expect(ok.disabled).toBe(false);
+  const {board_revision}=await DB.prepare("SELECT board_revision FROM board_characters WHERE id=?").bind(boardId).first();
+  await send("other-palette",{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:Number(board_revision),text:"幸運 CCB<=70"});
+  await wait(()=>expect(board("#palette-editor-stale").hidden).toBe(false));
+  expect(area.value).toBe("回避 1D100<=60");
+  expect(ok.disabled).toBe(true);
+  board("#palette-editor-reload").click();
+  expect(area.value).toBe("幸運 CCB<=70");
+  expect(board("#palette-editor-stale").hidden).toBe(true);
+  // 何も変えていなければ、ほかの人の保存はそのまま取りこむ。
+  const next=await DB.prepare("SELECT board_revision FROM board_characters WHERE id=?").bind(boardId).first();
+  await send("other-palette-2",{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:Number(next.board_revision),text:""});
+  await wait(()=>expect(area.value).toBe(""));
+  expect(board("#palette-editor-stale").hidden).toBe(true);
+  board("#palette-editor-cancel").click();
+  expect(dialog.open).toBe(false);
+}),15000);
 
 it("盤面SANを0・負数・1000へ変えると即振りと開いたパレットが一緒に切り替わる",()=>withRoom(async({page,wait,send,boardId})=>{
   const board=page("board");

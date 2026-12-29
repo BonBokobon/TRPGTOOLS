@@ -607,3 +607,15 @@ button.bd-token:focus-visible{outline:3px solid white;outline-offset:3px}
 /* 死亡: 絵を白黒にし、枠はイメージカラーではなく赤（立ち絵・ステータス欄と同じ）。 */
 .bd-token-dead{border-color:#FF0000}
 .bd-token-dead .bd-token-face{filter:grayscale(1)}
+
+/* 追加チャットパレット（#123）。行は等幅にして、名前と式の区切りを見やすくする。 */
+.bd-palette-editor textarea{width:100%;min-height:180px;max-height:50dvh;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.6}
+.bd-palette-editor-count{margin:4px 0 10px;text-align:right;font-variant-numeric:tabular-nums}
+.bd-palette-editor-count[data-over=true]{color:var(--ce-warn);font-weight:700}
+.bd-palette-editor #palette-editor-error-list li{overflow-wrap:anywhere}
+.bd-palette-editor .bd-warning[hidden]{display:none}
+.bd-palette-list li.bd-palette-added .bd-palette-line span{max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bd-palette-list li.bd-palette-added::after{content:"";flex:none;width:36px} /* ★の列をそろえる */
+@media (max-width:760px){.bd-palette-editor textarea{font-size:16px}}
+.bd-palette-head #palette-edit{margin-left:auto}
+.bd-palette-editor>p.bd-muted{margin:0 0 8px}

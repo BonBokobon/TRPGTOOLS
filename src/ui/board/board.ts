@@ -26,11 +26,11 @@ import { diceIcon } from "./dice-icons";
 import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, historyResult, historyTime, SHORTCUT_SIDES } from "./dice";
 import {
   ANONYMOUS_NAME, allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
-  matchSpeakers, removalWarning, resolveSpeaker, roomErrorMessage, speakerCandidates, speakerKey, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
+  matchSpeakers, removalWarning, resolveSpeaker, roomErrorMessage, speakerCandidates, speakerKey, speakerNameField, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
   type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type ResourceValue, type SpeakerCandidate, type Viewer,
 } from "./state";
 import {
-  addExtra, canEditValues, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
+  addExtra, canEditPalette, canEditValues, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
   moveDisplayed, newExtraProblem, presentationEvent, presentationNotes, removeExtra, saveEvents, statusRows, toggleDisplayed, PRESENTATION_LABELS,
   CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
@@ -39,7 +39,8 @@ import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./init
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
-import { chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
+import { additionalLines, chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, onlyPaletteLine, paletteText, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
+import { parseBoardPalette, type PaletteLineError } from "../../shared/board-palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
@@ -120,6 +121,7 @@ function showLogin(text: string) {
   previousOrder = [];
   manualSync.close();
   closeCharacter();
+  closePaletteEditor();
   document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
   connection?.close(); connection = null; state = null;
   session?.urls.clear(); session = null;
@@ -260,6 +262,7 @@ function renderStatus(detail?: string) {
   const writable = !!session && canWrite(viewer());
   byId<HTMLButtonElement>("send").disabled = sending || !writable || status !== "open";
   updateSanDisabled();
+  updatePaletteEditor();
 }
 
 function render() {
@@ -271,6 +274,7 @@ function render() {
   renderSpeakers();
   refreshValues();
   refreshPresentation();
+  refreshPaletteEditor();
   if (growthDialog().open) renderGrowth();
   renderPalette();
 }
@@ -897,7 +901,7 @@ function setupPlayerName() {
 // ---------- 発言者の名前 ----------
 // メニューで選ぶ代わりに名前を打つ（夏目 12-25）。自分のキャラと名前が同じなら、そのキャラで発言する（ほかの人のキャラは選べない）。
 // 全角と半角・前後の空白は同じとみなす。同じ名前が2体なら、候補から選んだほう、打っただけなら盤面で上のほう。
-// 一致しなければキャラなし。打った名前のまま発言するにはサーバー側の対応が要るので、いまはプレイヤー名で出る。
+// 一致しなければキャラなしで、打った名前だけをログの発言者名にする（発言もダイスも。#123、夏目 12-29）。
 // 端末には部屋・本人ごとにキャラのIDだけを保存し、最初の部屋データで一度だけ復元する（#113）。
 let speakerPicked: { id: string; name: string } | null = null;
 let speakerRestored = false;
@@ -998,7 +1002,7 @@ function renderSpeakerHint() {
   const c = id ? myCandidates().find(x => x.id === id) : undefined;
   let text = "";
   if (c?.anonymous) text = `ログでは「${ANONYMOUS_NAME}」で出ます。`;
-  else if (!id && speakerKey(speakerInput().value)) text = `自分のキャラに同じ名前がないので、キャラなし（${session.identity.player.displayName}）で発言します。`;
+  else if (!id && speakerKey(speakerInput().value)) text = "自分のキャラに同じ名前がないので、キャラなしでこの名前のまま発言します。";
   hint.textContent = text;
   hint.hidden = !text;
 }
@@ -1173,6 +1177,8 @@ async function sendMessage(event: Event, instant?: string) {
     return;
   }
   const boardCharacterId = speakerId();
+  const named = speakerNameField(boardCharacterId, speakerInput().value);
+  if ("error" in named) { notify(named.error); return; }
   const dice = diceInput(text);
   if (dice && "error" in dice) { notify(dice.error); return; }
   // 開いていたタブが消えた・外れた直後は、1回目の送信をメインへ流さず止める（Issue #96「黙ってメイン宛てに落ちない」）。
@@ -1193,10 +1199,10 @@ async function sendMessage(event: Event, instant?: string) {
   const sentTabName = field.chatTabId ? activeTabName : "";
   try {
     if (dice) {
-      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId,...field});
+      await connection.send({kind:"dice:roll",expression:dice.expression,boardCharacterId,...named,...field});
     } else {
       await connection.send({kind:"log:append",log:{id:crypto.randomUUID(),boardCharacterId,
-        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{},...field}});
+        visibility:"everyone",visibleToPlayerIds:[],type:"chat",content:text,payload:{},...named,...field}});
     }
     if (!instant && input.value===text) input.value = "";
     fitText();
@@ -1435,6 +1441,8 @@ function buildCharacterHead(c: PresentedCharacter) {
   const menu = byId("values-menu");
   menu.replaceChildren();
   if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開範囲設定", () => openPresentation(c.id), "ce-small"));
+  // 観戦者も、自分が作ったキャラなら開ける（値は変えられないので、この画面からだけ入れる）。
+  if (canEditPalette(c, viewer())) menu.appendChild(button("追加チャットパレット", () => openPaletteEditor(c.id), "ce-small"));
   if (valueEvents && canEditValues(c,viewer())) {
     const sync = button("キャラクター管理画面へ反映…", () => {
       if (!connection || !canStartSync() || !session || !valuesDialog().open ||
@@ -1902,6 +1910,107 @@ async function savePresentation() {
   }
 }
 
+// ---------- 追加チャットパレット（#123、API_CONTRACT_M2 §17） ----------
+// 盤面の駒ごとに「名前 式」の行を足す。全行をまとめて送り、直す行が1つでもあれば何も保存しない。
+// 開いているあいだにほかの人が同じパレットを変えたら、打った内容を上書きせずに知らせる。
+const paletteEditor = () => byId<HTMLDialogElement>("palette-editor");
+const paletteEditorText = () => byId<HTMLTextAreaElement>("palette-editor-text");
+let paletteEditing: { id: string; baseText: string; sending: boolean } | null = null;
+const PALETTE_MAX = 20;
+
+function openPaletteEditor(id: string) {
+  const c = findBoardCharacter(id);
+  if (!c || !canEditPalette(c, viewer())) return;
+  const text = paletteText(c.additionalPalette);
+  paletteEditing = { id, baseText: text, sending: false };
+  byId("palette-editor-name").textContent = cardView(c, viewer(), libraryLookup).name;
+  paletteEditorText().value = text;
+  byId("palette-editor-stale").hidden = true;
+  showPaletteErrors([]);
+  updatePaletteEditor();
+  if (!paletteEditor().open) paletteEditor().showModal();
+  paletteEditorText().focus();
+}
+function closePaletteEditor() {
+  paletteEditing = null;
+  if (paletteEditor().open) paletteEditor().close();
+}
+function showPaletteErrors(errors: PaletteLineError[]) {
+  byId("palette-editor-error-list").replaceChildren(...errors.map(e => {
+    const input = e.input.trim();
+    const shown = input.length > 24 ? input.slice(0, 24) + "…" : input;
+    return h("li", { textContent: `${e.line}行目${shown ? `「${shown}」` : ""}: ${e.reason}` });
+  }));
+  byId("palette-editor-errors").hidden = !errors.length;
+}
+function updatePaletteEditor() {
+  if (!paletteEditing) return;
+  const text = paletteEditorText().value;
+  const count = text.split(/\r\n?|\n/).filter(line => line.trim()).length;
+  const counter = byId("palette-editor-count");
+  counter.textContent = `${count} / ${PALETTE_MAX}件`;
+  counter.dataset.over = String(count > PALETTE_MAX);
+  const { entries, errors } = parseBoardPalette(text);
+  const unchanged = !errors.length && paletteText(entries) === paletteEditing.baseText;
+  const ok = byId<HTMLButtonElement>("palette-editor-ok");
+  ok.disabled = paletteEditing.sending || status !== "open" || unchanged || !byId("palette-editor-stale").hidden;
+  ok.textContent = paletteEditing.sending ? "保存しています…" : "変更を保存";
+}
+/** 部屋の状態が変わるたびに呼ぶ。編集できなくなったら閉じ、ほかの人の保存は打っていなければ取りこむ。 */
+function refreshPaletteEditor() {
+  if (!paletteEditing || !paletteEditor().open) return;
+  const c = findBoardCharacter(paletteEditing.id);
+  if (!c || !canEditPalette(c, viewer())) {
+    closePaletteEditor();
+    notify("この追加チャットパレットはもう編集できません。");
+    return;
+  }
+  const now = paletteText(c.additionalPalette);
+  if (now !== paletteEditing.baseText && !paletteEditing.sending) {
+    if (paletteEditorText().value === paletteEditing.baseText) {
+      paletteEditorText().value = now;
+      paletteEditing.baseText = now;
+      showPaletteErrors([]);
+    } else byId("palette-editor-stale").hidden = false;
+  }
+  updatePaletteEditor();
+}
+async function savePaletteEditor() {
+  const editing = paletteEditing;
+  const c = editing && findBoardCharacter(editing.id);
+  if (!editing || editing.sending || !c || !connection || !canEditPalette(c, viewer())) return;
+  const text = paletteEditorText().value;
+  // サーバーと同じ検証（shared/board-palette）を先にかけ、直す行があれば送らない。
+  const { errors } = parseBoardPalette(text);
+  showPaletteErrors(errors);
+  if (errors.length) return;
+  editing.sending = true;
+  updatePaletteEditor();
+  try {
+    await connection.send({ kind: "board-character:set-palette", boardCharacterId: c.id, expectedBoardRevision: c.boardRevision, text });
+    if (paletteEditing !== editing) return;
+    closePaletteEditor();
+    notify("追加チャットパレットを保存しました。");
+  } catch (error) {
+    if (paletteEditing !== editing) return;
+    editing.sending = false;
+    if (error instanceof RoomCommandError && error.code === "INVALID_PALETTE" && error.errors.length) showPaletteErrors(error.errors);
+    else if (error instanceof RoomCommandError && error.code === "FORBIDDEN") {
+      closePaletteEditor();
+      notify("この追加チャットパレットは編集できません。");
+      return;
+    } else notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "追加チャットパレットを保存できませんでした。");
+    refreshPaletteEditor();
+  }
+}
+function setupPaletteEditor() {
+  paletteEditorText().oninput = updatePaletteEditor;
+  byId("palette-editor-cancel").onclick = () => closePaletteEditor();
+  byId("palette-editor-ok").onclick = () => void savePaletteEditor();
+  byId("palette-editor-reload").onclick = () => { if (paletteEditing) openPaletteEditor(paletteEditing.id); };
+  paletteEditor().addEventListener("close", () => { if (paletteEditing && !paletteEditing.sending) paletteEditing = null; });
+}
+
 // ---------- 成長チェック（チャットを遡って成功した技能を集める） ----------
 const growthDialog = () => byId<HTMLDialogElement>("growth");
 function growthExcludedText(): string {
@@ -2023,6 +2132,9 @@ function renderPalette() {
     updateSanDisabled();
   } else clearSanButton();
 
+  const edit = byId<HTMLButtonElement>("palette-edit");
+  edit.hidden = !c || !canEditPalette(c, viewer());
+  edit.onclick = () => { if (c) openPaletteEditor(c.id); };
   const list = byId("palette-list");
   if (!paletteOpen()) return;
   const query = byId<HTMLInputElement>("palette-search").value;
@@ -2034,11 +2146,20 @@ function renderPalette() {
   const stars = c ? favorites(key, viewer().playerId, c.libraryCharacterId) : new Set<string>();
   const lines = c ? favoritesFirst(chatPalette(c.snapshot, secret), stars) : [];
   list.replaceChildren();
+  // 追加の行は、自分で足した順のまま一番上に置く（★は付けない）。
+  const added = c ? filterPalette(additionalLines(c.additionalPalette, secret), query) : [];
+  for (const line of added) {
+    const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
+      h("b", { textContent: line.label }), h("span", { textContent: line.target }));
+    row.onclick = () => usePaletteLine(line.command, line.alone);
+    list.appendChild(h("li", { className: "bd-palette-added" }, row));
+  }
   const filtered = filterPalette(lines, query);
   const empty = byId("palette-empty");
-  empty.hidden = filtered.length > 0;
+  empty.hidden = filtered.length + added.length > 0;
   empty.textContent = c ? "当てはまる技能はありません。" : "発言者にキャラを選ぶと、そのキャラの技能が出ます。";
-  let previousStarred = false;
+  // 追加の行・★の行・ほかの行の境目に、少し太い線を引く。
+  let previousGroup = added.length ? "added" : "";
   for (const line of filtered) {
     const row = h("button", { type: "button", className: "bd-palette-line", title: line.command },
       h("b", { textContent: line.label }), h("span", { textContent: line.target }));
@@ -2060,16 +2181,24 @@ function renderPalette() {
       Array.from(list.querySelectorAll<HTMLButtonElement>(".bd-star")).find(b => b.dataset.id === line.id)?.focus();
     };
     const item = h("li", {}, row, star);
-    // ★の行のあと、ほかの行との境目に少し太い線を引く。
-    if (!starred && previousStarred) item.className = "bd-palette-rest";
-    previousStarred = starred;
+    const group = starred ? "starred" : "rest";
+    if (previousGroup && group !== previousGroup) item.className = "bd-palette-rest";
+    previousGroup = group;
     list.appendChild(item);
   }
   list.scrollTop = scroll;
 }
-function usePaletteLine(command: string) {
+/** 後ろに何も足せない行（空白区切りの choice）を最後に入れたときの中身。そのままなら、次の行で差しかえる。 */
+let aloneLine = "";
+function usePaletteLine(command: string, alone = false) {
   const input = byId<HTMLTextAreaElement>("text");
-  input.value = insertPaletteLine(input.value, command);
+  const current = aloneLine && input.value.trim() === aloneLine ? "" : input.value;
+  if (alone && !onlyPaletteLine(current)) {
+    notify("この行は書きかけの文と一緒に入れられません。発言欄を空にしてから押してください。");
+    return;
+  }
+  input.value = alone ? command : insertPaletteLine(current, command);
+  aloneLine = alone ? command : "";
   fitText();
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
@@ -2622,6 +2751,7 @@ export function boot(options: BoardBoot = {}) {
   setupSpeakerIcons();
   setupComposer();
   setupPalette();
+  setupPaletteEditor();
   setupComposerFold();
   setupChatFold();
   setupChatTabs();
