@@ -1006,6 +1006,7 @@ it("発言欄のステータス操作で盤面だけを変更し、盤面とキ�
   edit(input,":SAN-1d6");
   board("#send").click();
   expect(input.value).toBe(":SAN-1d6");
+  expect(board("#notice").textContent).toBe("ステータス操作の対象キャラクターが選択されていません。");
   edit(board("#speaker"),"探索者");
   edit(input,":SAN=bad");
   board("#send").click();
@@ -1017,14 +1018,14 @@ it("発言欄のステータス操作で盤面だけを変更し、盤面とキ�
   expect(input.value).toBe(":SAN=1000000001");
   expect(await stored()).toEqual([60,60]);
   sent.length=0;
-  edit(input,":SAN=60-2d1");
+  edit(input,":SAN=60-2d1 ダメージ");
   board("#send").click();
   await wait(()=>expect(library(".sync-badge")).toBeTruthy());
-  expect(sent[0]).toMatchObject({kind:"board-character:status-command",text:":SAN=60-2d1",expectedBoardRevision:1});
+  expect(sent[0]).toMatchObject({kind:"board-character:status-command",text:":SAN=60-2d1 ダメージ",expectedBoardRevision:1});
   expect(input.value).toBe("");
   expect(await stored()).toEqual([58,60]);
   expect((await DB.prepare("SELECT type,content,chat_tab_id FROM logs").all()).results)
-    .toEqual([{type:"status",content:"SAN: 60 → 58（2D1[1,1]）",chat_tab_id:null}]);
+    .toEqual([{type:"status",content:"SAN: 60 → 58（2D1[1,1]） ダメージ",chat_tab_id:null}]);
   board(".bd-st-icon").click();
   await wait(()=>expect(board("#values-menu .sync-badge")).toBeTruthy());
 }));
@@ -1044,5 +1045,29 @@ it("限定タブではステータス操作を発言にもメインへの変更�
   expect(board("#notice").textContent).toContain("メイン");
   expect(board("#text").value).toBe(":SAN-1d6");
   expect(sent).toEqual([]);
+  expect(await stored()).toEqual([60,60]);
+}));
+
+it("コロンで始まる普通の発言を送り、全角のステータス入力は操作しない",()=>withRoom(async({page,wait,edit,stored,DB})=>{
+  const board=page("board");
+  await wait(()=>expect(board("#send").disabled).toBe(false));
+  const input=board("#text");
+  const chat=[":)",":そうだね","：SAN-1d6",":未知-1"];
+  for(const text of chat){
+    if(text===":未知-1")edit(board("#speaker"),"探索者");
+    edit(input,text);
+    board("#send").click();
+    await wait(()=>expect(input.value).toBe(""));
+  }
+  edit(board("#speaker"),"探索者");
+  for(const text of [":ＳＡＮ-1",":SAN-１ｄ６",":SAN－1"]){
+    edit(input,text);
+    board("#send").click();
+    expect(board("#notice").textContent).toContain("ステータス名と式");
+    expect(input.value).toBe(text);
+    expect(board("#send").disabled).toBe(false);
+  }
+  expect((await DB.prepare("SELECT type,content FROM logs ORDER BY sequence").all()).results)
+    .toEqual(chat.map(content=>({type:"chat",content})));
   expect(await stored()).toEqual([60,60]);
 }));

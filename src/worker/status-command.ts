@@ -38,5 +38,5 @@ export async function statusCommand(text: unknown, snapshot: BoardCharacterSnaps
   if (!validResourceCurrent(value)) return { error: "STATUS_OUT_OF_RANGE" } as const;
   const patch = key ? { currentValues: { [key]: value } }
     : { additionalStatuses: [{ op: "update", id: extra!.id, currentValue: value }] };
-  return { patch, draws };
+  return { patch, draws, memo: parsed.memo };
 }

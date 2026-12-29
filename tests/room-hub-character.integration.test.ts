@@ -1015,7 +1015,7 @@ describe("RoomHub character protocol against D1",()=>{
     const {id,kp,pl,watch,visible,send,card}=await boardWithAudience(visibility,presentation);
     const event=(text:string,expectedBoardRevision=1)=>({
       kind:"board-character:status-command",boardCharacterId:id,text,expectedBoardRevision});
-    const cmd=event(":SAN=2d1+40");
+    const cmd=event(":SAN=2d1+40 ダメージ");
     expect((await send(watch,cmd)).code).toBe("FORBIDDEN");
     if(!visible)expect((await send(pl,event(":unknown"))).code).toBe("FORBIDDEN");
     expect((await send(kp,{...cmd,logValues:true})).code).toBe("INVALID_STATUS_COMMAND");
@@ -1024,17 +1024,18 @@ describe("RoomHub character protocol against D1",()=>{
     const ack=await send(kp,cmd,1,"san-roll");
     expect(ack).toMatchObject({type:"room:ack",result:"changed",revision:2});
     expect(watch.messages.some(m=>m.event?.kind==="log:append")).toBe(visible);
+    for(const peer of [kp,pl,watch])expect(JSON.stringify(peer.messages).includes("ダメージ")).toBe(visible);
     expect(await send(kp,cmd,1,"san-roll")).toEqual(ack);
     expect((await send(kp,event(":SAN-1d6"),1,"san-roll")).code).toBe("COMMAND_ID_REUSE");
     expect((await send(kp,event(":SAN-1d6"))).code).toBe("BOARD_REVISION_CONFLICT");
-    expect((await send(kp,event(":SAN=42",2))).result).toBe("noop");
+    expect((await send(kp,event(":SAN=42 同値",2))).result).toBe("noop");
     expect(await card(kp)).toMatchObject({boardRevision:2,snapshot:{derived:{san:{current:42}}}});
     expect((await send(kp,{kind:"board-character:update-statuses",boardCharacterId:id,expectedBoardRevision:2,
       patch:{additionalStatuses:[{op:"add",label:"侵蝕率",currentValue:3,maxValue:null}]},logValues:false})).result).toBe("changed");
-    expect((await send(kp,event(":侵蝕率+12",3))).result).toBe("changed");
+    expect((await send(kp,event(":侵蝕率+12　増加",3))).result).toBe("changed");
     expect(await card(kp)).toMatchObject({boardRevision:4,statusSettings:{additionalStatuses:[{label:"侵蝕率",currentValue:15}]}});
     const logs=(await env.DB.prepare("SELECT content FROM logs ORDER BY sequence").all()).results;
-    expect(logs).toEqual(visible?[{content:expect.stringContaining("→ 42（2D1[1,1]）")},{content:"侵蝕率: 3 → 15"}]:[]);
+    expect(logs).toEqual(visible?[{content:expect.stringContaining("→ 42（2D1[1,1]） ダメージ")},{content:"侵蝕率: 3 → 15 増加"}]:[]);
     if(!visible){
       expect(JSON.stringify(pl.messages)).not.toContain("侵蝕率");
       expect(await card(pl)).not.toHaveProperty("statusSettings");

@@ -566,12 +566,13 @@ export class RoomHub {
    changed=paletteJson!==row.additional_palette_json;
   }else if(event.kind!=="board-character:set-presentation"){
    let patch:unknown, logValues:unknown;
-   let draws:string[]=[];
+   let draws:string[]=[],memo="";
    if(event.kind==="board-character:status-command"){
     const result=await statusCommand(event.text,snapshot,settings);
     if(result.error){socket.send(this.error(result.error,"Invalid status operation.",commandId));return;}
     patch=result.patch;
     draws=result.draws;
+    memo=result.memo;
     logValues=true;
    }else{
     patch=event.patch;
@@ -600,6 +601,7 @@ export class RoomHub {
    if(logValues&&row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait")
     log=await this.buildValuesLog(row,snapshot,nextSnapshot,roomId,identity.playerId,timestamp,extraLines);
    if(log&&draws.length)log.content+="（"+draws.join("、")+"）";
+   if(log&&memo)log.content+=" "+memo;
   }else{
    if(event.secretPresentation!=="name-and-portrait"&&event.secretPresentation!=="anonymous"){
     socket.send(this.error("INVALID_PRESENTATION","The presentation value is invalid.",commandId));return;

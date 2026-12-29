@@ -1174,18 +1174,20 @@ async function sendMessage(event: Event, instant?: string) {
     return;
   }
   const boardCharacterId = speakerId();
-  const statusInput = isStatusCommand(text);
-  const target = statusInput && boardCharacterId ? findBoardCharacter(boardCharacterId) : undefined;
+  const speaker = boardCharacterId ? findBoardCharacter(boardCharacterId) : undefined;
+  const additional = speaker && !isHidden(speaker) ? speaker.statusSettings?.additionalStatuses ?? [] : [];
+  const statusInput = isStatusCommand(text, additional);
+  const target = statusInput ? speaker : undefined;
   if (statusInput) {
     if (activeTab !== MAIN_TAB) {
       notify("ステータス操作はメインで行ってください。公開キャラの変更は全員に表示されます。");
       return;
     }
     if (!target || !canEditValues(target, viewer())) {
-      notify("発言者に自分のキャラを選んでください。");
+      notify("ステータス操作の対象キャラクターが選択されていません。");
       return;
     }
-    if (!parseStatusCommand(text, target.statusSettings?.additionalStatuses ?? [])) {
+    if (!parseStatusCommand(text, additional)) {
       notify(roomErrorMessage("INVALID_STATUS_COMMAND"));
       return;
     }
