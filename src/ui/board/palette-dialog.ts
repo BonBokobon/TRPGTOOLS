@@ -30,14 +30,14 @@ export function openPalettePaste(c: BoardCharacter, connection: Connection) {
   const save = button("保存", async () => {
     error.textContent = message.textContent = "";
     if (source.value.trim()) { error.textContent = "貼り付けた内容を下書きに追加するか、貼り付け欄を空にしてください。"; return; }
-    const text = draft.value;
+    const text = draft.value.trim() ? draft.value : "";
     const { errors, entries } = parseBoardPalette(text);
     if (errors.length) {
       error.textContent = errors.map(e => "下書き" + e.line + "行目　" + e.reason + "　" + e.input).join("\n");
       return;
     }
-    if (!entries.length) { error.textContent = "保存する行がありません。"; return; }
     if (text === original) { dialog.close(); return; }
+    if (!entries.length && !confirm(`この駒の追加パレットを全${c.additionalPalette?.length}件消去します。元に戻せません。消去しますか？`)) return;
     const event = {kind:"board-character:set-palette" as const, boardCharacterId:c.id,
       expectedBoardRevision:c.boardRevision, text};
     const envelope = {type:"room:command",commandId:crypto.randomUUID(),expectedRevision:Number.MAX_SAFE_INTEGER,event};
@@ -61,7 +61,7 @@ export function openPalettePaste(c: BoardCharacter, connection: Connection) {
     h("p", {textContent:"保存した内容は、このキャラのシートを見られる人に公開されます。秘密の情報に注意してください。"}),
     h("label", {}, "ココフォリアのパレットまたは駒JSON", source), append, message,
     h("label", {}, "保存する下書き（合計20行まで）", draft),
-    h("p", {textContent:"1行に「名前 本文」を入力します。名前なしは「| 本文」と書きます。駒JSONのパラメータは移しません。未定義の変数はロール時に0になります。"}),
+    h("p", {textContent:"1行に「名前 本文」を入力します。名前なしは「| 本文」と書きます。下書きを空にして保存すると、確認後に追加行をすべて消せます。駒JSONのパラメータは移しません。未定義の変数はロール時に0になります。"}),
     error, h("div", {className:"bd-dialog-actions"}, close, save));
   dialog.oncancel = e => { if (save.disabled) e.preventDefault(); };
   dialog.onclose = () => dialog.remove();

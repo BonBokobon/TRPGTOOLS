@@ -1176,3 +1176,34 @@ it("貼り付け中に別の更新があったら下書きを残して保存を�
   board("#logout").click();
   expect(board(".bd-palette-paste")).toBeNull();
 }));
+
+it("貼り付け欄の未反映入力と全消去の取消を保護し、確認後だけ追加行を消す",()=>withRoom(async({page,wait,edit,send,boardId,DB})=>{
+  await send("seed-palette",{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:1,text:"| あいさつ\n判定 1D6"});
+  const board=page("board");
+  await wait(()=>expect(board("#send").disabled).toBe(false));
+  edit(board("#speaker"),"探索者");
+  board("#palette-open").click();
+  board("#palette-paste").click();
+  const dialog=board(".bd-palette-paste");
+  const [source,draft]=dialog.querySelectorAll("textarea");
+  const save=dialog.querySelector(".ce-primary");
+  const confirm=vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  dialog.ownerDocument.defaultView.confirm=confirm;
+  const sent=[];
+  board.transport.intercept=cmd=>{sent.push(cmd.event);return false;};
+  edit(draft,"　\n ");
+  edit(source,"まだ追加していない行");
+  save.click();
+  expect(confirm).not.toHaveBeenCalled();
+  edit(source,"");
+  save.click();
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("全2件"));
+  expect(sent).toEqual([]);
+  expect(dialog.open).toBe(true);
+  expect(draft.value).toBe("　\n ");
+  save.click();
+  await wait(()=>expect(board('.bd-palette-line[title="あいさつ"]')).toBeNull());
+  expect(sent).toEqual([{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:2,text:""}]);
+  expect(await DB.prepare("SELECT additional_palette_json FROM board_characters").first("additional_palette_json")).toBe("[]");
+  expect(board('.bd-palette-line[title="CCB<=60 【正気度判定】"]')).toBeTruthy();
+}));
