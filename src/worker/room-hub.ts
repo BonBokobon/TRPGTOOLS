@@ -1,3 +1,4 @@
+import { statusCommand } from "./status-command";
 import { parseBoardPalette } from "../shared/board-palette";
 import { chatSpeakerName } from "../shared/player-name";
 import { moveToken, placeToken, placementOf, type PlacementRow } from "./placements";
@@ -289,7 +290,7 @@ export class RoomHub {
    catch{socket.send(this.error("PERSISTENCE_ERROR","The synchronization could not be saved.",command.commandId));}
    return;
   }
-  if(command.event.kind==="board-character:set-palette"||command.event.kind==="board-character:update-statuses"||command.event.kind==="board-character:update-values"||command.event.kind==="board-character:set-presentation"){
+  if(command.event.kind==="board-character:status-command"||command.event.kind==="board-character:set-palette"||command.event.kind==="board-character:update-statuses"||command.event.kind==="board-character:update-values"||command.event.kind==="board-character:set-presentation"){
    await this.processBoardMutation(socket,command,identity);
    return;
   }
@@ -502,7 +503,7 @@ export class RoomHub {
 
  private async processBoardMutation(socket:WebSocket,command:NonNullable<ReturnType<typeof parseCommand>>,identity:SocketIdentity):Promise<void>{
   const event=command.event;
-  if(event.kind!=="board-character:set-palette"&&event.kind!=="board-character:update-statuses"&&event.kind!=="board-character:update-values"&&event.kind!=="board-character:set-presentation")return;
+  if(event.kind!=="board-character:status-command"&&event.kind!=="board-character:set-palette"&&event.kind!=="board-character:update-statuses"&&event.kind!=="board-character:update-values"&&event.kind!=="board-character:set-presentation")return;
   const db=this.env.DB,roomId=identity.roomId,commandId=command.commandId;
   const extraCommandFields=Object.fromEntries(Object.entries(command).filter(([key])=>!["type","commandId","expectedRevision","event"].includes(key)));
   const businessPayload={event,extraCommandFields};
@@ -527,9 +528,10 @@ export class RoomHub {
   const isCreator=row.library_creator_player_id===identity.playerId;
   const canEditValues=isCreator||(row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait"&&identity.role!=="spectator");
   if(!canEditValues){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
-  const invalidCode=event.kind==="board-character:set-palette"?"INVALID_PALETTE":
+  const invalidCode=event.kind==="board-character:status-command"?"INVALID_STATUS_COMMAND":
+   event.kind==="board-character:set-palette"?"INVALID_PALETTE":
    event.kind==="board-character:set-presentation"?"INVALID_PRESENTATION":"INVALID_BOARD_VALUES_PATCH";
-  const allowedCommandKeys=event.kind==="board-character:set-palette"
+  const allowedCommandKeys=event.kind==="board-character:set-palette"||event.kind==="board-character:status-command"
    ?["kind","boardCharacterId","expectedBoardRevision","text"]
    :event.kind!=="board-character:set-presentation"
    ?["kind","boardCharacterId","expectedBoardRevision","patch","logValues"]
@@ -563,11 +565,22 @@ export class RoomHub {
    paletteJson=JSON.stringify(entries);
    changed=paletteJson!==row.additional_palette_json;
   }else if(event.kind!=="board-character:set-presentation"){
-   let patch=event.patch;
+   let patch:unknown, logValues:unknown;
+   let draws:string[]=[];
+   if(event.kind==="board-character:status-command"){
+    const result=await statusCommand(event.text,snapshot,settings);
+    if(result.error){socket.send(this.error(result.error,"Invalid status operation.",commandId));return;}
+    patch=result.patch;
+    draws=result.draws;
+    logValues=true;
+   }else{
+    patch=event.patch;
+    logValues=event.logValues;
+   }
    const extraLines:string[]=[];
-   if(event.kind==="board-character:update-statuses"){
+   if(event.kind==="board-character:update-statuses"||event.kind==="board-character:status-command"){
     const updated=applySettings(settings,patch);
-    if(!updated||!isPlainRecord(patch)||typeof event.logValues!=="boolean"){
+    if(!updated||!isPlainRecord(patch)||typeof logValues!=="boolean"){
      socket.send(this.error("INVALID_BOARD_VALUES_PATCH","Invalid status settings.",commandId));return;
     }
     nextSettings=updated;
@@ -579,13 +592,14 @@ export class RoomHub {
     patch="currentValues" in patch?{currentValues:patch.currentValues}:undefined;
    }
    if(patch!==undefined||event.kind==="board-character:update-values"){
-    const result=this.applyBoardValuesPatch(snapshot,patch,event.logValues);
+    const result=this.applyBoardValuesPatch(snapshot,patch,logValues);
     if(!result){socket.send(this.error("INVALID_BOARD_VALUES_PATCH","The board update payload is invalid.",commandId));return;}
     nextSnapshot=result.snapshot;
     changed=changed||result.changed;
    }
-   if(event.logValues&&row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait")
+   if(logValues&&row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait")
     log=await this.buildValuesLog(row,snapshot,nextSnapshot,roomId,identity.playerId,timestamp,extraLines);
+   if(log&&draws.length)log.content+="（"+draws.join("、")+"）";
   }else{
    if(event.secretPresentation!=="name-and-portrait"&&event.secretPresentation!=="anonymous"){
     socket.send(this.error("INVALID_PRESENTATION","The presentation value is invalid.",commandId));return;

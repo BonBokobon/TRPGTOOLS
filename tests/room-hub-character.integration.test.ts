@@ -979,9 +979,7 @@ describe("RoomHub character protocol against D1",()=>{
     expect((await hub["getRoom"](roomId)).boardCharacters[id]).toMatchObject({additionalPalette:[]});
   });
 
-  it.each([
-    ["everyone","name-and-portrait"],["creator","name-and-portrait"],["everyone","anonymous"],
-  ])("stores additional palette rows only on this board and filters %s / %s",async(visibility,presentation)=>{
+  async function boardWithAudience(visibility:string,presentation:string){
     const library=await createLibraryCharacter(),id=crypto.randomUUID();
     const kp=socket(creatorId,roomId,"kp"),pl=socket("pl",roomId,"player"),watch=socket("watch",roomId,"spectator");
     const visible=visibility==="everyone"&&presentation==="name-and-portrait";
@@ -1008,6 +1006,45 @@ describe("RoomHub character protocol against D1",()=>{
     const upsert={kind:"board-character:upsert",character:{id,roomId,libraryCharacterId:library.id,
       secretPresentation:presentation,displayNameOverride:null,revision:library.revision}};
     expect((await send(kp,upsert)).event.character.additionalPalette).toEqual([]);
+    return {library,id,kp,pl,watch,visible,upsert,send,card};
+  }
+
+  it.each([
+    ["everyone","name-and-portrait"],["creator","name-and-portrait"],["everyone","anonymous"],
+  ])("applies status commands once and protects %s / %s",async(visibility,presentation)=>{
+    const {id,kp,pl,watch,visible,send,card}=await boardWithAudience(visibility,presentation);
+    const event=(text:string,expectedBoardRevision=1)=>({
+      kind:"board-character:status-command",boardCharacterId:id,text,expectedBoardRevision});
+    const cmd=event(":SAN=2d1+40");
+    expect((await send(watch,cmd)).code).toBe("FORBIDDEN");
+    if(!visible)expect((await send(pl,event(":unknown"))).code).toBe("FORBIDDEN");
+    expect((await send(kp,{...cmd,logValues:true})).code).toBe("INVALID_STATUS_COMMAND");
+    expect((await send(kp,event(":SAN=10d0"))).code).toBe("INVALID_STATUS_COMMAND");
+    expect((await send(kp,event(":SAN=1000000001"))).code).toBe("STATUS_OUT_OF_RANGE");
+    const ack=await send(kp,cmd,1,"san-roll");
+    expect(ack).toMatchObject({type:"room:ack",result:"changed",revision:2});
+    expect(watch.messages.some(m=>m.event?.kind==="log:append")).toBe(visible);
+    expect(await send(kp,cmd,1,"san-roll")).toEqual(ack);
+    expect((await send(kp,event(":SAN-1d6"),1,"san-roll")).code).toBe("COMMAND_ID_REUSE");
+    expect((await send(kp,event(":SAN-1d6"))).code).toBe("BOARD_REVISION_CONFLICT");
+    expect((await send(kp,event(":SAN=42",2))).result).toBe("noop");
+    expect(await card(kp)).toMatchObject({boardRevision:2,snapshot:{derived:{san:{current:42}}}});
+    expect((await send(kp,{kind:"board-character:update-statuses",boardCharacterId:id,expectedBoardRevision:2,
+      patch:{additionalStatuses:[{op:"add",label:"侵蝕率",currentValue:3,maxValue:null}]},logValues:false})).result).toBe("changed");
+    expect((await send(kp,event(":侵蝕率+12",3))).result).toBe("changed");
+    expect(await card(kp)).toMatchObject({boardRevision:4,statusSettings:{additionalStatuses:[{label:"侵蝕率",currentValue:15}]}});
+    const logs=(await env.DB.prepare("SELECT content FROM logs ORDER BY sequence").all()).results;
+    expect(logs).toEqual(visible?[{content:expect.stringContaining("→ 42（2D1[1,1]）")},{content:"侵蝕率: 3 → 15"}]:[]);
+    if(!visible){
+      expect(JSON.stringify(pl.messages)).not.toContain("侵蝕率");
+      expect(await card(pl)).not.toHaveProperty("statusSettings");
+    }
+  });
+
+  it.each([
+    ["everyone","name-and-portrait"],["creator","name-and-portrait"],["everyone","anonymous"],
+  ])("stores additional palette rows only on this board and filters %s / %s",async(visibility,presentation)=>{
+    const {library,id,kp,pl,watch,visible,upsert,send,card}=await boardWithAudience(visibility,presentation);
     const palette=(text:string,expectedBoardRevision=1)=>({
       kind:"board-character:set-palette",boardCharacterId:id,text,expectedBoardRevision});
     const text="秘密の行　S1D6+{攻撃力}\n秘密の行\tchoice A  B";
