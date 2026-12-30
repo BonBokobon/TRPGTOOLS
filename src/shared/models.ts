@@ -110,6 +110,7 @@ export interface Room {
 }
 export interface RoomPlayer { roomId: Id; playerId: Id; role: RoomRole; joinedAt: ISODateTime; }
 export interface RoomVariable {
+  sortOrder?: number;
   id: Id; roomId: Id; name: string; expression: string; updatedByPlayerId: Id; updatedAt: ISODateTime;
 }
 export interface Log {

@@ -250,6 +250,8 @@ it.each([
   {kind:"room:patch",patch:{name:"夜"}},
   {kind:"room-variable:upsert",variable:{id:"v",name:"目標値",expression:"10"}},
   {kind:"room-variable:remove",variableId:"v"},
+  {kind:"room-variable:reorder",variableIds:["b","a"] as string[]},
+  {kind:"room-variable:remove-many",variableIds:["a","b"] as string[]},
 ] as const)("$kind は待ち行列でも確認時の版を使い、競合後に自動で上書きしない", async event => {
   const { connection, socket } = await open();
   const first = connection.send({ kind: "room:patch", patch: { name: "朝" } });

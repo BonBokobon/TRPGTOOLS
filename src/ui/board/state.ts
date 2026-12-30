@@ -1,4 +1,4 @@
-import { VARIABLE_ERRORS } from "../../shared/room-variable";
+import { reorderedVariables, VARIABLE_ERRORS } from "../../shared/room-variable";
 import { STATUS_COMMAND_ERROR } from "../../shared/status-command";
 import type { BoardPlacement } from "../../shared/placement";
 // 盤面の状態と、画面に出す形への変換（Issue #55 の初回実装）。DOM を使わない部分だけをここに置き、テストする。
@@ -70,7 +70,7 @@ export function applyRoomEvent(state: BoardState, event: unknown, revision: numb
   if (!event || typeof event !== "object") return { kind: "resync" };
   const e = event as { kind?: string } & Record<string, unknown>;
   const next: BoardState = { ...state, revision };
-  if ((e.kind === "room-variable:upsert" || e.kind === "room-variable:remove") && e.systemLog) {
+  if ((e.kind === "room-variable:upsert" || e.kind === "room-variable:remove" || e.kind === "room-variable:remove-many") && e.systemLog) {
     const result = applyRoomEvent(state, { kind:"log:append", log:e.systemLog }, revision);
     if (result.kind === "resync") return result;
     next.logs = result.state.logs;
@@ -113,6 +113,19 @@ export function applyRoomEvent(state: BoardState, event: unknown, revision: numb
     case "room-variable:upsert": {
       const variable = e.variable as RoomVariable;
       next.variables = { ...state.variables, [variable.id]: variable };
+      return { kind: "applied", state: next };
+    }
+    case "room-variable:reorder": {
+      const ids = e.variableIds;
+      if (!Array.isArray(ids) || ids.length !== Object.keys(state.variables).length ||
+          new Set(ids).size !== ids.length || ids.some(id => !Object.hasOwn(state.variables,id))) return {kind:"resync"};
+      next.variables = reorderedVariables(state.variables,ids);
+      return {kind:"applied",state:next};
+    }
+    case "room-variable:remove-many": {
+      if (!Array.isArray(e.variableIds)) return { kind:"resync" };
+      next.variables = {...state.variables};
+      for (const id of e.variableIds) delete next.variables[id];
       return { kind: "applied", state: next };
     }
     case "room-variable:remove": {

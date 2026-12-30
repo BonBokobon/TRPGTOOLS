@@ -147,7 +147,7 @@ function parse(text: string, definition = false) {
     }
     else {
       const digits=/^\d+(?:\.\d{1,6})?/.exec(text.slice(pos))?.[0];
-      if (!digits) throw new RollError("DICE_INVALID_EXPRESSION");
+      if (!digits || (definition && !validVariableNumber(digits))) throw new RollError("DICE_INVALID_EXPRESSION");
       pos+=digits.length;
       if (exact) {
         const [integer,fraction=""]=digits.split(".");
@@ -192,13 +192,17 @@ function parse(text: string, definition = false) {
   return {root,nested};
 }
 
+// Check literal tokens before arithmetic folding. Intermediate results can exceed 10^12.
+function validVariableNumber(unsigned:string) {
+  const [whole,fraction=""]=unsigned.split(".");
+  return fraction.length<=6 && BigInt(whole+fraction.padEnd(6,"0"))<=1_000_000_000_000_000_000n;
+}
+
 /** Syntax only. Keep reference labels intact, including spaces and operator characters. */
 export function variableExpression(source:string):string | null {
   const raw=source.trim();
   if (/^[+-]?\d+(?:\.\d+)?$/.test(raw)) {
-    const [whole,fraction=""]=raw.replace(/^[+-]/,"").split(".");
-    if (fraction.length>6 || BigInt(whole+fraction.padEnd(6,"0"))>1000000000000000000n) return null;
-    return raw;
+    return validVariableNumber(raw.replace(/^[+-]/,"")) ? raw : null;
   }
   if (!raw || /[\r\n\u2028\u2029]/.test(raw)) return null;
   const labels:string[]=[];

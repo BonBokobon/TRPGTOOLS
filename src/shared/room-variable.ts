@@ -2,6 +2,14 @@ import type { RoomVariable } from "./models";
 
 type Definition = Pick<RoomVariable, "id" | "name" | "expression">;
 
+export function orderedVariables(variables: Record<string, RoomVariable>) {
+  return Object.values(variables).sort((a,b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+}
+
+export function reorderedVariables(current: Record<string, RoomVariable>, ids: string[]) {
+  return Object.fromEntries(ids.map((id,index) => [id, {...current[id],sortOrder:index+1}]));
+}
+
 export const VARIABLE_ERRORS = {
   VARIABLE_NAME_CONFLICT: "同じ名前のルーム変数があります。",
   ROOM_VARIABLE_NOT_FOUND: "そのルーム変数は見つかりません。",

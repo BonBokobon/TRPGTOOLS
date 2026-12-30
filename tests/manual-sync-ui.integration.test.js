@@ -1298,3 +1298,116 @@ it("ルーム変数の一覧とメインの通知がPLにも届き、次のロ�
   await wait(()=>expect(kp("#notice").textContent).toContain("数値"));
   expect(await DB.prepare("SELECT expression FROM room_variables WHERE name='回数'").first("expression")).toBe("2");
 }),15000);
+
+it("KPのルーム変数管理で追加・変更・複数削除し、PLには一覧とログだけを届ける",()=>withRoom(async({page,wait,edit,invitePlayer,DB})=>{
+  const kp=page("board"), pl=page("board",await invitePlayer());
+  for(const board of [kp,pl]){
+    await wait(()=>expect(board("#send").disabled).toBe(false));
+    board("#room-variables").click();
+  }
+  expect(pl("#variable-list .ce-primary-soft")).toBeNull();
+  kp("#variable-list .ce-primary-soft").click();
+  const win=kp("#variable-name").ownerDocument.defaultView;
+  const save=async(name,value)=>{
+    edit(kp("#variable-name"),name);
+    edit(kp("#variable-value"),value);
+    kp("#variable-list button[type=submit]").click();
+    await wait(()=>expect(kp("#variable-value").value).toBe(""));
+  };
+  await save("A","3");
+  await save("B","{A}+1");
+  await save("C","{A}+2");
+  kp('[aria-label="Aを編集"]').click();
+  expect(kp("#variable-value").value).toBe("3");
+  await save("A","4");
+  await wait(()=>expect(pl("#variable-list ol").textContent).toContain("A　4"));
+  expect(pl("#variable-list input")).toBeNull();
+  const remove=()=>kp("#variable-list fieldset > .ce-danger").click();
+  for (const name of ["A","B"]) kp('[aria-label="'+name+'を選択"]').click();
+  win.confirm=vi.fn(()=>false);
+  remove();
+  expect(win.confirm).toHaveBeenCalledWith(expect.stringContaining("参照している変数　C"));
+  expect(kp("#variable-list ol").children).toHaveLength(3);
+  win.confirm=()=>true;
+  remove();
+  await wait(()=>expect(pl("#variable-list ol").textContent).toBe("C　{A}+2"));
+  expect(pl("#log").textContent).toContain('Deleted room variables "A", "B".');
+  await wait(()=>expect(kp("#variable-list fieldset").disabled).toBe(false));
+  kp('[aria-label="Cを削除"]').click();
+  await wait(()=>expect(pl("#variable-list ol").textContent).toContain("まだルーム変数はありません"));
+  expect(await DB.prepare("SELECT COUNT(*) AS n FROM room_variables").first("n")).toBe(0);
+}),15000);
+
+it("ほかのKP画面で変わった変数を古い下書きで上書きせず削除選択も解除する",()=>withRoom(async({page,wait,edit,DB})=>{
+  const kp=page("board"), other=page("board");
+  for(const board of [kp,other]) await wait(()=>expect(board("#send").disabled).toBe(false));
+  const change=async value=>{
+    edit(other("#text"),"/ var 目標値 "+value);
+    other("#send").click();
+    await wait(()=>expect(other("#text").value).toBe(""));
+  };
+  await change(40);
+  kp("#room-variables").click();
+  kp("#variable-list .ce-primary-soft").click();
+  kp('[aria-label="目標値を選択"]').click();
+  kp('[aria-label="目標値を編集"]').click();
+  edit(kp("#variable-value"),"55");
+  await change(60);
+  await wait(()=>expect(kp('[aria-label="目標値を選択"]').checked).toBe(false));
+  kp("#variable-list button[type=submit]").click();
+  expect(kp("#variable-list [role=alert]").textContent).toContain("選び直して");
+  expect(kp("#variable-value").value).toBe("55");
+  expect(await DB.prepare("SELECT expression FROM room_variables").first("expression")).toBe("60");
+}),15000);
+
+it("変数の並べ替えと空白入りの改名を全員に同期し、旧名への参照は残す",()=>withRoom(async({page,wait,edit,invitePlayer,DB})=>{
+  const actor=await invitePlayer();
+  const kp=page("board"), pl=page("board",actor);
+  for(const board of [kp,pl]){
+    await wait(()=>expect(board("#send").disabled).toBe(false));
+    board("#room-variables").click();
+  }
+  kp("#variable-list .ce-primary-soft").click();
+  const win=kp("#variable-name").ownerDocument.defaultView;
+  const submit=()=>kp("#variable-list button[type=submit]").click();
+  const save=async(name,value)=>{
+    edit(kp("#variable-name"),name);
+    edit(kp("#variable-value"),value);
+    submit();
+    await wait(()=>expect(kp("#variable-value").value).toBe(""));
+  };
+  const labels=board=>[...board("#variable-list ol").querySelectorAll("strong")].map(el=>el.textContent);
+  await save("敵 HP","10");
+  await save("補正","{敵 HP}+1");
+  expect(kp('[aria-label="敵 HPを上へ"]').disabled).toBe(true);
+  kp('[aria-label="補正を上へ"]').click();
+  await wait(()=>expect(labels(pl)).toEqual(["補正","敵 HP"]));
+  expect(await DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(2);
+  kp('[aria-label="敵 HPを編集"]').click();
+  edit(kp("#variable-name"),"敵 残りHP");
+  win.confirm=vi.fn(()=>false);
+  submit();
+  expect(win.confirm).toHaveBeenCalledWith(expect.stringContaining("参照している変数　補正"));
+  expect(labels(pl)).toEqual(["補正","敵 HP"]);
+  win.confirm=()=>true;
+  submit();
+  await wait(()=>expect(labels(pl)).toEqual(["補正","敵 残りHP"]));
+  await save("追加","1");
+  const rejoined=page("board",actor);
+  await wait(()=>expect(rejoined("#send").disabled).toBe(false));
+  rejoined("#room-variables").click();
+  expect(labels(rejoined)).toEqual(["補正","敵 残りHP","追加"]);
+  expect(rejoined("#variable-list ol").textContent).toContain("{敵 HP}+1");
+  expect(await DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(4);
+  edit(kp("#variable-name"),"超過");
+  edit(kp("#variable-value"),"1D6+1000000000000.000001");
+  submit();
+  await wait(()=>expect(kp("#variable-list [role=alert]").textContent).toContain("1兆"));
+  expect(kp("#variable-value").value).toBe("1D6+1000000000000.000001");
+  for (const board of [kp,pl,rejoined]) board("#log").ownerDocument.defaultView.localStorage.setItem("trpgtools.board.diceSound","off");
+  rejoined("#variable-list").close();
+  edit(rejoined("#text"),"1D1+{敵 残りHP}+{補正}");
+  rejoined("#send").click();
+  // New name resolves to 10; the unchanged definition of 補正 resolves the old name to 0.
+  await wait(()=>expect(rejoined("#log").textContent).toContain("＞ 12"));
+}),15000);

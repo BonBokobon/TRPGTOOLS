@@ -616,3 +616,20 @@ button.bd-token:focus-visible{outline:3px solid white;outline-offset:3px}
 .bd-palette-paste textarea{width:100%;resize:vertical;font-weight:400;font-size:16px}
 .bd-palette-paste p{font-size:14px;white-space:pre-wrap}
 .bd-palette-paste [role=alert]{color:var(--ce-bad);max-height:25vh;overflow:auto}
+
+.bd-dice-dialog.bd-variable-manager{width:min(680px,calc(100vw - 24px))}
+.bd-variable-manager fieldset{border:0;padding:0;margin:0;min-width:0}
+.bd-variable-manager form{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:10px;align-items:end}
+.bd-variable-manager label{display:grid;gap:4px;font-size:14px;font-weight:700}
+.bd-variable-manager input:not([type=checkbox]){width:100%;font-size:16px;font-weight:400}
+.bd-variable-manager [role=alert]{color:var(--ce-bad)}
+.bd-variable-manager [role=status]{color:var(--ce-accent)}
+.bd-variable-rows li{display:grid;align-items:center;gap:10px;grid-template-columns:auto minmax(0,1fr) auto}
+.bd-variable-rows input[type=checkbox]{width:18px;height:18px;accent-color:var(--ce-accent)}
+.bd-variable-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+@media(max-width:580px){
+  .bd-variable-manager form{grid-template-columns:1fr}
+  .bd-variable-rows li{grid-template-columns:auto minmax(0,1fr)}
+  .bd-variable-actions{grid-column:1/-1}
+  .bd-variable-actions button{min-height:36px}
+}
