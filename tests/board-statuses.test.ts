@@ -4,7 +4,7 @@ import type { AbilityKey, AbilityScores, BoardCharacter, BoardCharacterStatusSet
 import { allStatuses, barRatio, isLow, removalWarning, resourceValues, statusText } from "../src/ui/board/state";
 import {
   addExtra, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, hasNewExtras, maxValues, moveDisplayed, newExtraProblem, removeExtra,
-  saveEvents, statusRows, toggleDisplayed,
+  saveEvents, statusCommandCandidates, statusRows, toggleDisplayed,
 } from "../src/ui/board/values";
 import { applySettings } from "../src/worker/status-settings";
 
@@ -230,5 +230,36 @@ describe("board maxima received from the server", () => {
     const c = board({ statusSettings: settings({ maxOverrides: { san: 80 } }) });
     expect(resourceValues(c).map((v) => v.max)).toEqual([13, 14, 80]);
     expect(saveEvents(c, draftOf(c), true)).toEqual([]);
+  });
+});
+
+describe("ステータス操作の候補（M3 3-2）", () => {
+  const me = { playerId: "p-1", role: "player" } as const;
+  it("帯から外した項目も登録順に含め、名前だけを補完する", () => {
+    const c = withExtras();
+    c.statusSettings!.displayedStatusIds = ["hp"];
+    expect(statusCommandCandidates(":", c, me, true)).toEqual([":HP", ":MP", ":SAN", ":耐久", ":所持金"]);
+    expect(statusCommandCandidates("  : ｈ", c, me, true)).toEqual([":HP"]);
+    expect(statusCommandCandidates(":所", c, me, true)).toEqual([":所持金"]);
+    expect(statusCommandCandidates(":持", c, me, true)).toEqual([]);
+  });
+  it("空白・記号を含む名前を分断せず、登録時の表記を保つ", () => {
+    const c = withExtras();
+    c.statusSettings!.additionalStatuses[0].label = "Ａ +B-C=残";
+    expect(statusCommandCandidates(":a +b-", c, me, true)).toEqual([":Ａ +B-C=残"]);
+  });
+  it("通常発言、複数行、式やメモを補完で置き換えない", () => {
+    for (const text of ["", "：HP", "文:HP", ":未知-1", ":)", ":HP-", ":SAN-1d6 メモ", ":HP=1", ":MP+2", ":H\n", "\n:"]) {
+      expect(statusCommandCandidates(text, withExtras(), me, true)).toEqual([]);
+    }
+  });
+  it("メインで自分が操作できる発言キャラだけを対象にする", () => {
+    expect(statusCommandCandidates(":", null, me, true)).toEqual([]);
+    expect(statusCommandCandidates(":", withExtras(), me, false)).toEqual([]);
+    expect(statusCommandCandidates(":", withExtras(), { ...me, role: "spectator" }, true)).toEqual([]);
+    expect(statusCommandCandidates(":", { id: "x", secret: true, displayName: "？？？" }, me, true)).toEqual([]);
+    expect(statusCommandCandidates(":", withExtras(), { playerId: "other", role: "kp" }, true)).toEqual([]);
+    const mine = board({ libraryVisibility: "creator", secretPresentation: "anonymous" });
+    expect(statusCommandCandidates(":S", mine, me, true)).toEqual([":SAN"]);
   });
 });

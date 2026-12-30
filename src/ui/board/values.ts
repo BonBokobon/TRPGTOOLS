@@ -22,6 +22,21 @@ export function canEditValues(c: PresentedCharacter, viewer: Viewer): c is Board
   return c.libraryVisibility === "everyone" || mine;
 }
 
+/** 発言欄全体が「:名前」の入力途中のときだけ、選択後の文字列を返す。実行時の名前は登録どおり。 */
+export function statusCommandCandidates(
+  text: string, speaker: PresentedCharacter | null | undefined, viewer: Viewer, isMainTab: boolean,
+): string[] {
+  if (!isMainTab || !speaker || !canEditValues(speaker, viewer) || speaker.creatorPlayerId !== viewer.playerId) return [];
+  const input = text.trimStart();
+  if (!input.startsWith(":") || /[\r\n]/.test(text)) return [];
+  const key = (name: string) => name.normalize("NFKC").toLowerCase();
+  const prefix = key(input.slice(1).trimStart());
+  // 「+」「-」「=」や空白を含む追加名もあるので、演算子では分割しない。
+  return allStatuses(speaker)
+    .filter(({ label }) => key(label).startsWith(prefix))
+    .map(({ label }) => `:${label}`);
+}
+
 /**
  * 追加チャットパレットを編集できるか（API_CONTRACT_M2 §17）。値を変えられる人と同じ。
  * 例外として観戦者も、キャラクター管理画面で自分が作ったキャラの駒だけは編集できる（発言・ダイス・値の変更はできない）。
