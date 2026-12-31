@@ -167,7 +167,9 @@
         <div id="dice-keys" class="bd-dice-keys" role="group" aria-label="ダイスを足す"></div>
         <div class="bd-composer-row">
           <label class="ce-visually-hidden" for="text">発言・ダイス</label>
-          <textarea id="text" rows="3" autocomplete="off" enterkeyhint="send" placeholder="発言・ダイス（例: CCB<=65 目星）" title="Enter で送信、Shift+Enter で改行"></textarea>
+          <textarea id="text" rows="3" autocomplete="off" enterkeyhint="send" placeholder="発言・ダイス（例: CCB<=65 目星）" title="Enter で送信、Shift+Enter で改行" aria-autocomplete="list" aria-controls="status-list"></textarea>
+          <!-- 「:」で始めたときのステータス候補（#127・#134）。発言者の名前の候補と同じ形で、欄の上に出す。 -->
+          <ul id="status-list" class="bd-speaker-list bd-status-list" role="listbox" aria-label="ステータス" hidden></ul>
           <button id="send" class="ce-primary" disabled>送信</button>
         </div>
         <button type="button" id="dice-check" class="ce-small" hidden>受付を再確認</button>

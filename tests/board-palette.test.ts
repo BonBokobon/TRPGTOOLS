@@ -214,3 +214,12 @@ it("行の番号で覚えていた★は、その駒の今の行に読み替え�
   expect([...stars].sort()).toEqual(["extra:piece-b:0","skill:x",additionalPaletteLines(c)[1].id].sort());
   expect(migrateExtraStars(stars,c)).toBe(false);
 });
+
+it("名前も式も同じ追加行は、何番目の同じ行かで分ける",()=>{
+  const row={name:"",expression:"おはよう"};
+  const c={id:"piece-a",additionalPalette:[row,{name:"けり",expression:"1D6"},row],libraryVisibility:"everyone",secretPresentation:"name-and-portrait"} as BoardCharacter;
+  const ids=additionalPaletteLines(c).map(l=>l.id);
+  expect(new Set(ids).size).toBe(3);
+  // 間の行を消しても、同じ行どうしの順は変わらないので★はそのまま
+  expect(additionalPaletteLines({...c,additionalPalette:[row,row]} as BoardCharacter).map(l=>l.id)).toEqual([ids[0],ids[2]]);
+});

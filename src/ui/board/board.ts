@@ -37,7 +37,7 @@ import {
 import {
   addExtra, canEditPalette, canEditValues, canLogValues, canSwitchPresentation, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, growthRows, hasNewExtras,
   moveDisplayed, newExtraProblem, presentationEvent, presentationNotes, removeExtra, saveEvents, statusRows, toggleDisplayed, PRESENTATION_LABELS,
-  CURRENT_VALUE_LIMIT, stepCount, stepCurrentValue, type ValuesDraft,
+  CURRENT_VALUE_LIMIT, statusCommandCandidates, stepCount, stepCurrentValue, type ValuesDraft,
 } from "./values";
 import { collectGrowth, DEFAULT_GROWTH_EXCLUDED, matchGrowthSkills, parseExcluded } from "./growth";
 import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./initiative";
@@ -1096,6 +1096,8 @@ function closeSpeakerList() {
 
 function speakerChanged() {
   palettePick = null;
+  statusActive = -1;
+  renderStatusList();
   saveSpeaker();
   renderSpeakerIcon();
   renderSpeakerHint();
@@ -1218,6 +1220,7 @@ async function sendMessage(event: Event, instant?: string) {
   const input = byId<HTMLTextAreaElement>("text");
   if (byId<HTMLButtonElement>("send").disabled) return;
   palettePick = null;
+  closeStatusList();
   const text = instant ?? input.value;
   if (!text.trim()) return;
   if (pendingTab || (activeTab !== MAIN_TAB && !state.chatTabs.some(t => t.id === activeTab))) {
@@ -2257,15 +2260,99 @@ function fitText() {
   if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`;
   updateDiceCounts();
 }
+// ---------- 「:」を打ったときのステータス候補（#127・#134） ----------
+// 発言欄が「:」で始まる1行のとき、発言者のステータス名を候補に出す。メインタブで自分のキャラのときだけ（関数の中で決める）。
+// 選ぶと欄全体を「:HP」に置きかえる。続きの「+」「-」「=」は自分で打つ（送らない）。日本語の変換中は出さない。
+let statusShown: { command: string; label: string; value: string }[] = [];
+let statusActive = -1;
+let textComposing = false;
+const statusList = () => byId<HTMLUListElement>("status-list");
+function statusCandidates() {
+  const input = byId<HTMLTextAreaElement>("text");
+  if (!state || !session || textComposing) return [];
+  const id = speakerId();
+  const speaker = id ? findBoardCharacter(id) : undefined;
+  const commands = statusCommandCandidates(input.value, speaker, viewer(), activeTab === MAIN_TAB);
+  // 打ち終えた1件だけなら、出しても選ぶものがないので出さない。
+  if (!speaker || !commands.length || (commands.length === 1 && commands[0] === input.value.trim())) return [];
+  const values = new Map((isHidden(speaker) ? [] : allStatuses(speaker)).map(v => [v.label, v]));
+  return commands.map(command => {
+    const v = values.get(command.slice(1));
+    const value = !v || v.current == null ? "" : v.max == null ? String(v.current) : `${v.current}/${v.max}`;
+    return { command, label: command.slice(1), value };
+  });
+}
+function renderStatusList() {
+  const input = byId<HTMLTextAreaElement>("text");
+  const list = statusList();
+  statusShown = document.activeElement === input ? statusCandidates() : [];
+  if (!statusShown.length) { closeStatusList(); return; }
+  if (statusActive >= statusShown.length) statusActive = statusShown.length - 1;
+  list.replaceChildren(...statusShown.map((c, i) => {
+    const option = h("li", { id: `status-opt-${i}`, className: "bd-speaker-opt bd-status-opt", role: "option" },
+      h("span", { className: "bd-speaker-name", textContent: c.command }),
+      c.value ? h("span", { className: "bd-speaker-note", textContent: c.value }) : null);
+    option.setAttribute("aria-selected", String(i === statusActive));
+    // 押しても欄からフォーカスを外さない（外れると候補が閉じて選べない）。
+    option.onmousedown = (event) => event.preventDefault();
+    option.onclick = () => pickStatus(c.command);
+    return option;
+  }));
+  list.hidden = false;
+  if (statusActive >= 0) {
+    input.setAttribute("aria-activedescendant", `status-opt-${statusActive}`);
+    list.children[statusActive]?.scrollIntoView?.({ block: "nearest" });
+  } else input.removeAttribute("aria-activedescendant");
+}
+function closeStatusList() {
+  statusActive = -1;
+  statusShown = [];
+  const list = document.getElementById("status-list");
+  if (list) list.hidden = true;
+  document.getElementById("text")?.removeAttribute("aria-activedescendant");
+}
+function pickStatus(command: string) {
+  const input = byId<HTMLTextAreaElement>("text");
+  input.value = command;
+  closeStatusList();
+  fitText();
+  renderFoldLabel();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+/** 候補が出ているときのキー。扱ったら true（送信や改行はしない）。 */
+function statusListKey(event: KeyboardEvent): boolean {
+  if (statusList().hidden || !statusShown.length) return false;
+  const last = statusShown.length - 1;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    statusActive = event.key === "ArrowDown" ? (statusActive >= last ? 0 : statusActive + 1) : (statusActive <= 0 ? last : statusActive - 1);
+    renderStatusList();
+    return true;
+  }
+  // 候補が出ているあいだの Enter は送らずに選ぶ。どれも選んでいなければ一番上。Tab は選んでいるときだけ。
+  if ((event.key === "Enter" && !event.shiftKey) || (event.key === "Tab" && !event.shiftKey && statusActive >= 0)) {
+    pickStatus(statusShown[Math.max(statusActive, 0)].command);
+    return true;
+  }
+  if (event.key === "Escape") { closeStatusList(); return true; }
+  return false;
+}
+
 function setupComposer() {
   const input = byId<HTMLTextAreaElement>("text");
   // Enter で送信、Shift+Enter で改行。日本語の変換中の Enter は送らない。
   input.onkeydown = (event) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229) return;
+    if (statusListKey(event)) { event.preventDefault(); event.stopPropagation(); return; }
+    if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
     byId<HTMLFormElement>("composer").requestSubmit();
   };
-  input.oninput = fitText;
+  input.oninput = () => { fitText(); statusActive = -1; renderStatusList(); };
+  input.addEventListener("compositionstart", () => { textComposing = true; closeStatusList(); });
+  input.addEventListener("compositionend", () => { textComposing = false; renderStatusList(); });
+  input.addEventListener("focus", () => renderStatusList());
+  input.addEventListener("blur", () => closeStatusList());
   // ダイスのボタン: 押すたびに個数を足す（1d3+2d6 のように混ぜられる。閑要望 2026-12-15）。
   // 振る個数をボタンの右上に小さく出す（夏目 12-18）。発言欄の先頭のダイス式から数えるので、手で書き換えても合う。
   byId("dice-keys").replaceChildren(...SHORTCUT_SIDES.map((sides) => {
@@ -2446,7 +2533,7 @@ function renderChatTabs() {
     b.setAttribute("aria-selected", String(id === activeTab));
     b.dataset.tabId = id;
     if (unread[id]) b.setAttribute("aria-label", `${name}（新しい発言 ${unread[id]} 件）`);
-    b.onclick = () => { activeTab = id; lostTabName = null; renderLog(); const list = byId("log"); list.scrollTop = list.scrollHeight; };
+    b.onclick = () => { activeTab = id; lostTabName = null; renderStatusList(); renderLog(); const list = byId("log"); list.scrollTop = list.scrollHeight; };
     return b;
   };
   const add = button("＋", openChatTabCreate, "bd-chat-tab-add");

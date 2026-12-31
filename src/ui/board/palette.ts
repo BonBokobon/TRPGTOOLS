@@ -56,18 +56,30 @@ export function chatPalette(snapshot: BoardCharacterSnapshot, secret = false): P
  * 追加行の★の目印。行の番号や駒（部屋ごとに変わる）ではなく、行の中身（名前と式）で覚える。
  * 行を消す・並べ替えても★は同じ行についていく（夏目 12-31「画面だけで直す」、決めごと「★はキャラ単位で」）。
  */
-export function extraLineId(name: string, expression: string): string {
-  return "extra:" + JSON.stringify([name, expression]);
+export function extraLineId(name: string, expression: string, repeat = 0): string {
+  // 名前も式も同じ行が2つ以上あるときは、何番目の同じ行かで分ける（選んで送る行を取り違えない）。
+  return "extra:" + JSON.stringify(repeat ? [name, expression, repeat] : [name, expression]);
+}
+function extraLineIds(rows: { name: string; expression: string }[]): string[] {
+  const seen = new Map<string, number>();
+  return rows.map(({ name, expression }) => {
+    const id = extraLineId(name, expression);
+    const repeat = seen.get(id) ?? 0;
+    seen.set(id, repeat + 1);
+    return extraLineId(name, expression, repeat);
+  });
 }
 
 /** 追加行の表示名は送信しない。秘匿駒では技能と同じくダイスだけに S を補う。 */
 export function additionalPaletteLines(c: BoardCharacter): PaletteLine[] {
   const secret = c.libraryVisibility === "creator" || c.secretPresentation === "anonymous";
-  return (c.additionalPalette ?? []).map(({name,expression}) => {
+  const rows = c.additionalPalette ?? [];
+  const ids = extraLineIds(rows);
+  return rows.map(({name,expression}, index) => {
     const dice = secret ? diceInput(expression) : null;
     const addSecret = dice && "expression" in dice && !/^s/i.test(dice.expression);
     return {
-      id: extraLineId(name, expression), label: name || expression,
+      id: ids[index], label: name || expression,
       command: addSecret ? "S" + expression : expression, target: "追加",
     };
   });
@@ -80,13 +92,14 @@ export function additionalPaletteLines(c: BoardCharacter): PaletteLine[] {
 export function migrateExtraStars(stars: Set<string>, c: Pick<BoardCharacter, "id" | "additionalPalette">): boolean {
   let changed = false;
   const rows = c.additionalPalette ?? [];
+  const ids = extraLineIds(rows);
   for (const id of [...stars]) {
     const old = /^extra:([^:"[]+):(\d+)$/.exec(id);
     if (!old || old[1] !== c.id) continue;
     stars.delete(id);
     changed = true;
-    const row = rows[Number(old[2])];
-    if (row) stars.add(extraLineId(row.name, row.expression));
+    const now = ids[Number(old[2])];
+    if (now) stars.add(now);
   }
   return changed;
 }
