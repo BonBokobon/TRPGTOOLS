@@ -41,7 +41,11 @@ export async function deliverDice(db:D1Database,peers:Context["peers"],roomId:st
     const player=identity.playerId;
     if (identity.roomId!==roomId || roles.get(player)!==identity.role) continue;
     const view=project(row,player);
-    if (!view) continue;
+    if (!view) {
+      const log=rollLog(row,player,0);
+      if (log) send(peer,{type:"room:event",revision:row.revision,event:{kind:"dice:result",log}});
+      continue;
+    }
     const envelope={type:"room:event",commandId,revision:row.revision};
     if ("code" in view) {
       send(peer,{...envelope,event:{kind:"dice:error",code:view.code}});

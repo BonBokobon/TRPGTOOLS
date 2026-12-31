@@ -135,9 +135,17 @@ describe("RoomHub character protocol against D1",()=>{
     expect((await snap(owner)).logs.every(log=>log.chatTabId===id)).toBe(true);
     expect(await history(creatorToken)).toEqual([]);
     expect((await send(owner,edit([creatorId]))).type).toBe("room:ack");
-    expect(kp.messages.at(-1)?.state.logs.map((l:Log)=>l.type)).toEqual(["chat","dice"]);
+    expect(kp.messages.at(-1)?.state.logs.map((l:Log)=>l.type)).toEqual(["chat","dice","dice"]);
+    expect(kp.messages.at(-1)?.state.logs.at(-1)).toMatchObject({id:secret,chatTabId:id,payload:{secretPlaceholder:true}});
+    expect((await history(creatorToken)).some((r:SocketMessage)=>r.id===secret)).toBe(false);
+    expect((await api(dice+"preview?id="+secret,creatorToken,{})).status).toBe(403);
     expect((await send(kp,edit([]))).code).toBe("FORBIDDEN");
     expect((await send(kp,del)).code).toBe("FORBIDDEN");
+    await send(owner,{...roll("S1D1"),speakerName:"  旅人  "});
+    const named=kp.messages.at(-1)?.event;
+    expect(named.log).toMatchObject({chatTabId:id,speakerDisplayName:"旅人",payload:{secretPlaceholder:true}});
+    expect(named).not.toHaveProperty("roll");
+    expect(guest.messages).toEqual([]);
     expect((await send(owner,publish(stale))).code).toBe("PREVIEW_EXPIRED");
     expect((await send(owner,publish(await preview()))).result).toBe("changed");
     expect(kp.messages.at(-1)?.event.log.chatTabId).toBe(id);
@@ -151,6 +159,7 @@ describe("RoomHub character protocol against D1",()=>{
     expect(await history(creatorToken)).toEqual([]);
     const count=kp.messages.length;
     await send(owner,roll("1D1"));
+    await send(owner,roll("S1D1"));
     await send(owner,roll("0D6"));
     expect(kp.messages).toHaveLength(count);
     expect(guest.messages).toEqual([]);
@@ -480,24 +489,35 @@ describe("RoomHub character protocol against D1",()=>{
   it("executes nested rolls once, projects secret snapshots and publishes the same log",async()=>{
     const creator=socket(creatorId,roomId,"kp");
     const other=socket("other",roomId,"player");
+    const guest=socket("guest",roomId,"spectator");
     await env.DB.batch([
+      env.DB.prepare("INSERT INTO players VALUES('guest','Guest',0,'now','now')"),
+      env.DB.prepare("INSERT INTO room_players VALUES(?,'guest','spectator','now')").bind(roomId),
       env.DB.prepare("INSERT INTO players VALUES('other','other',0,'now','now')"),
       env.DB.prepare("INSERT INTO room_players VALUES(?,'other','player','now')").bind(roomId)
     ]);
     const state={storage:{get:async()=>undefined,put:async()=>{},getAlarm:async()=>null,setAlarm:async()=>{}},
-      getWebSockets:()=>[creator,other]} as unknown as DurableObjectState;
+      getWebSockets:()=>[creator,other,guest]} as unknown as DurableObjectState;
     const hub=new RoomHub(state,env);
     const send=(commandId:string,event:object,peer=creator)=>hub.webSocketMessage(peer as unknown as WebSocket,
       JSON.stringify({type:"room:command",commandId,expectedRevision:999,event}));
     const roll=(expression:string)=>({kind:"dice:roll",expression,boardCharacterId:null});
     await send("hidden",roll("S1D6"));
     expect(creator.messages.map(m=>m.event?.kind??m.type)).toEqual(["dice:visibility-restricted","dice:result","room:ack"]);
-    expect(other.messages).toEqual([]);
     const id=creator.messages[1].event.roll.id;
+    const placeholder={id,roomId,type:"dice",sequence:0,createdAt:creator.messages[1].event.log.createdAt,
+      playerId:null,boardCharacterId:null,visibility:"players",visibleToPlayerIds:[],
+      content:"シークレットダイス",speakerDisplayName:"Creator",isAnonymous:false,payload:{secretPlaceholder:true}};
+    expect(other.messages).toEqual([{type:"room:event",revision:0,event:{kind:"dice:result",log:placeholder}}]);
+    expect(guest.messages).toEqual(other.messages);
+    const room=await hub["getRoom"](roomId);
+    expect((await hub["snapshot"](room,"guest","spectator")).logs).toEqual([{...placeholder,sequence:1}]);
+    expect((await hub["snapshot"](room,creatorId,"kp")).logs.map(l=>l.content)).toEqual([creator.messages[1].event.log.content]);
     expect(creator.messages[1].event.log.payload).not.toHaveProperty("sharedDiceResult");
     expect(creator.messages[1].event.log.payload).not.toHaveProperty("shareFullDice");
     await send("hidden",roll("S1D6"));
     expect(creator.messages).toHaveLength(4);
+    expect(other.messages).toHaveLength(1);
     await send("hidden",roll("1D20"));
     expect(creator.messages.at(-1)?.code).toBe("COMMAND_ID_REUSE");
     await send("nested",roll("(1D6+2)D(1D4+1D4)"));
@@ -505,8 +525,8 @@ describe("RoomHub character protocol against D1",()=>{
     expect(other.messages.at(-1)?.revision).toBe(0);
     const getSnapshot=async()=>hub["snapshot"](await hub["getRoom"](roomId),"other","player");
     const before=await getSnapshot();
-    expect(before.logs.map(l=>l.sequence)).toEqual([1]);
-    expect(JSON.stringify(before)).not.toContain(id);
+    expect(before.logs.map(l=>l.sequence)).toEqual([1,2]);
+    expect(before.logs[0]).toEqual({...placeholder,sequence:1});
     const api=async(path:string,method="GET")=>{
       const response=await worker.fetch(new Request("https://api.example.test/api/rooms/"+roomId+"/dice/"+path,
         {method,headers:{authorization:"Bearer "+creatorToken}}),env,{} as ExecutionContext);
@@ -536,7 +556,8 @@ describe("RoomHub character protocol against D1",()=>{
     await send("again",publish);
     expect(creator.messages.at(-1)?.result).toBe("noop");
     const publishedSnapshot=await getSnapshot();
-    expect(publishedSnapshot.logs.map(l=>l.id)).toEqual([id,before.logs[0].id]);
+    expect(publishedSnapshot.logs.map(l=>l.id)).toEqual([id,before.logs[1].id]);
+    expect(publishedSnapshot.logs[0].payload).not.toHaveProperty("secretPlaceholder");
     expect(publishedSnapshot.logs[0].payload.sharedDiceResult).toBe(publishedLog.payload.sharedDiceResult);
     expect(publishedSnapshot.logs[1].payload.shareFullDice).toBe(true);
     expect(other.messages.at(-1)?.event.roll.detail).toBeUndefined();
@@ -677,6 +698,7 @@ describe("RoomHub character protocol against D1",()=>{
       expect(signal).toMatchObject({kind:"room.sync-required",type:"character.visibility-changed",roomId});
       expect(JSON.stringify(signal)).not.toContain(library.id);
     }
+    // 権限を失った実行者には結果も他人向けの通知も返さない。
     const refreshed=await hub["snapshot"](await hub["getRoom"](roomId),"guest","player");
     expect(refreshed.logs).toHaveLength(0);
   });
@@ -717,6 +739,11 @@ describe("RoomHub character protocol against D1",()=>{
     expect(peer.messages.at(-1)?.code).toBe("FORBIDDEN");
     await send(creator,"private",roll("1D6+{HP}"));
     const privateId=creator.messages.at(-2)?.event.roll.id;
+    const notice=peer.messages.at(-1)?.event;
+    expect(notice.log).toMatchObject({id:privateId,boardCharacterId:null,playerId:null,isAnonymous:true,
+      speakerDisplayName:"？？？",content:"シークレットダイス",payload:{secretPlaceholder:true}});
+    expect(JSON.stringify(notice)).not.toMatch(/秘匿の探索者|1D6|HP/);
+    expect(notice).not.toHaveProperty("roll");
     const preview=async()=>{
       const response=await worker.fetch(new Request("https://api.example.test/api/rooms/"+roomId+"/dice/preview?id="+privateId,
         {method:"POST",headers:{authorization:"Bearer "+creatorToken}}),env,{} as ExecutionContext);

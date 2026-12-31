@@ -53,6 +53,7 @@ describe("room protocol",()=>{
   expect(parseCommand(command({...log,roomId:"other-room"}))).toBeNull();
   expect(parseCommand(command({...log,sequence:999}))).toBeNull();
   expect(parseCommand(command({...log,createdAt:"2000-01-01T00:00:00.000Z"}))).toBeNull();
+  expect(parseCommand(command({...log,payload:{secretPlaceholder:true}}))).toBeNull();
   expect(parseCommand(command({...log,payload:{nested:{actorPlayerId:"spoof"}}}))).toBeNull();
  });
  it("overwrites client-controlled log room, sequence and timestamp with server values",()=>{
