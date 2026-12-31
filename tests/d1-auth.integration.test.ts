@@ -1,6 +1,8 @@
+import { generateKeyPair, SignJWT } from "jose";
+import * as googleId from "../src/worker/google-id";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { vi, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
 import { initialApiUrl } from "../src/ui/login-api";
@@ -147,6 +149,7 @@ describe("D1-backed authentication integration", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await miniflare.dispose();
   });
 
@@ -202,6 +205,78 @@ describe("D1-backed authentication integration", () => {
     return { ...payload.data, token };
   }
 
+
+  it("binds only the designated verified Gmail to the initial owner, once",async()=>{
+    const kp=await bootstrap();
+    const google=await setupGoogle();
+    const login=(credential:string)=>google.post("login",{credential});
+    const owner="owner@gmail.com";
+    expect((await login(await google.token("unknown","other@gmail.com"))).status).toBe(403);
+    expect((await login(await google.token("unknown",owner,undefined,{email_verified:false}))).status).toBe(403);
+    expect((await login(await google.token("unknown",owner,undefined,{aud:"other"}))).status).toBe(401);
+    const token=await google.token("owner-id",owner);
+    expect((await google.post("login",{credential:token},undefined,"https://wrong.test")).status).toBe(403);
+    const results=await Promise.all([login(token),login(token)]);
+    expect(results.map(r=>r.status).sort()).toEqual([200,401]);
+    expect(await results.find(r=>r.ok)!.json()).toMatchObject({data:{identity:{role:"kp",player:{id:kp.playerId},roomId:kp.roomId}}});
+    expect((await login(await google.token("other-id",owner))).status).toBe(403);
+    expect((await login(await google.token("owner-id","changed@gmail.com"))).status).toBe(200);
+    await env.DB.prepare("UPDATE rooms SET is_archived=1").run();
+    expect((await login(await google.token("owner-id",owner))).status).toBe(403);
+  });
+
+  async function setupGoogle(){
+    env.GOOGLE_CLIENT_ID="test-client";
+    env.GOOGLE_KP_EMAIL="owner@gmail.com";
+    const pair=await generateKeyPair("RS256");
+    const verify=googleId.verifyGoogleId;
+    vi.spyOn(googleId,"verifyGoogleId").mockImplementation((jwt,client)=>verify(jwt,client,async()=>pair.publicKey));
+    const post=(action:string,body:object,session?:string,origin=env.APP_ORIGIN)=>worker.fetch(
+      new Request("https://api.example.test/api/google/"+action,{method:"POST",body:JSON.stringify(body),
+        headers:{Origin:origin,"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session}:{})}}),env,{} as ExecutionContext);
+    async function token(sub:string,email:string,session?:string,overrides:Record<string,unknown>={}){
+      const challenge=await post(session?"link":"login",{challenge:true},session);
+      expect(challenge.status).toBe(200);
+      const {data:{nonce}}=await challenge.json() as {data:{nonce:string}};
+      return new SignJWT({nonce,sub,email,email_verified:true,aud:"test-client",iss:"https://accounts.google.com",...overrides})
+        .setProtectedHeader({alg:"RS256"}).setIssuedAt().setExpirationTime("3m").sign(pair.privateKey);
+    }
+    return {post,token};
+  }
+
+  it("links only the invited PL and keeps Google access independent from invite rotation and revocation",async()=>{
+    const kp=await bootstrap();
+    const google=await setupGoogle();
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const other=await issueInvite(kp.token,kp.roomId);
+    const consume=async(t:string)=>((await (await redeem(t)).json()) as {data:{sessionToken:string}}).data.sessionToken;
+    const invite=await consume(pl.token),second=await consume(other.token);
+    expect(await (await send("/api/session",{token:invite})).json()).toMatchObject({data:{canLinkGoogle:true}});
+    const link=(credential:string,session=invite)=>google.post("link",{credential},session);
+    const login=async()=>google.post("login",{credential:await google.token("pl","pl@gmail.com")});
+    expect((await google.post("link",{challenge:true},kp.token)).status).toBe(403);
+    expect((await login()).status).toBe(403);
+    expect((await link(await google.token("kp","owner@gmail.com",invite))).status).toBe(409);
+    const proof=await google.token("pl","pl@gmail.com",invite);
+    expect((await link(proof,second)).status).toBe(401);
+    expect((await google.post("login",{credential:proof})).status).toBe(401);
+    expect((await link(proof)).status).toBe(200);
+    expect(await (await send("/api/session",{token:invite})).json()).not.toHaveProperty("data.canLinkGoogle");
+    expect((await link(await google.token("pl","pl@gmail.com",second),second)).status).toBe(409);
+    expect((await link(await google.token("new","new@gmail.com",invite))).status).toBe(409);
+    const {data}=await (await login()).json() as {data:{sessionToken:string;identity:{player:{id:string}}}};
+    expect(data.identity.player.id).toBe(pl.invite.playerId);
+    for(const action of ["reissue","revoke"]){
+      expect((await send("/api/invites/"+pl.invite.id+"/"+action,{method:"POST",token:kp.token})).status).toBe(200);
+      expect((await send("/api/session",{token:invite})).status).toBe(401);
+      expect((await send("/api/session",{token:data.sessionToken})).status).toBe(200);
+      expect((await login()).status).toBe(200);
+    }
+    expect((await send("/api/rooms/"+kp.roomId+"/socket-ticket",{method:"POST",token:data.sessionToken})).status).toBe(200);
+    await env.DB.prepare("UPDATE room_players SET role='spectator' WHERE player_id=?").bind(pl.invite.playerId).run();
+    expect((await send("/api/session",{token:data.sessionToken})).status).toBe(401);
+    expect((await login()).status).toBe(403);
+  });
 
   async function recovery(token:string) {
     const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token));

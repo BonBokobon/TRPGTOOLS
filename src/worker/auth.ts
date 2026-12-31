@@ -1,3 +1,4 @@
+import { googleLogin, hasGoogleLink } from "./google-login";
 import { playerName } from "../shared/player-name";
 import type { Player, RoomRole, SessionIdentity } from "../shared/models";
 
@@ -10,12 +11,13 @@ export interface BrowserRunBinding {
   }): Promise<Response>;
 }
 export interface Env {
+  GOOGLE_CLIENT_ID?:string; GOOGLE_KP_EMAIL?:string;
   DB: D1Database; APP_ORIGIN: string; SESSION_SECRET: string; BOOTSTRAP_SECRET: string;
   ROOM_HUB: DurableObjectNamespace; ASSETS: R2Bucket; BROWSER?: BrowserRunBinding;
 }
 interface SessionClaims {
   sub: string; roomId: string; role: RoomRole; iat: number; exp: number;
-  inviteId?: string; inviteVersion?: number;
+  inviteId?: string; inviteVersion?: number; googleLinkId?:string;
 }
 const encoder=new TextEncoder();
 const b64url=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
@@ -61,6 +63,8 @@ export async function authenticate(request:Request,env:Env):Promise<{claims:Sess
  if(claims.inviteId){
   const invite=await env.DB.prepare("SELECT version,revoked_at,expires_at,player_id FROM invites WHERE id=?").bind(claims.inviteId).first<any>();
   if(!invite||invite.revoked_at||invite.version!==claims.inviteVersion||invite.player_id!==claims.sub||(invite.expires_at&&invite.expires_at<=now()))return null;
+ }else if(claims.googleLinkId){
+  if(!await hasGoogleLink(env,claims.googleLinkId,claims.sub,claims.roomId,claims.role))return null;
  }else if(!row.is_kp)return null;
  const membership=await env.DB.prepare("SELECT role FROM room_players WHERE room_id=? AND player_id=?").bind(claims.roomId,claims.sub).first<{role:RoomRole}>();
  if(!membership||membership.role!==claims.role)return null;
@@ -125,6 +129,12 @@ async function consumeRecovery(env:Env,token:string,roomId:unknown):Promise<Resp
 
 export async function handleAuth(request:Request,env:Env):Promise<Response|null>{
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ if(method==="POST"&&(path==="/api/google/login"||path==="/api/google/link")){
+  return googleLogin(request,env,path.endsWith("/link")?"link":"login",{
+   authenticate:async()=> (await authenticate(request,env))?.claims,
+   sign:claims=>issueSession(env,claims),digest,mac:async text=>b64url(await hmac(env.SESSION_SECRET,text))
+  });
+ }
  if(path==="/api/bootstrap"&&method==="POST"){
   if(!env.BOOTSTRAP_SECRET||request.headers.get("x-bootstrap-secret")!==env.BOOTSTRAP_SECRET)return fail(403,"FORBIDDEN","Bootstrap is not authorized.");
   const body=await request.json().catch(()=>null) as {roomName?:string;displayName?:string}|null;
@@ -167,7 +177,9 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
  }
  if(path==="/api/session"&&method==="GET"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Please open a valid invite link.");
-  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role} satisfies SessionIdentity);
+  const canLinkGoogle=env.GOOGLE_CLIENT_ID && env.GOOGLE_KP_EMAIL && auth.claims.role==="player" &&
+   auth.claims.inviteId && !auth.player.isKp && !await env.DB.prepare("SELECT 1 FROM google_links WHERE player_id=?").bind(auth.player.id).first();
+  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role,...(canLinkGoogle?{canLinkGoogle:true}:{})} satisfies SessionIdentity);
  }
  if(path==="/api/me"&&method==="PATCH"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
@@ -205,7 +217,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
   if(socketTicket[1]!==auth.claims.roomId)return fail(403,"FORBIDDEN","Room access denied.");
   const token=randomToken(),ticketHash=await digest(token),expiresAt=new Date(Date.now()+30_000).toISOString();
-  await env.DB.prepare("INSERT INTO socket_tickets(token_hash,room_id,player_id,role,invite_id,invite_version,expires_at) VALUES(?,?,?,?,?,?,?)").bind(ticketHash,auth.claims.roomId,auth.player.id,auth.claims.role,auth.claims.inviteId??null,auth.claims.inviteVersion??null,expiresAt).run();
+  await env.DB.prepare("INSERT INTO socket_tickets(token_hash,room_id,player_id,role,invite_id,invite_version,expires_at,google_link_id) VALUES(?,?,?,?,?,?,?,?)").bind(ticketHash,auth.claims.roomId,auth.player.id,auth.claims.role,auth.claims.inviteId??null,auth.claims.inviteVersion??null,expiresAt,auth.claims.googleLinkId??null).run();
   return ok({ticket:token,expiresAt});
  }
  const inviteAction=path.match(/^\/api\/invites\/([^/]+)\/(reissue|revoke)$/);
