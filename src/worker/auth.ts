@@ -100,6 +100,29 @@ async function invalidatePlayerSockets(env:Env,playerId:string,inviteId:string):
   }
  }));
 }
+// Only the Cloudflare operator can issue a link. Recheck ownership and spend
+// the link in one statement even if two tabs submit it at the same time.
+async function consumeRecovery(env:Env,token:string,roomId:unknown):Promise<Response>{
+ const invalid=()=>fail(401,"INVITE_INVALID","This invite link is invalid or expired.");
+ if(!/^kp1\.[A-Za-z0-9_-]{43}$/.test(token)||(roomId!=null&&typeof roomId!=="string"))return invalid();
+ const grant=await env.DB.prepare(`
+  DELETE FROM kp_recovery WHERE singleton=1 AND token_hash=? AND expires_at>unixepoch()
+    AND room_id=COALESCE(?,room_id)
+    AND EXISTS (SELECT 1 FROM kp_recovery_owner o
+                WHERE o.player_id=kp_recovery.player_id AND o.room_id=kp_recovery.room_id)
+  RETURNING player_id,room_id
+ `).bind(await digest(token),roomId??null).first<{player_id:string;room_id:string}>();
+ if(!grant)return invalid();
+ const member=await env.DB.prepare("SELECT display_name,created_at,updated_at FROM players WHERE id=? AND is_kp=1")
+  .bind(grant.player_id).first<{display_name:string;created_at:string;updated_at:string}>();
+ if(!member)return invalid();
+ const player:Player={id:grant.player_id,displayName:member.display_name,isKp:true,createdAt:member.created_at,updatedAt:member.updated_at};
+ const sessionToken=await issueSession(env,{sub:player.id,roomId:grant.room_id,role:"kp"});
+ const response=ok({sessionToken,identity:{player,roomId:grant.room_id,role:"kp"} satisfies SessionIdentity});
+ response.headers.set("Cache-Control","no-store");
+ return response;
+}
+
 export async function handleAuth(request:Request,env:Env):Promise<Response|null>{
  const url=new URL(request.url),path=url.pathname,method=request.method;
  if(path==="/api/bootstrap"&&method==="POST"){
@@ -128,7 +151,8 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
  }
  if(path==="/api/invites/consume"&&method==="POST"){
   const body=await request.json().catch(()=>null) as {token?:string;roomId?:string}|null;
-  if(!body?.token||body.token.length>256)return fail(400,"INVALID_TOKEN","A valid invite token is required.");
+  if(typeof body?.token!=="string"||!body.token||body.token.length>256)return fail(400,"INVALID_TOKEN","A valid invite token is required.");
+  if(body.token.startsWith("kp1."))return consumeRecovery(env,body.token,body.roomId);
   const invite=await env.DB.prepare("SELECT id,player_id,version,revoked_at,expires_at FROM invites WHERE token_hash=?").bind(await digest(body.token)).first<any>();
   if(!invite||invite.revoked_at||(invite.expires_at&&invite.expires_at<=now()))return fail(401,"INVITE_INVALID","This invite link is invalid or expired.");
   const memberships=await env.DB.prepare("SELECT room_id,role FROM room_players WHERE player_id=? ORDER BY joined_at").bind(invite.player_id).all<{room_id:string;role:RoomRole}>();
