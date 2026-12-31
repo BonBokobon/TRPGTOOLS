@@ -43,8 +43,6 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
   const pickerTitle = h("h2");
   const input = h("input", { type: "text", id: "scene-name", placeholder: "場面名なし" });
   const error = h("p", { role: "alert", className: "scene-error" });
-  // ほかの人と変更が重なったとき、選んでいた見本は「最新の場面を読み直す」まで薄く残す（夏目 12-31、案B）。
-  const staleNote = h("p", { className: "scene-stale-note", hidden: true }, "あなたが選んでいた内容（読み直すと消えます）");
   const reload = button("最新の場面を読み直す", edit, "ce-small");
   const save = button("盤面に反映", () => void apply(), "ce-primary");
   const cancel = button("やめる", () => editor.close());
@@ -140,7 +138,8 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
     const changed = invalidated;
     reload.hidden = !changed;
     reload.disabled = !connected;
-    staleNote.hidden = !changed;
+    // ほかの人と変更が重なったとき、選んでいた見本は「最新の場面を読み直す」まで薄く残す（夏目 12-31、案B）。
+    // 見本の上に別の案内は出さない。下の文と意味が重なるため（夏目 12-31、#136 見直し案C）。
     previews.classList.toggle("scene-stale", changed);
     if (changed) {
       controls.disabled = true;
@@ -198,7 +197,6 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
     };
     library.onclose = () => { if (!library.open) closePicker(); };
     controls.appendChild(h("label", { htmlFor: input.id }, "場面名", input));
-    controls.appendChild(staleNote);
     controls.appendChild(previews);
     editor.appendChild(h("div", {}, h("div", { className: "ce-dialog-head" }, h("h2", {}, "場面設定"), close),
       controls, error, reload, h("div", { className: "bd-dialog-actions" }, cancel, save)));

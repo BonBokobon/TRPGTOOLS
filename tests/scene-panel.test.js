@@ -89,9 +89,8 @@ it("編集中に他の人が変更したら反映を止め、最新の場面を�
   // 選んでいた内容は読み直すまで薄く残し、メッセージはアクセントカラーにする（夏目 12-31、案B）。
   expect(find(".scene-error").classList.contains("scene-error-stale")).toBe(true);
   expect(find(".scene-previews").classList.contains("scene-stale")).toBe(true);
-  expect(find(".scene-stale-note").hidden).toBe(false);
+  expect(find(".scene-stale-note")).toBeNull();
   find(".scene-editor .scene-error + button").click();
-  expect(find(".scene-stale-note").hidden).toBe(true);
   expect(find(".scene-previews").classList.contains("scene-stale")).toBe(false);
   expect(find("#scene-name").value).toBe("昼");
   expect(send).not.toHaveBeenCalled();
