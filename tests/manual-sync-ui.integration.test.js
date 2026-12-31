@@ -775,6 +775,13 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
   board("#roll-san").click();
   await wait(()=>expect(board("#log").textContent).toContain("SCCB<=60"));
   expect(pl("#log").textContent).not.toContain("SCCB");
+  // 見られない人には中身なしの「シークレットダイス」の1行だけが届き、札は付けない（#137、夏目 12-31）。
+  await wait(()=>expect(pl("#log").textContent).toContain("シークレットダイス"));
+  const placeholder=[...pl("#log").querySelectorAll('[data-type="dice"]')].find(li=>li.textContent.includes("シークレットダイス"));
+  expect(placeholder.querySelector(".ce-badge")).toBeNull();
+  expect(placeholder.querySelector("button")).toBeNull();
+  expect(pl("#dice-pops").textContent).toContain("シークレットダイス");
+  expect([...board("#log").querySelectorAll('[data-type="dice"]')].at(-1).querySelector(".ce-badge").textContent).toBe("一部の人だけ");
   choose("");
   expect(board("#roll-san").hidden).toBe(true);
   choose(boardId);
