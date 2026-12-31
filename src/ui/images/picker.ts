@@ -67,7 +67,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
 
   const drop = h("div", { className: "ip-drop" },
     "画像をここにドロップ", button("ファイルを選ぶ", choose, true),
-    h("small", { textContent: "PNG・JPEG・GIFは約26MBまでで、3MBを超えると自動で軽くします。WebPは10MBまで。撮影場所などの情報は消してから追加します。" }));
+    h("small", { textContent: "PNG・JPEG・WebP・GIF（大きい画像は自動で軽くします）" }));
   drop.ondragover = (event) => { event.preventDefault(); };
   drop.ondrop = (event) => {
     event.preventDefault();
