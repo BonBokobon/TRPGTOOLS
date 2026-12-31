@@ -9,6 +9,8 @@ import "./scene-panel.css";
 const layers = ["backgroundAssetId", "mapAssetId"] as const;
 type Layer = typeof layers[number];
 const labels = { backgroundAssetId: "背景", mapAssetId: "マップ" };
+/** ほかの人と変更が重なったときの文。マニュアル（kp/scene.html）も同じ文にする（夏目 12-31）。 */
+const STALE_TEXT = "ほかの人が場面を変えました。今の場面を読み直してから、もう一度反映してください。";
 type Scene = { name: string } & Record<Layer, string | null>;
 type Patch = Partial<Scene>;
 const fields = ["name", ...layers] as const;
@@ -41,6 +43,8 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
   const pickerTitle = h("h2");
   const input = h("input", { type: "text", id: "scene-name", placeholder: "場面名なし" });
   const error = h("p", { role: "alert", className: "scene-error" });
+  // ほかの人と変更が重なったとき、選んでいた見本は「最新の場面を読み直す」まで薄く残す（夏目 12-31、案B）。
+  const staleNote = h("p", { className: "scene-stale-note", hidden: true }, "あなたが選んでいた内容（読み直すと消えます）");
   const reload = button("最新の場面を読み直す", edit, "ce-small");
   const save = button("盤面に反映", () => void apply(), "ce-primary");
   const cancel = button("やめる", () => editor.close());
@@ -89,6 +93,7 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
       api, lock: createLock(), urls: createUrlCache(api.content),
       canSelect: () => !disposed && !sending && editor.open && library.open,
       selectLabel: "この画像を" + labels[key] + "にする",
+      allowRemove: false, // 選ぶ画面に削除は置かない（夏目 12-31）
       onSelect(asset) {
         draft[key] = asset.id;
         closePicker();
@@ -135,13 +140,14 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
     const changed = invalidated;
     reload.hidden = !changed;
     reload.disabled = !connected;
+    staleNote.hidden = !changed;
+    previews.classList.toggle("scene-stale", changed);
     if (changed) {
       controls.disabled = true;
       closePicker();
-      previewsCache.clear();
-      previews.replaceChildren();
     }
-    error.textContent = changed ? "場面が変更されました。読み直すと編集中の内容は破棄されます。"
+    error.classList.toggle("scene-error-stale", changed || failure === STALE_TEXT);
+    error.textContent = changed ? STALE_TEXT
       : !connected ? (sending ? "送信結果を確認中です。閉じても送信は取り消せません。" : "再接続を待っています。") : invalid ? "場面名は100文字以内です。" : failure;
     save.disabled = sending || !connected || changed || invalid || !Object.keys(diff()).length;
     save.textContent = sending ? "反映中…" : "盤面に反映";
@@ -171,7 +177,7 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
       if (disposed) return;
       sending = false;
       const code = (e as {code?: string}).code;
-      failure = code === "REVISION_CONFLICT" ? "更新が重なりました。最新の場面を確認して再度反映してください。"
+      failure = code === "REVISION_CONFLICT" ? STALE_TEXT
         : code === "INVALID_SCENE" ? "場面名と選んだ画像を確認してください。" : "反映できませんでした。接続を確認してください。";
       sync();
     } finally {
@@ -192,6 +198,7 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
     };
     library.onclose = () => { if (!library.open) closePicker(); };
     controls.appendChild(h("label", { htmlFor: input.id }, "場面名", input));
+    controls.appendChild(staleNote);
     controls.appendChild(previews);
     editor.appendChild(h("div", {}, h("div", { className: "ce-dialog-head" }, h("h2", {}, "場面設定"), close),
       controls, error, reload, h("div", { className: "bd-dialog-actions" }, cancel, save)));

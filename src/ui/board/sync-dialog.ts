@@ -3,13 +3,16 @@ import { button, h } from "../characters/dom";
 import { RoomCommandError, type Connection, type SyncDirection } from "./connection";
 import { applyReview, categories, categoryLabels, changeRows, pendingCategories, reviewMatches } from "./manual-sync";
 
+/** 未反映の分類を1つずつ札で見せる。両側で変更の分類だけ札を塗る（夏目 12-31、案B・アクセントカラー）。
+ *  マウスを重ねなくても、スマホでもどの分類かわかるようにする。 */
 export function syncBadge(c: BoardCharacter) {
   const pending = pendingCategories(c);
   if (!pending.length) return null;
-  const both = pending.some(key => c.syncSummary?.categories[key].bothChanged);
-  const title = pending.map(key => categoryLabels[key]).join("、") + (both ? "（両側で変更）" : "");
-  const textContent = both ? "未反映・両側で変更" : "未反映 " + pending.length;
-  return h("span", { className: "sync-badge", title, textContent });
+  return h("span", { className: "sync-badge" }, h("span", { className: "sync-badge-label" }, "未反映"),
+    ...pending.map(key => {
+      const both = !!c.syncSummary?.categories[key].bothChanged;
+      return h("span", { className: "sync-tag" + (both ? " sync-tag-both" : "") }, categoryLabels[key] + (both ? "・両側で変更" : ""));
+    }));
 }
 
 interface Options {

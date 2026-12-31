@@ -24,6 +24,9 @@ export interface PickerOptions {
   timeoutMs?: number;
   /** 指定すると、追加する前にこの縦横比（幅/高さ）で切り抜く工程を挟む（立ち絵は 1/2・夏目さんの指定）。 */
   cropAspect?: number;
+  /** false にすると「削除」を出さない。選ぶだけの画面（背景・マップ・立ち絵を選ぶ）は削除を置かず、
+   *  削除は画像ライブラリのページでだけできる（夏目 12-31）。既定は出す。 */
+  allowRemove?: boolean;
 }
 
 type Child = Node | string;
@@ -299,7 +302,8 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
       });
     });
     remove.dataset.needs = "delete";
-    detail.replaceChildren(preview, h("p", { textContent: asset.filename }), actions(...selectButtons(asset), remove), note);
+    const buttons = options.allowRemove === false ? selectButtons(asset) : [...selectButtons(asset), remove];
+    detail.replaceChildren(preview, h("p", { textContent: asset.filename }), actions(...buttons), note);
     placeDetail(true);
     sync();
   }
