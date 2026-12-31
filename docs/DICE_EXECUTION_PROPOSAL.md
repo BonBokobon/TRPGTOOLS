@@ -78,7 +78,15 @@ type RollView = {
 type HistoryItem = RollView | { code: "DICE_ROLL_FAILED" };
 ```
 
-DiceErrorCode は通知契約 §1。実行 ACK は成否共通の processed、公開 ACK は changed または noop。revision は応答確定時の値を記録し、再送時も共有状態の更新・再同期に使わない。成功は room:event の `{kind:"dice:result", roll:RollView}` で送る。未公開の範囲外には成功行もIDも送らない。ログ・ライブ・再取得は同じ結果IDで1行にまとめる。
+DiceErrorCode は通知契約 §1。実行 ACK は成否共通の processed、公開 ACK は changed または noop。revision は応答確定時の値を記録し、再送時も共有状態の更新・再同期に使わない。成功時、結果を閲覧できる人には room:event の `{kind:"dice:result", roll:RollView, log:Log}` を送る。
+
+### 2.1 秘匿ダイスの通知（#135）
+
+- S指定や秘匿参照による未公開の成功時、同じタブで結果を見られない他の参加者には `{kind:"dice:result", log:Log}` を送る。メインは観戦者を含む。限定タブは現在の参加者だけに届け、参加・除外・再接続時も同じ条件で表示する。
+- 通知は `log.type === "dice" && log.payload.secretPlaceholder === true` で判別する。本文は「シークレットダイス」。発言時の表示名、時刻、タブと行の識別に必要な情報だけを使い、`playerId` と `boardCharacterId` は null。匿名は「？？？」、キャラなしは発言時の別名を優先し、空欄ならプレイヤー名。公開後も発言時の名前を保つ。
+- 通知には `roll`、送信者の `commandId`、式、ラベル、参照値、出目、判定、公開操作の情報を含めない。payload は上記の印だけ。共有用の保存からは除く。履歴・公開プレビューの権限は変えない。
+- 実行者に通知は送らない。再取得時に権限を失った実行者には結果も返さない。失敗・中断・閲覧者なしの場合は従来の通知だけとする。
+- ライブと snapshot で同じ `log.id` を使う。公開時は同じ位置の行を置き換える。画面では新着の通知に限り吹き出しと設定に従うダイス音を出す。再接続や公開で同じ行の音を重ねない。
 
 ## 3. 段階保存と中断
 

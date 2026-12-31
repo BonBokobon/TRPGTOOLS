@@ -53,8 +53,12 @@ export function publicationOwner(row:Receipt, data:RollData) {
   return row.actor;
 }
 
+function inRollTab(row:Receipt, player:string):boolean {
+  return row.chat_tab_id==null || JSON.parse(row.tab_viewers??"[]").includes(player);
+}
+
 export function project(row:Receipt, player:string) {
-  if (!row.data || (row.chat_tab_id!=null && !JSON.parse(row.tab_viewers??"[]").includes(player))) return null;
+  if (!row.data || !inRollTab(row,player)) return null;
   const data:RollData=JSON.parse(row.data);
   const originalCreator=data.creator===player && row.creator===player;
   const removedReference=data.referenced && row.removed===1;
@@ -78,7 +82,18 @@ export function project(row:Receipt, player:string) {
 
 export function rollLog(row:Receipt, player:string, sequence:number):Log|null {
   const view=project(row,player);
-  if (!view || !("dice" in view) || !view.dice) return null;
+  if (!view) {
+    // Chat only. A missing projection can also mean that the tab is inaccessible.
+    if (row.state!=="success" || row.actor===player || !row.data || row.published_by || !inRollTab(row,player)) return null;
+    const data:RollData=JSON.parse(row.data);
+    if (!data.restricted) return null;
+    return {...(row.chat_tab_id?{chatTabId:row.chat_tab_id}:{}),id:row.id,roomId:row.room_id,
+      createdAt:row.created_at,sequence,type:"dice",playerId:null,boardCharacterId:null,
+      visibility:"players",visibleToPlayerIds:[],content:"シークレットダイス",
+      speakerDisplayName:data.isAnonymous?"？？？":data.speakerDisplayName,isAnonymous:data.isAnonymous,
+      payload:{secretPlaceholder:true}};
+  }
+  if (!("dice" in view) || !view.dice) return null;
   const result=view.detail?.finalText ?? [...view.dice,view.outcome].filter(String).join(" ・ ");
   const data:RollData=JSON.parse(row.data);
   const boardCharacterId=!data.isAnonymous && view.detail ? data.characterId : null;
