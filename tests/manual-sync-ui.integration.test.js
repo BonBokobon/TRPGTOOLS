@@ -215,9 +215,9 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     status.value = "missing";
     status.dispatchEvent(new status.ownerDocument.defaultView.Event("change"));
     board("#values-ok").click();
-    await wait(()=>expect(library(".sync-badge")?.title).toContain("傷跡"));
+    await wait(()=>expect(library(".sync-badge")?.textContent).toContain("傷跡"));
     board(".bd-st-icon").click();
-    await wait(()=>expect(board("#values-menu .sync-badge")?.title).toContain("傷跡"));
+    await wait(()=>expect(board("#values-menu .sync-badge")?.textContent).toContain("傷跡"));
     board(".sync-open").click();
     await wait(()=>expect(board(".sync-content strong")?.textContent).toBe("両側で変更"));
     board('.sync-content input[value="status"]').click();
@@ -227,7 +227,7 @@ it("盤面とキャラ庫でSANを往復し、未保存の入力・未反映バ�
     board(".sync-actions button").click();
     await wait(()=>expect(board('.bd-bar[aria-label^="SAN 49"]')).toBeTruthy());
     expect(await stored()).toEqual([49,49]);
-    await wait(()=>expect(library(".sync-badge")?.title).toBe("状態・傷跡・狂気"));
+    await wait(()=>expect([...library(".sync-badge").querySelectorAll(".sync-tag")].map(tag=>tag.textContent)).toEqual(["状態・傷跡・狂気"]));
     expect(board(".bd-st-icon .sync-badge")).toBeNull();
     // A recipient whose character has become hidden must lose the preview and both controls.
     library(".sync-open").click();
@@ -1322,8 +1322,20 @@ it("KPのルーム変数管理で追加・変更・複数削除し、PLには一
   await save("A","4");
   await wait(()=>expect(pl("#variable-list ol").textContent).toContain("A　4"));
   expect(pl("#variable-list input")).toBeNull();
-  const remove=()=>kp("#variable-list fieldset > .ce-danger").click();
+  const remove=()=>kp("#variable-list .bd-variable-bottom > .ce-danger").click();
+  const bottom=label=>[...kp("#variable-list .bd-variable-bottom").children].find(b=>!b.hidden&&b.textContent===label);
+  // ふだんはチェックボックスを出さず、「選択削除」で選ぶモードに入る（夏目 12-31）。
+  expect(kp('[aria-label="Aを選択"]')).toBeNull();
+  expect(kp("#variable-list .bd-variable-bottom > .ce-danger").hidden).toBe(true);
+  bottom("選択削除").click();
+  expect(kp('[aria-label="Aを編集"]')).toBeNull();
+  expect(kp("#variable-list .bd-variable-form").disabled).toBe(true);
+  bottom("キャンセル").click();
+  expect(kp('[aria-label="Aを選択"]')).toBeNull();
+  expect(kp("#variable-list .bd-variable-form").disabled).toBe(false);
+  bottom("選択削除").click();
   for (const name of ["A","B"]) kp('[aria-label="'+name+'を選択"]').click();
+  expect(bottom("選択した2件を削除")).toBeTruthy();
   win.confirm=vi.fn(()=>false);
   remove();
   expect(win.confirm).toHaveBeenCalledWith(expect.stringContaining("参照している変数　C"));
@@ -1333,6 +1345,8 @@ it("KPのルーム変数管理で追加・変更・複数削除し、PLには一
   await wait(()=>expect(pl("#variable-list ol").textContent).toBe("C　{A}+2"));
   expect(pl("#log").textContent).toContain('Deleted room variables "A", "B".');
   await wait(()=>expect(kp("#variable-list fieldset").disabled).toBe(false));
+  // 削除が終わるとふだんの行に戻り、行ごとの「削除」が使える。
+  await wait(()=>expect(kp('[aria-label="Cを削除"]')).toBeTruthy());
   kp('[aria-label="Cを削除"]').click();
   await wait(()=>expect(pl("#variable-list ol").textContent).toContain("まだルーム変数はありません"));
   expect(await DB.prepare("SELECT COUNT(*) AS n FROM room_variables").first("n")).toBe(0);
@@ -1349,11 +1363,14 @@ it("ほかのKP画面で変わった変数を古い下書きで上書きせず�
   await change(40);
   kp("#room-variables").click();
   kp("#variable-list .ce-primary-soft").click();
-  kp('[aria-label="目標値を選択"]').click();
   kp('[aria-label="目標値を編集"]').click();
   edit(kp("#variable-value"),"55");
+  const bottom=label=>[...kp("#variable-list .bd-variable-bottom").children].find(b=>!b.hidden&&b.textContent===label);
+  bottom("選択削除").click();
+  kp('[aria-label="目標値を選択"]').click();
   await change(60);
   await wait(()=>expect(kp('[aria-label="目標値を選択"]').checked).toBe(false));
+  bottom("キャンセル").click();
   kp("#variable-list button[type=submit]").click();
   expect(kp("#variable-list [role=alert]").textContent).toContain("選び直して");
   expect(kp("#variable-value").value).toBe("55");

@@ -537,7 +537,10 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
 }
 
 /* 盤面とキャラ庫の手動反映 */
-.sync-badge{display:inline-block;font-size:12px;font-weight:700;color:var(--ce-warn);white-space:nowrap}
+.sync-badge{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:12px;color:var(--ce-accent)}
+.sync-badge-label{font-weight:700}
+.sync-tag{display:inline-block;line-height:1.4;padding:1px 8px;border:1px solid var(--ce-accent);white-space:nowrap}
+.sync-tag-both{background:var(--ce-accent);color:var(--ce-on);font-weight:700}
 .sync-dialog{width:min(700px,calc(100vw - 24px));overflow-wrap:anywhere}
 .sync-directions,.sync-actions,.sync-entry{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .sync-entry{margin:8px 0}

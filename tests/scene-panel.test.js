@@ -85,8 +85,13 @@ it("編集中に他の人が変更したら反映を止め、最新の場面を�
   panel.update({ name: "昼" }, true);
   expect(find("#scene-name").value).toBe("夕");
   expect(save().disabled).toBe(true);
-  expect(find(".scene-error").textContent).toContain("変更");
+  expect(find(".scene-error").textContent).toContain("ほかの人が場面を変えました");
+  // 選んでいた内容は読み直すまで薄く残し、メッセージはアクセントカラーにする（夏目 12-31、案B）。
+  expect(find(".scene-error").classList.contains("scene-error-stale")).toBe(true);
+  expect(find(".scene-previews").classList.contains("scene-stale")).toBe(true);
+  expect(find(".scene-stale-note")).toBeNull();
   find(".scene-editor .scene-error + button").click();
+  expect(find(".scene-previews").classList.contains("scene-stale")).toBe(false);
   expect(find("#scene-name").value).toBe("昼");
   expect(send).not.toHaveBeenCalled();
   patchName("夕");

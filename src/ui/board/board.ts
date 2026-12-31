@@ -631,8 +631,9 @@ function showVariables() {
   if (!session || !state) return;
   const dialog = diceDialog("ルーム変数", true);
   dialog.id = "variable-list";
-  dialog.appendChild(h("p", {textContent:"全員が参照できます。ダイス式では {目標値} のように書きます。"}));
-  if (viewer().role === "kp") dialog.appendChild(h("p", {textContent:"メインで「/ var 目標値 60」と送ると登録・変更、「/ var 目標値」で削除の確認ができます。変更は全員のログに残ります。"}));
+  // 説明文はマニュアルで見せる。一覧も管理画面も同じリンクで、別タブで開く（夏目 12-31、文言は「ルーム変数」）。
+  dialog.appendChild(h("p", {className:"bd-variable-help"},
+    h("a", {href:"../manual/pl/dice-commands.html#variables", target:"_blank", rel:"noopener", textContent:"ルーム変数"})));
   const list = dialog.appendChild(h("ol"));
   refreshManager = undefined;
   if (viewer().role === "kp") {
@@ -1547,7 +1548,11 @@ function buildCharacterHead(c: PresentedCharacter) {
     if (badge) menu.appendChild(badge);
     menu.appendChild(h("span",{className:"bd-muted sync-save-first",hidden:true}));
   }
-  if (view.removable) menu.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
+  if (view.removable) {
+    // 「盤面から外す」は、PCでもスマホでもほかのボタンと札の下の行に置く（夏目 12-31「いつも下の行で」）。
+    if (menu.childElementCount) menu.appendChild(h("span", { className: "bd-menu-break" }));
+    menu.appendChild(button("盤面から外す", () => confirmRemove(c), "ce-small"));
+  }
   menu.hidden = !menu.childElementCount;
 }
 

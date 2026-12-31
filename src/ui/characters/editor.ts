@@ -1281,6 +1281,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       onSelect: (asset) => { D().portraitAssetId = asset.id; changed(); dialog.close(); },
       // 立ち絵の枠（縦横 1:2）に合わせて、追加する前に切り抜く（夏目さんの指定）
       cropAspect: 1 / 2,
+      allowRemove: false, // 選ぶ画面に削除は置かない。削除は画像ライブラリのページで（夏目 12-31）
     });
     dialog.showModal();
   }

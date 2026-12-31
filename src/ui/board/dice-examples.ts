@@ -2,7 +2,7 @@
 // サーバーは BCDice のクトゥルフ（6版）で振る（src/worker/dice-engine.ts）。入れ子・×÷・{ラベル} は DICE_PROCESSING_SPEC のとおり。
 // 押すと発言欄にそのコマンドを入れる（送るのは本人）。
 export interface DiceExample { command: string; note?: string }
-export interface DiceExampleGroup { title: string; items: DiceExample[] }
+export interface DiceExampleGroup { title: string; items: DiceExample[]; /** ダイスではなくステータス操作の例 */ status?: true }
 
 export const DICE_EXAMPLES: DiceExampleGroup[] = [
   { title: "技能判定", items: [
@@ -26,5 +26,10 @@ export const DICE_EXAMPLES: DiceExampleGroup[] = [
   { title: "秘匿ダイス", items: [
     { command: "S1D100" }, // 説明は省く（夏目 12-22「トル」）
     { command: "SCCB<=50 聞き耳" },
+  ] },
+  // 発言欄のステータス操作（#127）。ダイスではなく、メインで発言者のキャラの値を変える（夏目 12-31）。
+  { title: "ステータス", status: true, items: [
+    { command: ":HP-3", note: "HPを3減らす" },
+    { command: ":SAN-1d6", note: "SANを1D6減らす" },
   ] },
 ];
