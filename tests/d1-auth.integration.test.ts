@@ -203,6 +203,51 @@ describe("D1-backed authentication integration", () => {
   }
 
 
+  async function recovery(token:string) {
+    const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token));
+    const hex = Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+    return env.DB.prepare(readFileSync("scripts/kp-recovery.sql","utf8").replace("__HASH__",hex)).first();
+  }
+  const redeem = (token:string,roomId?:string)=>send("/api/invites/consume",{method:"POST",body:{token,roomId}});
+
+  it("recovers the original KP exactly once, retaining room membership and ordinary invites",async()=>{
+    const kp=await bootstrap();
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const first="kp1."+"a".repeat(43), next="kp1."+"b".repeat(43);
+    expect(await recovery(first)).toBeTruthy();
+    expect(await recovery(next)).toBeTruthy();
+    expect((await redeem(first)).status).toBe(401);
+    expect((await redeem(next,"other")).status).toBe(401);
+    const attempts=await Promise.all([redeem(next),redeem(next)]);
+    expect(attempts.map(r=>r.status).sort()).toEqual([200,401]);
+    const success=attempts.find(r=>r.ok)!;
+    expect(success.headers.get("cache-control")).toBe("no-store");
+    const {data}=await success.json() as {data:{sessionToken:string}};
+    expect((await redeem(next)).status).toBe(401);
+    const session=await send("/api/session",{token:data.sessionToken});
+    expect(await session.json()).toMatchObject({data:{role:"kp",roomId:kp.roomId,player:{id:kp.playerId}}});
+    expect((await send(`/api/rooms/${kp.roomId}/socket-ticket`,{method:"POST",token:data.sessionToken})).status).toBe(200);
+    expect((await redeem(pl.token)).status).toBe(200);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM players").first()).toEqual({n:2});
+  });
+
+  it("fails closed on expiration, archive or loss of KP rights",async()=>{
+    const token="kp1."+"x".repeat(43);
+    expect(await recovery(token)).toBeNull();
+    await bootstrap();
+    await recovery(token);
+    await env.DB.prepare("UPDATE kp_recovery SET expires_at=unixepoch()").run();
+    expect((await redeem(token)).status).toBe(401);
+    await recovery(token);
+    await env.DB.prepare("UPDATE rooms SET is_archived=1").run();
+    expect(await recovery(token)).toBeNull();
+    expect((await redeem(token)).status).toBe(401);
+    await env.DB.prepare("UPDATE rooms SET is_archived=0").run();
+    await env.DB.prepare("UPDATE room_players SET role='player'").run();
+    expect((await redeem(token)).status).toBe(401);
+    expect(await recovery(token)).toBeNull();
+  });
+
   it("routes health and bootstrap through the Worker entry point with CORS", async () => {
     const context = {} as ExecutionContext;
     const health = await worker.fetch(new Request("https://api.example.test/api/health", {
