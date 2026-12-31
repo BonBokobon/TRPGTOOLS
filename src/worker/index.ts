@@ -1,3 +1,4 @@
+import { hasGoogleLink } from "./google-login";
 import {handleDice} from "./dice-history";
 import { handlePrivateNotes } from "./private-notes";
 import { handleAuth, type Env } from "./auth";
@@ -45,11 +46,13 @@ export default {
   if(url.pathname.startsWith("/api/rooms/")&&url.pathname.endsWith("/socket")){
    const roomId=url.pathname.split("/")[3],ticket=url.searchParams.get("ticket");
    if(request.headers.get("Origin")!==env.APP_ORIGIN||request.headers.get("Upgrade")?.toLowerCase()!=="websocket"||!ticket)return cors(jsonError(401,"INVALID_TICKET","A one-time socket ticket is required."),request,env);
-   const ticketRow=await env.DB.prepare("DELETE FROM socket_tickets WHERE token_hash=? AND room_id=? AND expires_at>? RETURNING player_id,role,invite_id,invite_version")
-    .bind(await sha256(ticket),roomId,new Date().toISOString()).first<{player_id:string;role:RoomRole;invite_id:string|null;invite_version:number|null}>();
+   const ticketRow=await env.DB.prepare("DELETE FROM socket_tickets WHERE token_hash=? AND room_id=? AND expires_at>? RETURNING player_id,role,invite_id,invite_version,google_link_id")
+    .bind(await sha256(ticket),roomId,new Date().toISOString()).first<{player_id:string;role:RoomRole;invite_id:string|null;invite_version:number|null;google_link_id:string|null}>();
    if(!ticketRow)return cors(jsonError(401,"INVALID_TICKET","Socket ticket is invalid, expired or already used."),request,env);
    const membership=await env.DB.prepare("SELECT role FROM room_players WHERE room_id=? AND player_id=?").bind(roomId,ticketRow.player_id).first<{role:string}>();
    if(!membership||membership.role!==ticketRow.role)return cors(jsonError(403,"FORBIDDEN","Room membership is no longer valid."),request,env);
+   if(ticketRow.google_link_id&&!await hasGoogleLink(env,ticketRow.google_link_id,ticketRow.player_id,roomId,ticketRow.role))
+    return cors(jsonError(403,"FORBIDDEN","Room membership is no longer valid."),request,env);
    if(ticketRow.invite_id){
     const invite=await env.DB.prepare("SELECT version,revoked_at,expires_at,player_id FROM invites WHERE id=?").bind(ticketRow.invite_id).first<{version:number;revoked_at:string|null;expires_at:string|null;player_id:string}>();
     if(!invite||invite.revoked_at||invite.player_id!==ticketRow.player_id||invite.version!==ticketRow.invite_version||(invite.expires_at&&invite.expires_at<=new Date().toISOString()))

@@ -1,3 +1,4 @@
+import { googleEntry, googleLink } from "../google";
 import { orderedVariables } from "../../shared/room-variable";
 import { variableManager } from "./variable-manager";
 import { prepareVariable } from "./room-variable";
@@ -111,6 +112,8 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 
 // ---------- ログイン ----------
 function showLogin(text: string) {
+  document.getElementById("google-link-dialog")?.remove();
+  document.getElementById("google-link")?.remove();
   byId<HTMLDialogElement>("rename").close();
   byId<HTMLInputElement>("rename-input").value = "";
   byId("who").textContent = "";
@@ -171,6 +174,7 @@ async function open(base: string, token: string) {
   catch { manualOrder = null; orderStorageError = true; }
   previousOrder = [];
   session = { api, identity, urls: createUrlCache(api.content), base };
+  googleLink(base,token,identity.canLinkGoogle===true);
   renderPlayerName(identity);
   byId("login").hidden = true;
   byId("app").hidden = false;
@@ -2931,6 +2935,7 @@ export function boot(options: BoardBoot = {}) {
 
   // 招待トークンはフラグメントから受け取り、すぐ URL から消す。
   const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+  googleEntry(invite);
   setupReveal(document.getElementById("token") as HTMLInputElement, document.querySelector<HTMLButtonElement>(".login-reveal"));
   setupApiField(byId<HTMLInputElement>("api"), byId<HTMLDetailsElement>("api-field"), initialApiUrl(location.search, location.hash));
   if (invite) history.replaceState(null, "", location.pathname + location.search);
