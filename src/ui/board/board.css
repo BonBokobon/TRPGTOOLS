@@ -277,6 +277,11 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-palette-line span{color:var(--ce-sub);font-variant-numeric:tabular-nums}
 .bd-palette-empty{margin:0;color:var(--ce-sub);font-size:13px}
 .bd-composer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:stretch}
+.bd-composer-row{position:relative}
+.bd-status-list{right:auto;width:min(100%,320px)}
+.bd-status-list[hidden]{display:none}
+.bd-status-opt .bd-speaker-name{font-variant-numeric:tabular-nums}
+.bd-status-opt .bd-speaker-note{font-variant-numeric:tabular-nums}
 .bd-composer textarea{min-height:64px;max-height:30dvh;resize:none;line-height:1.5}
 .bd-composer #send{min-height:44px;padding-inline:16px}
 .bd-spectator .bd-composer,.bd-spectator #bring-open{display:none}

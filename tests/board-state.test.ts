@@ -198,6 +198,9 @@ describe("logView", () => {
   it("shows ？？？ for anonymous speakers and marks limited logs", () => {
     expect(logView(log({ isAnonymous: true, speakerDisplayName: ANONYMOUS_NAME }), "Asia/Tokyo")).toMatchObject({ speaker: ANONYMOUS_NAME, time: "10:02", scope: null });
     expect(logView(log({ visibility: "kp" }), "Asia/Tokyo").scope).toBe("KPだけ");
+    expect(logView(log({ visibility: "players" }), "Asia/Tokyo").scope).toBe("一部の人だけ");
+    // 中身なしの「シークレットダイス」の行には札を付けない（#137）。
+    expect(logView(log({ visibility: "players", content: "シークレットダイス", payload: { secretPlaceholder: true } }), "Asia/Tokyo").scope).toBeNull();
   });
   it("has Japanese messages for room errors", () => {
     expect(roomErrorMessage("FORBIDDEN")).toBe("この操作はできません。");

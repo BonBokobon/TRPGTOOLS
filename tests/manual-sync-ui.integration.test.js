@@ -617,6 +617,62 @@ it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し�
   expect(win.localStorage.getItem("trpgtools.board.speaker."+JSON.stringify([roomId,playerId]))).toBe(boardId);
 }),15000);
 
+it("発言欄で「:」を打つと自分のキャラのステータスを候補に出し、Enter では送らずに選ぶ（#127・#134）",()=>withRoom(async({page,wait,edit,invitePlayer,DB})=>{
+  const actor=await invitePlayer();
+  const board=page("board"), pl=page("board",actor);
+  await wait(()=>{
+    expect(board("#send").disabled).toBe(false);
+    expect(pl("#send").disabled).toBe(false);
+  });
+  const win=board("#text").ownerDocument.defaultView;
+  win.localStorage.setItem("trpgtools.board.diceSound","off");
+  const key=(el,k)=>{const e=new win.KeyboardEvent("keydown",{key:k,bubbles:true,cancelable:true});el.dispatchEvent(e);return e;};
+  const list=board("#status-list"), text=board("#text");
+  const names=()=>[...list.querySelectorAll("[role=option] .bd-speaker-name")].map(o=>o.textContent);
+  // キャラなしでは出ない。
+  text.focus();
+  edit(text,":");
+  expect(list.hidden).toBe(true);
+  edit(board("#speaker"),"探索者");
+  text.focus();
+  edit(text,":");
+  expect(list.hidden).toBe(false);
+  expect(names()).toEqual([":HP",":MP",":SAN"]);
+  // 全角・大文字小文字は区別しない。今の値も添える。
+  edit(text,"：ｓ");
+  expect(list.hidden).toBe(true);
+  edit(text,":ｓ");
+  expect(names()).toEqual([":SAN"]);
+  expect(list.querySelector(".bd-speaker-note").textContent).toMatch(/^\d+/);
+  // Enter は送らずに選ぶ。続きは自分で打つ。
+  expect(key(text,"Enter").defaultPrevented).toBe(true);
+  expect(text.value).toBe(":SAN");
+  expect(list.hidden).toBe(true);
+  expect(await DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(0);
+  edit(text,":SAN-");
+  expect(list.hidden).toBe(true);
+  // 矢印で選び、Esc で閉じる。押して選ぶこともできる。
+  edit(text,":");
+  key(text,"ArrowDown"); key(text,"ArrowDown");
+  expect(text.getAttribute("aria-activedescendant")).toBe("status-opt-1");
+  expect(key(text,"Escape").defaultPrevented).toBe(true);
+  expect(list.hidden).toBe(true);
+  edit(text,":h");
+  list.querySelector("[role=option]").click();
+  expect(text.value).toBe(":HP");
+  // 日本語の変換中は出さない。
+  edit(text,":");
+  text.dispatchEvent(new win.CompositionEvent("compositionstart",{bubbles:true}));
+  expect(list.hidden).toBe(true);
+  text.dispatchEvent(new win.CompositionEvent("compositionend",{bubbles:true}));
+  expect(list.hidden).toBe(false);
+  // ほかの人のキャラの名前を打っても、その人の画面には出ない。
+  edit(pl("#speaker"),"探索者");
+  pl("#text").focus();
+  edit(pl("#text"),":");
+  expect(pl("#status-list").hidden).toBe(true);
+}),15000);
+
 it("名前の欄の左のアイコンを押すと、本人と自分のキャラのアイコンが並び、押したほうで発言する（夏目 12-28）",()=>withRoom(async({page,wait,edit,invitePlayer})=>{
   const actor=await invitePlayer();
   const board=page("board"), pl=page("board",actor);
@@ -719,6 +775,13 @@ it("即振りは発言欄を保ち、★・発言者・送り先・秘匿を反�
   board("#roll-san").click();
   await wait(()=>expect(board("#log").textContent).toContain("SCCB<=60"));
   expect(pl("#log").textContent).not.toContain("SCCB");
+  // 見られない人には中身なしの「シークレットダイス」の1行だけが届き、札は付けない（#137、夏目 12-31）。
+  await wait(()=>expect(pl("#log").textContent).toContain("シークレットダイス"));
+  const placeholder=[...pl("#log").querySelectorAll('[data-type="dice"]')].find(li=>li.textContent.includes("シークレットダイス"));
+  expect(placeholder.querySelector(".ce-badge")).toBeNull();
+  expect(placeholder.querySelector("button")).toBeNull();
+  expect(pl("#dice-pops").textContent).toContain("シークレットダイス");
+  expect([...board("#log").querySelectorAll('[data-type="dice"]')].at(-1).querySelector(".ce-badge").textContent).toBe("一部の人だけ");
   choose("");
   expect(board("#roll-san").hidden).toBe(true);
   choose(boardId);

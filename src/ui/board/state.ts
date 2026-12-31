@@ -424,7 +424,9 @@ export function logView(log: Log, timeZone?: string): LogView {
     time: hhmm,
     type: log.type,
     content: log.content,
-    scope: log.visibility === "kp" ? "KPだけ" : log.visibility === "players" ? "一部の人だけ" : null,
+    // 見られない人に届く中身なしの「シークレットダイス」の行（#137）には札を付けない（夏目 12-31「どっちもBでいこう！」）。
+    scope: log.payload?.secretPlaceholder === true ? null
+      : log.visibility === "kp" ? "KPだけ" : log.visibility === "players" ? "一部の人だけ" : null,
   };
 }
 
