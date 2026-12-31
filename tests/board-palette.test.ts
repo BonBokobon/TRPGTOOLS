@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BoardCharacter, BoardCharacterSnapshot, LibraryCharacter, LibraryCharacterData, Skill } from "../src/shared/models";
 import { expand, evaluate } from "../src/worker/dice-engine";
 import { diceInput } from "../src/ui/board/dice";
-import { additionalPaletteLines, chatPalette, sanCheck, filterPalette, favoriteKey, favoritesFirst, insertPaletteLine, legacyFavorites, readFavorites } from "../src/ui/board/palette";
+import { additionalPaletteLines, chatPalette, sanCheck, filterPalette, favoriteKey, favoritesFirst, insertPaletteLine, legacyFavorites, migrateExtraStars, readFavorites } from "../src/ui/board/palette";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 function emptyData(): LibraryCharacterData {
@@ -187,4 +187,30 @@ it("追加行は秘匿駒のダイスだけにSを補い、本文や表示名を
   const expected=["S1D6","S1D6","Ｓ１Ｄ６","こんにちは",":SAN-1d6","S 1D6"];
   expect(additionalPaletteLines({...c,secretPresentation:"anonymous"}).map(l=>l.command)).toEqual(expected);
   expect(additionalPaletteLines({...c,libraryVisibility:"creator"}).map(l=>l.command)).toEqual(expected);
+});
+
+it("追加行の★は行の中身で覚え、消す・並べ替える・別の部屋の駒でも同じ行についていく",()=>{
+  const rows=[{name:"こぶし",expression:"1D3+1D4"},{name:"",expression:"CCB<=50"},{name:"けり",expression:"1D6"}];
+  const c={id:"piece-a",additionalPalette:rows,libraryVisibility:"everyone",secretPresentation:"name-and-portrait"} as BoardCharacter;
+  const stars=new Set([additionalPaletteLines(c)[2].id]);
+  // 1行目を消しても、並べ替えても、★は「けり」の行のまま
+  const removed={...c,additionalPalette:rows.slice(1)} as BoardCharacter;
+  expect(favoritesFirst(additionalPaletteLines(removed),stars).map(l=>l.label)).toEqual(["けり","CCB<=50"]);
+  const reversed={...c,additionalPalette:[...rows].reverse()} as BoardCharacter;
+  expect(additionalPaletteLines(reversed).filter(l=>stars.has(l.id)).map(l=>l.label)).toEqual(["けり"]);
+  // 別の部屋の駒（id が違う）でも同じ中身なら同じ★
+  const other={...c,id:"piece-b"} as BoardCharacter;
+  expect(additionalPaletteLines(other).filter(l=>stars.has(l.id)).map(l=>l.label)).toEqual(["けり"]);
+  // 名前か式が変わった行は別の行
+  const edited={...c,additionalPalette:[{name:"けり",expression:"1D6+1D4"}]} as BoardCharacter;
+  expect(additionalPaletteLines(edited).some(l=>stars.has(l.id))).toBe(false);
+});
+
+it("行の番号で覚えていた★は、その駒の今の行に読み替え、ほかの駒の分は残す",()=>{
+  const rows=[{name:"こぶし",expression:"1D3+1D4"},{name:"けり",expression:"1D6"}];
+  const c={id:"piece-a",additionalPalette:rows,libraryVisibility:"everyone",secretPresentation:"name-and-portrait"} as BoardCharacter;
+  const stars=new Set(["skill:x","extra:piece-a:1","extra:piece-a:5","extra:piece-b:0"]);
+  expect(migrateExtraStars(stars,c)).toBe(true);
+  expect([...stars].sort()).toEqual(["extra:piece-b:0","skill:x",additionalPaletteLines(c)[1].id].sort());
+  expect(migrateExtraStars(stars,c)).toBe(false);
 });

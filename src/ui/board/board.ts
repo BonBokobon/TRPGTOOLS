@@ -44,7 +44,7 @@ import { dexOrder, manualRows, moveCharacter, orderKey, readOrder } from "./init
 import { addOrderHandles, renderOrderList } from "./initiative-dialog";
 import { downloadLog, exportRows, exportText } from "./log-export";
 import { freshDiceLogs } from "./sound";
-import { type PaletteLine, additionalPaletteLines, chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
+import { type PaletteLine, additionalPaletteLines, chatPalette, favoriteKey, favoritesFirst, filterPalette, insertPaletteLine, legacyFavorites, migrateExtraStars, readFavorites, SAN_CHECK_LABEL, sanCheck, sanCheckLabel } from "./palette";
 import { HEIGHT_DEFAULT, clampHeight, readHeights } from "./heights";
 import diceSoundUrl from "./sounds/dice-roll.mp3";
 import emptyArtUrl from "./empty-nan.png";
@@ -2123,6 +2123,12 @@ function renderPalette() {
   paletteView = { character: c, query };
   const key = c ? favoriteKey(viewer().playerId, c.libraryCharacterId) : "";
   const stars = c ? favorites(key, viewer().playerId, c.libraryCharacterId) : new Set<string>();
+  if (c && migrateExtraStars(stars, c)) {
+    try {
+      if (stars.size) localStorage.setItem(key, JSON.stringify([...stars]));
+      else localStorage.removeItem(key);
+    } catch { /* 読み替えはこの画面の間だけ */ }
+  }
   const lines = c ? favoritesFirst([...chatPalette(c.snapshot, secret), ...additionalPaletteLines(c)], stars) : [];
   list.replaceChildren();
   const filtered = filterPalette(lines, query);
