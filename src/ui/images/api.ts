@@ -29,8 +29,27 @@ async function parseFull<T>(response: Response): Promise<{ data: T; meta: Meta }
 const parse = async <T>(response: Response): Promise<T> => (await parseFull<T>(response)).data;
 const trimBase = (url: string) => url.replace(/\/$/, "");
 
+// 貼り付けたリンクからはコードだけを取り出す。送信先はフォームの設定を変えない。
+function inviteCode(input: string, baseUrl: string): string {
+  const value = input.trim();
+  if (/^[A-Za-z0-9_.-]+$/.test(value)) return value;
+  const invalid = new ApiFailure("INVALID_TOKEN", "招待コードまたは招待リンクを確認してください。");
+  let link: URL;
+  try { link = new URL(value); } catch { throw invalid; }
+  const params = new URLSearchParams(link.hash.slice(1));
+  const codes = params.getAll("invite");
+  const apis = params.getAll("api");
+  if (link.origin !== location.origin || link.username || link.password || link.pathname !== "/" ||
+      link.search || codes.length !== 1 || !/^[A-Za-z0-9_.-]+$/.test(codes[0]) || apis.length > 1) throw invalid;
+  if (apis.length && trimBase(apis[0]) !== trimBase(baseUrl)) {
+    throw new ApiFailure("INVITE_API_MISMATCH", "招待リンクと接続先が異なります。詳しい設定のAPIのURLを確認してください。");
+  }
+  return codes[0];
+}
+
 /** 招待トークンは本文だけに載せる（URLに入れない）。 */
-export async function consumeInvite(baseUrl: string, token: string, roomId?: string) {
+export async function consumeInvite(baseUrl: string, input: string, roomId?: string) {
+  const token = inviteCode(input, baseUrl);
   return parse<{ sessionToken: string; identity: SessionIdentity }>(await send(`${trimBase(baseUrl)}/api/invites/consume`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(roomId ? { token, roomId } : { token }),

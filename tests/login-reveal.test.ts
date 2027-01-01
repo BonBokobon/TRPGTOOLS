@@ -26,7 +26,7 @@ describe("入室画面（見直し7、夏目 12-28）", () => {
     for (const [file, kicker, title] of pages) {
       const html = readFileSync(file, "utf8");
       expect(html, file).toContain(`<p class="ce-kicker">${kicker}</p><h1 class="ce-title ce-title-en" lang="en">${title}</h1>`);
-      expect(html, file).toContain('<label for="token">招待コード</label>');
+      expect(html, file).toContain('<label for="token">招待コードまたは招待リンク</label>');
       expect(html, file).not.toContain("招待トークン");
       expect(html, file).toContain('class="ce-small login-reveal"');
       expect(html, file).toContain('<button id="enter" class="ce-primary">入室</button>');
