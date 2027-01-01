@@ -251,7 +251,9 @@ describe("D1-backed authentication integration", () => {
     const other=await issueInvite(kp.token,kp.roomId);
     const consume=async(t:string)=>((await (await redeem(t)).json()) as {data:{sessionToken:string}}).data.sessionToken;
     const invite=await consume(pl.token),second=await consume(other.token);
-    expect(await (await send("/api/session",{token:invite})).json()).toMatchObject({data:{canLinkGoogle:true}});
+    const invitedIdentity=await (await send("/api/session",{token:invite})).json();
+    expect(invitedIdentity).toMatchObject({data:{canLinkGoogle:true}});
+    expect(invitedIdentity).not.toHaveProperty("data.viaGoogle");
     const link=(credential:string,session=invite)=>google.post("link",{credential},session);
     const login=async()=>google.post("login",{credential:await google.token("pl","pl@gmail.com")});
     expect((await google.post("link",{challenge:true},kp.token)).status).toBe(403);
@@ -266,6 +268,7 @@ describe("D1-backed authentication integration", () => {
     expect((await link(await google.token("new","new@gmail.com",invite))).status).toBe(409);
     const {data}=await (await login()).json() as {data:{sessionToken:string;identity:{player:{id:string}}}};
     expect(data.identity.player.id).toBe(pl.invite.playerId);
+    expect(await (await send("/api/session",{token:data.sessionToken})).json()).toMatchObject({data:{viaGoogle:true}});
     for(const action of ["reissue","revoke"]){
       expect((await send("/api/invites/"+pl.invite.id+"/"+action,{method:"POST",token:kp.token})).status).toBe(200);
       expect((await send("/api/session",{token:invite})).status).toBe(401);

@@ -179,7 +179,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Please open a valid invite link.");
   const canLinkGoogle=env.GOOGLE_CLIENT_ID && env.GOOGLE_KP_EMAIL && auth.claims.role==="player" &&
    auth.claims.inviteId && !auth.player.isKp && !await env.DB.prepare("SELECT 1 FROM google_links WHERE player_id=?").bind(auth.player.id).first();
-  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role,...(canLinkGoogle?{canLinkGoogle:true}:{})} satisfies SessionIdentity);
+  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role,...(canLinkGoogle?{canLinkGoogle:true}:{}),...(auth.claims.googleLinkId?{viaGoogle:true}:{})} satisfies SessionIdentity);
  }
  if(path==="/api/me"&&method==="PATCH"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
