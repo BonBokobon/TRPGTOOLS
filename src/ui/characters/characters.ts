@@ -1,4 +1,4 @@
-import { SESSION_KEY, sessionTabs } from "../session-tabs";
+import { forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import type { SessionIdentity } from "../../shared/models";
@@ -8,6 +8,7 @@ import { serverMessage } from "../images/logic";
 import "../images/picker.css";
 import { createUrlCache, type UrlCache } from "../images/url-cache";
 import "./characters.css";
+import { askConfirm } from "../confirm";
 import { openEditor, type Editor } from "./editor";
 import { clearListSearch, openList } from "./list";
 
@@ -37,7 +38,7 @@ function showLogin(text: string) {
   view?.destroy(); view = null; editor = null;
   byId("view").replaceChildren();
   session?.urls.clear(); session = null;
-  sessionStorage.removeItem(SESSION_KEY);
+  forgetSession();
   clearListSearch();
   byId("app").hidden = true;
   byId("login").hidden = false;
@@ -68,12 +69,23 @@ function render() {
 }
 window.addEventListener("hashchange", () => {
   if (!session || location.hash.startsWith("#invite=")) return;
-  if (editor?.dirty && !confirm("保存していない変更があります。破棄して移動しますか？")) {
-    history.replaceState(null, "", currentHash || "#/");
-    return;
-  }
-  render();
+  // 確認を出しているあいだの移動（戻るボタンなど）は受け付けず、編集中のアドレスに戻す。
+  if (askingLeave) { history.replaceState(null, "", currentHash || "#/"); return; }
+  if (!editor?.dirty) return render();
+  void leaveEditor(location.hash);
 });
+let askingLeave = false;
+/** 答えるまでは編集中のアドレスに戻しておき、「保存せずに移動」のときだけ行き先へ進む。 */
+async function leaveEditor(target: string) {
+  const from = editor;
+  history.replaceState(null, "", currentHash || "#/");
+  askingLeave = true;
+  const leave = await askConfirm({ title: "保存していない変更があります。", cancel: "編集に戻る", ok: "保存せずに移動" });
+  askingLeave = false;
+  if (!leave || !session || editor !== from) return;
+  history.replaceState(null, "", target || "#/");
+  render();
+}
 window.addEventListener("beforeunload", (event) => { if (editor?.dirty) event.preventDefault(); });
 
 async function open(base: string, token: string) {
@@ -133,14 +145,15 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
     submit.disabled = false;
   }
 };
-byId<HTMLButtonElement>("logout").onclick = () => {
-  if (!tabs.confirmLogout(editor?.dirty)) return;
+byId<HTMLButtonElement>("logout").onclick = async () => {
+  const ok = tabs.confirmLogout(editor?.dirty);
+  if (ok !== true && !await ok) return;
   logoutSession();
 };
 
 if (invite) {
   // 新しい招待を開いたときは、前のログインと検索の文字を引き継がない。
-  sessionStorage.removeItem(SESSION_KEY);
+  forgetSession();
   clearListSearch();
   byId("token").value = invite;
 }
@@ -148,5 +161,5 @@ try {
   const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null") as { api: string; session: string } | null;
   if (saved) void open(saved.api, saved.session);
 } catch {
-  sessionStorage.removeItem(SESSION_KEY);
+  forgetSession();
 }

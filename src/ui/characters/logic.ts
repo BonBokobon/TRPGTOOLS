@@ -317,10 +317,10 @@ const SERVER_MESSAGES: Record<string, string> = {
   IACHARA_FETCH_UNAVAILABLE: "いあきゃらの読み取りは、いまサーバー側で使えません。時間をおいて試してください。",
   IACHARA_FETCH_FAILED: "いあきゃらのページを読めませんでした。公開された閲覧ページか確かめてから、もう一度押してください。",
   IACHARA_REDIRECT_BLOCKED: "リンク先がいあきゃら以外のページへ移ったので、読むのをやめました。閲覧リンクを確かめてください。",
-  IACHARA_LOADING: "いあきゃらのページの読み込みが終わりませんでした。時間をおいて、もう一度お試しください。",
+  IACHARA_LOADING: "いあきゃらのページの読み込みが終わりませんでした。時間をおいて、もう一度試してください。",
   IACHARA_PRIVATE: "非公開のシートは取り込めません。公開された閲覧リンクか確認してください。",
   IACHARA_EDITION_7: "7版のシートは取り込めません。6版のシートを選んでください。",
-  IACHARA_PARSE_FAILED: "いあきゃらのページの項目を読み取れませんでした。キャラは変えていません。",
+  IACHARA_PARSE_FAILED: "いあきゃらのページの項目を読み取れませんでした。キャラは変えていません。URLを確認してください。",
   NETWORK: "通信に失敗しました。接続を確認してください。",
 };
 export const characterMessage = (code: string, fallback: string) => SERVER_MESSAGES[code] ?? fallback;

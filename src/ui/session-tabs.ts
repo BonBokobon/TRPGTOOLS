@@ -1,6 +1,15 @@
 import type { SessionIdentity } from "../shared/models";
+import { askConfirm, closeConfirms } from "./confirm";
 
 export const SESSION_KEY = "trpgtools.images.session";
+/** 盤面の送り先と書きかけ。別の画面へ移っても同じタブなら戻せるように、ログインと同じ場所・同じ長さだけ残す。 */
+export const BOARD_DRAFT_KEY = "trpgtools.board.draft";
+/** 退出・期限切れ・新しい招待で、このタブに残したログインと盤面の書きかけを消す。 */
+export function forgetSession() {
+  closeConfirms();
+  sessionStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(BOARD_DRAFT_KEY);
+}
 type Stamp = { key: string; epoch: string };
 type Saved = { api: string; session: string; google?: Stamp };
 
@@ -66,11 +75,17 @@ export function sessionTabs(onExit: () => void) {
       } catch { /* Storage events still work without BroadcastChannel. */ }
       return true;
     },
-    confirmLogout(dirty = false) {
-      if (!current?.google) return !dirty || window.confirm("保存していない変更があります。破棄して退出しますか？");
-      const warning = "同じブラウザで同じGoogleアカウントを使っている他のタブも、この卓から退出します。";
-      const loss = dirty ? "この画面と他のタブの未保存の編集は失われます。" : "他のタブの未保存の編集は失われます。";
-      return window.confirm(warning + "\n" + loss + "\n退出しますか？");
+    /** 退出してよいか。確かめることがなければすぐ true。Googleで入ったときは他のタブも退出するので、いつも確かめる。 */
+    confirmLogout(dirty = false): true | Promise<boolean> {
+      if (!current?.google) {
+        return !dirty || askConfirm({ title: "保存していない変更があります。", cancel: "編集に戻る", ok: "保存せずに退出" });
+      }
+      return askConfirm({
+        title: "退出しますか？",
+        body: dirty ? "Googleで入った他のタブも退出します。この画面と他のタブの未保存の編集は消えます。"
+          : "Googleで入った他のタブも退出し、未保存の編集は消えます。",
+        cancel: "やめる", ok: "退出",
+      });
     },
     logout() {
       if (current?.google) {

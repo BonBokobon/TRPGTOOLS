@@ -33,6 +33,9 @@ it.each([false, true])("requires consent and explicit fallback, sends one previe
     await vi.waitFor(() => expect(btn("いあきゃらから取り込む"), root.querySelector(".ce-status")?.textContent).toBeTruthy());
     btn("いあきゃらから取り込む").click();
     expect(root.textContent).toContain("第三者のキャラクター情報や画像を、権利者の許可なく取り込まないでください。");
+    // 6版のシートだけなことは、読み込む前に分かるようにする（夏目 2027-01-01）。
+    expect(root.querySelector(".sk-ia-notice p").textContent).toBe("本機能は、ご自身が利用・管理するキャラクター情報をCheese Nanへ移行するためのものです。");
+    expect(root.querySelector(".sk-ia-notice li").textContent).toBe("取り込めるのは、6版のシートのみです。");
     const [agree, check] = root.querySelectorAll(".sk-ia input[type=checkbox]");
     expect(check.checked).toBe(false);
     expect(btn("読み込む").disabled).toBe(true);

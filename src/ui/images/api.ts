@@ -42,7 +42,7 @@ function inviteCode(input: string, baseUrl: string): string {
   if (link.origin !== location.origin || link.username || link.password || link.pathname !== "/" ||
       link.search || codes.length !== 1 || !/^[A-Za-z0-9_.-]+$/.test(codes[0]) || apis.length > 1) throw invalid;
   if (apis.length && trimBase(apis[0]) !== trimBase(baseUrl)) {
-    throw new ApiFailure("INVITE_API_MISMATCH", "招待リンクと接続先が異なります。詳しい設定のAPIのURLを確認してください。");
+    throw new ApiFailure("INVITE_API_MISMATCH", "接続先が違うようです。KPに招待リンクを確認してください。");
   }
   return codes[0];
 }

@@ -14,7 +14,10 @@ body{--bd-chat-w:clamp(320px,26vw,380px);--bd-chat:var(--bd-chat-w);--bd-bar-whi
 .bd-status[data-state=reconnecting]::before{background:var(--ce-warn)}
 .bd-status[data-state=closed]::before{background:var(--ce-bad)}
 .bd-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-left:auto}
-.bd-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;font-size:13px}
+.bd-nav a,#invite-open{color:var(--ce-accent);font-weight:700;text-decoration:none;font-size:13px}
+/* 「PLを招待」も、となりのページのリンクと同じ文字だけの形（夏目 2027-01-01）。 */
+#invite-open{min-height:34px}
+#invite-open:hover{text-decoration:underline}
 #rename-open{display:flex;align-items:center;gap:5px;min-height:34px;text-decoration:none}
 #rename-open:hover .ce-who{text-decoration:underline}
 .bd-nav .ce-who{margin-left:0;font-size:13px;max-width:min(18em,40vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -197,6 +200,10 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
 .bd-log-main{min-width:0;display:grid;gap:2px}
 .bd-log-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:12px;color:var(--ce-sub)}
 .bd-log-head b{color:var(--bd-name,var(--ce-ink));font-size:13px}
+/* 区切りのない長いキャラ名（英数字など）でも、欄からはみ出さずに折り返す（2027-01-01 細かな直し）。 */
+.bd-log-head b,.bd-log-compact b,.bd-dice-pop-name,.bd-bring-main b{min-width:0;overflow-wrap:anywhere}
+.bd-values .ce-dialog-head h2,.bd-order li strong{min-width:0;overflow-wrap:anywhere}
+.ce-dialog-head > button{flex:none}
 .bd-bubble{padding:6px 10px;background:var(--ce-soft);border-radius:12px;justify-self:start;max-width:100%} /* 吹き出しは丸いまま */
 /* ダイス以外のステータス変更のログは、アイコンと吹き出しを出さず1行に詰める（夏目 12-18）。 */
 .bd-log-item.bd-log-compact{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;font-size:12px;color:var(--ce-sub);padding-left:40px}
@@ -337,6 +344,7 @@ button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
 .bd-status-name{width:auto;flex:1 1 10em;min-height:34px;padding:4px 8px}
 .bd-status-shown{margin-left:auto}
 .bd-move{min-width:32px;padding-inline:4px}
+.bd-max-row [hidden]{display:none}
 .bd-max-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .bd-max-row .bd-num{width:6.5em}
 .bd-max-slash{font-size:13px;color:var(--ce-sub)}
@@ -445,7 +453,9 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-chat-tabs .bd-chat-tab:focus-visible{outline-offset:-3px}
 .bd-chat-tab-name{max-width:10em;overflow:hidden;text-overflow:ellipsis}
 .bd-chat-tab-unread{min-width:18px;padding:0 5px;border-radius:9px;background:var(--ce-accent);color:var(--ce-on);font-size:11px;line-height:18px;text-align:center}
-.bd-chat-tabs .bd-chat-tab-add{flex:none;min-height:28px;min-width:32px;margin:0 0 3px 4px;padding:0 8px;font-weight:700;--ce-btn-cut:6px}
+/* 「＋」はタブが増えて横にスクロールしても、右端にいつも見えるように留める（2027-01-01 細かな直し）。 */
+.bd-chat-tab-add-dock{position:sticky;right:-12px;flex:none;display:flex;margin-right:-12px;padding:0 12px 3px 6px;background:var(--ce-bg)}
+.bd-chat-tabs .bd-chat-tab-add{display:grid;place-items:center;width:32px;height:28px;min-height:28px;padding:0;font-weight:700;line-height:1;--ce-btn-cut:6px}
 .bd-chat-tab-viewers{margin:0;padding:4px 12px;font-size:12px;color:var(--ce-sub);border-bottom:1px solid var(--ce-line);overflow-wrap:anywhere}
 .bd-chat-tab-viewers[hidden],.bd-composer-target[hidden]{display:none}
 .bd-chat-tab-info{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
@@ -453,16 +463,17 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 .bd-chat-tab-edit{font-size:12px}
 .bd-chat-tab-delete{margin-right:auto}
 .bd-composer-target{margin:0;font-size:12px;color:var(--ce-accent);font-weight:700}
+.bd-composer-target[data-lost=true]{color:var(--ce-warn)}
 .bd-chat-tab-dialog{width:min(440px,calc(100vw - 24px))}
 .bd-chat-tab-dialog form{display:grid;gap:10px}
 .bd-chat-tab-dialog h2{margin:0;font-size:16px}
 .bd-chat-tab-dialog .bd-field-error{grid-column:auto;margin:0}
-.bd-chat-tab-name{display:grid;gap:4px;font-size:14px;font-weight:700}
+.bd-form-name{display:grid;gap:4px;font-size:14px;font-weight:700}
 .bd-chat-tab-viewers-pick{margin:0;padding:0;border:0;display:grid;gap:6px}
 .bd-chat-tab-viewers-pick legend{padding:0;font-size:14px;font-weight:700}
 .bd-chat-tab-people{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:40vh;overflow-y:auto}
 .bd-chat-tab-people .bd-check{min-height:36px}
-.bd-spectator .bd-chat-tab-add{display:none}
+.bd-spectator .bd-chat-tab-add-dock{display:none}
 
 /* PC: チャットを右へしまうタブ（夏目 12-22）。列の幅を 0 まで縮め、チャットは幅を保ったまま右の画面の外へ滑る。
    タブはチャットの左端の外に付けるので、しまったあとは画面の右端に残る。 */
@@ -497,7 +508,7 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   .bd-header{padding:6px 12px}
   /* スマホでもキャラクター管理画面・画像ライブラリへ行けるよう、リンクは小さくして2行目に残す（2026-12-24 盤面の見直し）。 */
   .bd-nav{gap:4px 10px;width:100%;justify-content:flex-end}
-  .bd-nav a,.bd-nav .ce-who{font-size:12px}
+  .bd-nav a,#invite-open,.bd-nav .ce-who{font-size:12px}
   .bd-tabs{display:grid;grid-template-columns:repeat(2,1fr);flex:none;border-bottom:1px solid var(--ce-line)}
   .bd-tabs button{clip-path:none;border:0;border-bottom:2px solid transparent;min-height:40px;font-weight:700;color:var(--ce-sub);background:none}
   .bd-tabs button::after{content:none}
@@ -518,11 +529,14 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   body.bd-has-memo[data-tab=memo] .bd-memo{display:flex;flex:1;border-left:0}
   body[data-tab=memo] .bd-board,body[data-tab=memo] .bd-log,body[data-tab=memo] .bd-chat-head{display:none}
   body[data-tab=stage] .bd-chat-tabs,body[data-tab=memo] .bd-chat-tabs,body[data-tab=stage] .bd-chat-tab-viewers,body[data-tab=memo] .bd-chat-tab-viewers{display:none}
-  .bd-chat-tab-name input{font-size:16px}
+  .bd-form-name input{font-size:16px}
   .bd-memo-add input,.bd-memo-text-section textarea{font-size:16px}
   .bd-memo-text-section textarea{min-height:160px}
-  .bd-zoom{top:auto;bottom:calc(clamp(140px,45%,320px) + 8px)}
-  .bd-zoom .bd-zoom-range{height:96px}
+  /* スマホの拡大・縮小: 盤面の上端から 64px に留め、上のボタンとも、引き出した発言欄とも重ならないようにする（2027-01-01 閑決定、#143）。
+     全部で 212px（スライダー 96px）。上 64px と下 8px を足した 284px より盤面が低いときだけ、スライダーが縮む。 */
+  .bd-zoom{top:64px;display:flex;flex-direction:column;align-items:center;max-height:calc(100% - 72px)}
+  .bd-zoom > *{flex:none}
+  .bd-zoom .bd-zoom-range{flex:0 1 96px;height:auto;min-height:24px}
   /* アイコンを縦に並べる。押すと盤面のキャラの画面（値・操作）が開く。 */
   .bd-roster,.bd-roster:has(.bd-order-grip){width:auto;max-width:calc(100% - 24px)}
   .bd-roster-head{max-width:calc(100vw - 150px)}
@@ -624,7 +638,8 @@ button.bd-token:focus-visible{outline:3px solid white;outline-offset:3px}
 .bd-palette-paste label{display:grid;gap:5px;font-weight:700;margin-block:12px}
 .bd-palette-paste textarea{width:100%;resize:vertical;font-weight:400;font-size:16px}
 .bd-palette-paste p{font-size:14px;white-space:pre-wrap}
-.bd-palette-paste [role=alert]{color:var(--ce-bad);max-height:25vh;overflow:auto}
+.bd-palette-paste [role=alert]{margin:8px 0;color:var(--ce-bad);max-height:25vh;overflow:auto}
+.bd-palette-paste [role=alert]:empty,.bd-palette-paste [role=status]:empty{display:none}
 
 .bd-dice-dialog.bd-variable-manager{width:min(680px,calc(100vw - 24px))}
 .bd-variable-manager fieldset{border:0;padding:0;margin:0;min-width:0}
@@ -658,7 +673,7 @@ button.bd-token:focus-visible{outline:3px solid white;outline-offset:3px}
 .bd-invites h3{margin:8px 0;font-size:16px}
 .bd-invites [role=status]:empty{display:none}
 .bd-invite-line,.bd-invite-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0}
-.bd-invite-line input,.bd-invite-list li div{flex:1 1 150px;min-width:0}
+.bd-invite-line input,.bd-invite-line .login-secret,.bd-invite-list li div{flex:1 1 150px;min-width:0}
 .bd-invite-list{list-style:none;padding:0;margin:12px 0 0}
 .bd-invite-list li{border-top:1px solid var(--ce-line);padding:10px 0}
 .bd-invite-result{background:var(--ce-soft);padding:12px;margin-top:12px;border-radius:var(--ce-radius)}

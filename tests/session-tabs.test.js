@@ -52,22 +52,35 @@ it("3画面と盤面からのキャラ詳細は同一タブ。マニュアルは
     w.close();
   }
 });
-it("Google退出前は他のタブの未保存編集を警告し、キャンセルで退出しない",()=>{
+it("退出の確認はアプリのダイアログで出し、やめるでは退出しない",async()=>{
   const google=tab(null,"me","a"), invite=tab(null,"other","b",false);
+  const answer=async(t,dirty,ok)=>{
+    const asked=t.tabs.confirmLogout(dirty);
+    const dialog=t.w.document.querySelector(".ce-confirm");
+    const text=dialog.textContent;
+    dialog.querySelector(ok?".ce-danger":"button").click();
+    expect(t.w.document.querySelector(".ce-confirm")).toBeNull();
+    return {text,leave:await asked};
+  };
   try {
-    google.w.confirm=vi.fn(()=>false);
-    expect(google.tabs.confirmLogout()).toBe(false);
-    expect(google.w.confirm).toHaveBeenCalledWith(expect.stringContaining("他のタブの未保存の編集は失われます"));
+    for(const {w} of [google,invite]){
+      w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+      w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event("close"));};
+      w.confirm=()=>{throw new Error("ブラウザ標準の窓は使わない");};
+    }
+    const stay=await answer(google,false,false);
+    expect(stay.leave).toBe(false);
+    expect(stay.text).toContain("他のタブも退出し、未保存の編集は消えます");
     expect(google.w.localStorage.length).toBe(0);
     expect(google.exit).not.toHaveBeenCalled();
-    google.w.confirm.mockReturnValue(true);
-    expect(google.tabs.confirmLogout(true)).toBe(true);
-    expect(google.w.confirm).toHaveBeenLastCalledWith(expect.stringContaining("この画面と他のタブ"));
-    invite.w.confirm=vi.fn(()=>false);
+    const leave=await answer(google,true,true);
+    expect(leave.leave).toBe(true);
+    expect(leave.text).toContain("この画面と他のタブ");
     expect(invite.tabs.confirmLogout()).toBe(true);
-    expect(invite.w.confirm).not.toHaveBeenCalled();
-    expect(invite.tabs.confirmLogout(true)).toBe(false);
-    expect(invite.w.confirm).toHaveBeenCalledWith("保存していない変更があります。破棄して退出しますか？");
+    const edit=await answer(invite,true,false);
+    expect(edit.leave).toBe(false);
+    expect(edit.text).toContain("編集に戻る");
+    expect(edit.text).toContain("保存せずに退出");
   } finally {
     google.w.close();
     invite.w.close();

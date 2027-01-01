@@ -152,11 +152,21 @@ it("途中参加・離脱・再参加で未読と送り先を切り替え、誤�
   await toggle();
   await wait(()=>expect(kp(tab)).toBeNull());
   expect(kp("#log").textContent).not.toContain("参加前");
-  expect(kp("#composer-target").textContent).toContain("メイン（タブ「相談」は見られなくなりました）");
+  // 書きかけが残っているので、送り先は「未選択」。選び直すまで何も送らない（夏目 2027-01-01）。
+  expect(kp("#composer-target").textContent).toContain("未選択");
+  expect(kp("#chat-tabs [aria-selected=true]")).toBeNull();
+  expect(kp("#notice").textContent).toContain("タブ「相談」が見られなくなりました");
   const count=kp.sent.length;
-  kp("#send").click();
-  expect(kp("#composer-target").textContent).toBe("送り先: メイン");
+  expect(kp("#send").disabled).toBe(true);
+  kp("#composer").dispatchEvent(new (kp("#composer").ownerDocument.defaultView.Event)("submit",{cancelable:true}));
+  expect(kp("#notice").textContent).toBe("送り先が未選択です。チャットのタブを選んでください。");
+  expect(kp("#text").value).toBe("送ってはいけない下書き");
   expect(kp.sent).toHaveLength(count);
+  kp("[data-tab-id=main]").click();
+  expect(kp("#composer-target").textContent).toBe("送り先: メイン");
+  expect(kp("#send").disabled).toBe(false);
+  expect(kp.sent).toHaveLength(count);
+  edit(kp("#text"),"");
   await post("不在中");
   expect(kp("#log").textContent).not.toContain("不在中");
   await toggle();

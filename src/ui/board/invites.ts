@@ -2,6 +2,8 @@ import type { RoomInvite } from "../../shared/models";
 import { ApiFailure } from "../images/api";
 import { playerName } from "../../shared/player-name";
 import { button, h } from "../characters/dom";
+import { askConfirm } from "../confirm";
+import { revealField } from "../login-api";
 import type { Api } from "../images/api";
 
 export function openInvites(api: Api, roomId: string) {
@@ -35,10 +37,12 @@ export function openInvites(api: Api, roomId: string) {
         notice.textContent = "自動でコピーできませんでした。選択したリンクを手動でコピーしてください。";
       }
     }, "ce-primary");
+    // 配信や画面共有で見えないよう伏せておき、目のボタンで確かめられるようにする（夏目 2027-01-01）。
+    const masked = revealField(field, "招待リンク");
     result.hidden = false;
     result.replaceChildren(h("strong", {}, label+" さんの招待リンク"),
       h("p", {}, "本人にだけ渡してください。閉じるとこのリンクは再表示できません。"),
-      h("div", { className: "bd-invite-line" }, field, copy));
+      h("div", { className: "bd-invite-line" }, masked, copy));
     copy.focus();
   }
 
@@ -53,9 +57,11 @@ export function openInvites(api: Api, roomId: string) {
   function row(invite: RoomInvite) {
     const status = {active:"有効", expired:"期限切れ", revoked:"無効"}[invite.status];
     const label = invite.displayName + "（" + invite.id.slice(0,8) + "）";
-    const change = (action: "reissue"|"revoke") => {
+    const change = async (action: "reissue"|"revoke") => {
       const verb = action==="revoke"?"無効化":"再発行";
-      if (busy || !confirm(label+" さんの招待を"+verb+"しますか？\nこのリンクで入室中の人は退出します。Google連携は残ります。")) return;
+      if (busy || !await askConfirm({ title: label+" さんの招待を"+verb+"しますか？",
+        body: "今のリンクで入室中の人は退出します。Google連携は残ります。", cancel: "やめる", ok: verb })) return;
+      if (busy || !dialog.open || !dialog.isConnected) return;
       void run(async () => {
         const changed = await api.changeInvite(invite,action);
         if (changed.url) showLink(invite.displayName,changed.url);
@@ -64,8 +70,8 @@ export function openInvites(api: Api, roomId: string) {
     };
     return h("li", {},
       h("div", {}, h("strong", {}, invite.displayName), h("small", {}, status+" ・ "+new Date(invite.createdAt).toLocaleDateString("ja-JP")+" ・ "+invite.id.slice(0,8))),
-      button("再発行", () => change("reissue"), "ce-small"),
-      invite.status==="active" && button("無効化", () => change("revoke"), "ce-danger ce-small"));
+      button("再発行", () => void change("reissue"), "ce-small"),
+      invite.status==="active" && button("無効化", () => void change("revoke"), "ce-danger ce-small"));
   }
 
   async function run(write?: () => Promise<void>) {
@@ -98,12 +104,14 @@ export function openInvites(api: Api, roomId: string) {
     }
     name.disabled = submit.disabled = false;
   }
-  form.onsubmit = event => {
+  form.onsubmit = async event => {
     event.preventDefault();
     if (busy || submit.disabled) return;
     const label = playerName(name.value);
     if (!label) { notice.textContent = "表示名を1〜40文字で入力してください。"; name.focus(); return; }
-    if (invites.some(i=>i.displayName===label) && !confirm("同じ表示名のPLがいます。別のPLを新しく作りますか？")) return;
+    if (invites.some(i=>i.displayName===label) &&
+      !await askConfirm({ title: "同じ表示名のPLがいます。", body: "別のPLを新しく作りますか？", cancel: "やめる", ok: "新しく作る", danger: false })) return;
+    if (busy || !dialog.open || !dialog.isConnected) return;
     void run(async () => {
       const {url} = await api.invitePL(roomId,label);
       name.value = "";

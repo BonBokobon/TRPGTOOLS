@@ -12,7 +12,7 @@ describe("入室画面（見直し7、夏目 12-28）", () => {
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     toggle.click();
     expect(input.type).toBe("text");
-    expect(toggle.getAttribute("aria-label")).toBe("招待コードを隠す");
+    expect(toggle.getAttribute("aria-label")).toBe("入力した内容を隠す");
     input.form!.dispatchEvent(new Event("submit"));
     expect(input.type).toBe("password");
     expect(toggle.getAttribute("aria-pressed")).toBe("false");

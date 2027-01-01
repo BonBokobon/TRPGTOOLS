@@ -326,7 +326,8 @@ describe("いあきゃら読み取りの失敗の文言", () => {
     for (const code of ["IACHARA_URL_INVALID", "IACHARA_FETCH_UNAVAILABLE", "IACHARA_FETCH_FAILED", "IACHARA_REDIRECT_BLOCKED", "IACHARA_PARSE_FAILED"]) {
       expect(characterMessage(code, "fallback")).not.toBe("fallback");
     }
-    expect(characterMessage("IACHARA_PARSE_FAILED", "")).toContain("キャラは変えていません");
+    expect(characterMessage("IACHARA_PARSE_FAILED", "")).toBe("いあきゃらのページの項目を読み取れませんでした。キャラは変えていません。URLを確認してください。");
+    expect(characterMessage("IACHARA_LOADING", "")).toMatch(/もう一度試してください。$/);
     expect(characterMessage("SOMETHING_NEW", "読み込めませんでした。")).toBe("読み込めませんでした。");
   });
 });

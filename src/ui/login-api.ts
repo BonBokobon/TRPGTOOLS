@@ -67,15 +67,15 @@ export function setupApiField(input: HTMLInputElement, details: HTMLDetailsEleme
 }
 
 /**
- * 招待コードの欄の目のマーク（夏目 12-28、見直し7-3）。押すたびに中身を見せる・隠すを切り替える。
+ * 伏せ字の欄の目のマーク（夏目 12-28、見直し7-3）。押すたびに中身を見せる・隠すを切り替える。
  * 入室を押したときは隠す形に戻す。
  */
-export function setupReveal(input: HTMLInputElement, toggle: HTMLButtonElement | null) {
+export function setupReveal(input: HTMLInputElement, toggle: HTMLButtonElement | null, what = "入力した内容") {
   if (!toggle) return { hide() {} };
   const set = (shown: boolean) => {
     input.type = shown ? "text" : "password";
     toggle.setAttribute("aria-pressed", String(shown));
-    const label = shown ? "招待コードを隠す" : "招待コードを表示";
+    const label = `${what}を${shown ? "隠す" : "表示"}`;
     toggle.setAttribute("aria-label", label);
     toggle.title = label;
   };
@@ -84,4 +84,18 @@ export function setupReveal(input: HTMLInputElement, toggle: HTMLButtonElement |
   input.form?.addEventListener("submit", () => set(false));
   set(false);
   return { hide: () => set(false) };
+}
+
+/** 伏せ字の欄と目のマークの組を、画面のコードから作る（入室画面の HTML と同じ形）。 */
+export function revealField(input: HTMLInputElement, what?: string): HTMLSpanElement {
+  const box = document.createElement("span");
+  box.className = "login-secret";
+  const eye = document.createElement("button");
+  eye.type = "button";
+  eye.className = "ce-small login-reveal";
+  eye.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  box.appendChild(input);
+  box.appendChild(eye);
+  setupReveal(input, eye, what);
+  return box;
 }
