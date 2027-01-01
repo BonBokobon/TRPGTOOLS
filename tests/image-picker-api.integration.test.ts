@@ -29,7 +29,7 @@ describe("image picker against the real Worker", () => {
       method: "POST", headers: { authorization: `Bearer ${kpToken}`, "content-type": "application/json" },
       body: JSON.stringify({ displayName: name, role }),
     });
-    return { token: new URLSearchParams(new URL(data.url).hash.slice(1)).get("invite")!, playerId: data.invite.playerId as string };
+    return { url: data.url as string, token: new URLSearchParams(new URL(data.url).hash.slice(1)).get("invite")!, playerId: data.invite.playerId as string };
   };
   const references = async () => (await env.DB.prepare(
     "SELECT asset_id FROM asset_references WHERE target_type='library_character' AND target_id=?",
@@ -66,6 +66,22 @@ describe("image picker against the real Worker", () => {
     ).bind(characterId, kpId, kpId, "探索者", at, at).run();
   });
   afterEach(async () => { vi.unstubAllGlobals(); await miniflare.dispose(); });
+
+  it("招待リンクを丸ごと貼ってもコードと同じPLで入室でき、別の送信先や壊れたリンクは送信しない", async () => {
+    vi.stubGlobal("location", new URL(env.APP_ORIGIN));
+    const pl = await invite("検証用PL");
+    const expected = { identity: { roomId, player: { id: pl.playerId } } };
+    await expect(consumeInvite(BASE, pl.token)).resolves.toMatchObject(expected);
+    await expect(consumeInvite(BASE, " " + pl.url + " ", roomId)).resolves.toMatchObject(expected);
+    const spy = vi.spyOn(globalThis, "fetch");
+    try {
+      await expect(consumeInvite("https://other.example", pl.url)).rejects.toMatchObject({code:"INVITE_API_MISMATCH"});
+      for (const bad of [pl.url.replace(env.APP_ORIGIN, "https://other.example"), pl.url + "&invite=x", env.APP_ORIGIN + "/#invite="]) {
+        await expect(consumeInvite(BASE, bad)).rejects.toMatchObject({code:"INVALID_TOKEN"});
+      }
+      expect(spy).not.toHaveBeenCalled();
+    } finally { spy.mockRestore(); }
+  });
 
   it("shares only live scene assets, protects history, and rejects invalid composite patches",async()=>{
     const owner=setup().api;
