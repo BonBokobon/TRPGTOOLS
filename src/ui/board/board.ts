@@ -1,3 +1,4 @@
+import { openInvites } from "./invites";
 import { googleEntry, googleLink } from "../google";
 import { orderedVariables } from "../../shared/room-variable";
 import { variableManager } from "./variable-manager";
@@ -112,6 +113,9 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 
 // ---------- ログイン ----------
 function showLogin(text: string) {
+  document.getElementById("invite-manager")?.remove();
+  byId("invite-open").onclick = null;
+  byId("invite-open").hidden = true;
   document.getElementById("google-link-dialog")?.remove();
   document.getElementById("google-link")?.remove();
   byId<HTMLDialogElement>("rename").close();
@@ -174,6 +178,9 @@ async function open(base: string, token: string) {
   catch { manualOrder = null; orderStorageError = true; }
   previousOrder = [];
   session = { api, identity, urls: createUrlCache(api.content), base };
+  const inviteButton = byId<HTMLButtonElement>("invite-open");
+  inviteButton.hidden = identity.role !== "kp";
+  inviteButton.onclick = identity.role === "kp" ? () => openInvites(api,identity.roomId) : null;
   googleLink(base,token,identity.canLinkGoogle===true);
   renderPlayerName(identity);
   byId("login").hidden = true;

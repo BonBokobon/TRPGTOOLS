@@ -651,3 +651,14 @@ button.bd-token:focus-visible{outline:3px solid white;outline-offset:3px}
   .bd-variable-actions{grid-column:1/-1}
   .bd-variable-actions button{min-height:36px}
 }
+
+.bd-invites{width:min(540px,calc(100vw - 24px));overflow-wrap:anywhere}
+.bd-invites fieldset{min-width:0;margin:16px 0 0;padding:0;border:0;border-top:1px solid var(--ce-line)}
+.bd-invites small{display:block;color:var(--ce-sub)}
+.bd-invites h3{margin:8px 0;font-size:16px}
+.bd-invites [role=status]:empty{display:none}
+.bd-invite-line,.bd-invite-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0}
+.bd-invite-line input,.bd-invite-list li div{flex:1 1 150px;min-width:0}
+.bd-invite-list{list-style:none;padding:0;margin:12px 0 0}
+.bd-invite-list li{border-top:1px solid var(--ce-line);padding:10px 0}
+.bd-invite-result{background:var(--ce-soft);padding:12px;margin-top:12px;border-radius:var(--ce-radius)}

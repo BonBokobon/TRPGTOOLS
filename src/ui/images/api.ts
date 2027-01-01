@@ -1,4 +1,4 @@
-import type { ApiFieldError, ApiResponse, LibraryCharacter, PrivateNotesWrite, PrivateRoomNotes, SessionIdentity } from "../../shared/models";
+import type { RoomInvite, ApiFieldError, ApiResponse, LibraryCharacter, PrivateNotesWrite, PrivateRoomNotes, SessionIdentity } from "../../shared/models";
 import type { IacharaSheet } from "../characters/iachara";
 import type { CharacterTemplate } from "../../shared/models";
 
@@ -68,6 +68,11 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
   const characterPath = (id: string) => `/api/characters/${encodeURIComponent(id)}`;
   return {
     session: () => json<SessionIdentity>("/api/session"),
+    roomInvites: (room: string) => timed<RoomInvite[]>(`/api/rooms/${encodeURIComponent(room)}/invites`, {}, 15000),
+    invitePL: (room: string, displayName: string) => timed<{url:string}>(`/api/rooms/${encodeURIComponent(room)}/invites`,
+      sendJson("POST", { role:"player", displayName }), 15000),
+    changeInvite: (invite: RoomInvite, action: "reissue"|"revoke") => timed<{url?:string}>(
+      `/api/invites/${encodeURIComponent(invite.id)}/${action}`, sendJson("POST",{expectedVersion:invite.version}),15000),
     renameMe: (displayName: string) => timed<SessionIdentity["player"]>("/api/me", sendJson("PATCH", { displayName }), 15000),
     list: () => json<AssetMeta[]>("/api/assets"),
     upload: (file: File, signal?: AbortSignal) => {

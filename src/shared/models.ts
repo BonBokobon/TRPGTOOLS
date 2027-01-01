@@ -15,6 +15,10 @@ export interface Invite {
   version: number; revokedAt: ISODateTime | null; expiresAt: ISODateTime | null;
   createdAt: ISODateTime; updatedAt: ISODateTime;
 }
+export interface RoomInvite {
+  id: Id; displayName: string; version: number; createdAt: ISODateTime;
+  status: "active" | "expired" | "revoked";
+}
 export type AbilityKey = "str" | "con" | "pow" | "dex" | "app" | "siz" | "int" | "edu";
 export interface TemporaryAbilityChange { id: Id; label: string; amount: number; }
 export interface AbilityValue { base: number | null; increase: number; temporaryChanges: TemporaryAbilityChange[]; }
