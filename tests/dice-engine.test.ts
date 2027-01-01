@@ -1,6 +1,24 @@
+import { legacyFighting } from "./helpers/fighting";
 import { describe,expect,it,vi } from "vitest";
 import { expand,evaluate } from "../src/worker/dice-engine";
-import type { RoomVariable } from "../src/shared/models";
+import type { BoardCharacter, RoomVariable } from "../src/shared/models";
+
+describe("こぶしの技能参照",()=>{
+  it.each(["こぶし","こぶし(パンチ)","こぶし（パンチ）"])("%s の駒で3表記と同名項目の優先順位を保つ",name=>{
+    const fighting={...legacyFighting(),name,specialty:name==="こぶし"?"パンチ":null};
+    const character={snapshot:{skills:[fighting]}} as BoardCharacter;
+    const roll=(label:string,vars:RoomVariable[]=[])=>expand("1d100<={"+label+"}",vars,character).detail.expanded;
+    for(const label of ["こぶし","こぶし（パンチ）","こぶし(パンチ)"])expect(roll(label)).toBe("1d100<=(70)");
+    const custom={...legacyFighting(),key:null,isCustom:true,specialty:null,baseValue:10};
+    for(const skills of [[custom,fighting],[fighting,custom]]){
+      character.snapshot.skills=skills;
+      expect(roll("こぶし")).toBe("1d100<=(30)");
+    }
+    character.statusSettings={additionalStatuses:[{label:"こぶし",currentValue:40}]} as BoardCharacter["statusSettings"];
+    expect(roll("こぶし")).toBe("1d100<=(40)");
+    expect(roll("こぶし",[{name:"こぶし",expression:"90"} as RoomVariable])).toBe("1d100<=(90)");
+  });
+});
 
 describe("BCDice 6th edition",()=>{
   it.each(["1D6","CCB<=50","(8/2)D(4+6)","S1D6","2D(1D4+2)","((1D6)D6)D(1D4+1D4)"])("evaluates %s",async expression=>{

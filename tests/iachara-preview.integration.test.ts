@@ -1,3 +1,5 @@
+import { viewHtml } from "./iachara-view.fixture";
+import { characterMessage } from "../src/ui/characters/logic";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Miniflare } from "miniflare";
 import type { Env } from "../src/worker/auth";
@@ -165,9 +167,62 @@ describe("いあきゃら preview API", () => {
     expect(JSON.stringify(response.body.data)).not.toContain("private-html-marker");
     expect(quickAction.mock.calls[0]).toStrictEqual(["content", {
       url: VIEW_URL, waitForTimeout: 25000, actionTimeout: 60000,
-      allowRequestPattern: ["^https://(www\\.)?iachara\\.com/"],
+      allowRequestPattern: [
+        "^https://(www\\.)?iachara\\.com/",
+        "^https://apiv3\\.iachara\\.com/",
+        "^https://identitytoolkit\\.googleapis\\.com/",
+        "^https://securetoken\\.googleapis\\.com/",
+      ],
     }]);
     expect(quickAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows only exact HTTPS render hosts and keeps the preview separate from the character", async () => {
+    quickAction.mockResolvedValueOnce(Response.json({
+      success: true, result: viewHtml + '<img src="https://image.iaproject.app/test.png" alt="sample">',
+      meta: { finalUrl: VIEW_URL, status: 200 },
+    }));
+    const before = await call(`/api/characters/${characterId}`);
+    const response = await call(`/api/characters/${characterId}/iachara-preview`, {
+      method: "POST", body: JSON.stringify({ url: VIEW_URL, includePortrait: true }),
+    });
+    expect(response.body.data).toMatchObject({name:"架空 & 試験", portraitUrl:null, warnings:["portrait-unavailable"]});
+    expect(quickAction).toHaveBeenCalledTimes(1);
+    const allowed = (url: string) => quickAction.mock.calls[0][1].allowRequestPattern
+      .some((pattern: string) => new RegExp(pattern).test(url));
+    for (const host of ["iachara.com","www.iachara.com","apiv3.iachara.com","identitytoolkit.googleapis.com","securetoken.googleapis.com"]) {
+      expect(allowed("https://" + host + "/test")).toBe(true);
+      for (const bad of ["http://" + host + "/", "https://" + host + ".evil.example/", "https://" + host + "@evil.example/"]) {
+        expect(allowed(bad)).toBe(false);
+      }
+    }
+    for (const host of ["image.iaproject.app","fonts.googleapis.com","other.iachara.com","analytics.google.com"]) {
+      expect(allowed("https://" + host + "/")).toBe(false);
+    }
+    expect((await call(`/api/characters/${characterId}`)).body.data).toEqual(before.body.data);
+  });
+
+  it.each([
+    ["<div>Loading...</div>", "IACHARA_LOADING", "読み込み"],
+    ["<h1>非公開シートです</h1>", "IACHARA_PRIVATE", "非公開"],
+    [viewHtml.replace("<main>", "<main><div>ビルド</div><div>MOV</div>"), "IACHARA_EDITION_7", "7版"],
+    [viewHtml.replace('value="55"', 'value="56"'), "IACHARA_PARSE_FAILED", "項目"],
+  ])("returns and logs just the failure class (case %#)", async (html, code, message) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      quickAction.mockResolvedValueOnce(Response.json({
+        success:true, result:html, meta:{finalUrl:VIEW_URL,status:200},
+      }));
+      const result = await call(`/api/characters/${characterId}/iachara-preview`, {
+        method:"POST", body:JSON.stringify({url:VIEW_URL}),
+      });
+      expect(result.status).toBe(422);
+      expect(result.body.error.code).toBe(code);
+      expect(characterMessage(code, "")).toContain(message);
+      expect(warn.mock.calls).toEqual([[code]]);
+      expect(quickAction).toHaveBeenCalledTimes(1);
+      expect((await call(`/api/characters/${characterId}`)).body.data.revision).toBe(1);
+    } finally { warn.mockRestore(); }
   });
 
   const characterUpload = (revision = 1, patch = { name: "取り込み後" }) => {

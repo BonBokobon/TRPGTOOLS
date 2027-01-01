@@ -1,3 +1,4 @@
+import { legacyFighting } from "./helpers/fighting";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import type { Env } from "../src/worker/auth";
@@ -20,6 +21,26 @@ describe("Library character contract API",()=>{
   token=boot.body.data.sessionToken;playerId=boot.body.data.identity.player.id;roomId=boot.body.data.identity.roomId;
  });
  afterEach(async()=>{await miniflare.dispose();});
+ it("旧形式のこぶしを読み直して改名・技能変更でき、正式名と異なる分野は拒否する",async()=>{
+  const headers={"content-type":"application/json"};
+  const {id}=(await call("/api/characters",{method:"POST",headers,body:JSON.stringify({name:"旧形式"})})).body.data;
+  const old=legacyFighting();
+  await env.DB.prepare("UPDATE library_characters SET data_json=json_set(data_json,'$.skills',json(?)) WHERE id=?")
+   .bind(JSON.stringify([old]),id).run();
+  const path="/api/characters/"+id;
+  const patch=(revision:number,patch:object)=>call(path,{method:"PATCH",headers,body:JSON.stringify({revision,patch})});
+  const read=async()=> (await call(path)).body.data.data.skills[0];
+  expect(await read()).toMatchObject({key:"fighting",specialty:null,baseValue:50,occupationPoints:20});
+  expect((await patch(1,{name:"改名"})).status).toBe(200);
+  expect((await patch(2,{data:{skills:[{...old,specialty:"ﾊﾟﾝﾁ",growthPoints:3}]}})).status).toBe(200);
+  expect(await read()).toMatchObject({key:"fighting",specialty:null,baseValue:50,occupationPoints:20,growthPoints:3});
+  for(const change of [{specialty:"キック"},{name:"別名"}]){
+   const result=await patch(3,{data:{skills:[{...old,...change}]}});
+   expect(result.status).toBe(422);
+   expect(result.body.error.code).toBe("INVALID_SKILL_SPECIALTY");
+  }
+ });
+
  it("round trips signed current values and rejects fractional or out-of-range edits",async()=>{
   const headers={"content-type":"application/json"};
   const derived={hp:{current:-1_000_000_000},mp:{current:-2},san:{current:1_000_000_000}};

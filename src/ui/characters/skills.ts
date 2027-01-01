@@ -219,5 +219,7 @@ export function resolveSkillName(raw: string, specialty: string | null): { key: 
   if (direct && (specialty === null || canTakeSpecialty(direct))) return hit(name, direct, specialty);
   const m = name.match(/^(.+?)[〈<＜（](.*)[〉>＞）]$/u);
   if (m && specialty === null && canTakeSpecialty(keyOf(m[1]!))) return hit(m[1]!, keyOf(m[1]!)!, m[2]!);
+  // いあきゃらが分野として切り出した括弧が技能名の一部なら、元の名前で一度だけ探し直す。
+  if (specialty?.trim()) return resolveSkillName(`${raw.trim()}（${specialty.trim()}）`, null);
   return { key: null, name: raw.trim().replace(/[<＜]/g, "〈").replace(/[>＞]/g, "〉"), specialty: null, alias: null };
 }

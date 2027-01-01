@@ -23,6 +23,7 @@
     "@jsquash/oxipng": "2.3.0",
     "bcdice": "4.10.0",
     "gifsicle-wasm": "1.100.0",
-    "jose": "6.3.1"
+    "jose": "6.3.1",
+    "parse5": "7.3.0"
   }
 }
