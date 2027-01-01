@@ -2835,6 +2835,7 @@ function setMemoOpen(open: boolean, focus = true) {
 const LEAVE_FLUSH_WAIT_MS = 4000;
 /** 退出する前に、保存できていないメモを送る。送れなければ確かめる（契約 §15）。 */
 async function leave() {
+  if (!tabs.confirmLogout()) return;
   const current = notes;
   if (current?.hasUnsaved()) {
     const logout = byId<HTMLButtonElement>("logout");

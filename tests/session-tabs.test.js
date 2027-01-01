@@ -52,3 +52,24 @@ it("3画面と盤面からのキャラ詳細は同一タブ。マニュアルは
     w.close();
   }
 });
+it("Google退出前は他のタブの未保存編集を警告し、キャンセルで退出しない",()=>{
+  const google=tab(null,"me","a"), invite=tab(null,"other","b",false);
+  try {
+    google.w.confirm=vi.fn(()=>false);
+    expect(google.tabs.confirmLogout()).toBe(false);
+    expect(google.w.confirm).toHaveBeenCalledWith(expect.stringContaining("他のタブの未保存の編集は失われます"));
+    expect(google.w.localStorage.length).toBe(0);
+    expect(google.exit).not.toHaveBeenCalled();
+    google.w.confirm.mockReturnValue(true);
+    expect(google.tabs.confirmLogout(true)).toBe(true);
+    expect(google.w.confirm).toHaveBeenLastCalledWith(expect.stringContaining("この画面と他のタブ"));
+    invite.w.confirm=vi.fn(()=>false);
+    expect(invite.tabs.confirmLogout()).toBe(true);
+    expect(invite.w.confirm).not.toHaveBeenCalled();
+    expect(invite.tabs.confirmLogout(true)).toBe(false);
+    expect(invite.w.confirm).toHaveBeenCalledWith("保存していない変更があります。破棄して退出しますか？");
+  } finally {
+    google.w.close();
+    invite.w.close();
+  }
+});

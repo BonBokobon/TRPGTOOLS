@@ -66,6 +66,12 @@ export function sessionTabs(onExit: () => void) {
       } catch { /* Storage events still work without BroadcastChannel. */ }
       return true;
     },
+    confirmLogout(dirty = false) {
+      if (!current?.google) return !dirty || window.confirm("保存していない変更があります。破棄して退出しますか？");
+      const warning = "同じブラウザで同じGoogleアカウントを使っている他のタブも、この卓から退出します。";
+      const loss = dirty ? "この画面と他のタブの未保存の編集は失われます。" : "他のタブの未保存の編集は失われます。";
+      return window.confirm(warning + "\n" + loss + "\n退出しますか？");
+    },
     logout() {
       if (current?.google) {
         try { localStorage.setItem(current.google.key, crypto.randomUUID()); } catch { /* private storage */ }

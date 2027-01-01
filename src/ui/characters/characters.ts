@@ -134,7 +134,7 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
   }
 };
 byId<HTMLButtonElement>("logout").onclick = () => {
-  if (editor?.dirty && !confirm("保存していない変更があります。破棄して退出しますか？")) return;
+  if (!tabs.confirmLogout(editor?.dirty)) return;
   logoutSession();
 };
 

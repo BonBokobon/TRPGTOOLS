@@ -117,7 +117,9 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
     submit.disabled = false;
   }
 };
-byId<HTMLButtonElement>("logout").onclick = () => logoutSession();
+byId<HTMLButtonElement>("logout").onclick = () => {
+  if (tabs.confirmLogout()) logoutSession();
+};
 
 if (byId("room").value) byId<HTMLDetailsElement>("room-field").open = true;
 if (invite) {
