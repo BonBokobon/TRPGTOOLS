@@ -1,7 +1,7 @@
 // 架空の6版シート。実ページのHTMLや識別子は使わない。
 const input = (n: string) => `<input disabled value="${n}">`;
 const column = (label: string, a: string, b: string) =>
-  `<div><div>${label}</div><div>${input(a)}</div><div>${input(b)}</div></div>`;
+  `<div><div><b>${label}</b></div><div>${input(a)}</div><div>${input(b)}</div></div>`;
 export const viewHtml = `<main>
   <div><div>かくう</div><div>架空 &amp; 試験</div></div>
   <div><p>職業</p><p>探偵</p></div><div><p>年齢</p><p>25歳</p></div>
@@ -13,7 +13,7 @@ export const viewHtml = `<main>
   <span>HP <span>13</span></span><span>MP<span>12</span></span><span>DB<span>+1D4</span></span>
   <span>アイデア<span>80</span></span><span>幸運<span>60</span></span><span>知識<span>85</span></span>
   <section>
-    <div><div>技能名</div><div>目星</div><div><div>他の言語</div>${input("架空語")}</div></div>
+    <div><div><b>技能名</b></div><div>目星</div><div><div>他の言語</div>${input("架空語")}</div></div>
     ${column("初期","25","1")}${column("職業","20","40")}${column("興味","10","")}
     ${column("成長","","2")}${column("他","","3")}${column("合計","55","46")}
   </section>

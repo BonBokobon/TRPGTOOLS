@@ -42,12 +42,13 @@ function skillRows(groups: Element[][]): string[][] {
       const label = cells[0][i];
       const name = text(label);
       const specialty = inputValue(label);
-      if (!name || /^(技能|技能名|合計|小計)$/.test(name)) throw new Error("skill-name");
       const numbers = cells.slice(1).map(col => {
         const value = inputValue(col[i]);
         if (value === undefined) throw new Error("skill-value");
         return value;
       });
+      if (!name && !specialty && numbers.every(value => /^0*$/.test(value.normalize("NFKC")))) continue;
+      if (!name || /^(技能|技能名|合計|小計)$/.test(name)) throw new Error("skill-name");
       rows.push([specialty ? name + "〈" + specialty + "〉" : name, ...numbers]);
     }
   }
@@ -74,20 +75,24 @@ export function readIacharaView(html: string, infoLabels: Set<string>) {
   const sheet = end < 0 ? nodes : nodes.slice(0, end);
   const labels = new Set(sheet.map(n => direct(n).replace(/[：:]$/, "").trim()));
   if (labels.has("MOV") && labels.has("ビルド")) throw new Error("edition7");
-  if (!labels.has("STR") && !nodes.some(n => n.tagName === "table") &&
-      nodes.some(n => /^(Loading(?:\.{3}|…)?|building api service\.\.\.)$/i.test(direct(n)))) throw new Error("loading");
+  if (!labels.has("技能名") && !nodes.some(n => n.tagName === "table") &&
+      sheet.some(n => /^(Loading(?:\.{3}|…)?|building api service\.\.\.)$/i.test(direct(n)))) throw new Error("loading");
 
+  // 列の先頭の div が見出し。内側の b などを見出しの階層と取り違えない。
+  const columnTitle = (col: Element) => {
+    const heading = children(col)[0];
+    if (col.tagName !== "div" || heading?.tagName !== "div" ||
+        children(heading).some(child => child.tagName === "div")) return undefined;
+    return text(heading);
+  };
   const groups: Element[][] = [];
   let firstColumn: Element | undefined;
   for (const el of sheet) {
     const siblings = children(el);
-    const start = siblings.findIndex(n => {
-      const heading = children(n)[0];
-      return n.tagName === "div" && heading && direct(heading) === "技能名";
-    });
+    const start = siblings.findIndex(n => columnTitle(n) === columns[0]);
     if (start < 0) continue;
     const group = siblings.slice(start, start + columns.length);
-    if (columns.some((label, i) => !group[i] || text(children(group[i])[0] ?? group[i]) !== label)) {
+    if (columns.some((label, i) => !group[i] || columnTitle(group[i]) !== label)) {
       throw new Error("skill-header");
     }
     firstColumn ??= group[0];
@@ -107,7 +112,8 @@ export function readIacharaView(html: string, infoLabels: Set<string>) {
     const label = direct(el);
     const next = profile[i + 1];
     const pair = next && el.parentNode === next.parentNode && el.tagName === next.tagName;
-    if (pair && el.tagName === "p" && infoLabels.has(label)) {
+    if (pair && ((el.tagName === "p" && infoLabels.has(label)) ||
+                 (el.tagName === "div" && label === "誕生日"))) {
       boundary = Math.min(boundary, i);
       info.push([label, text(next)]);
     } else if (pair && el.tagName === "div" && stats.has(label)) {
@@ -127,13 +133,15 @@ export function readIacharaView(html: string, infoLabels: Set<string>) {
       preceding = "";
     }
   }
-  // 基本情報の直前にある、同じ親に並ぶふりがな・名前の組を読む。
-  let last = boundary - 1;
-  while (last >= 0 && !direct(profile[last])) last--;
-  const name = profile[last];
-  const kana = profile[last - 1];
-  if (!name || !kana || name.tagName !== "div" || kana.tagName !== "div" ||
-      kana.parentNode !== name.parentNode || children(kana).length || children(name).length) {
+  // 追加項目も同じ div の組で名前の後に並ぶ。先頭の組が不明なら後続で補わない。
+  const first = profile.findIndex((el, i) => i + 1 < boundary && el.tagName === "div" &&
+    profile[i + 1].tagName === "div" && el.parentNode === profile[i + 1].parentNode &&
+    !children(el).length && !children(profile[i + 1]).length);
+  const kana = profile[first];
+  const name = profile[first + 1];
+  if (!kana || !direct(name)) throw new Error("name-missing");
+  // 標準項目による区切りがなく「学位」などの項目名と区別できない場合は停止する。
+  if (profile[boundary]?.tagName !== "p" && /\p{Script=Han}/u.test(direct(kana))) {
     throw new Error("name-missing");
   }
   if (direct(kana)) info.unshift(["ふりがな", direct(kana)]);

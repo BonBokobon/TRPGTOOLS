@@ -46,10 +46,52 @@ it("描画用の通信先は入力URLにも転送先にもできない", () => {
 
 it("武器・所持品・メモが技能より先でも読み取らず、複数の技能群を結合する", () => {
   const extra = viewHtml.slice(viewHtml.indexOf("<section><h2>武器"), viewHtml.indexOf("</main>"));
-  const skills = viewHtml.slice(viewHtml.indexOf("<section>\n    <div><div>技能名"), viewHtml.indexOf("<section><h2>武器"));
+  const skills = viewHtml.slice(viewHtml.indexOf("<section>\n    <div><div><b>技能名"), viewHtml.indexOf("<section><h2>武器"));
   const sheet = parse(viewHtml.replace(skills, extra + skills + skills.replace("目星","聞き耳")));
   expect(sheet.skills.map(skill => skill.name)).toEqual(["目星","他の言語","聞き耳","他の言語"]);
   expect(sheet.derived.hp).toBe(13);
   expect(sheet.abilities.str).toBe(10);
   expect(sheet.info).toContainEqual(["職業","探偵"]);
+});
+
+it("技能見出しの装飾の有無で列の位置を変えない", () => {
+  expect(parse(viewHtml.replaceAll(/<\/?b>/g, ""))).toEqual(parse(viewHtml));
+  expect(() => parse(viewHtml.replace("<b>興味</b>", "<b>成長</b>"))).toThrow("skill-header");
+});
+
+it("名前のない技能は全欄が0か空欄の場合だけ読み飛ばす", () => {
+  const unnamed = viewHtml.replace("目星", "");
+  expect(() => parse(unnamed)).toThrow("skill-name");
+  const empty = unnamed.replace(/value="(25|20|10|55)"/g, 'value="0"');
+  expect(parse(empty).skills).toEqual(parse(viewHtml).skills.slice(1));
+  expect(() => parse(empty.replace('value="0"', 'value="x"'))).toThrow("skill-name");
+  expect(() => parse(empty.replace('value="0"', ""))).toThrow("skill-value");
+});
+
+it("その他が負なら合計が一致していても取り込まない", () => {
+  expect(() => parse(viewHtml.replace('value="3"', 'value="-5"').replace('value="46"', 'value="38"')))
+    .toThrow("skill-number");
+});
+
+const degree = "<div><div>学位</div><div>文学士</div></div>";
+const noStandard = viewHtml.replace(/<div><p>.*?<\/p><\/div>/g, "").replace("<section>", degree + "<section>");
+
+it("標準項目なしでも後続の追加項目を名前にしない", () => {
+  expect(parse(noStandard)).toMatchObject({name:"架空 & 試験",info:[["ふりがな","かくう"]]});
+  expect(parse(noStandard.replace("かくう",""))).toMatchObject({name:"架空 & 試験",info:[]});
+  expect(() => parse(noStandard.replace("架空 &amp; 試験",""))).toThrow("name-missing");
+  expect(() => parse(noStandard.replace("<div><div>かくう</div><div>架空 &amp; 試験</div></div>","")))
+    .toThrow("name-missing");
+});
+
+it("追加項目のうち誕生日だけを基本情報に含める", () => {
+  const birthday = "<div><div>誕生日</div><div>2月3日</div></div>";
+  expect(parse(noStandard.replace(degree, degree + birthday)).info)
+    .toEqual([["ふりがな","かくう"],["誕生日","2月3日"]]);
+});
+
+it("一部の能力値だけが描画されていても読み込み中を区別する", () => {
+  expect(() => parse("<main><div>STR</div><div>10</div><div>Loading...</div></main>")).toThrow("loading");
+  expect(parse(viewHtml.replace("架空 &amp; 試験", "Loading")).name).toBe("Loading");
+  expect(parse(viewHtml.replace("HP STR 耐久力 MOV ビルド Loading...", "<div>Loading...</div>")).derived.hp).toBe(13);
 });
