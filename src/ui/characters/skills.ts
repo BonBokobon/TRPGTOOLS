@@ -119,12 +119,12 @@ export const rowEffectiveBase = (row: SkillRow, data: LibraryCharacterData): num
 };
 export const rowTotal = (row: SkillRow, data: LibraryCharacterData): number => {
   const k = row.skill;
-  return (rowEffectiveBase(row, data) ?? 0) + k.occupationPoints + k.interestPoints + k.growthPoints + k.otherPoints;
+  return Math.max(0, (rowEffectiveBase(row, data) ?? 0) + k.occupationPoints + k.interestPoints + k.growthPoints + k.otherPoints);
 };
 /** ポイントを振った技能か。戸鈴の固定の +15 だけでは数えない。 */
 export const isAcquired = (row: SkillRow): boolean => {
   const k = row.skill;
-  return k.occupationPoints + k.interestPoints + k.growthPoints > 0 || (k.otherPoints > 0 && !row.locked);
+  return k.occupationPoints + k.interestPoints + k.growthPoints > 0 || (k.otherPoints !== 0 && !row.locked);
 };
 /** 行の表示名（分野つき）。母国語は探索者ごとの言語名を付ける（契約 3.4）。 */
 export const rowLabel = (row: SkillRow, nativeLanguageName = "日本語"): string =>

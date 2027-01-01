@@ -63,7 +63,7 @@ export function effectiveSkillBaseValue(skill: Pick<Skill, "baseValue" | "baseVa
 }
 
 export function skillCurrentValue(skill: Skill): number {
-  return effectiveSkillBaseValue(skill) + skill.occupationPoints + skill.interestPoints + skill.growthPoints + skill.otherPoints;
+  return Math.max(0, effectiveSkillBaseValue(skill) + skill.occupationPoints + skill.interestPoints + skill.growthPoints + skill.otherPoints);
 }
 
 export function normalizeSkillName(name: string, specialty: string | null): { name: string; specialty: string | null } {

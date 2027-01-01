@@ -304,6 +304,21 @@ describe("いあきゃらからの取り込み", () => {
     applyIacharaImport(work, source, categories, false, newId, items);
     expect(work.data.skills.find((s) => s.key === "libraryUse")).toMatchObject({ baseValue: 25, baseValueAdjustment: -3, interestPoints: 10, otherPoints: 0 });
   });
+  it("負のその他に初期値の差を加えても元の合計を保ち、戸鈴の3技能は固定する", () => {
+    const source = sheet();
+    source.skills = ["聞き耳", "回避", "隠れる", "忍び歩き"].map((name,i) => {
+      const base = [28,28,10,10][i];
+      return {name,specialty:null,base,occupation:0,interest:0,growth:0,other:-5,total:base-5};
+    });
+    const work = character();
+    applyIacharaImport(work, source, new Map(), true, newId);
+    const listen = work.data.skills.find(s => s.key === "listen")!;
+    expect(listen).toMatchObject({baseValue:25,otherPoints:-2});
+    expect(rowTotal(skillRows(work.data,true,newId).find(r => r.skill.key === "listen")!,work.data)).toBe(23);
+    for (const key of ["dodge","hide","stealth"]) {
+      expect(work.data.skills.find(s => s.key === key)?.otherPoints).toBe(15);
+    }
+  });
   it("戸鈴は職業を学生に書き換え、タグはそのまま、固定の +15 は残す", () => {
     const work = character(emptyData(), [TOSUZU_TAG, "1年A組"], { type: "tosuzu", grade: 1, class: "A" });
     applyIacharaImport(work, sheet(), new Map<number, SkillCategory>([[5, "action"]]), true, newId);

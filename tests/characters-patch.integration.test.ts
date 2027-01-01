@@ -1,3 +1,8 @@
+import type { BoardCharacter, LibraryCharacter } from "../src/shared/models";
+import { skillCurrentValue } from "../src/shared/skills";
+import { viewerPreview } from "../src/ui/characters/viewer";
+import { chatPalette } from "../src/ui/board/palette";
+import { expand } from "../src/worker/dice-engine";
 import { legacyFighting } from "./helpers/fighting";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
@@ -41,6 +46,34 @@ describe("Library character contract API",()=>{
   }
  });
 
+ it("その他の負数を保ち、DEX低下後の回避と神話技能の下限を0にする",async()=>{
+  const headers={"content-type":"application/json"};
+  const skill={id:crypto.randomUUID(),key:"dodge",name:"回避",category:"combat",specialty:null,baseValue:20,
+   baseValueAdjustment:0,occupationPoints:0,interestPoints:0,growthPoints:0,otherPoints:-5,growthChecked:false,isCustom:false};
+  const mythos={...skill,id:crypto.randomUUID(),key:"cthulhuMythos",name:"クトゥルフ神話",category:"knowledge",baseValue:0};
+  const created=await call("/api/characters",{method:"POST",headers,body:JSON.stringify({name:"下限",
+   data:{abilities:{dex:{base:10}},skills:[skill,mythos]}})});
+  expect(created.status).toBe(201);
+  const path="/api/characters/"+created.body.data.id;
+  const patch=(data:object)=>call(path,{method:"PATCH",headers,body:JSON.stringify({revision:1,patch:{data}})});
+  expect(skillCurrentValue(created.body.data.data.skills[0])).toBe(15);
+  for(const change of [{occupationPoints:-1},{interestPoints:-1},{growthPoints:-1},{otherPoints:-0.5}]){
+   expect((await patch({skills:[{...skill,...change},mythos]})).status).toBe(422);
+  }
+  expect((await patch({abilities:{dex:{base:2}}})).status).toBe(200);
+  const character=(await call(path)).body.data as LibraryCharacter;
+  const data=character.data;
+  expect(data.derived.san.max.automatic).toBe(99);
+  expect(data.skills.map(s=>[s.key,s.baseValue,s.otherPoints,skillCurrentValue(s)]))
+   .toEqual([["dodge",4,-5,0],["cthulhuMythos",0,-5,0]]);
+  const table=viewerPreview(character).sections.find(s=>s.title==="技能")!.table!;
+  expect(table.rows).toContainEqual(["回避","4","","","","-5","0"]);
+  const snapshot:BoardCharacter["snapshot"]={...data,status:character.status};
+  expect(chatPalette(snapshot).map(line=>line.command)).toContain("CCB<=0 【回避】");
+  const result=expand("1D100<={回避}",[],{snapshot} as BoardCharacter);
+  expect(result.detail.expanded).toBe("1D100<=(0)");
+  expect(result.detail.zeroReplacements).toEqual([]);
+ });
  it("round trips signed current values and rejects fractional or out-of-range edits",async()=>{
   const headers={"content-type":"application/json"};
   const derived={hp:{current:-1_000_000_000},mp:{current:-2},san:{current:1_000_000_000}};

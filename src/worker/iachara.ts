@@ -181,9 +181,10 @@ function parseSkills(tables: TableRow[][]): Array<{
       const read = (key: keyof typeof columns) => {
         const text = row[columns[key]]?.normalize("NFKC").replace(/,/g, "").trim() ?? "";
         if (!text || text === "-" || text === "—") return 0;
-        if (!/^\d+$/.test(text)) throw new Error("skill-number");
+        const pattern = key === "other" ? /^-?\d+$/ : /^\d+$/;
+        if (!pattern.test(text)) throw new Error("skill-number");
         const n = Number(text);
-        if (!Number.isSafeInteger(n) || n > 10000) throw new Error("skill-range");
+        if (!Number.isSafeInteger(n) || Math.abs(n) > 10000) throw new Error("skill-range");
         return n;
       };
       const values = {

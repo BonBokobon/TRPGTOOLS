@@ -238,7 +238,7 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
   const occupationPoints=numeric(item.occupationPoints)?item.occupationPoints:0;
   const interestPoints=numeric(item.interestPoints)?item.interestPoints:0;
   const growthPoints=numeric(item.growthPoints)?item.growthPoints:0;
-  const otherPoints=numeric(item.otherPoints)?item.otherPoints:Math.max(0,current-baseValue-occupationPoints-interestPoints-growthPoints);
+  const otherPoints=typeof item.otherPoints==="number"&&Number.isSafeInteger(item.otherPoints)?item.otherPoints:Math.max(0,current-baseValue-occupationPoints-interestPoints-growthPoints);
   return {
    id:itemId(item,"skill",index),key,name,
    category:(categoriesValid(item.category)?item.category:standard?.category??"knowledge") as SkillCategory,
@@ -501,7 +501,7 @@ function validateData(data:LibraryCharacterData):string|null{
  const categories=["combat","exploration","action","social","knowledge"];
  for(let i=0;i<data.skills.length;i++){
   const skill=data.skills[i] as unknown;
-  if(!isObject(skill)||!(skill.key===null||typeof skill.key==="string")||typeof skill.name!=="string"||!categories.includes(String(skill.category))||!stringOrNull(skill.specialty)||!Number.isSafeInteger(skill.baseValue)||!numeric(skill.baseValue)||!Number.isSafeInteger(skill.baseValueAdjustment)||!Number.isSafeInteger(skill.occupationPoints)||!numeric(skill.occupationPoints)||!Number.isSafeInteger(skill.interestPoints)||!numeric(skill.interestPoints)||!Number.isSafeInteger(skill.growthPoints)||!numeric(skill.growthPoints)||!Number.isSafeInteger(skill.otherPoints)||!numeric(skill.otherPoints)||typeof skill.growthChecked!=="boolean"||typeof skill.isCustom!=="boolean")return `skills[${i}]`;
+  if(!isObject(skill)||!(skill.key===null||typeof skill.key==="string")||typeof skill.name!=="string"||!categories.includes(String(skill.category))||!stringOrNull(skill.specialty)||!Number.isSafeInteger(skill.baseValue)||!numeric(skill.baseValue)||!Number.isSafeInteger(skill.baseValueAdjustment)||!Number.isSafeInteger(skill.occupationPoints)||!numeric(skill.occupationPoints)||!Number.isSafeInteger(skill.interestPoints)||!numeric(skill.interestPoints)||!Number.isSafeInteger(skill.growthPoints)||!numeric(skill.growthPoints)||!Number.isSafeInteger(skill.otherPoints)||typeof skill.growthChecked!=="boolean"||typeof skill.isCustom!=="boolean")return `skills[${i}]`;
  }
  if(!Array.isArray(data.inventory))return "inventory";
  for(let i=0;i<data.inventory.length;i++){

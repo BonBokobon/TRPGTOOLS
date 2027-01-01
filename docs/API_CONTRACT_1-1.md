@@ -73,7 +73,7 @@ type AbilityScores = Record<AbilityKey, AbilityValue>;
 
 有効能力値は `base + increase + sum(temporaryChanges.amount)`。baseがnullの場合は未入力であり、派生値計算は未算出（null）とする。temporaryChangesは能力値ごとの配列で対象能力値を暗黙に決定する。期限・自動失効は設けず、項目は後から編集・削除できる。一時変更はLibraryへ持ち帰り、恒久増加分へ統合しない。
 
-数値フィールドはJSON numberとして有限であり、絶対値は `Number.MAX_SAFE_INTEGER` 以下とする。能力値base/increase、派生値automatic/legacyPendingValue、技能ポイント各項目、所持品quantity、武器のdurability/ammunition各値、手動職業ポイントは0以上とする。HP・MP・SANのcurrentは未設定のnullまたは -1,000,000,000〜1,000,000,000 の整数とし、負数と最大値超過を許容する。派生値modifierと `temporaryChanges[].amount` は負数を許容し、範囲は `-Number.MAX_SAFE_INTEGER` 以上 `Number.MAX_SAFE_INTEGER` 以下とする。999等のゲーム上の上限は設けない。計算結果が有限値の範囲を超える入力は422とする。
+数値フィールドはJSON numberとして有限であり、絶対値は `Number.MAX_SAFE_INTEGER` 以下とする。能力値base/increase、派生値automatic/legacyPendingValue、技能の初期値・職業・興味・成長ポイント、所持品quantity、武器のdurability/ammunition各値、手動職業ポイントは0以上とする。HP・MP・SANのcurrentは未設定のnullまたは -1,000,000,000〜1,000,000,000 の整数とし、負数と最大値超過を許容する。派生値modifierと `temporaryChanges[].amount` は負数を許容し、範囲は `-Number.MAX_SAFE_INTEGER` 以上 `Number.MAX_SAFE_INTEGER` 以下とする。999等のゲーム上の上限は設けない。計算結果が有限値の範囲を超える入力は422とする。
 
 ### 3.2 派生値
 
@@ -155,7 +155,7 @@ interface Skill {
 }
 ```
 
-`currentValue` は保存せず、`max(0, baseValue + baseValueAdjustment) + occupationPoints + interestPoints + growthPoints + otherPoints` で導出する。`baseValueAdjustment` は符号付き整数（Number.isSafeInteger）で既定値0とし、標準技能のカタログ初期値自体は変更しない。補正後の基礎値は0未満にしない。occupationPoints / interestPoints / growthPoints / otherPointsは0以上の整数とする。技能idはクライアント生成とし、サーバーがUUID形式・配列内重複を検証する。
+`currentValue` は保存せず、`max(0, max(0, baseValue + baseValueAdjustment) + occupationPoints + interestPoints + growthPoints + otherPoints)` で導出する。`baseValueAdjustment` は符号付き整数（Number.isSafeInteger）で既定値0とし、標準技能のカタログ初期値自体は変更しない。補正後の基礎値は0未満にしない。`occupationPoints`、`interestPoints`、`growthPoints` は0以上の整数とする。`otherPoints` は −Number.MAX_SAFE_INTEGER〜Number.MAX_SAFE_INTEGER の符号付き整数とする。合計が負になる場合も内訳はそのまま保存し、技能値は0とする。技能idはクライアント生成とし、サーバーがUUID形式・配列内重複を検証する。
 
 #### 3.3.1 CoC第6版標準技能カタログ
 
@@ -191,7 +191,7 @@ interface Skill {
 
 - 標準技能で、baseValueAdjustment=0、occupationPoints / interestPoints / growthPoints / otherPoints がすべて0、growthChecked=false、specialty=nullの場合は永続化しない。画面表示時は標準カタログから行を再構成する。
 - `nativeLanguageName` はLibraryCharacterDataの独立フィールドであり、母国語技能行の永続化条件・技能複合キー・ポイント計算には含めない。母国語技能行が未保存でも言語名は保持され、画面ではカタログ行に言語名を付して表示する。
-- baseValueAdjustmentが0以外、上記4内訳のいずれかが1以上、growthChecked=true、またはspecialtyがnull以外の場合は、合計ポイントが0でも永続化する。
+- baseValueAdjustmentが0以外、上記4内訳のいずれかが0以外、growthChecked=true、またはspecialtyがnull以外の場合は、合計ポイントが0でも永続化する。
 - 自由追加技能は、ポイントがすべて0でも明示的に作成された行として永続化する。
 - `cthulhuMythos` は未保存なら、他の標準技能と同じく意味のある入力がある場合にのみ新規保存する。一度保存された行は、内訳がすべて0かつgrowthChecked=falseとなっても保持し、通常PATCHで削除しない。
 - 戸鈴テンプレートの固定技能行は、固定値を保持するため永続化する。
@@ -526,7 +526,8 @@ responseは解析結果のpreviewのみとし、このAPIではLibraryCharacter�
 - ON時は立ち絵と識別できる画像が一意の場合だけ、埋め込み画像または許可ホスト上のHTTPS画像1件を検査する。画像の転送は追わない。成功時の `portraitUrl` は一時的な画像データURI。元URLは返さない。
 - 未取得時は `portraitUrl: null` と警告 `portrait-unavailable` を返す。画像を処理できない場合も確定を止める。「立ち絵なしで続ける」を明示した場合のみ、再取得せず既存の立ち絵を保持したまま通常のJSONで確定できる。
 - 画像ありの確定は1対2で切り抜き、最適化した画像を添えて `PATCH /api/characters/:id` に送る。`multipart/form-data` の `character` は通常の `{revision, patch}` のJSON文字列（立ち絵のみ更新の場合は空のpatch可）、`image` はファイル1件。権限・画像制限・容量・revisionを検査し、サーバーが採番した画像の登録とキャラ更新を同じD1バッチで行う。失敗時は未登録と確認できたR2オブジェクトを削除する。
-- いあきゃら側の標準初期値が本カタログより大きい場合は差分をotherPointsへ移し、合計値を維持する。
+- 技能の「その他」は −10000〜10000、初期値・職業・興味・成長・合計は0〜10000の整数とする。合計が負の場合や、内訳の和と合計が一致しない場合は取り込みを停止する。手入力時の下限処理は適用しない。
+- いあきゃら側の標準初期値が本カタログより大きい場合は差分を取り込み元の「その他」に加えて `otherPoints` に保存し、合計値を維持する。戸鈴の回避・隠れる・忍び歩きは3.6.1に従い「その他」を常に+15とする。
 - いあきゃら側の標準初期値が本カタログより小さい場合は差分（取り込み初期値 - カタログ初期値）を`baseValueAdjustment`へ設定し、previewで差分を警告表示する。利用者はpreviewで補正値を確認・編集できる。補正後の基礎値は0未満にしない。これによりカタログ初期値を維持したまま、取り込み元の技能値を再現できる。
 - 取り込みはユーザー自身が利用・管理するキャラクターを対象とする。注意書きは規約・著作権上の許諾を代替しない。実装直前に公式規約・Browser Runの現行条件を確認し、確認日・URL・判断を記録する。
 

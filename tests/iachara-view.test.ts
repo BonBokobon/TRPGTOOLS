@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { __test } from "../src/worker/iachara";
 import { importBlocker, importSkills } from "../src/ui/characters/iachara";
-import { martialArtsHtml, viewHtml } from "./iachara-view.fixture";
+import { locksmithHtml, martialArtsHtml, viewHtml } from "./iachara-view.fixture";
 
 const parse = __test.parseIacharaHtml;
 it("PC版のプロフィール、能力値、派生値と列ごとの技能を取得する", () => {
@@ -69,9 +69,19 @@ it("名前のない技能は全欄が0か空欄の場合だけ読み飛ばす", 
   expect(() => parse(empty.replace('value="0"', ""))).toThrow("skill-value");
 });
 
-it("その他が負なら合計が一致していても取り込まない", () => {
-  expect(() => parse(viewHtml.replace('value="3"', 'value="-5"').replace('value="46"', 'value="38"')))
-    .toThrow("skill-number");
+it("その他だけ負でも合計が一致すれば取り込み、下限は−10000とする", () => {
+  expect(parse(viewHtml.replace('value="3"', 'value="-5"').replace('value="46"', 'value="38"')).skills[1])
+    .toMatchObject({other:-5,total:38});
+  expect(parse(locksmithHtml({base:9980,other:-10000,total:0})).skills[0]).toMatchObject({other:-10000,total:0});
+  expect(() => parse(locksmithHtml({base:9981,other:-10001,total:0}))).toThrow("skill-range");
+  expect(() => parse(locksmithHtml({other:-5.5}))).toThrow("skill-number");
+  expect(() => parse(locksmithHtml({total:17}))).toThrow("skill-total");
+  expect(() => parse(locksmithHtml({other:-22,total:-1}))).toThrow("skill-number");
+  expect(() => parse(locksmithHtml({other:-22,total:0}))).toThrow("skill-total");
+});
+
+it.each(["base","occupation","interest","growth"])("%sが負なら取り込みを止める", key => {
+  expect(() => parse(locksmithHtml({[key]:-1}))).toThrow("skill-number");
 });
 
 const degree = "<div><div>学位</div><div>文学士</div></div>";

@@ -26,3 +26,11 @@ export function martialArtsHtml(second = "武道（組み技）") {
   return viewHtml.replace("目星", "武道（立ち技）")
     .replace(`<div>他の言語</div>${input("架空語")}`, second);
 }
+
+export function locksmithHtml({base=1,occupation=20,interest=0,growth=0,other=-5,total=16} = {}) {
+  const values = [base, occupation, interest, growth, other, total];
+  const labels = ["初期", "職業", "興味", "成長", "他", "合計"];
+  const cells = labels.map((label,i) => `<div><div><b>${label}</b></div><div>${input(String(values[i]))}</div></div>`).join("");
+  return viewHtml.replace(/<section>\s*<div><div><b>技能名[\s\S]*?<\/section>/,
+    `<section><div><div><b>技能名</b></div><div>鍵開け</div></div>${cells}</section>`);
+}

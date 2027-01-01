@@ -1,6 +1,11 @@
 import { legacyFighting } from "./helpers/fighting";
 import { previewCcfoliaPalette } from "../src/ui/board/palette-paste";
-import type { Log } from "../src/shared/models";
+import { __test as iachara } from "../src/worker/iachara";
+import { applyIacharaImport } from "../src/ui/characters/iachara";
+import { buildPatch, clone } from "../src/ui/characters/logic";
+import { skillCurrentValue } from "../src/shared/skills";
+import { locksmithHtml } from "./iachara-view.fixture";
+import type { BoardCharacterSnapshot, LibraryCharacter, Log } from "../src/shared/models";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
@@ -1508,6 +1513,39 @@ describe("RoomHub character protocol against D1",()=>{
     expect(JSON.stringify(preview)).not.toContain("盤面限定");
     expect(await env.DB.prepare("SELECT additional_palette_json FROM board_characters WHERE id=?")
       .bind(boardId).first("additional_palette_json")).toBe(palette);
+  });
+
+  it("鍵開けのその他−5と合計16が取り込み・保存・再読込・駒の投入を通じて残る",async()=>{
+    const library=await createLibraryCharacter();
+    const url="https://api.example.test/api/characters/"+library.id;
+    const headers={authorization:`Bearer ${creatorToken}`,"content-type":"application/json"};
+    const read=async()=>{
+      const response=await worker.fetch(new Request(url,{headers}),env,{} as ExecutionContext);
+      expect(response.status).toBe(200);
+      return (await response.json() as {data:LibraryCharacter}).data;
+    };
+    const sheet=iachara.parseIacharaHtml(locksmithHtml());
+    expect(sheet.skills[0]).toMatchObject({name:"鍵開け",base:1,occupation:20,other:-5,total:16});
+    const base=await read(),work=clone(base);
+    applyIacharaImport(work,sheet,new Map(),false,()=>crypto.randomUUID());
+    const saved=await worker.fetch(new Request(url,{method:"PATCH",headers,
+      body:JSON.stringify({revision:base.revision,patch:buildPatch(base,work)})}),env,{} as ExecutionContext);
+    expect(saved.status).toBe(200);
+    const reread=await read();
+    const actor=socket(creatorId,roomId,"kp"),boardId=crypto.randomUUID();
+    const state={getWebSockets:()=>[actor],storage:{get:async()=>[],put:async()=>undefined}} as unknown as DurableObjectState;
+    await new RoomHub(state,env).webSocketMessage(actor as unknown as WebSocket,JSON.stringify({
+      type:"room:command",commandId:"place",expectedRevision:0,event:{kind:"board-character:upsert",
+        character:{id:boardId,roomId,libraryCharacterId:library.id,displayNameOverride:null,revision:reread.revision}},
+    }));
+    const json=await env.DB.prepare("SELECT snapshot_json FROM board_characters WHERE id=?").bind(boardId).first<string>("snapshot_json");
+    expect(json).not.toBeNull();
+    const snapshot=JSON.parse(json!) as BoardCharacterSnapshot;
+    for(const data of [work.data,reread.data,snapshot]){
+      const skill=data.skills.find(s=>s.key==="locksmith")!;
+      expect(skill).toMatchObject({baseValue:1,occupationPoints:20,otherPoints:-5});
+      expect(skillCurrentValue(skill)).toBe(16);
+    }
   });
 
   it("古い駒からこぶしをキャラ庫に同期しても再保存できる",async()=>{

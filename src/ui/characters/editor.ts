@@ -836,7 +836,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         baseCell.replaceChildren(...parts);
       }
       const cells = FIELDS.map(([key, name, area]) => {
-        const input = integer(() => k[key], (v) => { k[key] = v ?? 0; commit(); }, { label: `${label()}の${name}`, emptyZero: true, wheel: true });
+        const signed = key === "otherPoints" && !row.locked;
+        const input = integer(() => k[key], (v) => { k[key] = v ?? 0; commit(); }, {
+          label: `${label()}の${name}`, emptyZero: true, wheel: true, min: signed ? -Number.MAX_SAFE_INTEGER : 0,
+        });
+        if (signed) input.inputMode = "text";
         // 戸鈴の回避・隠れる・忍び歩きの「その他」は +15 で固定。欄をグレーアウトして変えられないことを示す（夏目さんの指定）。
         if (key === "otherPoints" && row.locked) { input.disabled = true; input.title = `戸鈴高校の固定の +${TOSUZU_BONUS}`; }
         return h("label", { className: `sk-cell sk-c-${area}` }, h("span", { className: "sk-l", textContent: name }), input);
