@@ -1,3 +1,4 @@
+import { SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import { ApiFailure, consumeInvite, createApi } from "./api";
@@ -12,10 +13,18 @@ import { createUrlCache } from "./url-cache";
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
 /** タブを閉じると消える。招待トークンは保存しない。 */
-const SESSION_KEY = "trpgtools.images.session";
+const tabs = sessionTabs(() => {
+  document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach(dialog => dialog.close());
+  showLogin("別のタブで退出しました。");
+});
+function logoutSession() {
+  tabs.logout();
+  showLogin("退出しました。");
+}
 let close: (() => void) | null = null;
 
 function showLogin(text: string) {
+  tabs.clear();
   close?.();
   close = null;
   sessionStorage.removeItem(SESSION_KEY);
@@ -32,6 +41,7 @@ async function open(base: string, session: string) {
   });
   try {
     const identity = await api.session();
+    if (!tabs.enter(base,session,identity)) return;
     byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : ""}`; // キャラクター管理画面と同じ
   } catch (error) {
     if (!expired) {
@@ -107,7 +117,9 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
     submit.disabled = false;
   }
 };
-byId<HTMLButtonElement>("logout").onclick = () => showLogin("退出しました。");
+byId<HTMLButtonElement>("logout").onclick = () => {
+  if (tabs.confirmLogout()) logoutSession();
+};
 
 if (byId("room").value) byId<HTMLDetailsElement>("room-field").open = true;
 if (invite) {

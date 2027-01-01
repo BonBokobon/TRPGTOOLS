@@ -1,6 +1,6 @@
 import { googleLogin, hasGoogleLink } from "./google-login";
 import { playerName } from "../shared/player-name";
-import type { Player, RoomRole, SessionIdentity } from "../shared/models";
+import type { RoomInvite, Player, RoomRole, SessionIdentity } from "../shared/models";
 
 export interface BrowserRunBinding {
   quickAction(action: "content", options: {
@@ -23,7 +23,7 @@ const encoder=new TextEncoder();
 const b64url=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const fromB64url=(value:string)=>Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
 const fail=(status:number,code:string,message:string)=>new Response(JSON.stringify({ok:false,error:{code,message}}),{status,headers:{"content-type":"application/json; charset=utf-8"}});
-const ok=<T>(data:T,status=200)=>new Response(JSON.stringify({ok:true,data}),{status,headers:{"content-type":"application/json; charset=utf-8"}});
+const ok=<T>(data:T,status=200)=>new Response(JSON.stringify({ok:true,data}),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const id=()=>crypto.randomUUID(), now=()=>new Date().toISOString();
 const randomToken=()=>b64url(crypto.getRandomValues(new Uint8Array(32)));
 // The landing page routes #invite= links to the board. Keep the token first.
@@ -179,7 +179,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Please open a valid invite link.");
   const canLinkGoogle=env.GOOGLE_CLIENT_ID && env.GOOGLE_KP_EMAIL && auth.claims.role==="player" &&
    auth.claims.inviteId && !auth.player.isKp && !await env.DB.prepare("SELECT 1 FROM google_links WHERE player_id=?").bind(auth.player.id).first();
-  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role,...(canLinkGoogle?{canLinkGoogle:true}:{})} satisfies SessionIdentity);
+  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role,...(canLinkGoogle?{canLinkGoogle:true}:{}),...(auth.claims.googleLinkId?{viaGoogle:true}:{})} satisfies SessionIdentity);
  }
  if(path==="/api/me"&&method==="PATCH"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
@@ -195,15 +195,23 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   return ok({...auth.player,displayName,updatedAt});
  }
  const roomInvites=path.match(/^\/api\/rooms\/([^/]+)\/invites$/);
- if(roomInvites&&method==="POST"){
+ if(roomInvites&&(method==="GET"||method==="POST")){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
   if(auth.claims.role!=="kp"||roomInvites[1]!==auth.claims.roomId)return fail(403,"FORBIDDEN","Only the KP of this room can issue invites.");
+  if(method==="GET"){
+   const rows=await env.DB.prepare(`SELECT i.id,p.display_name AS displayName,i.version,i.created_at AS createdAt,
+    CASE WHEN i.revoked_at IS NOT NULL THEN 'revoked' WHEN i.expires_at<=? THEN 'expired' ELSE 'active' END AS status
+    FROM invites i JOIN players p ON p.id=i.player_id AND p.is_kp=0
+    JOIN room_players rp ON rp.player_id=p.id AND rp.room_id=? AND rp.role='player'
+    ORDER BY i.created_at DESC,i.id`).bind(now(),auth.claims.roomId).all<RoomInvite>();
+   return ok(rows.results);
+  }
   const body=await request.json().catch(()=>null) as {playerId?:string;displayName?:string;role?:string;expiresAt?:string|null}|null;
   if(body?.role!=="player")return fail(400,"INVALID_INPUT","role=player is required.");
   const timestamp=now(),existing=body.playerId?await env.DB.prepare("SELECT id FROM players WHERE id=? AND is_kp=0").bind(body.playerId).first<{id:string}>():null;
   if(body.playerId&&!existing)return fail(404,"PLAYER_NOT_FOUND","Player not found.");
-  const name=body.displayName?.trim();
-  if(!body.playerId&&(!name||name.length>40))return fail(400,"INVALID_INPUT","displayName is required for a new player.");
+  const name=playerName(body.displayName);
+  if(!body.playerId&&!name)return fail(400,"INVALID_INPUT","displayName is required for a new player.");
   const playerId=existing?.id??id(),inviteId=id(),token=randomToken(),expiresAt=body.expiresAt??null;
   const statements=[];
   if(!existing)statements.push(env.DB.prepare("INSERT INTO players(id,display_name,is_kp,created_at,updated_at) VALUES(?,?,0,?,?)").bind(playerId,name,timestamp,timestamp));
@@ -225,16 +233,24 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
   if(auth.claims.role!=="kp")return fail(403,"FORBIDDEN","Only the KP can manage invites.");
   const inviteId=inviteAction[1],action=inviteAction[2];
-  const current=await env.DB.prepare("SELECT i.id,i.player_id,i.version,i.expires_at,i.created_at FROM invites i JOIN room_players rp ON rp.player_id=i.player_id AND rp.room_id=? WHERE i.id=?").bind(auth.claims.roomId,inviteId).first<any>();
+  const current=await env.DB.prepare("SELECT i.id,i.player_id,i.version,i.expires_at,i.created_at FROM invites i JOIN room_players rp ON rp.player_id=i.player_id AND rp.room_id=? JOIN players p ON p.id=i.player_id WHERE i.id=? AND p.is_kp=0 AND rp.role='player'").bind(auth.claims.roomId,inviteId).first<any>();
   if(!current)return fail(404,"NOT_FOUND","Invite not found.");
+  const raw=await request.text();
+  let body:unknown={};
+  try{if(raw)body=JSON.parse(raw);}catch{return fail(400,"INVALID_INPUT","Invalid request.");}
+  if(!body||typeof body!=="object"||Array.isArray(body))return fail(400,"INVALID_INPUT","Invalid request.");
+  const conflict=()=>fail(409,"INVITE_CHANGED","This invitation has changed.");
+  if("expectedVersion" in body && body.expectedVersion!==current.version)return conflict();
   const timestamp=now();
   if(action==="revoke"){
-   await env.DB.prepare("UPDATE invites SET version=version+1,revoked_at=?,updated_at=? WHERE id=?").bind(timestamp,timestamp,inviteId).run();
+   const changed=await env.DB.prepare("UPDATE invites SET version=version+1,revoked_at=?,updated_at=? WHERE id=? AND version=? RETURNING id").bind(timestamp,timestamp,inviteId,current.version).first();
+   if(!changed)return conflict();
    await invalidatePlayerSockets(env,current.player_id,inviteId);
    return ok({id:current.id,playerId:current.player_id,tokenHash:"",version:current.version+1,revokedAt:timestamp,expiresAt:current.expires_at,createdAt:current.created_at,updatedAt:timestamp});
   }
   const token=randomToken(),nextVersion=current.version+1;
-  await env.DB.prepare("UPDATE invites SET token_hash=?,version=?,revoked_at=NULL,expires_at=NULL,updated_at=? WHERE id=?").bind(await digest(token),nextVersion,timestamp,inviteId).run();
+  const changed=await env.DB.prepare("UPDATE invites SET token_hash=?,version=?,revoked_at=NULL,expires_at=NULL,updated_at=? WHERE id=? AND version=? RETURNING id").bind(await digest(token),nextVersion,timestamp,inviteId,current.version).first();
+  if(!changed)return conflict();
   await invalidatePlayerSockets(env,current.player_id,inviteId);
   return ok({invite:{id:current.id,playerId:current.player_id,tokenHash:"",version:nextVersion,revokedAt:null,expiresAt:null,createdAt:current.created_at,updatedAt:timestamp},url:inviteUrl(env.APP_ORIGIN,url,token)});
  }

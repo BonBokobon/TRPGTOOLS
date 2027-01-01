@@ -1,3 +1,4 @@
+import { SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import type { SessionIdentity } from "../../shared/models";
@@ -12,7 +13,14 @@ import { clearListSearch, openList } from "./list";
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
 /** 画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。タブを閉じると消える。 */
-const SESSION_KEY = "trpgtools.images.session";
+const tabs = sessionTabs(() => {
+  document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach(dialog => dialog.close());
+  showLogin("別のタブで退出しました。");
+});
+function logoutSession() {
+  tabs.logout();
+  showLogin("退出しました。");
+}
 
 interface Session { base: string; api: Api; identity: SessionIdentity; urls: UrlCache }
 let session: Session | null = null;
@@ -25,6 +33,7 @@ let listScroll = 0;
 const lock = createLock();
 
 function showLogin(text: string) {
+  tabs.clear();
   view?.destroy(); view = null; editor = null;
   byId("view").replaceChildren();
   session?.urls.clear(); session = null;
@@ -73,6 +82,7 @@ async function open(base: string, token: string) {
   let identity: SessionIdentity;
   try {
     identity = await api.session();
+    if (!tabs.enter(base,token,identity)) return;
   } catch (error) {
     if (!expired) byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
     return;
@@ -124,8 +134,8 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
   }
 };
 byId<HTMLButtonElement>("logout").onclick = () => {
-  if (editor?.dirty && !confirm("保存していない変更があります。破棄して退出しますか？")) return;
-  showLogin("退出しました。");
+  if (!tabs.confirmLogout(editor?.dirty)) return;
+  logoutSession();
 };
 
 if (invite) {

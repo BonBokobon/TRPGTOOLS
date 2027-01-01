@@ -15,6 +15,10 @@ export interface Invite {
   version: number; revokedAt: ISODateTime | null; expiresAt: ISODateTime | null;
   createdAt: ISODateTime; updatedAt: ISODateTime;
 }
+export interface RoomInvite {
+  id: Id; displayName: string; version: number; createdAt: ISODateTime;
+  status: "active" | "expired" | "revoked";
+}
 export type AbilityKey = "str" | "con" | "pow" | "dex" | "app" | "siz" | "int" | "edu";
 export interface TemporaryAbilityChange { id: Id; label: string; amount: number; }
 export interface AbilityValue { base: number | null; increase: number; temporaryChanges: TemporaryAbilityChange[]; }
@@ -132,7 +136,7 @@ export interface ParticipationHistory {
 export interface ApiFieldError { path: string; code: string; message: string; itemId?: string; }
 export interface ApiError { code: string; message: string; fields?: ApiFieldError[]; }
 export type ApiResponse<T> = { ok: true; data: T; meta?: { visibilityUpdate?: { visibility: "creator"; warning?: "FOREIGN_ASSET_WILL_BE_HIDDEN" } } } | { ok: false; error: ApiError };
-export interface SessionIdentity { canLinkGoogle?:boolean; player: Player; roomId: Id; role: RoomRole; }
+export interface SessionIdentity { viaGoogle?: boolean; canLinkGoogle?:boolean; player: Player; roomId: Id; role: RoomRole; }
 export interface SyncPreview {
   sourceRevision: number; targetRevision: number;
   categories: Record<SyncCategory, { changed: boolean; before: unknown; after: unknown }>;

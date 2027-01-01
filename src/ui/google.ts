@@ -1,3 +1,4 @@
+import { saveGoogleSession } from "./session-tabs";
 import { rememberApiUrl } from "./login-api";
 
 declare const __TRPGTOOLS_API_URL__:string | undefined;
@@ -30,7 +31,7 @@ async function render(target:HTMLElement,notice:HTMLElement,current:()=>boolean,
   const post=async(body:object)=>{
     const response=await fetch(route,{method:"POST",redirect:"error",credentials:"omit",
       headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});
-    return await response.json() as {ok:boolean;data?:{sessionToken?:string;nonce?:string;linked?:boolean};error?:{code:string}};
+    return await response.json() as {ok:boolean;data?:{sessionToken?:string;identity?:{player:{id:string}};nonce?:string;linked?:boolean};error?:{code:string}};
   };
   const failure=()=>{if(current())notice.textContent="Googleに接続できませんでした。再読み込みしてお試しください。";};
   try {
@@ -50,8 +51,8 @@ async function render(target:HTMLElement,notice:HTMLElement,current:()=>boolean,
           notice.textContent="連携しました。次からはGoogleでログインできます。";
           return;
         }
-        if(!token && result.data?.sessionToken){
-          sessionStorage.setItem("trpgtools.images.session",JSON.stringify({api:base,session:result.data.sessionToken}));
+        if(!token && result.data?.sessionToken && result.data.identity?.player.id){
+          saveGoogleSession(base,result.data.sessionToken,result.data.identity.player.id);
           rememberApiUrl(base);
           location.reload();
           return;

@@ -25,8 +25,9 @@
     <h1 class="bd-room">盤面</h1>
     <span id="status" class="bd-status" role="status">接続しています…</span>
     <nav class="bd-nav" aria-label="ページ">
-      <a href="characters.html" target="_blank" rel="noopener">キャラクター管理画面</a>
-      <a href="images.html" target="_blank" rel="noopener">画像ライブラリ</a>
+      <a href="characters.html">キャラクター管理画面</a>
+      <a href="images.html">画像ライブラリ</a>
+      <button type="button" id="invite-open" class="ce-small" aria-haspopup="dialog" hidden>PLを招待</button>
       <button type="button" id="rename-open" class="ce-link-btn" aria-haspopup="dialog" title="自分の表示名を変更">
         <span id="who" class="ce-who"></span>
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>
@@ -218,7 +219,7 @@
   <div class="ce-dialog-head">
     <div class="bd-values-heading">
       <h2 id="bd-values-title"><small class="bd-eyebrow" lang="en">STATES WINDOW</small><span id="values-name"></span></h2>
-      <a id="values-detail" class="bd-link" target="_blank" rel="noopener" hidden>詳細（キャラクター管理画面）</a>
+      <a id="values-detail" class="bd-link" hidden>詳細（キャラクター管理画面）</a>
     </div>
     <button type="button" id="values-close" class="ce-small">閉じる</button>
   </div>

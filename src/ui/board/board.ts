@@ -1,3 +1,5 @@
+import { SESSION_KEY, sessionTabs } from "../session-tabs";
+import { openInvites } from "./invites";
 import { googleEntry, googleLink } from "../google";
 import { orderedVariables } from "../../shared/room-variable";
 import { variableManager } from "./variable-manager";
@@ -60,7 +62,14 @@ import type { NotesSync } from "./notes";
 // HTMLSelectElement は workers-types の Element と remove() の型がぶつかるので、制約を付けずに受け取る。
 const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 /** キャラ庫・画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。 */
-const SESSION_KEY = "trpgtools.images.session";
+const tabs = sessionTabs(() => {
+  document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach(dialog => dialog.close());
+  showLogin("別のタブで退出しました。");
+});
+function logoutSession() {
+  tabs.logout();
+  showLogin("退出しました。");
+}
 // 保存済みの発言者は最初の部屋データで一度だけ照合する。他タブの変更で発言者を切り替えない。
 let speakerStorageKey = "";
 /** 立ち絵を出すか（盤面の「立ち絵」ボタン。スマホで盤面を広く見たいとき用、閑要望）。 */
@@ -112,6 +121,10 @@ const libraryLookup = (id: string) => library.find((c) => c.id === id);
 
 // ---------- ログイン ----------
 function showLogin(text: string) {
+  tabs.clear();
+  document.getElementById("invite-manager")?.remove();
+  byId("invite-open").onclick = null;
+  byId("invite-open").hidden = true;
   document.getElementById("google-link-dialog")?.remove();
   document.getElementById("google-link")?.remove();
   byId<HTMLDialogElement>("rename").close();
@@ -163,6 +176,7 @@ async function open(base: string, token: string) {
   let identity: SessionIdentity;
   try {
     identity = await api.session();
+    if (!tabs.enter(base,token,identity)) return;
   } catch (error) {
     if (!expired) byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
     return;
@@ -174,6 +188,9 @@ async function open(base: string, token: string) {
   catch { manualOrder = null; orderStorageError = true; }
   previousOrder = [];
   session = { api, identity, urls: createUrlCache(api.content), base };
+  const inviteButton = byId<HTMLButtonElement>("invite-open");
+  inviteButton.hidden = identity.role !== "kp";
+  inviteButton.onclick = identity.role === "kp" ? () => openInvites(api,identity.roomId) : null;
   googleLink(base,token,identity.canLinkGoogle===true);
   renderPlayerName(identity);
   byId("login").hidden = true;
@@ -2818,6 +2835,7 @@ function setMemoOpen(open: boolean, focus = true) {
 const LEAVE_FLUSH_WAIT_MS = 4000;
 /** 退出する前に、保存できていないメモを送る。送れなければ確かめる（契約 §15）。 */
 async function leave() {
+  if (!tabs.confirmLogout()) return;
   const current = notes;
   if (current?.hasUnsaved()) {
     const logout = byId<HTMLButtonElement>("logout");
@@ -2833,7 +2851,7 @@ async function leave() {
       return;
     }
   }
-  showLogin("退出しました。");
+  logoutSession();
 }
 
 // ---------- スマホのタブ ----------
@@ -2927,7 +2945,7 @@ export function boot(options: BoardBoot = {}) {
   byId("memo-close").onclick = () => { setMemoOpen(false); byId("memo-toggle").focus(); };
   setMemoOpen((() => { try { return localStorage.getItem(MEMO_OPEN_KEY) === "open"; } catch { return false; } })(), false);
   byId("memo-leave-cancel").onclick = () => byId<HTMLDialogElement>("memo-leave").close();
-  byId("memo-leave-ok").onclick = () => showLogin("退出しました。");
+  byId("memo-leave-ok").onclick = () => logoutSession();
   // ページを離れるときは待たずに送る（keepalive）。送れていない編集があればブラウザの確認を出す。
   addEventListener("pagehide", () => { void notes?.flush({ keepalive: true }); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void notes?.flush({ keepalive: true }); });

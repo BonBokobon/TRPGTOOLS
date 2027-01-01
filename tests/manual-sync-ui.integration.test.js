@@ -1491,3 +1491,54 @@ it("変数の並べ替えと空白入りの改名を全員に同期し、旧名�
   // New name resolves to 10; the unchanged definition of 補正 resolves the old name to 0.
   await wait(()=>expect(rejoined("#log").textContent).toContain("＞ 12"));
 }),15000);
+
+it("KPが盤面から招待し、同じPLのリンクを再発行・無効化する",async()=>{
+  await withRoom(async({page,wait,DB,fetch,roomId,headers})=>{
+    let copied="";
+    const board=page("board",undefined,false,w=>{
+      w.confirm=()=>true;
+      Object.defineProperty(w.navigator,"clipboard",{value:{writeText:async value=>{copied=value;}}});
+    });
+    await wait(()=>expect(board("#invite-open").hidden).toBe(false));
+    board("#invite-open").click();
+    const submit=()=>board("#invite-manager button[type=submit]");
+    const ready=()=>wait(()=>expect(submit()?.disabled).toBe(false));
+    await ready();
+    board("#invite-name").value="  参加者  ";
+    submit().click();
+    submit().click();
+    await ready();
+    board(".bd-invite-result button").click();
+    const original=copied;
+    const token=url=>new URLSearchParams(new URL(url).hash.slice(1)).get("invite");
+    expect(token(original)).toBeTruthy();
+    const consume=async url=>fetch("/api/invites/consume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:token(url)})});
+    const listUrl="/api/rooms/"+roomId+"/invites";
+    const list=async()=> (await (await fetch(listUrl,{headers})).json()).data;
+    const first=await list();
+    expect(first).toHaveLength(1);
+    expect(Object.keys(first[0]).sort()).toEqual(["createdAt","displayName","id","status","version"]);
+    expect(first[0]).toMatchObject({displayName:"参加者",status:"active",version:1});
+    const {data}=await (await consume(original)).json();
+    const plHeaders={authorization:"Bearer "+data.sessionToken};
+    expect((await fetch(listUrl,{headers:plHeaders})).status).toBe(403);
+    expect((await fetch("/api/rooms/other/invites",{headers})).status).toBe(403);
+    const pl=page("board",{sessionToken:data.sessionToken,playerId:data.identity.player.id,role:"player",inviteId:first[0].id});
+    await wait(()=>expect(pl("#app").hidden).toBe(false));
+    expect(pl("#invite-open").hidden).toBe(true);
+    board(".bd-invite-list button").click();
+    await ready();
+    board(".bd-invite-result button").click();
+    expect(token(original)!==token(copied)).toBe(true);
+    expect((await consume(original)).status).toBe(401);
+    expect((await (await consume(copied)).json()).data.identity.player.id).toBe(data.identity.player.id);
+    expect((await fetch("/api/invites/"+first[0].id+"/revoke",{method:"POST",headers,body:JSON.stringify({expectedVersion:1})})).status).toBe(409);
+    expect((await list())[0].status).toBe("active");
+    board(".bd-invite-list .ce-danger").click();
+    await ready();
+    expect((await consume(copied)).status).toBe(401);
+    expect((await list())[0].status).toBe("revoked");
+    expect(board(".bd-invite-result input")).toBeNull();
+    expect(await DB.prepare("SELECT count(*) AS n FROM players").first()).toEqual({n:2});
+  });
+},30000);
