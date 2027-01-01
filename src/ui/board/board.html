@@ -12,13 +12,19 @@
   <div class="ce-head-title"><p class="ce-kicker">盤面</p><h1 class="ce-title ce-title-en" lang="en">PLAY ROOM</h1></div>
   <label for="token">招待コードまたは招待リンク</label>
   <!-- 招待コードは目のマークで中身を確かめられる（夏目 12-28、見直し7-3）。 -->
-  <span class="login-secret"><input id="token" type="password" required autocomplete="off"><button type="button" class="ce-small login-reveal" aria-controls="token" aria-pressed="false" aria-label="招待コードを表示" title="招待コードを表示"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
+  <span class="login-secret"><input id="token" type="password" required autocomplete="off"><button type="button" class="ce-small login-reveal" aria-controls="token" aria-pressed="false" aria-label="入力した内容を表示" title="入力した内容を表示"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
   <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
     <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
   <details id="api-field"><summary>詳しい設定</summary>
     <label>APIのURL<input id="api" type="url" required></label></details>
   <button id="enter" class="ce-primary">入室</button>
   <p id="message" role="alert"></p>
+  <!-- Googleで入れるのは連携が済んだ人なので、招待の下に区切って置く（夏目 2027-01-01）。設定がないビルドでは出さない。 -->
+  <div id="google-entry" class="login-google" hidden>
+    <p class="login-divider"><span>2回目からは</span></p>
+    <div id="google-button" class="login-google-button"></div>
+    <p id="google-message" class="login-google-message" role="alert"></p>
+  </div>
 </form>
 <div id="app" class="bd-app" hidden>
   <header class="bd-header">
@@ -27,7 +33,7 @@
     <nav class="bd-nav" aria-label="ページ">
       <a href="characters.html">キャラクター管理画面</a>
       <a href="images.html">画像ライブラリ</a>
-      <button type="button" id="invite-open" class="ce-small" aria-haspopup="dialog" hidden>PLを招待</button>
+      <button type="button" id="invite-open" class="ce-link-btn" aria-haspopup="dialog" hidden>PLを招待</button>
       <button type="button" id="rename-open" class="ce-link-btn" aria-haspopup="dialog" title="自分の表示名を変更">
         <span id="who" class="ce-who"></span>
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>
@@ -224,8 +230,8 @@
     <button type="button" id="values-close" class="ce-small">閉じる</button>
   </div>
   <p id="values-note" class="bd-st-note" hidden></p>
-  <!-- 説明は短く（2026-12-24 盤面の見直し）。キャラクター管理画面への反映は下の「キャラクター管理画面へ反映…」で分かる。外すときの警告は差分があるときだけ出るので、最大値と追加ステータスが消えることはここに残す（ぼんさんのレビュー #104）。 -->
-  <p id="values-intro" class="bd-muted">ここで変えるのは盤面の値だけです。最大値と追加ステータスは、盤面から外すと消えます。</p>
+  <!-- 説明はマニュアルへの1行のリンクにまとめる（夏目 2027-01-01、ルーム変数と同じ形）。盤面から外すと最大値と追加ステータスが消えることも、リンク先に書いてある。 -->
+  <p id="values-intro" class="bd-variable-help"><a href="../manual/pl/status.html" target="_blank" rel="noopener">ステータスの変更</a></p>
   <div id="values-stale" class="bd-warning" role="alert" hidden>
     <p>ほかの人がこのキャラの値を変えました。</p>
     <button type="button" id="values-reload" class="ce-small">今の値で開き直す（入れた変更は消えます）</button>
@@ -276,7 +282,7 @@
   <form id="rename-form">
     <h2 id="rename-title">自分の表示名を変更</h2>
     <p>同じプレイヤーで参加しているすべての部屋に反映されます。過去の発言の名前は変わりません。</p>
-    <label class="bd-chat-tab-name">表示名（40文字まで）
+    <label class="bd-form-name">表示名（40文字まで）
       <input id="rename-input" type="text" autocomplete="off" aria-describedby="rename-error" autofocus>
     </label>
     <p id="rename-error" class="bd-field-error" role="alert"></p>
@@ -312,7 +318,7 @@
 <dialog id="chat-tab-create" class="ce-dialog bd-remove bd-chat-tab-dialog" aria-labelledby="bd-chat-tab-title">
   <form id="chat-tab-form" method="dialog">
     <h2 id="bd-chat-tab-title">チャットのタブを作る</h2>
-    <label class="bd-chat-tab-name">タブの名前<input id="chat-tab-name" type="text" autocomplete="off" placeholder="例: KPと相談" aria-describedby="chat-tab-name-error"></label>
+    <label class="bd-form-name">タブの名前<input id="chat-tab-name" type="text" autocomplete="off" placeholder="例: KPと相談" aria-describedby="chat-tab-name-error"></label>
     <p id="chat-tab-name-error" class="bd-field-error" role="alert" hidden></p>
     <fieldset class="bd-chat-tab-viewers-pick">
       <legend>参加者</legend>

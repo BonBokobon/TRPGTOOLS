@@ -1,7 +1,8 @@
 // マニュアルの目次・前後のリンク・このページ内・検索。目次はここだけで管理する。
 // href のない項目はまだ書いていないページ。plan は実装予定（TASKS.md の番号）。
+// part はほかのページの中の見出しへのリンク（前へ・次へには入れない）。
 const NAV = [
-  { group: null, items: [{ title: "TRPGTOOLS マニュアル 概要", href: "manual/index.html" }] },
+  { group: null, items: [{ title: "Cheese Nan マニュアル 概要", href: "manual/index.html" }] },
   { group: "セットアップ", items: [
     { title: "はじめての方へ: PLの準備", href: "manual/setup/pl-start.html" },
     { title: "はじめての方へ: KPの準備", href: "manual/setup/kp-start.html" },
@@ -19,7 +20,7 @@ const NAV = [
     { title: "チャットと発言者", href: "manual/pl/chat.html" },
     { title: "ダイスコマンド", href: "manual/pl/dice-commands.html" },
     { title: "チャットパレット", href: "manual/pl/palette.html" },
-    { title: "追加チャットパレット", plan: "3-4" },
+    { title: "追加チャットパレット", href: "manual/pl/palette.html#paste", part: true },
     { title: "ノート（メモ・チェックリスト）", href: "manual/pl/notes.html" },
     { title: "ログの保存", href: "manual/pl/log-save.html" },
     { title: "立ち絵差分", plan: "4-8" },
@@ -33,7 +34,7 @@ const NAV = [
     { title: "成長チェック", href: "manual/kp/growth.html" },
     { title: "ダイス履歴", href: "manual/kp/dice-history.html" },
     { title: "チャットタブ", href: "manual/kp/chat-tabs.html" },
-    { title: "ルーム変数", plan: "3-3" },
+    { title: "ルーム変数", href: "manual/pl/dice-commands.html#variables", part: true },
     { title: "シーン", plan: "4-3" },
     { title: "シナリオテキスト", plan: "4-4" },
     { title: "スクリーンパネル・マーカーパネル", plan: "4-5" },
@@ -51,7 +52,7 @@ const NAV = [
   const root = document.body.dataset.root ?? "";
   const here = document.body.dataset.page ?? "";
   const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const flat = NAV.flatMap((g) => g.items).filter((i) => i.href);
+  const flat = NAV.flatMap((g) => g.items).filter((i) => i.href && !i.part);
   const item = (i) => {
     const tag = i.plan ? `<span class="tag plan">実装予定</span>` : !i.href ? `<span class="tag">準備中</span>` : "";
     return i.href

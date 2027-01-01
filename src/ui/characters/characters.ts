@@ -1,4 +1,4 @@
-import { SESSION_KEY, sessionTabs } from "../session-tabs";
+import { forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import type { SessionIdentity } from "../../shared/models";
@@ -37,7 +37,7 @@ function showLogin(text: string) {
   view?.destroy(); view = null; editor = null;
   byId("view").replaceChildren();
   session?.urls.clear(); session = null;
-  sessionStorage.removeItem(SESSION_KEY);
+  forgetSession();
   clearListSearch();
   byId("app").hidden = true;
   byId("login").hidden = false;
@@ -133,14 +133,15 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
     submit.disabled = false;
   }
 };
-byId<HTMLButtonElement>("logout").onclick = () => {
-  if (!tabs.confirmLogout(editor?.dirty)) return;
+byId<HTMLButtonElement>("logout").onclick = async () => {
+  const ok = tabs.confirmLogout(editor?.dirty);
+  if (ok !== true && !await ok) return;
   logoutSession();
 };
 
 if (invite) {
   // 新しい招待を開いたときは、前のログインと検索の文字を引き継がない。
-  sessionStorage.removeItem(SESSION_KEY);
+  forgetSession();
   clearListSearch();
   byId("token").value = invite;
 }
@@ -148,5 +149,5 @@ try {
   const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null") as { api: string; session: string } | null;
   if (saved) void open(saved.api, saved.session);
 } catch {
-  sessionStorage.removeItem(SESSION_KEY);
+  forgetSession();
 }

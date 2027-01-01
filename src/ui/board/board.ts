@@ -1,4 +1,4 @@
-import { SESSION_KEY, sessionTabs } from "../session-tabs";
+import { BOARD_DRAFT_KEY, forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { openInvites } from "./invites";
 import { googleEntry, googleLink } from "../google";
 import { orderedVariables } from "../../shared/room-variable";
@@ -147,6 +147,8 @@ function showLogin(text: string) {
   // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
   notes?.dispose(); notes = null;
   speakerStorageKey = "";
+  draftOwner = "";
+  draftRestored = false;
   resetSpeaker();
   byId("speaker-icon").replaceChildren();
   clearSpeakerDraft();
@@ -156,7 +158,7 @@ function showLogin(text: string) {
   characterPalette?.close();
   setPalette(false);
   favoriteCache.clear();
-  activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = "";
+  activeTab = MAIN_TAB; seenByTab = {}; pendingTab = null; activeTabName = ""; pendingTabName = ""; lostTabName = null; unsetTab = null;
   clearNotesPanel();
   byId<HTMLDialogElement>("memo-leave").close();
   document.body.classList.remove("bd-has-memo");
@@ -164,7 +166,7 @@ function showLogin(text: string) {
   noticeCommandId = undefined;
   byId("notice").hidden = true;
   byId("notice").textContent = "";
-  sessionStorage.removeItem(SESSION_KEY);
+  forgetSession();
   byId("app").hidden = true;
   byId("login").hidden = false;
   byId("message").textContent = text;
@@ -182,6 +184,7 @@ async function open(base: string, token: string) {
     return;
   }
   speakerStorageKey = "trpgtools.board.speaker." + JSON.stringify([identity.roomId, identity.player.id]);
+  draftOwner = JSON.stringify([base, identity.roomId, identity.player.id]);
   orderStorageKey = orderKey(identity.roomId, identity.player.id);
   orderStorageError = false;
   try { manualOrder = readOrder(localStorage.getItem(orderStorageKey)); }
@@ -233,6 +236,7 @@ async function open(base: string, token: string) {
         refreshParticipantLabels();
       }
       manualSync.refresh();
+      restoreDraft();
       render();
     },
     onStatus: (next, detail) => {
@@ -287,8 +291,11 @@ function renderStatus(detail?: string) {
   byId("status").textContent = detail ? `${text}（${detail}）` : text;
   byId("status").dataset.state = status;
   byId<HTMLButtonElement>("log-save").disabled = status !== "open" || !state?.logs.length;
-  const writable = !!session && canWrite(viewer());
-  byId<HTMLButtonElement>("send").disabled = sending || !writable || status !== "open";
+  renderSendable();
+}
+/** 送れるか。送り先が「未選択」のあいだも押せない。 */
+function renderSendable() {
+  byId<HTMLButtonElement>("send").disabled = sending || !session || !canWrite(viewer()) || status !== "open" || unsetTab !== null;
   updateSanDisabled();
 }
 
@@ -1019,6 +1026,58 @@ function restoreSpeaker(candidates: SpeakerCandidate[]) {
   speakerInput().value = c.name;
   speakerPicked = { id: c.id, name: c.name };
 }
+// ---------- 送り先と書きかけを戻す（2027-01-01 閑決定・#143、夏目「選び直してもらう」） ----------
+// 別の画面から戻ったとき・再読み込みしたときに、発言の送り先と書きかけを元に戻す。
+// 置き場所はこのタブの中だけ（sessionStorage）。ほかのタブや端末には渡らず、退出・期限切れで消える（forgetSession）。
+interface BoardDraft { owner: string; tab: string; tabName: string; text: string; speaker: { id: string | null; name: string } }
+/** 書きかけの持ち主（部屋と本人）。違う人・違う部屋の書きかけは戻さない。 */
+let draftOwner = "";
+let draftRestored = false;
+let draftSpeaker: BoardDraft["speaker"] | null = null;
+/** 書きかけの送り先だったタブがもう見られないとき、選び直すまで「未選択」にする。 */
+let unsetTab: { id: string; name: string } | null = null;
+
+function saveDraft() {
+  if (!draftOwner || !draftRestored || !speakerRestored) return;
+  const text = byId<HTMLTextAreaElement>("text").value;
+  const draft: BoardDraft = { owner: draftOwner, tab: unsetTab?.id ?? activeTab, tabName: unsetTab?.name ?? activeTabName, text,
+    speaker: { id: speakerId(), name: speakerInput().value } };
+  try { sessionStorage.setItem(BOARD_DRAFT_KEY, JSON.stringify(draft)); } catch { /* 残せなくても発言はできる */ }
+}
+/** 最初の部屋データで一度だけ。つなぎ直しでは、いま打っているものをそのまま使う。 */
+function restoreDraft() {
+  if (!state || !draftOwner || draftRestored) return;
+  draftRestored = true;
+  let draft: BoardDraft | null = null;
+  try { draft = JSON.parse(sessionStorage.getItem(BOARD_DRAFT_KEY) ?? "null") as BoardDraft | null; } catch { /* 読めなければ空から始める */ }
+  if (!draft || draft.owner !== draftOwner || typeof draft.text !== "string" || typeof draft.tab !== "string" || !canWrite(viewer())) return;
+  const text = draft.text.trim() ? draft.text : "";
+  if (chatTabsOn && draft.tab !== MAIN_TAB) {
+    if (state.chatTabs.some((t) => t.id === draft.tab)) { activeTab = draft.tab; revealTab = true; }
+    else if (text) unsetTab = { id: draft.tab, name: String(draft.tabName ?? "") };
+  }
+  if (!text) return;
+  byId<HTMLTextAreaElement>("text").value = text;
+  draftSpeaker = draft.speaker ?? null;
+  fitText();
+  renderFoldLabel();
+}
+/** 書きかけは、それを書いていた発言者に戻す。そのキャラで発言できなくなっていたら、本人の名前で送らないよう書きかけを消す。 */
+function restoreDraftSpeaker(candidates: SpeakerCandidate[]) {
+  const speaker = draftSpeaker;
+  draftSpeaker = null;
+  if (!speaker) return;
+  const c = speaker.id ? candidates.find((x) => x.id === speaker.id) : undefined;
+  if (c) { speakerInput().value = c.name; speakerPicked = { id: c.id, name: c.name }; return; }
+  speakerPicked = null;
+  if (!speaker.id) { speakerInput().value = String(speaker.name ?? ""); return; }
+  speakerInput().value = "";
+  clearSpeakerDraft();
+  unsetTab = null;
+  renderChatTabs();
+  notify("選んでいたキャラで発言できなくなったため、本人に戻して発言欄を空にしました。");
+}
+
 /** 退出時に発言者の欄を空に戻す。 */
 function resetSpeaker() {
   closeSpeakerIcons();
@@ -1035,7 +1094,7 @@ function renderSpeakers() {
   if (!state || !session) return;
   const input = speakerInput();
   const candidates = myCandidates();
-  if (!speakerRestored) { speakerRestored = true; restoreSpeaker(candidates); }
+  if (!speakerRestored) { speakerRestored = true; restoreSpeaker(candidates); restoreDraftSpeaker(candidates); }
   // 選んでいたキャラの名前が変わったら、欄の名前もついていく。
   if (speakerPicked) {
     const c = candidates.find(x => x.id === speakerPicked!.id);
@@ -1120,6 +1179,7 @@ function speakerChanged() {
   statusActive = -1;
   renderStatusList();
   saveSpeaker();
+  saveDraft();
   renderSpeakerIcon();
   renderSpeakerHint();
   renderPalette();
@@ -1239,6 +1299,7 @@ async function sendMessage(event: Event, instant?: string) {
   event.preventDefault();
   if (!session || !state || !connection) return;
   const input = byId<HTMLTextAreaElement>("text");
+  if (unsetTab) { notify("送り先が未選択です。チャットのタブを選んでください。"); return; }
   if (byId<HTMLButtonElement>("send").disabled) return;
   palettePick = null;
   closeStatusList();
@@ -1716,8 +1777,8 @@ function buildStatusEditor(section: HTMLElement): Map<string, HTMLInputElement> 
     const head = h("div", { className: "bd-status-row-head" });
     if (row.displayed) {
       const at = draft.displayed.indexOf(row.key);
-      const up = button("▲", () => { moveDisplayed(editing!.draft, row.key, -1); rebuild(); }, "ce-small bd-move");
-      const down = button("▼", () => { moveDisplayed(editing!.draft, row.key, 1); rebuild(); }, "ce-small bd-move");
+      const up = button("↑", () => { moveDisplayed(editing!.draft, row.key, -1); rebuild(); }, "ce-small bd-move");
+      const down = button("↓", () => { moveDisplayed(editing!.draft, row.key, 1); rebuild(); }, "ce-small bd-move");
       up.setAttribute("aria-label", `${row.label}を帯の上へ`); down.setAttribute("aria-label", `${row.label}を帯の下へ`);
       up.dataset.focusKey = `${row.key}:up`; down.dataset.focusKey = `${row.key}:down`;
       up.disabled = lockDisplay || at === 0; down.disabled = lockDisplay || at === draft.displayed.length - 1;
@@ -1811,11 +1872,13 @@ function builtinMaxField(key: "hp" | "mp" | "san", label: string, library: numbe
   input.dataset.focusKey = `${key}:max`;
   const error = h("span", { className: "bd-field-error", role: "alert" });
   const note = h("span", { className: "bd-max-note" });
-  const back = button("キャラクター管理画面の値に戻す", () => { editing!.draft.maxOverrides[key] = null; rebuild(); }, "ce-small");
+  const back = button("戻す", () => { editing!.draft.maxOverrides[key] = null; rebuild(); }, "ce-small");
+  back.setAttribute("aria-label", `${label}の最大値を元の値に戻す`);
+  // 元の値（キャラクター管理画面の最大値）と「戻す」は、盤面だけの最大値にしている行だけに出す（夏目 2027-01-01）。
   const show = () => {
-    const override = editing!.draft.maxOverrides[key];
-    note.textContent = library === null ? "キャラクター管理画面では最大値なし" : `キャラクター管理画面では ${library}`;
-    back.hidden = override === null;
+    const changed = editing!.draft.maxOverrides[key] !== null;
+    note.textContent = library === null ? "元の値 なし" : `元の値 ${library}`;
+    note.hidden = back.hidden = !changed;
   };
   input.oninput = () => {
     const parsed = parseInteger(input.value, { nullable: true, min: 1, max: CURRENT_VALUE_LIMIT });
@@ -2100,7 +2163,7 @@ function favorites(key: string, player: string, character: string) {
 }
 
 function updateSanDisabled() {
-  const disabled = sending || !!pendingTab || status !== "open" || !session || !canWrite(viewer());
+  const disabled = sending || !!pendingTab || unsetTab !== null || status !== "open" || !session || !canWrite(viewer());
   byId<HTMLButtonElement>("roll-san").disabled = disabled;
 }
 
@@ -2280,6 +2343,7 @@ function fitText() {
   input.style.height = "";
   if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`;
   updateDiceCounts();
+  saveDraft();
 }
 // ---------- 「:」を打ったときのステータス候補（#127・#134） ----------
 // 発言欄が「:」で始まる1行のとき、発言者のステータス名を候補に出す。メインタブで自分のキャラのときだけ（関数の中で決める）。
@@ -2525,10 +2589,15 @@ function renderChatTabs() {
   bar.hidden = !chatTabsOn || !state;
   if (!chatTabsOn || !state || !session) { byId("chat-tab-viewers").hidden = true; byId("composer-target").hidden = true; return; }
   const tabs = state.chatTabs;
-  if (pendingTab && tabs.some((t) => t.id === pendingTab)) { activeTab = pendingTab; pendingTab = null; pendingTabName = ""; lostTabName = null; }
+  if (pendingTab && tabs.some((t) => t.id === pendingTab)) { activeTab = pendingTab; pendingTab = null; pendingTabName = ""; lostTabName = null; unsetTab = null; revealTab = true; }
   if (activeTab !== MAIN_TAB && !tabs.some((t) => t.id === activeTab)) {
     // 消えた・見られなくなったタブ。送り先が黙って全員に変わらないよう知らせる（自分で消したときは知らせない）。
-    if (activeTab !== deletingTab) {
+    if (byId<HTMLTextAreaElement>("text").value.trim()) {
+      // 限定タブ宛ての書きかけがメインへ流れないよう、選び直すまで送れなくする（夏目 2027-01-01「選び直してもらう」）。
+      unsetTab = { id: activeTab, name: activeTabName };
+      lostTabName = null;
+      if (activeTab !== deletingTab) notify(`タブ${activeTabName ? `「${activeTabName}」` : ""}が見られなくなりました。書きかけは残してあります。送り先を選び直してください。`);
+    } else if (activeTab !== deletingTab) {
       notify(`開いていたタブ${activeTabName ? `「${activeTabName}」` : ""}が見られなくなったので、送り先をメイン（全員）に戻しました。`);
       lostTabName = activeTabName;
     }
@@ -2551,10 +2620,10 @@ function renderChatTabs() {
     const b = h("button", { type: "button", role: "tab", className: "bd-chat-tab", title },
       h("span", { className: "bd-chat-tab-name", textContent: name }),
       unread[id] ? h("span", { className: "bd-chat-tab-unread", textContent: String(unread[id]) }) : null);
-    b.setAttribute("aria-selected", String(id === activeTab));
+    b.setAttribute("aria-selected", String(!unsetTab && id === activeTab));
     b.dataset.tabId = id;
     if (unread[id]) b.setAttribute("aria-label", `${name}（新しい発言 ${unread[id]} 件）`);
-    b.onclick = () => { activeTab = id; lostTabName = null; renderStatusList(); renderLog(); const list = byId("log"); list.scrollTop = list.scrollHeight; };
+    b.onclick = () => { activeTab = id; lostTabName = null; unsetTab = null; renderStatusList(); renderLog(); const list = byId("log"); list.scrollTop = list.scrollHeight; };
     return b;
   };
   const add = button("＋", openChatTabCreate, "bd-chat-tab-add");
@@ -2562,7 +2631,9 @@ function renderChatTabs() {
   add.title = tabs.length >= MAX_CHAT_TABS ? `タブは${MAX_CHAT_TABS}個までです` : "チャットのタブを作る";
   add.disabled = tabs.length >= MAX_CHAT_TABS || !canWrite(viewer());
   bar.replaceChildren(tabButton(MAIN_TAB, "メイン", "全員が見られるタブ"),
-    ...tabs.map((t) => tabButton(t.id, t.name, `参加者: ${viewerNames(t, state!.participants, me).join("、")}`)), add);
+    ...tabs.map((t) => tabButton(t.id, t.name, `参加者: ${viewerNames(t, state!.participants, me).join("、")}`)),
+    h("span", { className: "bd-chat-tab-add-dock" }, add));
+  if (revealTab) { revealTab = false; bar.querySelector("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }
   // 描き直してもフォーカスを同じタブ（または＋）に戻す。
   if (hadFocus) (hadFocus === "add" ? add : Array.from(bar.querySelectorAll<HTMLElement>("[data-tab-id]")).find((el) => el.dataset.tabId === hadFocus))?.focus({ preventScroll: true });
   const current = tabs.find((t) => t.id === activeTab);
@@ -2580,9 +2651,13 @@ function renderChatTabs() {
   target.dataset.main = String(!current);
   const preparing = pendingTabName ? `（新しいタブ「${pendingTabName}」を準備しています）` : "";
   const lost = lostTabName !== null ? `（タブ${lostTabName ? `「${lostTabName}」` : ""}は見られなくなりました）` : "";
-  target.dataset.lost = String(!current && lostTabName !== null);
-  target.textContent = current ? `送り先: ${current.name}` : `送り先: メイン${preparing || lost}`;
+  target.dataset.lost = String(!current && (lostTabName !== null || unsetTab !== null));
+  target.textContent = unsetTab ? "送り先: 未選択（チャットのタブを選んでください）" : current ? `送り先: ${current.name}` : `送り先: メイン${preparing || lost}`;
+  renderSendable();
+  saveDraft();
 }
+/** 次に描くとき、開いているタブが見える位置まで横に送る。 */
+let revealTab = false;
 /** 開いていたタブが消えた・外れたときのタブ名（次の送信を1回止める）。なければ null。 */
 let lostTabName: string | null = null;
 /** 変えているタブ（作るときは null）。 */
@@ -2685,7 +2760,6 @@ async function deleteChatTab() {
   deletingTab = editingTab;
   try {
     await connection.send({ kind: "chat-tab:delete", tabId: editingTab });
-    if (activeTab === editingTab) { activeTab = MAIN_TAB; activeTabName = ""; }
     byId<HTMLDialogElement>("chat-tab-create").close();
     renderLog();
   } catch (error) {
@@ -2835,7 +2909,8 @@ function setMemoOpen(open: boolean, focus = true) {
 const LEAVE_FLUSH_WAIT_MS = 4000;
 /** 退出する前に、保存できていないメモを送る。送れなければ確かめる（契約 §15）。 */
 async function leave() {
-  if (!tabs.confirmLogout()) return;
+  const ok = tabs.confirmLogout();
+  if (ok !== true && !await ok) return;
   const current = notes;
   if (current?.hasUnsaved()) {
     const logout = byId<HTMLButtonElement>("logout");
@@ -2947,7 +3022,7 @@ export function boot(options: BoardBoot = {}) {
   byId("memo-leave-cancel").onclick = () => byId<HTMLDialogElement>("memo-leave").close();
   byId("memo-leave-ok").onclick = () => logoutSession();
   // ページを離れるときは待たずに送る（keepalive）。送れていない編集があればブラウザの確認を出す。
-  addEventListener("pagehide", () => { void notes?.flush({ keepalive: true }); });
+  addEventListener("pagehide", () => { saveDraft(); void notes?.flush({ keepalive: true }); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void notes?.flush({ keepalive: true }); });
   addEventListener("beforeunload", (event) => { if (notes?.hasUnsaved()) event.preventDefault(); });
 
@@ -2989,14 +3064,14 @@ export function boot(options: BoardBoot = {}) {
     }
   };
   if (invite) {
-    sessionStorage.removeItem(SESSION_KEY);
+    forgetSession();
     byId<HTMLInputElement>("token").value = invite;
   }
   try {
     const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null") as { api: string; session: string } | null;
     if (saved) void open(saved.api, saved.session);
   } catch {
-    sessionStorage.removeItem(SESSION_KEY);
+    forgetSession();
   }
 }
 

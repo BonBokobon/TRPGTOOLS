@@ -32,10 +32,32 @@ it.each(["board","characters","images"])("%s uses only the configured Google log
     const config=api.initialize.mock.calls[0][0];
     expect(config.nonce).toBe("test-nonce");
     await config.callback({credential:"test-id"});
-    expect(fetch.mock.calls.map(c=>c[0])).toEqual(Array(2).fill(base+"/api/google/login"));
-    expect(w.document.querySelector("#message").textContent).toContain("未連携");
+    // エラーは Google のボタンの下だけに出し、招待の欄には出さない。ボタンは読み込み直さずに戻る（夏目 2027-01-01）。
+    expect(w.document.querySelector("#google-message").textContent).toContain("未連携");
+    expect(w.document.querySelector("#message").textContent).toBe("");
+    await vi.waitFor(()=>expect(api.renderButton).toHaveBeenCalledTimes(2));
+    expect(w.document.querySelector("#google-message").textContent).toContain("未連携");
+    expect(fetch.mock.calls.map(c=>c[0])).toEqual(Array(3).fill(base+"/api/google/login"));
+    expect(api.renderButton.mock.calls[0][1].theme).toBe("filled_black");
+    const order=[...w.document.querySelectorAll("#token,#enter,#google-button")].map(e=>e.id);
+    expect(order).toEqual(["token","enter","google-button"]);
+    expect(w.document.querySelector(".login-divider").textContent).toBe("2回目からは");
     expect(w.document.querySelector("#enter").disabled).toBe(false);
     expect(w.sessionStorage.getItem("trpgtools.images.session")).toBeNull();
+  }finally{w.close();}
+});
+it("Googleにつながらなくても招待で入れ、つなぎ直せる",async()=>{
+  const {w,api}=page("board");
+  try{
+    const script=()=>w.document.querySelector("script[src='https://accounts.google.com/gsi/client']");
+    script().onerror();
+    await vi.waitFor(()=>expect(w.document.querySelector("#google-message").textContent).toBe("Googleに接続できませんでした。"));
+    expect(w.document.querySelector("#message").textContent).toBe("");
+    expect(script()).toBeNull();
+    w.document.querySelector("#google-button button").click();
+    expect(w.document.querySelector("#google-message").textContent).toBe("");
+    script().onload();
+    await vi.waitFor(()=>expect(api.renderButton).toHaveBeenCalledOnce());
   }finally{w.close();}
 });
 it("offers linking on the trusted board for eligible players and confirms success",async()=>{

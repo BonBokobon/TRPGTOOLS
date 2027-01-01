@@ -42,6 +42,12 @@ input[type=checkbox],input[type=radio]{width:20px;min-height:20px;margin:0;accen
 .login-secret{display:flex;gap:6px;align-items:stretch}.login-secret input{flex:1;min-width:0}
 .login-reveal{flex:none;min-width:44px;display:inline-grid;place-items:center;padding:0 8px}
 .login-reveal[aria-pressed=true]{color:var(--ce-accent)}
+.login-google{display:grid;gap:10px;margin-top:6px}.login-google[hidden]{display:none}
+.login-divider{display:flex;align-items:center;gap:12px;margin:0;font-size:13px;color:var(--ce-sub)}
+.login-divider::before,.login-divider::after{content:"";flex:1;height:1px;background:var(--ce-line)}
+/* Google のボタンは Google が描く iframe。明るい地が透けないよう color-scheme をそろえ、読み込みのあいだも高さを取っておく。 */
+.login-google-button{display:grid;justify-items:center;min-height:44px;color-scheme:light}
+.login-google-message{margin:0;font-size:14px;color:var(--ce-bad)}.login-google-message:empty{display:none}
 /* ログイン画面の見出しも一覧と同じ形（小さい「キャラクター管理画面」＋大きい CHARACTER LIBRARY。夏目さんの指定 2026-12-19） */
 .ce-login .ce-head-title{margin-bottom:8px}
 /* 上の帯は盤面の帯と同じ形にそろえる（夏目さんの指定 2026-12-19）: 小さめの文字を右に寄せ、退出は小さいボタン。 */
@@ -265,6 +271,18 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-missing{display:grid;gap:10px;justify-items:start;padding:24px 0}
 .ce-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);border:1px solid var(--ce-line);border-radius:var(--ce-radius);padding:16px;background:var(--ce-bg);color:var(--ce-ink)}
 .ce-dialog::backdrop{background:rgba(0,0,0,.45)}
+/* 確認のダイアログ（src/ui/confirm.ts）。3つの画面で同じ形。枠はカードと同じく四隅を斜めに落とす。 */
+.ce-confirm{width:min(400px,calc(100vw - 24px));padding:20px;overflow-wrap:anywhere;
+  border:0;border-radius:0;
+  clip-path:polygon(var(--ce-cut) 0,calc(100% - var(--ce-cut)) 0,100% var(--ce-cut),100% calc(100% - var(--ce-cut)),calc(100% - var(--ce-cut)) 100%,var(--ce-cut) 100%,0 calc(100% - var(--ce-cut)),0 var(--ce-cut))}
+.ce-confirm::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px var(--ce-sub);
+  background-repeat:no-repeat;background-size:var(--ce-cut) var(--ce-cut);background-position:0 0,100% 0,100% 100%,0 100%;
+  background-image:linear-gradient(to bottom right,var(--ce-sub) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--ce-sub) calc(50% + 1px),transparent 0),
+    linear-gradient(to top left,var(--ce-sub) calc(50% + 1px),transparent 0),linear-gradient(to top right,var(--ce-sub) calc(50% + 1px),transparent 0)}
+.ce-confirm h2{margin:0 0 8px;font-size:17px;line-height:1.5}
+.ce-confirm p{margin:0;font-size:14px;color:var(--ce-ink)}
+.ce-confirm-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+.ce-confirm-actions button{min-height:40px}
 .ce-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
 .ce-dialog-head h2{margin:0;font-size:18px}
 /* 見出しの横のインフォアイコン（夏目さんの依頼 2026-12-17）。丸いボタンなので面取りしない。押せる範囲は ::after で 44px 四方に広げる。 */

@@ -181,8 +181,8 @@ describe("一覧画面の作り（list.ts）", () => {
     // 退出したときと新しい招待で入るときは消す（ぼんさんのレビュー #67）
     expect(source).toContain('export function clearListSearch(): void { writeSession(SEARCH_STORAGE, ""); }');
     const app = readFileSync("src/ui/characters/characters.ts", "utf8");
-    expect(app).toMatch(/function showLogin[\s\S]*?sessionStorage\.removeItem\(SESSION_KEY\);\s*clearListSearch\(\);/);
-    expect(app).toMatch(/if \(invite\) \{[\s\S]*?sessionStorage\.removeItem\(SESSION_KEY\);\s*clearListSearch\(\);/);
+    expect(app).toMatch(/function showLogin[\s\S]*?forgetSession\(\);\s*clearListSearch\(\);/);
+    expect(app).toMatch(/if \(invite\) \{[\s\S]*?forgetSession\(\);\s*clearListSearch\(\);/);
   });
   it("編集画面から戻ったら、読み込みのあとで元のスクロール位置へ戻す（夏目さんの指定 2026-12-19）", () => {
     expect(source).toMatch(/render\(\);\s*if \(deps\.restoreScroll\) window\.scrollTo\(0, deps\.restoreScroll\);/);

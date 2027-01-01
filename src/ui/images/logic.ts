@@ -54,7 +54,7 @@ const SERVER_MESSAGES: Record<string, string> = {
   CHARACTER_NOT_FOUND: "キャラが見つかりません。IDを確認してください。",
   CHARACTER_UPDATE_CONFLICT: "キャラか画像が変更されました。読み直してから保存してください。",
   CHARACTER_REVISION_CONFLICT: "キャラか画像が変更されました。読み直してから保存してください。",
-  INVITE_INVALID: "この招待は無効か期限切れです。KPに再発行を頼んでください。",
+  INVITE_INVALID: "このリンクは無効か期限切れです。発行した人に再発行を頼んでください。",
   INVALID_TOKEN: "招待コードまたは招待リンクを確認してください。",
   NO_ROOM_MEMBERSHIP: "指定した部屋に参加していないか、参加中の部屋がありません。",
   ASSET_NOT_FOUND: "画像が見つかりません。一覧を読み直してください。",

@@ -1,4 +1,4 @@
-// 画像ライブラリ・キャラ庫・盤面のUIのビルド。出力の dist-ui/ は build-pages.mjs が dist/images/ へコピーする。
+// 画像ライブラリ・キャラ庫・盤面のUIと、TOPページのログイン（top.js）のビルド。出力の dist-ui/ は build-pages.mjs が dist/images/ へコピーする。
 // 画面は同じフォルダに置き（ログインも共有）、画像の最適化 Worker と WASM を共有する。
 import { build } from "esbuild";
 import { cp, rm } from "node:fs/promises";
@@ -6,7 +6,7 @@ import { cp, rm } from "node:fs/promises";
 const output = new URL("../dist-ui/", import.meta.url);
 await rm(output, { recursive: true, force: true });
 await build({
-  entryPoints: ["src/ui/images/main.ts", "src/ui/images/optimize.worker.ts", "src/ui/images/gifsicle.worker.ts", "src/ui/characters/characters.ts", "src/ui/board/board.ts"],
+  entryPoints: ["src/ui/images/main.ts", "src/ui/images/optimize.worker.ts", "src/ui/images/gifsicle.worker.ts", "src/ui/characters/characters.ts", "src/ui/board/board.ts", "src/ui/top.ts"],
   bundle: true, format: "esm", target: "es2022", minify: true,
   // 入室フォームの「APIのURL」に最初に入れておく値（src/ui/login-api.ts）。ビルドのときに TRPGTOOLS_API_URL があれば使い、なければ空。
   define: { __GOOGLE_CLIENT_ID__: JSON.stringify(process.env.GOOGLE_CLIENT_ID ?? ""), __TRPGTOOLS_API_URL__: JSON.stringify(process.env.TRPGTOOLS_API_URL ?? "") },

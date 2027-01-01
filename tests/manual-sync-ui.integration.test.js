@@ -1266,7 +1266,7 @@ it("貼り付け中に別の更新があったら下書きを残して保存を�
   await send("other",{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:1,text:"| 別端末の行"});
   await wait(()=>expect(board('.bd-palette-line[title="別端末の行"]')).toBeTruthy());
   dialog.querySelector(".ce-primary").click();
-  await wait(()=>expect(dialog.querySelector("[role=alert]").textContent).toContain("先に"));
+  await wait(()=>expect([...dialog.querySelectorAll("[role=alert]")].map(e=>e.textContent)).toEqual(["",expect.stringContaining("先に")]));
   expect(draft.value).toBe("| 手元の行");
   expect(await DB.prepare("SELECT additional_palette_json FROM board_characters").first("additional_palette_json")).toBe(JSON.stringify([{name:"",expression:"別端末の行"}]));
   board("#logout").click();
@@ -1496,7 +1496,6 @@ it("KPが盤面から招待し、同じPLのリンクを再発行・無効化す
   await withRoom(async({page,wait,DB,fetch,roomId,headers})=>{
     let copied="";
     const board=page("board",undefined,false,w=>{
-      w.confirm=()=>true;
       Object.defineProperty(w.navigator,"clipboard",{value:{writeText:async value=>{copied=value;}}});
     });
     await wait(()=>expect(board("#invite-open").hidden).toBe(false));
@@ -1508,7 +1507,7 @@ it("KPが盤面から招待し、同じPLのリンクを再発行・無効化す
     submit().click();
     submit().click();
     await ready();
-    board(".bd-invite-result button").click();
+    board(".bd-invite-result .ce-primary").click();
     const original=copied;
     const token=url=>new URLSearchParams(new URL(url).hash.slice(1)).get("invite");
     expect(token(original)).toBeTruthy();
@@ -1526,15 +1525,32 @@ it("KPが盤面から招待し、同じPLのリンクを再発行・無効化す
     const pl=page("board",{sessionToken:data.sessionToken,playerId:data.identity.player.id,role:"player",inviteId:first[0].id});
     await wait(()=>expect(pl("#app").hidden).toBe(false));
     expect(pl("#invite-open").hidden).toBe(true);
+    // 伏せたまま出し、目のボタンで確かめられる。
+    const link=board(".bd-invite-result input"), eye=board(".bd-invite-result .login-reveal");
+    expect(link.type).toBe("password");
+    expect(eye.getAttribute("aria-label")).toBe("招待リンクを表示");
+    eye.click();
+    expect(link.type).toBe("text");
+    // 再発行はアプリの確認で確かめる。やめると何も変わらない。
     board(".bd-invite-list button").click();
+    expect(board(".ce-confirm").textContent).toContain("再発行しますか？");
+    board(".ce-confirm button").click();
+    expect(board(".ce-confirm")).toBeNull();
+    expect((await list())[0].version).toBe(1);
+    board(".bd-invite-list button").click();
+    board(".ce-confirm .ce-danger").click();
+    await wait(()=>expect(board(".bd-invite-result input")?.value).not.toBe(original));
     await ready();
-    board(".bd-invite-result button").click();
+    board(".bd-invite-result .ce-primary").click();
     expect(token(original)!==token(copied)).toBe(true);
     expect((await consume(original)).status).toBe(401);
     expect((await (await consume(copied)).json()).data.identity.player.id).toBe(data.identity.player.id);
     expect((await fetch("/api/invites/"+first[0].id+"/revoke",{method:"POST",headers,body:JSON.stringify({expectedVersion:1})})).status).toBe(409);
     expect((await list())[0].status).toBe("active");
     board(".bd-invite-list .ce-danger").click();
+    expect(board(".ce-confirm").textContent).toContain("無効化しますか？");
+    board(".ce-confirm .ce-danger").click();
+    await wait(()=>expect(board(".bd-invite-list").textContent).toContain("無効 ・"));
     await ready();
     expect((await consume(copied)).status).toBe(401);
     expect((await list())[0].status).toBe("revoked");
@@ -1542,3 +1558,114 @@ it("KPが盤面から招待し、同じPLのリンクを再発行・無効化す
     expect(await DB.prepare("SELECT count(*) AS n FROM players").first()).toEqual({n:2});
   });
 },30000);
+
+it("別の画面から戻っても・読み込み直しても、送り先の限定タブと書きかけと発言者を戻す（2027-01-01 閑決定、#96）",()=>withRoom(async({page,wait,edit,invitePlayer,DB})=>{
+  const KEY="trpgtools.board.draft";
+  const tab=board=>board("[data-tab-id]:not([data-tab-id=main])");
+  const ready=board=>wait(()=>expect(board("#speaker").placeholder).not.toBe(""));
+  const store=board=>board("#text").ownerDocument.defaultView.sessionStorage;
+  const first=page("board");
+  await wait(()=>expect(first("#send").disabled).toBe(false));
+  first(".bd-chat-tab-add").click();
+  edit(first("#chat-tab-name"),"相談");
+  first("#chat-tab-ok").click();
+  await wait(()=>expect(first("#composer-target").textContent).toBe("送り先: 相談"));
+  edit(first("#speaker"),"探索者");
+  edit(first("#text"),"内緒の続き");
+  const saved=store(first).getItem(KEY);
+  const reopen=(text=saved,actor)=>page("board",actor,false,w=>w.sessionStorage.setItem(KEY,text));
+
+  // 元のタブが残っていれば、送り先・書きかけ・発言者がそのまま戻る。
+  const back=reopen();
+  await wait(()=>expect(back("#composer-target").textContent).toBe("送り先: 相談"));
+  expect(back("#text").value).toBe("内緒の続き");
+  expect(back("#speaker").value).toBe("探索者");
+  expect(back("#send").disabled).toBe(false);
+  // キャラなしで打った名前も、その書きかけと一緒に戻る。
+  const named=reopen(JSON.stringify({...JSON.parse(saved),speaker:{id:null,name:"通りすがり"}}));
+  await wait(()=>expect(named("#text").value).toBe("内緒の続き"));
+  expect(named("#speaker").value).toBe("通りすがり");
+  // ほかの人の書きかけは戻さない。
+  const other=reopen(saved,await invitePlayer());
+  await ready(other);
+  expect(other("#text").value).toBe("");
+  // 退出すると書きかけは消える。
+  back("#logout").click();
+  expect(store(back).getItem(KEY)).toBeNull();
+
+  edit(named("#text"),"");
+  named("#chat-tab-edit").click();
+  named("#chat-tab-delete").click();
+  named("#chat-tab-delete").click();
+  await wait(()=>expect(tab(first)).toBeNull());
+  // 開いたままの画面でも、戻ってきた画面でも、書きかけがあれば「未選択」で止める。
+  const lost=reopen();
+  await wait(()=>expect(lost("#composer-target").textContent).toContain("未選択"));
+  for(const board of [first,lost]){
+    expect(board("#composer-target").textContent).toContain("未選択");
+    expect(board("#text").value).toBe("内緒の続き");
+    expect(board("#send").disabled).toBe(true);
+    expect(board("#roll-san").disabled).toBe(true);
+    board("#composer").requestSubmit();
+    expect(board("#text").value).toBe("内緒の続き");
+  }
+  // 未選択のまま読み込み直しても、未選択のまま。
+  const again=reopen(store(lost).getItem(KEY));
+  await wait(()=>expect(again("#composer-target").textContent).toContain("未選択"));
+  again("[data-tab-id=main]").click();
+  expect(again("#composer-target").textContent).toBe("送り先: メイン");
+  expect(again("#send").disabled).toBe(false);
+  expect(again("#text").value).toBe("内緒の続き");
+  // 書きかけが空なら、何も知らせずにメインへ戻す。
+  const empty=reopen(JSON.stringify({...JSON.parse(saved),text:""}));
+  await ready(empty);
+  expect(empty("#composer-target").textContent).toBe("送り先: メイン");
+  expect(empty("#notice").hidden).toBe(true);
+  expect(await DB.prepare("SELECT count(*) AS n FROM logs WHERE content=?").bind("内緒の続き").first("n")).toBe(0);
+}),25000);
+
+it("書きかけの発言者だったキャラが外れていたら、本人の名前で送らないよう書きかけを消す",()=>withRoom(async({page,wait,edit,hub,roomId,playerId})=>{
+  const first=page("board");
+  await wait(()=>expect(first("#send").disabled).toBe(false));
+  edit(first("#speaker"),"探索者");
+  edit(first("#text"),"キャラの台詞");
+  const draft=JSON.parse(first("#text").ownerDocument.defaultView.sessionStorage.getItem("trpgtools.board.draft"));
+  const back=page("board",undefined,false,w=>w.sessionStorage.setItem("trpgtools.board.draft",
+    JSON.stringify({...draft,speaker:{id:"gone",name:"外れたキャラ"}})));
+  await wait(()=>expect(back("#notice").textContent).toContain("本人に戻して発言欄を空にしました"));
+  expect(back("#text").value).toBe("");
+  expect(back("#speaker").value).toBe("");
+}),15000);
+
+it("貼り付け画面は、保存していない下書きがあるときだけアプリの確認を出して閉じる",()=>withRoom(async({page,wait,edit})=>{
+  const board=page("board");
+  await wait(()=>expect(board("#send").disabled).toBe(false));
+  board("#text").ownerDocument.defaultView.confirm=()=>{throw new Error("ブラウザ標準の窓は使わない");};
+  edit(board("#speaker"),"探索者");
+  board("#palette-open").click();
+  const open=()=>{board("#palette-paste").click();return board(".bd-palette-paste");};
+  const closeButton=dialog=>dialog.querySelector(".bd-dialog-actions button");
+  closeButton(open()).click();
+  expect(board(".ce-confirm")).toBeNull();
+  expect(board(".bd-palette-paste")).toBeNull();
+  const dialog=open(), [source,draft]=dialog.querySelectorAll("textarea");
+  // 貼り付けのエラーは貼り付け欄のすぐ下に出す。
+  edit(source,"CCB<=");
+  dialog.querySelector("textarea ~ button, button").click();
+  const [pasteError,draftError]=dialog.querySelectorAll("[role=alert]");
+  expect(pasteError.previousElementSibling.contains(source)).toBe(true);
+  expect(draftError.previousElementSibling.contains(draft)).toBe(true);
+  edit(draft,"| 書きかけの行");
+  closeButton(dialog).click();
+  expect(board(".ce-confirm").textContent).toBe("保存していない下書きがあります。編集に戻る保存せずに閉じる");
+  board(".ce-confirm button").click();
+  expect(dialog.open).toBe(true);
+  expect(draft.value).toBe("| 書きかけの行");
+  await Promise.resolve();
+  // Esc でも同じように確かめる。
+  const esc=new (dialog.ownerDocument.defaultView.Event)("cancel",{cancelable:true});
+  dialog.dispatchEvent(esc);
+  expect(esc.defaultPrevented).toBe(true);
+  board(".ce-confirm .ce-danger").click();
+  await wait(()=>expect(board(".bd-palette-paste")).toBeNull());
+}),15000);
