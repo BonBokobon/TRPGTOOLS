@@ -280,7 +280,7 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
   background-image:linear-gradient(to bottom right,var(--ce-sub) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--ce-sub) calc(50% + 1px),transparent 0),
     linear-gradient(to top left,var(--ce-sub) calc(50% + 1px),transparent 0),linear-gradient(to top right,var(--ce-sub) calc(50% + 1px),transparent 0)}
 .ce-confirm h2{margin:0 0 8px;font-size:17px;line-height:1.5}
-.ce-confirm p{margin:0;font-size:14px;color:var(--ce-ink)}
+.ce-confirm p{margin:0;max-height:40vh;overflow:auto;font-size:14px;color:var(--ce-ink);white-space:pre-line}
 .ce-confirm-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
 .ce-confirm-actions button{min-height:40px}
 .ce-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}

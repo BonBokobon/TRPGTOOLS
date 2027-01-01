@@ -110,7 +110,7 @@ export function openInvites(api: Api, roomId: string) {
     const label = playerName(name.value);
     if (!label) { notice.textContent = "表示名を1〜40文字で入力してください。"; name.focus(); return; }
     if (invites.some(i=>i.displayName===label) &&
-      !await askConfirm({ title: "同じ表示名のPLがいます。", body: "別のPLを新しく作りますか？", cancel: "やめる", ok: "新しく作る" })) return;
+      !await askConfirm({ title: "同じ表示名のPLがいます。", body: "別のPLを新しく作りますか？", cancel: "やめる", ok: "新しく作る", danger: false })) return;
     if (busy || !dialog.open || !dialog.isConnected) return;
     void run(async () => {
       const {url} = await api.invitePL(roomId,label);

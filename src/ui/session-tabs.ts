@@ -1,11 +1,12 @@
 import type { SessionIdentity } from "../shared/models";
-import { askConfirm } from "./confirm";
+import { askConfirm, closeConfirms } from "./confirm";
 
 export const SESSION_KEY = "trpgtools.images.session";
 /** 盤面の送り先と書きかけ。別の画面へ移っても同じタブなら戻せるように、ログインと同じ場所・同じ長さだけ残す。 */
 export const BOARD_DRAFT_KEY = "trpgtools.board.draft";
 /** 退出・期限切れ・新しい招待で、このタブに残したログインと盤面の書きかけを消す。 */
 export function forgetSession() {
+  closeConfirms();
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(BOARD_DRAFT_KEY);
 }

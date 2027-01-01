@@ -1316,8 +1316,16 @@ async function sendMessage(event: Event, instant?: string) {
     renderChatTabs();
     return;
   }
-  const mutation = prepareVariable(text, state, viewer().role, activeTab === MAIN_TAB);
+  const prepared = prepareVariable(text, () => state!, viewer().role, activeTab === MAIN_TAB);
+  const asked = prepared instanceof Promise;
+  const from = session;
+  const mutation = asked ? await prepared : prepared;
   if (mutation === false) return;
+  // 確認を出しているあいだに退出した・つながりが切れた・見ているタブが変わったときは送らない。書いた行は残る。
+  if (asked && (session !== from || !state || !connection || activeTab !== MAIN_TAB || input.value !== text || byId<HTMLButtonElement>("send").disabled)) {
+    if (session === from) notify("送れませんでした。もう一度送ってください。");
+    return;
+  }
   if (typeof mutation === "string") { notify(mutation); return; }
   const boardCharacterId = speakerId();
   const named = mutation ? {} : speakerNameField(boardCharacterId, speakerInput().value);

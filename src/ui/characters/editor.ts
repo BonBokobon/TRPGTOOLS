@@ -11,6 +11,7 @@ import { ApiFailure, type Api } from "../images/api";
 import type { Lock } from "../images/lock";
 import { createImagePicker } from "../images/picker";
 import type { UrlCache } from "../images/url-cache";
+import { askConfirm } from "../confirm";
 import { button, h, uid } from "./dom";
 import {
   ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
@@ -304,11 +305,15 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       textContent: "画像ライブラリで変える", hidden: readOnly });
     // 保存していない変更があるときは、部屋の中の移動と同じ確認を出す（iPhone の Safari は離れる前の確認を出さないため）。
     library.onclick = (event) => {
-      if (!isDirty()) return;
+      if (!isDirty() || leaving) return;
       // 別のタブで開くとき（修飾キー・中ボタン）は、この画面はそのまま残るので確認しない（ぼんさんのレビュー）。
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      if (!confirm("保存していない変更があります。破棄して移動しますか？")) { event.preventDefault(); return; }
-      leaving = true; // ブラウザの離れる前の確認を重ねて出さない
+      event.preventDefault();
+      void askConfirm({ title: "保存していない変更があります。", cancel: "編集に戻る", ok: "保存せずに移動" }).then((leave) => {
+        if (!leave || destroyed) return;
+        leaving = true; // ブラウザの離れる前の確認を重ねて出さない
+        library.click();
+      });
     };
     return h("div", { className: "ce-portrait" }, h("div", { className: "ce-portrait-frame" }, img, none, choose),
       actions, library);
@@ -1009,6 +1014,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   iaDialog.setAttribute("aria-labelledby", "ia-title");
   /** 取り込みの直前に出す注意書き（契約 5.7 の文言そのまま）。 */
   const IACHARA_NOTICE = [
+    "取り込めるのは、6版のシートのみです。",
     "取り込み元サービスの利用規約を遵守してください。",
     "第三者のキャラクター情報や画像を、権利者の許可なく取り込まないでください。",
     "取り込んだ情報・画像の無断転載、再配布、公開を行わないでください。",
@@ -1027,7 +1033,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const agree = h("input", { type: "checkbox" });
     const notice = h("section", { className: "sk-ia-notice" },
       h("h3", { textContent: "外部サービスのデータ取り込みについて" }),
-      h("p", { textContent: "本機能は、ご自身が利用・管理するキャラクター情報をTRPGTOOLSへ移行するためのものです。" }),
+      h("p", { textContent: "本機能は、ご自身が利用・管理するキャラクター情報をCheese Nanへ移行するためのものです。" }),
       h("ul", {}, ...IACHARA_NOTICE.map((line) => h("li", { textContent: line }))),
       h("label", { className: "ce-check" }, agree, "注意書きを確認しました"));
     const url = h("input", { type: "url", placeholder: "https://iachara.com/view/…", className: "sk-ia-url" });
@@ -1513,8 +1519,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       if (importing) setStatus("取り込みによる変更はありません。");
       return false;
     }
-    if (patch.visibility === "creator" && W().creatorPlayerId !== identity.player.id &&
-      !confirm("作成者だけが見られる設定にすると、保存したあと、あなたはこのキャラを見たり編集したりできなくなります。保存しますか？")) return false;
+    if (patch.visibility === "creator" && W().creatorPlayerId !== identity.player.id) {
+      if (!await askConfirm({ title: "作成者だけが見られる設定で保存しますか？",
+        body: "保存すると、あなたはこのキャラを見たり編集したりできなくなります。", cancel: "編集に戻る", ok: "保存する" })) return false;
+      if (destroyed || saving || readOnly) return false;
+    }
     saving = true;
     fieldset.disabled = true;
     setStatus("保存しています…");
@@ -1561,7 +1570,10 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   }
 
   async function reload(confirmDiscard: boolean) {
-    if (confirmDiscard && base && work && buildPatch(base, W()) && !confirm("入力中の内容は消えて、最新の内容になります。読み込みますか？")) return;
+    if (confirmDiscard && base && work && buildPatch(base, W())) {
+      if (!await askConfirm({ title: "最新の内容を読み込みますか？", body: "入力中の内容は消えます。", cancel: "編集に戻る", ok: "破棄して読み込む" })) return;
+      if (destroyed) return;
+    }
     setStatus("読み込んでいます…");
     try {
       const fresh = await api.character(characterId);
@@ -1586,7 +1598,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
 
   async function remove() {
     if (!base || readOnly) return;
-    if (!confirm(`「${base.name}」を削除します。盤面に出ているこのキャラも消えます（ログは残ります）。元に戻せません。削除しますか？`)) return;
+    if (!await askConfirm({ title: `「${base.name}」を削除しますか？`,
+      body: "盤面に出ているこのキャラも消えます（ログは残ります）。元に戻せません。", cancel: "やめる", ok: "削除する" })) return;
+    if (destroyed) return;
     setStatus("削除しています…");
     try {
       await api.deleteCharacter(base.id);

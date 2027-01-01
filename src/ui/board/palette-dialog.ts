@@ -55,7 +55,10 @@ export function openPalettePaste(c: BoardCharacter, connection: Connection) {
       return;
     }
     if (text === original) { dialog.close(); return; }
-    if (!entries.length && !confirm(`この駒の追加パレットを全${c.additionalPalette?.length}件消去します。元に戻せません。消去しますか？`)) return;
+    if (!entries.length) {
+      if (!await askConfirm({title: `この駒の追加パレットを全${c.additionalPalette?.length}件消去しますか？`, body: "元に戻せません。", cancel: "編集に戻る", ok: "すべて消去"})) return;
+      if (!dialog.open) return;
+    }
     const event = {kind:"board-character:set-palette" as const, boardCharacterId:c.id,
       expectedBoardRevision:c.boardRevision, text};
     const envelope = {type:"room:command",commandId:crypto.randomUUID(),expectedRevision:Number.MAX_SAFE_INTEGER,event};

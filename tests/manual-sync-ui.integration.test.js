@@ -9,6 +9,12 @@ import { applyMigrations } from "./helpers/migrations";
 
 // Run both page entry points. Only the WebSocket transport and native dialog
 // methods are replaced. Commands, snapshots, HTTP reads/writes and D1 are real.
+/** アプリの確認のボタンを、書いてある名前で押す。 */
+function answer(board, label) {
+  const button=[...board(".ce-confirm").querySelectorAll("button")].find(b=>b.textContent===label);
+  expect(button,label).toBeTruthy();
+  button.click();
+}
 async function withRoom(run, extraData={}) {
   const mf = new Miniflare({modules:true,script:"export default {fetch(){return new Response()}}",d1Databases:{DB:"sync-ui"}});
   const pages = [], peers = new Set(), errors = [];
@@ -117,7 +123,6 @@ async function withRoom(run, extraData={}) {
     // Leave before destroying the DOM, even if a resync ticket is still pending.
     try {
       for (const w of pages) {
-        w.confirm = () => true;
         w.document.getElementById("logout").click();
       }
       while (pending.size) await Promise.allSettled([...pending]);
@@ -1283,21 +1288,22 @@ it("貼り付け欄の未反映入力と全消去の取消を保護し、確認�
   const dialog=board(".bd-palette-paste");
   const [source,draft]=dialog.querySelectorAll("textarea");
   const save=dialog.querySelector(".ce-primary");
-  const confirm=vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-  dialog.ownerDocument.defaultView.confirm=confirm;
   const sent=[];
   board.transport.intercept=cmd=>{sent.push(cmd.event);return false;};
   edit(draft,"　\n ");
   edit(source,"まだ追加していない行");
   save.click();
-  expect(confirm).not.toHaveBeenCalled();
+  expect(board(".ce-confirm")).toBeNull();
   edit(source,"");
   save.click();
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("全2件"));
+  expect(board(".ce-confirm").textContent).toBe("この駒の追加パレットを全2件消去しますか？元に戻せません。編集に戻るすべて消去");
+  answer(board,"編集に戻る");
+  await Promise.resolve();
   expect(sent).toEqual([]);
   expect(dialog.open).toBe(true);
   expect(draft.value).toBe("　\n ");
   save.click();
+  answer(board,"すべて消去");
   await wait(()=>expect(board('.bd-palette-line[title="あいさつ"]')).toBeNull());
   expect(sent).toEqual([{kind:"board-character:set-palette",boardCharacterId:boardId,expectedBoardRevision:2,text:""}]);
   expect(await DB.prepare("SELECT additional_palette_json FROM board_characters").first("additional_palette_json")).toBe("[]");
@@ -1316,9 +1322,10 @@ it("ルーム変数の一覧とメインの通知がPLにも届き、次のロ�
   expect(pl("#notice").textContent).toContain("KPだけ");
   pl("#room-variables").click();
   expect(pl("#variable-list ol").textContent).toContain("まだルーム変数はありません");
-  const send = async text => {
+  const send = async (text, ok) => {
     edit(kp("#text"),text);
     kp("#send").click();
+    if (ok) answer(kp,ok);
     await wait(()=>expect(kp("#text").value).toBe(""));
   };
   await send("/ var 目標値 10");
@@ -1333,14 +1340,23 @@ it("ルーム変数の一覧とメインの通知がPLにも届き、次のロ�
   await wait(()=>expect(pl("#log").textContent).toContain("＞ 21"));
   await send("/ var 補正 {目標値} + 1D6");
   expect(await DB.prepare("SELECT COUNT(*) FROM dice_commands").first("COUNT(*)")).toBe(1);
-  const win=kp("#text").ownerDocument.defaultView;
-  win.confirm=vi.fn(()=>false);
   edit(kp("#text"),"/ var 目標値");
   kp("#send").click();
-  expect(win.confirm).toHaveBeenCalledWith(expect.stringContaining("補正"));
+  expect(kp(".ce-confirm").textContent).toBe("ルーム変数「目標値」を削除しますか？今の値　20\n参照している変数　補正\nキャラにも値がない場合は0になります。やめる削除する");
+  answer(kp,"やめる");
+  await Promise.resolve();
   expect(kp("#text").value).toBe("/ var 目標値");
-  win.confirm=()=>true;
-  await send("/ var 目標値");
+  // 確認を出しているあいだに変数が変わったら、古い内容のまま消さない。
+  const other=page("board");
+  await wait(()=>expect(other("#send").disabled).toBe(false));
+  kp("#send").click();
+  edit(other("#text"),"/ var 目標値 21");
+  other("#send").click();
+  await wait(()=>expect(kp("#log").textContent).toContain('(20 → 21)'));
+  answer(kp,"削除する");
+  await wait(()=>expect(kp("#notice").textContent).toContain("確認しているあいだに変数が変わりました"));
+  expect(kp("#text").value).toBe("/ var 目標値");
+  await send("/ var 目標値","削除する");
   await wait(()=>expect(pl("#log").textContent).toContain('Deleted room variable "目標値".'));
   expect((await DB.prepare("SELECT name,expression FROM room_variables").all()).results).toEqual([{name:"補正",expression:"{目標値}+1D6"}]);
   for(const [text,reason] of [["/var X 1","1行"],["/ VAR X 1","1行"],["/ var X abc","数値"],["/ var 目標値 {補正}","循環"]]){
@@ -1399,18 +1415,21 @@ it("KPのルーム変数管理で追加・変更・複数削除し、PLには一
   bottom("選択削除").click();
   for (const name of ["A","B"]) kp('[aria-label="'+name+'を選択"]').click();
   expect(bottom("選択した2件を削除")).toBeTruthy();
-  win.confirm=vi.fn(()=>false);
   remove();
-  expect(win.confirm).toHaveBeenCalledWith(expect.stringContaining("参照している変数　C"));
+  expect(kp(".ce-confirm").textContent).toContain("ルーム変数を2件削除しますか？");
+  expect(kp(".ce-confirm").textContent).toContain("参照している変数　C");
+  answer(kp,"やめる");
+  await Promise.resolve();
   expect(kp("#variable-list ol").children).toHaveLength(3);
-  win.confirm=()=>true;
   remove();
+  answer(kp,"削除する");
   await wait(()=>expect(pl("#variable-list ol").textContent).toBe("C　{A}+2"));
   expect(pl("#log").textContent).toContain('Deleted room variables "A", "B".');
   await wait(()=>expect(kp("#variable-list fieldset").disabled).toBe(false));
   // 削除が終わるとふだんの行に戻り、行ごとの「削除」が使える。
   await wait(()=>expect(kp('[aria-label="Cを削除"]')).toBeTruthy());
   kp('[aria-label="Cを削除"]').click();
+  answer(kp,"削除する");
   await wait(()=>expect(pl("#variable-list ol").textContent).toContain("まだルーム変数はありません"));
   expect(await DB.prepare("SELECT COUNT(*) AS n FROM room_variables").first("n")).toBe(0);
 }),15000);
@@ -1465,12 +1484,13 @@ it("変数の並べ替えと空白入りの改名を全員に同期し、旧名�
   expect(await DB.prepare("SELECT COUNT(*) n FROM logs").first("n")).toBe(2);
   kp('[aria-label="敵 HPを編集"]').click();
   edit(kp("#variable-name"),"敵 残りHP");
-  win.confirm=vi.fn(()=>false);
   submit();
-  expect(win.confirm).toHaveBeenCalledWith(expect.stringContaining("参照している変数　補正"));
+  expect(kp(".ce-confirm").textContent).toContain("参照している変数　補正");
+  answer(kp,"編集に戻る");
+  await Promise.resolve();
   expect(labels(pl)).toEqual(["補正","敵 HP"]);
-  win.confirm=()=>true;
   submit();
+  answer(kp,"名前を変える");
   await wait(()=>expect(labels(pl)).toEqual(["補正","敵 残りHP"]));
   await save("追加","1");
   const rejoined=page("board",actor);
@@ -1669,3 +1689,32 @@ it("貼り付け画面は、保存していない下書きがあるときだけ�
   board(".ce-confirm .ce-danger").click();
   await wait(()=>expect(board(".bd-palette-paste")).toBeNull());
 }),15000);
+
+it("キャラの編集を離れる・削除するときは、アプリの確認を出す",()=>withRoom(async({page,wait,edit,id,stored})=>{
+  const library=page("characters");
+  await wait(()=>expect(library(".sync-open")).toBeTruthy());
+  const win=library("#view").ownerDocument.defaultView, back="#/c/"+id;
+  const name=()=>[...library("#view").querySelectorAll("input")].find(i=>i.value.startsWith("探索者"));
+  const go=()=>{win.location.hash="#/";};
+  edit(name(),"探索者 改");
+  go();
+  await wait(()=>expect(library(".ce-confirm")).toBeTruthy());
+  expect(library(".ce-confirm").textContent).toBe("保存していない変更があります。編集に戻る保存せずに移動");
+  // 答えるまでは、編集中の画面とアドレスのまま。
+  expect(win.location.hash).toBe(back);
+  answer(library,"編集に戻る");
+  await Promise.resolve();
+  expect(name().value).toBe("探索者 改");
+  expect(win.location.hash).toBe(back);
+  const press=label=>[...library("#view").querySelectorAll("button")].find(b=>b.textContent===label).click();
+  press("このキャラを削除");
+  expect(library(".ce-confirm").textContent).toContain("を削除しますか？盤面に出ているこのキャラも消えます（ログは残ります）。元に戻せません。やめる削除する");
+  answer(library,"やめる");
+  await Promise.resolve();
+  expect(await stored()).toBeTruthy();
+  go();
+  await wait(()=>expect(library(".ce-confirm")).toBeTruthy());
+  answer(library,"保存せずに移動");
+  await wait(()=>expect(win.location.hash).toBe("#/"));
+  await wait(()=>expect(name()).toBeUndefined());
+}),20000);

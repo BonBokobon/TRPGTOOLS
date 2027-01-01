@@ -3,7 +3,8 @@ import type { RoomVariable } from "../../shared/models";
 import { button, h } from "../characters/dom";
 import { RoomCommandError, type Connection, type OutgoingEvent } from "./connection";
 import { addOrderHandles } from "./initiative-dialog";
-import { prepareRemoval, prepareSave } from "./room-variable";
+import { askConfirm } from "../confirm";
+import { prepareRemoval, prepareSave, type Prepared } from "./room-variable";
 import { roomErrorMessage, type BoardState } from "./state";
 
 /** Keep the draft separate from the live list, including during reconnects. */
@@ -23,7 +24,7 @@ export function variableManager(dialog: HTMLDialogElement, connection: Connectio
   const save = h("button", {type:"submit", className:"ce-primary", textContent:"追加"});
   const remove = button("選択した変数を削除", async () => {
     const targets = orderedVariables(state.variables).filter(v => selected.has(v.id));
-    if (targets.length && await submit(prepareRemoval(state, targets), "削除しました。")) setSelecting(false);
+    if (targets.length && await submit(prepareRemoval(() => state, targets), "削除しました。")) setSelecting(false);
   }, "ce-small ce-danger");
   const startSelect = button("選択削除", () => setSelecting(true), "ce-small");
   const cancelSelect = button("キャンセル", () => setSelecting(false), "ce-small");
@@ -35,7 +36,7 @@ export function variableManager(dialog: HTMLDialogElement, connection: Connectio
       error.textContent = "編集中の変数が変更または削除されました。一覧から選び直してください。";
       return;
     }
-    void submit(prepareSave(state, editing, name.value.trim(), value.value.trim()), "保存しました。", true);
+    void submit(prepareSave(() => state, editing, name.value.trim(), value.value.trim()), "保存しました。", true);
   }}, h("label", {}, "名前", name), h("label", {}, "値・式", value),
     h("div", {className:"bd-variable-actions"}, reset, save)));
   const controls = h("fieldset", {}, form, error, status, list, bottom);
@@ -52,9 +53,13 @@ export function variableManager(dialog: HTMLDialogElement, connection: Connectio
     save.textContent = "追加";
     reset.hidden = true;
   }
-  function edit(v: RoomVariable) {
+  async function edit(v: RoomVariable) {
     const dirty = name.value !== (editing?.name ?? "") || value.value !== (editing?.expression ?? "");
-    if (dirty && !window.confirm("書きかけの内容を破棄しますか？")) return;
+    if (dirty) {
+      if (!await askConfirm({title:"書きかけの内容があります。", cancel:"編集に戻る", ok:"破棄して切り替える"})) return;
+      if (!dialog.open) return;
+      if (state.variables[v.id]?.updatedAt !== v.updatedAt) { error.textContent = "選んだ変数が変更または削除されました。一覧から選び直してください。"; return; }
+    }
     editing = v;
     name.value = v.name;
     value.value = v.expression;
@@ -63,8 +68,10 @@ export function variableManager(dialog: HTMLDialogElement, connection: Connectio
     error.textContent = status.textContent = "";
     name.focus();
   }
-  async function submit(event: OutgoingEvent | string | false, message: string, clear = false) {
-    if (busy || !event) return false;
+  async function submit(ready: OutgoingEvent | string | false | Promise<Prepared>, message: string, clear = false) {
+    if (busy) return false;
+    const event = ready instanceof Promise ? await ready : ready;
+    if (busy || !event || !dialog.open) return false;
     status.textContent = error.textContent = "";
     if (typeof event === "string") { error.textContent = event; return false; }
     busy = controls.disabled = true;
@@ -127,9 +134,9 @@ export function variableManager(dialog: HTMLDialogElement, connection: Connectio
         arrow.disabled = dest < 0 || dest >= rows.length;
         return arrow;
       }
-      const change = button("編集", () => edit(v), "ce-small");
+      const change = button("編集", () => void edit(v), "ce-small");
       change.setAttribute("aria-label", v.name+"を編集");
-      const del = button("削除", () => void submit(prepareRemoval(state,[v]),"削除しました。"), "ce-small ce-danger");
+      const del = button("削除", () => void submit(prepareRemoval(() => state,[v]),"削除しました。"), "ce-small ce-danger");
       del.setAttribute("aria-label", v.name+"を削除");
       // ↑↓・編集・削除はふだんの行に残す（夏目 12-31「↑↓も残す」「個別削除しやすいように」）。選択削除のあいだは出さない。
       const body = h("div", {}, h("strong",{textContent:v.name}),h("div",{textContent:v.expression}));
