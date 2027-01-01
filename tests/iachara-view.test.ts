@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { __test } from "../src/worker/iachara";
-import { viewHtml } from "./iachara-view.fixture";
+import { importBlocker, importSkills } from "../src/ui/characters/iachara";
+import { martialArtsHtml, viewHtml } from "./iachara-view.fixture";
 
 const parse = __test.parseIacharaHtml;
 it("PC版のプロフィール、能力値、派生値と列ごとの技能を取得する", () => {
@@ -94,4 +95,28 @@ it("一部の能力値だけが描画されていても読み込み中を区別�
   expect(() => parse("<main><div>STR</div><div>10</div><div>Loading...</div></main>")).toThrow("loading");
   expect(parse(viewHtml.replace("架空 &amp; 試験", "Loading")).name).toBe("Loading");
   expect(parse(viewHtml.replace("HP STR 耐久力 MOV ビルド Loading...", "<div>Loading...</div>")).derived.hp).toBe(13);
+});
+
+it("こぶし（パンチ）は分野を名前に戻して標準技能として扱い、分類を求めない", () => {
+  const sheet = parse(viewHtml.replace("目星", "こぶし（パンチ）")
+    .replace('value="25"', 'value="50"').replace('value="55"', 'value="80"'));
+  expect(sheet.skills[0]).toMatchObject({ name: "こぶし", specialty: "パンチ" });
+  const items = importSkills(sheet, false);
+  expect(items[0]).toMatchObject({ key: "fighting", name: "こぶし（パンチ）", specialty: null });
+  expect(importBlocker(items, new Map(), false, false)).toBeNull();
+});
+
+it("括弧内まで同じ武道は重複で止める", () => {
+  const items = importSkills(parse(martialArtsHtml("武道（立ち技）")), false);
+  expect(items[0]).toMatchObject({ key: null, name: "武道（立ち技）", specialty: null });
+  expect(importBlocker(items, new Map(), false, false)).toMatchObject({ kind: "duplicate" });
+});
+
+it.each([
+  ["他の言語", "英語", "otherLanguage"],
+  ["運転", "自動車", "driveAuto"],
+  ["芸術", "絵画", "art"],
+])("%sの括弧内は標準技能の分野として保つ", (name, specialty, key) => {
+  const sheet = parse(viewHtml.replace("目星", `${name}（${specialty}）`));
+  expect(importSkills(sheet, false)[0]).toMatchObject({ key, name, specialty });
 });

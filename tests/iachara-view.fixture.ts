@@ -21,3 +21,8 @@ export const viewHtml = `<main>
   <section><h2>所持品</h2><p>職業</p><p>別の値</p></section>
   <section><h2>メモ</h2>HP STR 耐久力 MOV ビルド Loading...</section>
 </main>`;
+
+export function martialArtsHtml(second = "武道（組み技）") {
+  return viewHtml.replace("目星", "武道（立ち技）")
+    .replace(`<div>他の言語</div>${input("架空語")}`, second);
+}

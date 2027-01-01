@@ -225,7 +225,10 @@ function normalizeLegacy(raw:unknown,stableKey="legacy"):LibraryCharacterData{
  d.skills=list(legacy.skills).map((source:any,index:number)=>{
   const item=isObject(source)?source:{};
   const sourceName=text(item.name);
-  const specialtyMatch=sourceName.match(/^(.+?)[（(](.+?)[）)]$/u);
+  // 標準技能の正式名に含まれる括弧（こぶし（パンチ））を旧形式の分野に変換しない。
+  const definition=typeof item.key==="string"&&!item.isCustom?STANDARD_SKILL_BY_KEY.get(item.key):undefined;
+  const canonicalName=definition&&definition.name.normalize("NFKC")===sourceName.normalize("NFKC");
+  const specialtyMatch=canonicalName?null:sourceName.match(/^(.+?)[（(](.+?)[）)]$/u);
   const name=specialtyMatch?.[1]?.trim()||sourceName;
   const standard=standardSkillByName[name]??STANDARD_SKILL_BY_NAME.get(name);
   const key=typeof item.key==="string"&&item.key.trim()?item.key:(!item.isCustom&&standard?standard.key:null);
