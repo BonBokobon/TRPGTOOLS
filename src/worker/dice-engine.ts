@@ -37,7 +37,15 @@ export function expand(original: string, variables: RoomVariable[], character?: 
   const values = new Map<string,string>();
   if (character) {
     const {derived, abilities, skills} = character.snapshot;
-    for (const skill of skills ?? []) values.set(skill.name, String(skillCurrentValue(skill)));
+    // 旧形式の駒でも、別名より実際に登録した同名の技能・ステータスを優先する。
+    const fighting = skills?.find(skill => skill.key === "fighting");
+    if (fighting) {
+      const value = String(skillCurrentValue(fighting));
+      for (const label of ["こぶし", "こぶし（パンチ）", "こぶし(パンチ)"]) values.set(label, value);
+    }
+    for (const skill of skills ?? []) {
+      if (skill !== fighting || !values.has(skill.name)) values.set(skill.name, String(skillCurrentValue(skill)));
+    }
     for (const [key,value] of Object.entries(abilities ?? {})) {
       const delta = value.temporaryChanges.reduce((sum, change) => sum + change.amount, 0);
       values.set(key.toUpperCase(), String((value.base ?? 0) + value.increase + delta));

@@ -4,6 +4,10 @@ import type { Env } from "../src/worker/auth";
 import worker from "../src/worker/index";
 import type { LibraryCharacter } from "../src/shared/models";
 import { buildPatch, clone } from "../src/ui/characters/logic";
+import { __test } from "../src/worker/iachara";
+import { applyIacharaImport, importBlocker, importSkills } from "../src/ui/characters/iachara";
+import { rowLabel, rowTotal, skillRows } from "../src/ui/characters/skills";
+import { martialArtsHtml, viewHtml } from "./iachara-view.fixture";
 import { applyMigrations } from "./helpers/migrations";
 
 /** キャラ庫の画面が作る PATCH を、サーバーがそのまま受け付けることを確かめる。 */
@@ -25,6 +29,37 @@ describe("キャラ庫の画面が送る PATCH", () => {
     token = boot.body.data.sessionToken;
   });
   afterEach(async () => { await miniflare.dispose(); });
+
+  it("いあきゃらの括弧違いの武道を別の追加技能として保存し、名前と合計を読み直せる", async () => {
+    const sheet = __test.parseIacharaHtml(martialArtsHtml());
+    const items = importSkills(sheet, false);
+    const categories = new Map([[0, "combat"], [1, "combat"]] as const);
+    expect(importBlocker(items, categories, false, false)).toBeNull();
+    const created = (await call("/api/characters", { method: "POST", body: JSON.stringify({ name: "探索者" }) })).body.data as LibraryCharacter;
+    const work = clone(created);
+    applyIacharaImport(work, sheet, categories, false, () => crypto.randomUUID(), items);
+    expect((await patch(created, work)).status).toBe(200);
+    const reread = (await call(`/api/characters/${created.id}`)).body.data as LibraryCharacter;
+    const custom = skillRows(reread.data, false, () => crypto.randomUUID()).filter(row => row.skill.isCustom);
+    expect(custom.map(row => [rowLabel(row), rowTotal(row, reread.data)]))
+      .toEqual([["武道（立ち技）", 55], ["武道（組み技）", 46]]);
+  });
+
+  it("こぶし（パンチ）を標準技能として読み直し、再保存できる", async () => {
+    const sheet = __test.parseIacharaHtml(viewHtml.replace("目星", "こぶし（パンチ）")
+      .replace('value="25"', 'value="50"').replace('value="55"', 'value="80"'));
+    const created = (await call("/api/characters", { method: "POST", body: JSON.stringify({ name: "探索者" }) })).body.data as LibraryCharacter;
+    const work = clone(created);
+    applyIacharaImport(work, sheet, new Map(), false, () => crypto.randomUUID());
+    expect((await patch(created, work)).status).toBe(200);
+    const reread = (await call(`/api/characters/${created.id}`)).body.data as LibraryCharacter;
+    const row = skillRows(reread.data, false, () => crypto.randomUUID()).find(r => r.skill.key === "fighting")!;
+    expect(row.skill).toMatchObject({ key: "fighting", specialty: null, isCustom: false });
+    expect([rowLabel(row).normalize("NFKC"), rowTotal(row, reread.data)]).toEqual(["こぶし(パンチ)", 80]);
+    const edited = clone(reread);
+    edited.name = "変更後";
+    expect((await patch(reread, edited)).status).toBe(200);
+  });
 
   it("全タブの項目を一度に保存でき、条件を満たすと下書きが外れ、崩すと戻る", async () => {
     const created = (await call("/api/characters", { method: "POST", body: JSON.stringify({ name: "探索者" }) })).body.data as LibraryCharacter;

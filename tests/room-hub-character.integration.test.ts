@@ -1,3 +1,4 @@
+import { legacyFighting } from "./helpers/fighting";
 import { previewCcfoliaPalette } from "../src/ui/board/palette-paste";
 import type { Log } from "../src/shared/models";
 import { readFileSync } from "node:fs";
@@ -1507,6 +1508,29 @@ describe("RoomHub character protocol against D1",()=>{
     expect(JSON.stringify(preview)).not.toContain("盤面限定");
     expect(await env.DB.prepare("SELECT additional_palette_json FROM board_characters WHERE id=?")
       .bind(boardId).first("additional_palette_json")).toBe(palette);
+  });
+
+  it("古い駒からこぶしをキャラ庫に同期しても再保存できる",async()=>{
+    const library=await createLibraryCharacter(),boardCharacterId=crypto.randomUUID();
+    const actor=socket(creatorId,roomId,"kp");
+    const state={getWebSockets:()=>[actor],storage:{get:async()=>[],put:async()=>undefined}} as unknown as DurableObjectState;
+    const hub=new RoomHub(state,env);
+    const send=async(commandId:string,event:object)=>{
+      actor.messages.length=0;
+      await hub.webSocketMessage(actor as unknown as WebSocket,JSON.stringify({type:"room:command",commandId,expectedRevision:0,event}));
+      return actor.messages[0];
+    };
+    await send("put",{kind:"board-character:upsert",character:{id:boardCharacterId,roomId,libraryCharacterId:library.id,displayNameOverride:null,revision:1}});
+    await env.DB.prepare("UPDATE board_characters SET snapshot_json=json_set(snapshot_json,'$.skills',json(?)) WHERE id=?")
+      .bind(JSON.stringify([legacyFighting()]),boardCharacterId).run();
+    expect(await send("sync",{kind:"board-character:sync",boardCharacterId,direction:"to-library",categories:["skills"],
+      expectedBoardRevision:1,expectedLibraryRevision:1})).toMatchObject({result:"changed"});
+    const result=await worker.fetch(new Request("https://api.example.test/api/characters/"+library.id,{
+      method:"PATCH",headers:{authorization:`Bearer ${creatorToken}`,"content-type":"application/json"},
+      body:JSON.stringify({revision:2,patch:{name:"同期後"}}),
+    }),env,{} as ExecutionContext);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({data:{data:{skills:[{key:"fighting",specialty:null,baseValue:50,occupationPoints:20}]}}});
   });
 
   it("converges after default sync of negative resources and a pending HP modifier",async()=>{
