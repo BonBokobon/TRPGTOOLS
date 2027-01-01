@@ -1,3 +1,4 @@
+import { readIacharaView } from "./iachara-view";
 import { readIacharaPortrait } from "./iachara-portrait";
 import { authenticate, type Env } from "./auth";
 
@@ -13,11 +14,13 @@ type BrowserContentResult = {
   };
 };
 
-const fail = (status: number, code: string, message: string) =>
-  Response.json({ ok: false, error: { code, message } }, {
+const fail = (status: number, code: string, message: string) => {
+  if (code.startsWith("IACHARA_")) console.warn(code);
+  return Response.json({ ok: false, error: { code, message } }, {
     status,
     headers: { "Cache-Control": "private, no-store" },
   });
+};
 const ok = (data: unknown) =>
   Response.json({ ok: true, data }, { headers: { "Cache-Control": "private, no-store" } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -208,9 +211,10 @@ function parseName(html: string): string {
 
 function parseIacharaHtml(html: string) {
   if (!html || !htmlWithinLimit(html)) throw new Error("html-size");
-  const tables = readTables(html);
-  const pairs = readPairs(html, tables);
-  const name = parseName(html);
+  const view = readIacharaView(html, INFO_LABELS);
+  const tables = view?.tables ?? readTables(html);
+  const pairs = readPairs(view ? "" : html, tables);
+  const name = view?.name ?? parseName(html);
   if (!name) throw new Error("name-missing");
 
   const abilities = {} as Record<AbilityKey, number>;
@@ -346,7 +350,12 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
       url: sourceUrl.toString(),
       waitForTimeout: 25000,
       actionTimeout: 60000,
-      allowRequestPattern: ["^https://(www\\.)?iachara\\.com/"],
+      allowRequestPattern: [
+        "^https://(www\\.)?iachara\\.com/",
+        "^https://apiv3\\.iachara\\.com/",
+        "^https://identitytoolkit\\.googleapis\\.com/",
+        "^https://securetoken\\.googleapis\\.com/",
+      ],
     });
   } catch {
     return fail(502, "IACHARA_FETCH_FAILED", "The character page could not be loaded.");
@@ -380,7 +389,12 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
       if (!preview.portraitUrl) preview.warnings.push("portrait-unavailable");
     }
     return ok(preview);
-  } catch {
+  } catch (error) {
+    switch (error instanceof Error ? error.message : "") {
+      case "loading": return fail(422, "IACHARA_LOADING", "The character page is still loading.");
+      case "private": return fail(422, "IACHARA_PRIVATE", "The character sheet is private.");
+      case "edition7": return fail(422, "IACHARA_EDITION_7", "Seventh edition sheets are not supported.");
+    }
     return fail(422, "IACHARA_PARSE_FAILED", "The character sheet structure could not be read. No character data was changed.");
   }
 }
