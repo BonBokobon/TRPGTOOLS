@@ -420,13 +420,19 @@ function normalizeSkillData(data:LibraryCharacterData,previousSkills:Skill[]=[])
   const skill=source as Skill;
   if(typeof skill.name!=="string"||!(skill.specialty===null||typeof skill.specialty==="string"))return "skills.shape";
   if(!(skill.key===null||typeof skill.key==="string")||typeof skill.isCustom!=="boolean")return "skills.identity";
-  const specialty=normalizeSkillName(skill.name,skill.specialty).specialty;
+  const normalizedName=normalizeSkillName(skill.name,skill.specialty);
+  let specialty=normalizedName.specialty;
   skill.specialty=specialty;
   if(skill.baseValueAdjustment===undefined)skill.baseValueAdjustment=0;
   else if(!Number.isSafeInteger(skill.baseValueAdjustment))return "skills.adjustment";
   if(skill.key!==null&&!skill.isCustom){
    const definition=STANDARD_SKILL_BY_KEY.get(skill.key);
    if(!definition)return "skills.identity";
+   // 旧形式の駒で分割された正式名だけを戻す。任意の分野を黙って落とさない。
+   if(specialty!==null&&`${normalizedName.name}(${specialty})`===definition.name.normalize("NFKC")){
+    specialty=null;
+    skill.specialty=null;
+   }
    if(specialty!==null&&!["driveAuto","craft","pilot","otherLanguage","art"].includes(skill.key))return "skills.specialty";
    const canonical=normalizeSkillName(definition.name,specialty);
    skill.name=canonical.name;
