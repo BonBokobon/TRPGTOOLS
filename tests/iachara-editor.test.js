@@ -79,3 +79,28 @@ it.each(["missing", "use", "skip"])("requires an explicit portrait decision, sen
     expect(!!file).toBe(choice === "use");
   } finally { editor.destroy(); root.replaceChildren(); }
 });
+
+it("技能のその他に負の整数を入力でき、職業・興味・成長は0以上に限る", async () => {
+  const data = normalizeLegacyCharacterData({}, "test");
+  const character = { id:"one", name:"編集用", template:{type:"general"}, status:"alive", tags:[],
+    creatorPlayerId:"me", ownerPlayerId:"me", revision:1, visibility:"creator", data };
+  const root = document.body;
+  const editor = openEditor(root, "one", {api:{character:async () => character},
+    urls:{get:async () => "blob:test"}, identity:{player:{id:"me"},role:"player"}});
+  try {
+    const tab = () => [...root.querySelectorAll("button")].find(b => b.textContent === "技能");
+    await vi.waitFor(() => expect(tab()).toBeTruthy());
+    tab().click();
+    const enter = label => {
+      const input = root.querySelector(`input[aria-label="鍵開けの${label}"]`);
+      input.value = "-5";
+      input.dispatchEvent(new Event("input"));
+      return input;
+    };
+    const other = enter("その他");
+    expect(other.inputMode).toBe("text");
+    expect(other.hasAttribute("aria-invalid")).toBe(false);
+    expect(other.closest(".sk-row").querySelector(".sk-total").textContent).toBe("0");
+    for (const label of ["職業","興味","成長"]) expect(enter(label).title).toBe("0以上を入れてください。");
+  } finally { editor.destroy(); root.replaceChildren(); }
+});
