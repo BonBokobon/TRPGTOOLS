@@ -51,3 +51,7 @@ RETURNING id;
 - 最初に同じエンドポイントへ `{"challenge":true}` を送る。返された data.nonce をGoogle Identity Servicesの初期化に使い、ボタンのコールバックから `{credential}` をPOSTする。nonce は操作別かつ連携時はセッション別。期限は1時間で、検証後の使用は1回限り。
 - [Googleの検証手順](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) に基づき、公開鍵、署名、発行元、クライアントID、有効期限、発行から5分以内であることを確認する。初代KPの初回紐付けに限り確認済みGmailを照合する。連携先の特定には Google の sub のハッシュを使用する。メールアドレス・GoogleのIDトークンはD1に保存しない。
 - ログイン成功時は招待と同じ sessionToken と identity、連携時は linked が true。未連携は403 NOT_LINKED、割り当ての競合は409 LINK_CONFLICT。Googleセッションは30日間有効でタブ内にのみ保存する。
+
+## 部屋の招待（0025）
+
+Googleで参加するリンクは rm1. で始まる。未ログインなら /api/google/login の認証情報の送信時に invite を添える。未登録者は有効な招待で初めて登録できる。登録済みの人は同じプレイヤーを維持する。ログイン後はいずれも /api/rooms/join を呼ぶ。個人用の招待は単一の部屋用で、複数部屋を利用するようになったらGoogleで入る。部屋の作成もGoogleセッションが必要。
