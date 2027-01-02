@@ -267,7 +267,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
          OR EXISTS (
            SELECT 1 FROM library_characters lc
            WHERE json_extract(lc.data_json,'$.portraitAssetId')=pa.id
-             AND (lc.visibility='everyone' OR lc.creator_player_id=?)
+             AND (lc.visibility='everyone' OR lc.spoiler_guard=1 OR lc.creator_player_id=?)
          )
        )`
     ).bind(assetId, auth.player.id, auth.claims.roomId, auth.player.id, auth.claims.roomId, auth.player.id, auth.player.id, auth.player.id)

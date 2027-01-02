@@ -19,7 +19,7 @@ export function canEditValues(c: PresentedCharacter, viewer: Viewer): c is Board
   if (isHidden(c) || !canWrite(viewer)) return false;
   const mine = c.creatorPlayerId === viewer.playerId;
   if (c.secretPresentation === "anonymous" && !mine) return false;
-  return c.libraryVisibility === "everyone" || mine;
+  return (c.libraryVisibility === "everyone" || c.libraryVisibility === "spoiler") || mine;
 }
 
 /** 発言欄全体が「:名前」の入力途中のときだけ、選択後の文字列を返す。実行時の名前は登録どおり。 */
@@ -44,7 +44,7 @@ export function statusCommandCandidates(
  */
 export function canEditPalette(c: PresentedCharacter, viewer: Viewer): c is BoardCharacter {
   if (isHidden(c) || !Array.isArray(c.additionalPalette)) return false;
-  return c.creatorPlayerId === viewer.playerId || canEditValues(c, viewer);
+  return c.creatorPlayerId === viewer.playerId || (c.libraryVisibility === "everyone" && canEditValues(c, viewer));
 }
 
 /** 見せ方（名前と立ち絵／？？？）を切り替えられるか。作成者本人だけ（SPEC 3.11、契約 1-1 の 4.4）。観戦中はできない。 */
@@ -406,7 +406,7 @@ export type BoardValuesEvent = ReturnType<typeof valuesEvent> | ReturnType<typeo
  * 作成者のみ公開・匿名のキャラはサーバーがログを書かない（閑の決定 2026-12-19、API_CONTRACT_M2 13.3）。
  * 画面ではチェックを押せるかどうかと説明に使う。ログの本文はサーバーが作る。
  */
-export const canLogValues = (c: BoardCharacter) => c.libraryVisibility === "everyone" && c.secretPresentation === "name-and-portrait";
+export const canLogValues = (c: BoardCharacter) => (c.libraryVisibility === "everyone" || c.libraryVisibility === "spoiler") && c.secretPresentation === "name-and-portrait";
 
 // ---------- 見せ方の切り替え ----------
 
@@ -418,7 +418,7 @@ export function presentationNotes(c: BoardCharacter, to: Presentation): string[]
     "これからの発言のログは、あなたの画面でも「？？？」になります。前の発言のログは名前のまま残ります。",
   ];
   return [
-    c.libraryVisibility === "everyone"
+    (c.libraryVisibility === "everyone" || c.libraryVisibility === "spoiler")
       ? "ほかの人の画面に、名前・立ち絵・イメージカラー・HP・MP・SAN が出るようになります。"
       : "ほかの人の画面に、名前・立ち絵・イメージカラーが出るようになります（キャラクター管理画面で作成者のみ公開なので、値は出ません）。",
     "これからの発言のログには名前が出ます。前の「？？？」のログは「？？？」のまま残ります。",

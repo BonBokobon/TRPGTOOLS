@@ -264,7 +264,7 @@ function withoutAutomatic(data: LibraryCharacterData): Record<string, unknown> {
 }
 
 export interface CharacterPatch {
-  name?: string; status?: CharacterStatus; tags?: string[]; visibility?: "everyone" | "creator";
+  name?: string; status?: CharacterStatus; tags?: string[]; visibility?: "everyone" | "spoiler" | "creator";
   isDraft?: boolean; data?: Record<string, unknown>;
 }
 /** 編集前（サーバーの値）と編集中の値から PATCH の中身を作る。変更がなければ null。isDraft は条件から決める。 */

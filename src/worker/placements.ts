@@ -16,7 +16,7 @@ export async function moveToken(db: D1Database, actor: {roomId:string;playerId:s
   const guard = `FROM board_characters b JOIN library_characters l ON l.id=b.library_character_id
     JOIN room_players rp ON rp.room_id=b.room_id AND rp.player_id=? AND rp.role=? AND rp.role IN ('kp','player')
     WHERE b.room_id=? AND b.id=? AND b.is_removed=0 AND (l.creator_player_id=? OR
-      (l.visibility='everyone' AND b.secret_presentation='name-and-portrait'))`;
+      ((l.visibility='everyone' OR l.spoiler_guard=1) AND b.secret_presentation='name-and-portrait'))`;
   const args = [playerId,role,roomId,id,playerId];
   const row = await db.prepare(`SELECT * FROM board_placements WHERE board_id=? AND EXISTS(SELECT 1 ${guard})`)
     .bind(id,...args).first<PlacementRow>();

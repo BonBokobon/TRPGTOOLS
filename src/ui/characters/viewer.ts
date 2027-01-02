@@ -1,3 +1,4 @@
+import { publicSheet } from "../../shared/spoiler";
 // ほかのユーザーが閲覧したときの見え方（夏目さんの依頼 2026-12-17）。
 // 非表示項目設定（displaySettings.hiddenFields・hiddenFreeFieldIds）で隠した項目を除き、見る人の画面に出る項目だけを並べる。
 // 常に表示する項目（名前・立ち絵・職業・状態・能力値・派生値・技能）は隠せない（契約 3.5）。
@@ -36,7 +37,7 @@ const filledPair = (label: string, v: { current: number | null; max: number | nu
   v.current === null && v.max === null ? null : `${label} ${pair(v.current, v.max)}`;
 
 export function viewerPreview(character: LibraryCharacter): ViewerPreview {
-  const data = character.data;
+  const data = character.visibility === "spoiler" ? publicSheet(character.data) : character.data;
   const hidden = new Set(data.displaySettings.hiddenFields);
   const shown = (key: CharacterFieldKey) => !hidden.has(key);
   const field = (key: CharacterFieldKey, value: string | number | null): ViewerRow[] => shown(key) ? [{ label: labelOf(key), value: textOf(value) }] : [];

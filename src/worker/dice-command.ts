@@ -140,12 +140,12 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
   const characterId=event.boardCharacterId;
   let character:BoardCharacter|undefined;
   if (characterId!==null) {
-    const authority=await db.prepare(`SELECT lc.visibility,lc.creator_player_id FROM board_characters bc
+    const authority=await db.prepare(`SELECT lc.visibility,lc.spoiler_guard,lc.creator_player_id FROM board_characters bc
       JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0`)
-      .bind(characterId,roomId).first<{visibility:"creator"|"everyone";creator_player_id:string}>();
+      .bind(characterId,roomId).first<{visibility:"creator"|"everyone";spoiler_guard:number;creator_player_id:string}>();
     if (!authority || !Object.hasOwn(room.boardCharacters,characterId) ||
-        (authority.visibility==="creator" && authority.creator_player_id!==playerId)) return error("FORBIDDEN");
-    character={...room.boardCharacters[characterId] as BoardCharacter,libraryVisibility:authority.visibility,creatorPlayerId:authority.creator_player_id};
+        (authority.visibility==="creator" && !authority.spoiler_guard && authority.creator_player_id!==playerId)) return error("FORBIDDEN");
+    character={...room.boardCharacters[characterId] as BoardCharacter,libraryVisibility:authority.spoiler_guard?"spoiler":authority.visibility,creatorPlayerId:authority.creator_player_id};
   }
   const speakerDisplayName=character
     ? (character.secretPresentation==="anonymous"?"？？？":character.displayNameOverride?.trim()||character.name)

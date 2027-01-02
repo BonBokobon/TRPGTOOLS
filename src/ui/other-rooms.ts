@@ -9,7 +9,7 @@ export type OtherRoomsSource = (libraryCharacterId: string) => number | null;
 export const noOtherRooms: OtherRoomsSource = () => null;
 
 /** creator-only のキャラは、部屋にいること自体を出さない。 */
-export function otherRoomsCount(character: { id: string; visibility: "everyone" | "creator" }, source: OtherRoomsSource): number | null {
+export function otherRoomsCount(character: { id: string; visibility: "everyone" | "spoiler" | "creator" }, source: OtherRoomsSource): number | null {
   return character.visibility === "everyone" ? source(character.id) : null;
 }
 
@@ -20,7 +20,7 @@ export const otherRoomsLabel = (count: number | null) => count && count > 0 ? `�
  * 1件ずつ失敗しても、そのキャラは何も出さないだけにする。
  */
 export async function fetchOtherRooms(
-  characters: readonly { id: string; visibility: "everyone" | "creator" }[],
+  characters: readonly { id: string; visibility: "everyone" | "spoiler" | "creator" }[],
   fetchCount: (libraryCharacterId: string) => Promise<{ count: number | null }>,
 ): Promise<OtherRoomsSource> {
   const targets = characters.filter((c) => c.visibility === "everyone");
