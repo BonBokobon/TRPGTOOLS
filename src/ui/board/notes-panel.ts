@@ -167,7 +167,7 @@ function showCopyToast(text: string) {
 
 /** 退出の確認に出す説明。 */
 export function leaveText(v: NotesView): string {
-  if (v.phase === "conflict") return "別の画面で先に保存された内容とぶつかっていて、手元の編集を保存できていません。退出すると手元の編集は消えます。";
-  if (v.phase === "failed") return `${notesErrorText(v.errorCode)}退出すると、保存できていない編集は消えます。`;
-  return "まだ保存できていない編集があります。退出すると消えます。";
+  if (v.phase === "conflict") return "別の画面で先に保存された内容とぶつかっていて、手元の編集を保存できていません。ログアウトすると手元の編集は消えます。";
+  if (v.phase === "failed") return `${notesErrorText(v.errorCode)}ログアウトすると、保存できていない編集は消えます。`;
+  return "まだ保存できていない編集があります。ログアウトすると消えます。";
 }

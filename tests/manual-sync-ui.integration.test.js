@@ -591,7 +591,7 @@ it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し�
   expect(board("#roll-san").hidden).toBe(false);
   edit(speaker,"探索");
   expect(board("#roll-san").hidden).toBe(true);
-  expect(board("#speaker-hint").textContent).toBe("自分のキャラに同じ名前がないので、キャラなしでこの名前のまま発言します。");
+  expect(board("#speaker-hint").hidden).toBe(true); // 何も出さない。アイコンが変わらないので分かる（夏目 2027-01-02）
   edit(speaker,"探索者");
   edit(board("#text"),"キャラで話す");
   board("#send").click();
@@ -602,7 +602,7 @@ it("発言者は名前を打つ欄: 自分のキャラだけを候補に出し�
   expect(pl("#speaker-list").hidden).toBe(true);
   edit(other,"探索者");
   expect(pl("#speaker-list").hidden).toBe(true);
-  expect(pl("#speaker-hint").hidden).toBe(false);
+  expect(pl("#speaker-hint").hidden).toBe(true);
   // キャラなしの発言とダイスは、打った名前だけで出る（プレイヤー名は足さない。夏目 12-29、#123）。
   edit(pl("#text"),"名前だけ");
   pl("#send").click();

@@ -48,22 +48,24 @@ it.each(["missing", "use", "skip"])("requires an explicit portrait decision, sen
     btn("読み込む").click();
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     const apply = btn("確定して上書き保存");
-    await vi.waitFor(() => expect(btn("立ち絵なしで続ける")).toBeTruthy());
+    await vi.waitFor(() => expect(btn("立ち絵なし")).toBeTruthy());
     expect(apply.disabled).toBe(true);
     if (present) {
       expect(root.textContent).toContain("画像の権利と利用条件を確認してください。");
-      const use = root.querySelector(".sk-ia-preview .ip input[type=checkbox]");
-      expect(use.checked).toBe(false);
+      expect(root.querySelector(".sk-ia-preview .ip").textContent).not.toContain("先頭の1枚");
+      // はじめはどちらも選ばれていない。選び直しても画像は出したまま（夏目 2027-01-02）。
+      const use = btn("この画像を使う"), none = btn("立ち絵なし");
+      const pressed = () => [use, none].map(b => b.getAttribute("aria-pressed"));
+      expect(pressed()).toEqual(["false", "false"]);
+      none.click();
+      expect(pressed()).toEqual(["false", "true"]);
+      expect(root.querySelector(".sk-ia-preview canvas")).not.toBeNull();
       use.click();
+      expect(pressed()).toEqual(["true", "false"]);
       expect(apply.disabled).toBe(false);
-      use.click();
-      expect(apply.disabled).toBe(true);
-      if (choice === "use") use.click();
     }
     if (choice !== "use") {
-      btn("立ち絵なしで続ける").click();
-      expect(root.querySelector(".sk-ia-preview canvas")).toBeNull();
-      expect(root.textContent).toContain("今の立ち絵を保って");
+      btn("立ち絵なし").click();
     }
     await vi.waitFor(() => expect(apply.disabled).toBe(false));
     expect(patchCharacter).not.toHaveBeenCalled();
@@ -101,6 +103,12 @@ it("技能のその他に負の整数を入力でき、職業・興味・成長�
     expect(other.inputMode).toBe("text");
     expect(other.hasAttribute("aria-invalid")).toBe(false);
     expect(other.closest(".sk-row").querySelector(".sk-total").textContent).toBe("0");
+    // 「その他」は取り込みと同じ -10000〜10000（夏目 2027-01-02）。
+    for (const [value, message] of [["-10000", ""], ["10000", ""], ["-10001", "-10000以上を入れてください。"], ["10001", "10000以下を入れてください。"]]) {
+      other.value = value;
+      other.dispatchEvent(new Event("input"));
+      expect(other.title, value).toBe(message);
+    }
     for (const label of ["職業","興味","成長"]) expect(enter(label).title).toBe("0以上を入れてください。");
   } finally { editor.destroy(); root.replaceChildren(); }
 });

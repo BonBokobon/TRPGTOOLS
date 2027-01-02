@@ -31,18 +31,25 @@ const withNote = (name: string, ...notes: (string | null | undefined | false)[])
   return `${textOf(name)}${note ? `（${note}）` : ""}`;
 };
 const pair = (current: number | null, max: number | null) => `${current ?? EMPTY} / ${max ?? EMPTY}`;
+/** 武器の耐久力・弾数。どちらも空なら出さない。言葉は編集画面に合わせる（夏目 2027-01-02）。武器と不動産のメモは出さない。 */
+const filledPair = (label: string, v: { current: number | null; max: number | null }) =>
+  v.current === null && v.max === null ? null : `${label} ${pair(v.current, v.max)}`;
 
 export function viewerPreview(character: LibraryCharacter): ViewerPreview {
   const data = character.data;
   const hidden = new Set(data.displaySettings.hiddenFields);
   const shown = (key: CharacterFieldKey) => !hidden.has(key);
   const field = (key: CharacterFieldKey, value: string | number | null): ViewerRow[] => shown(key) ? [{ label: labelOf(key), value: textOf(value) }] : [];
-  /** 項目の一覧（所持品など）。空なら「なし」。 */
+  /** 項目の一覧（所持品など）。 */
   const list = <T>(key: CharacterFieldKey, items: T[], line: (item: T) => string): ViewerRow[] =>
-    !shown(key) ? [] : [{ label: labelOf(key), value: items.length ? items.map(line).join("\n") : "なし" }];
+    !shown(key) ? [] : [{ label: labelOf(key), value: items.length ? items.map(line).join("\n") : EMPTY }];
 
   const sections: ViewerSection[] = [];
-  const push = (title: string, rows: ViewerRow[]) => { if (rows.length) sections.push({ title, rows }); };
+  /** 何も書いていない行は出さない（夏目 2027-01-02）。能力値と、その右に並べる派生値だけは、空でも行を残す。 */
+  const push = (title: string, rows: ViewerRow[], keepEmpty = false) => {
+    const filled = keepEmpty ? rows : rows.filter((row) => row.value !== EMPTY);
+    if (filled.length) sections.push({ title, rows: filled });
+  };
 
   push("基本情報", [
     { label: "名前", value: textOf(character.name) },
@@ -62,7 +69,7 @@ export function viewerPreview(character: LibraryCharacter): ViewerPreview {
     { label: "タグ", value: character.tags.length ? character.tags.join("、") : EMPTY },
   ]);
 
-  push("能力値", ABILITY_KEYS.map((key) => ({ label: ABILITY_LABELS[key], value: textOf(effectiveAbility(data.abilities[key])) })));
+  push("能力値", ABILITY_KEYS.map((key) => ({ label: ABILITY_LABELS[key], value: textOf(effectiveAbility(data.abilities[key])) })), true);
 
   const e = previewEffective(data);
   const d = data.derived;
@@ -74,12 +81,10 @@ export function viewerPreview(character: LibraryCharacter): ViewerPreview {
     { label: "幸運", value: textOf(e.luck) },
     { label: "知識", value: textOf(e.knowledge) },
     { label: "ダメージボーナス", value: textOf(previewDamageBonus(data).used) },
-  ]);
+  ], true);
 
   const rows = skillRows(data, isTosuzu(character), () => "preview").filter(isAcquired);
-  push("技能", rows.length
-    ? rows.map((row) => ({ label: rowLabel(row, data.nativeLanguageName), value: String(rowTotal(row, data)) }))
-    : [{ label: "取得技能", value: "なし" }]);
+  push("技能", rows.map((row) => ({ label: rowLabel(row, data.nativeLanguageName), value: String(rowTotal(row, data)) })));
   // 技能は内訳の表で出す。振っていない欄（0）は空欄にする（夏目さんの指定 2026-12-17）。
   if (rows.length) {
     const points = (n: number) => (n === 0 ? "" : String(n));
@@ -99,7 +104,8 @@ export function viewerPreview(character: LibraryCharacter): ViewerPreview {
 
   push("所持品・資産", [
     ...list("inventory", data.inventory, (i) => withNote(`${i.name}${i.quantity !== 1 ? ` ×${i.quantity}` : ""}`, i.memo)),
-    ...list("weapons", data.weapons, (w) => withNote(w.name, w.skill && `技能 ${w.skill}`, w.damage && `ダメージ ${w.damage}`, w.range && `射程 ${w.range}`, w.attacksPerRound && `回数 ${w.attacksPerRound}`)),
+    ...list("weapons", data.weapons, (w) => withNote(w.name, w.skill && `使う技能 ${w.skill}`, w.damage && `ダメージ ${w.damage}`, w.range && `射程 ${w.range}`, w.attacksPerRound && `攻撃回数 ${w.attacksPerRound}`,
+      filledPair("耐久力", w.durability), filledPair("弾数", w.ammunition), w.malfunctionNumber && `故障ナンバー ${w.malfunctionNumber}`)),
     ...field("assets", data.assets),
     ...field("income", data.income),
     ...field("cash", data.cash),
@@ -113,7 +119,7 @@ export function viewerPreview(character: LibraryCharacter): ViewerPreview {
   ]);
 
   push("呪文・狂気", [
-    ...list("spells", data.spells, (s) => withNote(s.name, s.cost && `コスト ${s.cost}`, s.effect)),
+    ...list("spells", data.spells, (s) => withNote(s.name, s.cost && `コスト ${s.cost}`, s.range && `射程 ${s.range}`, s.rounds && `必要ラウンド数 ${s.rounds}`, s.effect)),
     ...list("mythosEncounters", data.mythosEncounters, (m) => joinParts(m.scenario, m.creature) || EMPTY),
     ...list("mythosItems", data.mythosItems, (m) => withNote(m.name, m.type === "spellbook" ? "魔導書" : "アーティファクト")),
     ...list("scars", data.scars, (s) => textOf(s.description)),

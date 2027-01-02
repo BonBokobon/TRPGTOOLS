@@ -303,7 +303,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
       try { socket?.close(1000, "leave"); } catch { /* 閉じ済み */ }
       socket = null;
       handlers.onStatus("closed");
-      for (const p of [inFlight, ...queue.splice(0)]) p?.reject(new RoomCommandError("CLOSED", "退出しました。"));
+      for (const p of [inFlight, ...queue.splice(0)]) p?.reject(new RoomCommandError("CLOSED", "ログアウトしました。"));
       inFlight = null;
     },
   };

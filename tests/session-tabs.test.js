@@ -46,7 +46,7 @@ it("3画面と盤面からのキャラ詳細は同一タブ。マニュアルは
   for(const name of ["board","images","characters"]){
     const w=new JSDOM(readFileSync(`src/ui/${name}/${name}.html`,"utf8")).window;
     const links=w.document.querySelectorAll('a[href="board.html"],a[href="images.html"],a[href="characters.html"],#values-detail');
-    expect(links.length).toBe(name==="board"?3:2);
+    expect(links.length).toBe(name==="characters"?2:3);
     for(const link of links)expect(link.target).toBe("");
     if(name==="board")expect(w.document.querySelector(".bd-dice-manual a").target).toBe("_blank");
     w.close();
@@ -70,7 +70,7 @@ it("退出の確認はアプリのダイアログで出し、やめるでは退�
     }
     const stay=await answer(google,false,false);
     expect(stay.leave).toBe(false);
-    expect(stay.text).toContain("他のタブも退出し、未保存の編集は消えます");
+    expect(stay.text).toContain("他のタブもログアウトし、未保存の編集は消えます");
     expect(google.w.localStorage.length).toBe(0);
     expect(google.exit).not.toHaveBeenCalled();
     const leave=await answer(google,true,true);
@@ -80,7 +80,7 @@ it("退出の確認はアプリのダイアログで出し、やめるでは退�
     const edit=await answer(invite,true,false);
     expect(edit.leave).toBe(false);
     expect(edit.text).toContain("編集に戻る");
-    expect(edit.text).toContain("保存せずに退出");
+    expect(edit.text).toContain("保存せずにログアウト");
   } finally {
     google.w.close();
     invite.w.close();

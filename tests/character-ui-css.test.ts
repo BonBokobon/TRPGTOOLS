@@ -21,8 +21,7 @@ describe("編集画面のタブ", () => {
     expect(rule(".ce-tabs")).toContain("overflow-x:auto");
   });
   it("狭い画面用の指定でタブの幅を上書きしていない", () => {
-    const media = css.slice(css.indexOf("@media (max-width"));
-    expect(media).not.toMatch(/\.ce-tabs button\{[^}]*(?:flex|min-width|padding)/);
+    expect(css.match(/\.ce-tabs button\{[^}]*(?:flex|min-width|padding)/g)).toHaveLength(1);
   });
 });
 

@@ -207,7 +207,7 @@ export function parseInteger(text: string, options: { nullable?: boolean; min?: 
   if (!/^-?\d+$/.test(value)) return { ok: false, message: "整数を入れてください。" };
   const n = Number(value);
   const min = options.min ?? 0, max = options.max ?? Number.MAX_SAFE_INTEGER;
-  if (!Number.isSafeInteger(n) || n < min) return { ok: false, message: min < 0 ? "数が大きすぎます。" : `${min}以上を入れてください。` };
+  if (!Number.isSafeInteger(n) || n < min) return { ok: false, message: min < -1_000_000 ? "数が大きすぎます。" : `${min}以上を入れてください。` };
   if (n > max) return { ok: false, message: `${max}以下を入れてください。` };
   return { ok: true, value: n };
 }
@@ -223,6 +223,8 @@ export function stepInteger(text: string, step: 1 | -1, options: { nullable?: bo
   return parsed.value !== null && next === parsed.value ? null : String(next);
 }
 export const AGE_MAX = 3000;
+/** 技能の「その他」に入れられる数。いあきゃらからの取り込み（契約 5.7）と同じ範囲（夏目 2027-01-02）。 */
+export const OTHER_POINTS_RANGE = { min: -10000, max: 10000 };
 
 export const clone = <T>(value: T): T => structuredClone(value);
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>

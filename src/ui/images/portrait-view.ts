@@ -19,6 +19,7 @@ export function createPortraitView(urls: UrlCache, portrait: () => Portrait, cha
   // 戻るリンクは上の帯の1つだけにする（夏目さんの指定 2026-12-24）。
   back.href = `characters.html#/c/${encodeURIComponent(characterId)}`;
   back.textContent = "キャラ編集に戻る";
+  delete back.dataset.menu; // スマホでも、戻るリンクだけは「メニュー」にしまわず帯に出す
   clear.onclick = () => void portrait().save(null);
 
   return {

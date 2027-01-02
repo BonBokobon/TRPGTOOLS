@@ -14,7 +14,7 @@ import type { UrlCache } from "../images/url-cache";
 import { askConfirm } from "../confirm";
 import { button, h, uid } from "./dom";
 import {
-  ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
+  ABILITY_KEYS, ABILITY_LABELS, AGE_MAX, OTHER_POINTS_RANGE, ROLL_FORMULAS, rollAllAbilities, rollFormula, type RollResult, HIDEABLE_FIELDS, STATUS_LABELS, buildPatch, canDelete, characterMessage,
   checkDraft, clone, damageBonusModifierProblem, previewDamageBonus, toOneLine, effectiveAbility, nameProblem, occupationTotal, parseInteger, parseTags,
   previewDerived, previewEffective, resetCurrentValues, statusBadgeClass, stepInteger,
   SKILL_BASE_ADJUST_HINT,
@@ -180,7 +180,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     foldable?: boolean;
     /** 行ごとにも開け閉めする（呪文・遭遇した神話生物）。閉じたときに見せる行の名前。 */
     rowName?: (item: T) => string;
-    /** 追加ボタンの文言。省略時は「＋ ○○を追加」。 */
+    /** 追加ボタンの文言（「＋ 」のうしろ）。省略時は title。読み上げでは「○○を追加」になる（夏目 2027-01-02）。 */
     addLabel?: string;
     /** 行の見出しの呼び名。省略時は title。 */
     rowLabel?: string;
@@ -209,10 +209,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         details.addEventListener("input", showName);
         details.addEventListener("toggle", () => { rowFoldState.set(item.id, details.open); });
         return details;
-      }) : [h("p", { className: "ce-empty", textContent: empty })]));
+      }) : empty ? [h("p", { className: "ce-empty", textContent: empty })] : []));
     };
     render();
-    const add = button(opts.addLabel ?? `＋ ${title}を追加`, () => { set([...get(), make()]); render(); changed(); (list.lastElementChild?.querySelector("input,textarea,select") as HTMLElement | null)?.focus(); }, "ce-add");
+    const add = button(`＋ ${opts.addLabel ?? title}`, () => { set([...get(), make()]); render(); changed(); (list.lastElementChild?.querySelector("input,textarea,select") as HTMLElement | null)?.focus(); }, "ce-add");
+    add.setAttribute("aria-label", `${rowLabel}を追加`);
     return opts.foldable ? fold(title, list, add) : h("section", { className: "ce-section" }, h("h3", { textContent: title }), list, add);
   }
   /**
@@ -349,7 +350,6 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     });
     return h("details", { className: "ce-section ce-details" },
       h("summary", { textContent: "非表示項目設定" }),
-      h("p", { className: "ce-hint", textContent: "閲覧画面に表示しない項目を選択。" }),
       h("div", { className: "ce-checks" }, ...boxes));
   }
   /**
@@ -369,13 +369,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const banner = h("div", { className: "ce-viewer-banner" },
       h("div", {},
         h("h2", { id: "ce-viewer-title", textContent: "プレビュー中" }),
-        h("p", { textContent: "ほかのユーザーが閲覧したときの画面です。保存していない変更も反映しています。" })),
+        preview.hiddenCount && !preview.hiddenFromOthers ? h("p", { textContent: `非表示 ${preview.hiddenCount}項目` }) : null),
       end);
     const body: HTMLElement[] = [];
     if (preview.hiddenFromOthers) {
       body.push(h("p", { className: "ce-viewer-closed", textContent: "公開範囲が「作成者のみ公開・編集可」なので、ほかのユーザーにはこのキャラ自体が表示されません。" }));
     } else {
-      if (preview.hiddenCount) body.push(h("p", { className: "ce-viewer-note", textContent: `非表示にした ${preview.hiddenCount} 項目は表示されていません。` }));
       const portrait = h("div", { className: "ce-viewer-portrait" });
       const id = D().portraitAssetId;
       if (id) {
@@ -427,7 +426,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         };
         return input;
       } },
-    ], "決まった項目のほかに、好きな項目を足せます。");
+    ], ""); // 何もないときの説明は出さない（夏目 2027-01-02）
   }
   function basicTab(): HTMLElement[] {
     const nameInput = text(() => W().name, (v) => {
@@ -571,12 +570,14 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const label = ABILITY_LABELS[key];
     const temporary = h("div", { className: "ce-temp" });
     const renderTemporary = () => {
+      const addButton = button("＋ 一時変更", () => { a().temporaryChanges = [...a().temporaryChanges, { id: newId(), label: "", amount: 0 }]; renderTemporary(); changed(); }, "ce-add ce-small");
+      addButton.setAttribute("aria-label", `${label}の一時変更を追加`);
       temporary.replaceChildren(
         ...a().temporaryChanges.map((change) => h("div", { className: "ce-temp-row" },
           text(() => change.label, (v) => { change.label = v; }, { placeholder: "理由" }),
           integer(() => change.amount, (v) => { change.amount = v ?? 0; }, { min: -Number.MAX_SAFE_INTEGER, label: `${label}の一時変更の量`, wheel: true }),
           button("消す", () => { a().temporaryChanges = a().temporaryChanges.filter((c) => c.id !== change.id); renderTemporary(); changed(); }, "ce-remove"))),
-        button("＋ 一時変更", () => { a().temporaryChanges = [...a().temporaryChanges, { id: newId(), label: "", amount: 0 }]; renderTemporary(); changed(); }, "ce-add ce-small"));
+        addButton);
     };
     renderTemporary();
     const baseCell = () => {
@@ -629,8 +630,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       h("div", { className: "ce-derived-row" },
         h("strong", { textContent: "SAN" }),
         current("san", "SAN"),
-        shown("最大値（99−クトゥルフ神話）", () => preview().sanMax),
-        h("p", { className: "ce-hint ce-derived-fixed", textContent: "SANの最大値は補正できません。" })),
+        shown("最大値（99−クトゥルフ神話）", () => preview().sanMax)),
       number("idea", "アイデア"),
       number("luck", "幸運"),
       number("knowledge", "知識"),
@@ -705,8 +705,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       return (f.type === "edu20" ? "EDU×20" : f.type === "manual" ? "手入力" : `${ABILITY_LABELS[f.ability]}×10＋EDU×10`) + (total === null ? "" : ` = ${total}`);
     }, "sk-count");
     const formulaBox = h("details", { className: "ce-section ce-fold", open: foldState.get("職業ポイントの決め方") ?? false },
-      h("summary", {}, h("h3", { textContent: "職業ポイントの決め方" }), formulaNow), detail,
-      h("p", { className: "ce-hint", textContent: "興味ポイントは INT×10 です。能力値の恒久的な増減は含め、一時的な増減は含めません。" }));
+      h("summary", {}, h("h3", { textContent: "職業ポイントの決め方" }), formulaNow), detail);
     formulaBox.addEventListener("toggle", () => { foldState.set("職業ポイントの決め方", formulaBox.open); });
 
     // 作成中の案内（未入力と要調整）
@@ -760,7 +759,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     only.onchange = () => filterRows();
     // 初期値の補正の説明は、「取得技能だけ表示」の下に1つだけ置く（夏目さんの依頼 2026-12-17）。
     const tools = h("div", { className: "sk-tools" }, search, h("label", { className: "sk-only" }, only, " 取得技能だけ表示"),
-      h("p", { className: "sk-help" }, h("span", { textContent: "修正値とは" }), infoButton("修正値", [SKILL_BASE_ADJUST_HINT])));
+      h("p", { className: "sk-help" }, h("span", { textContent: "修正値" }), infoButton("修正値", [SKILL_BASE_ADJUST_HINT])));
 
     const rowEls = new Map<SkillRow, { el: HTMLElement; baseNum: HTMLElement | null; total: HTMLElement }>();
     const nativeLanguageInput = h("input", { type: "text", value: nativeLanguageName(), maxLength: 64, placeholder: "例: 日本語" });
@@ -810,7 +809,8 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
           nameParts.push(h("span", { className: "sk-spec" }, spec));
           if (row.extra) nameParts.push(button("削除", () => removeRow(row), "ce-small sk-del"));
           else {
-            const more = button("＋分野", () => addSpecialty(row), "ce-small");
+            const more = button("＋ 分野", () => addSpecialty(row), "ce-small");
+            more.setAttribute("aria-label", `${row.std.name}の分野を追加`);
             more.title = `${row.std.name}をもう1行増やす`;
             nameParts.push(more);
           }
@@ -843,7 +843,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       const cells = FIELDS.map(([key, name, area]) => {
         const signed = key === "otherPoints" && !row.locked;
         const input = integer(() => k[key], (v) => { k[key] = v ?? 0; commit(); }, {
-          label: `${label()}の${name}`, emptyZero: true, wheel: true, min: signed ? -Number.MAX_SAFE_INTEGER : 0,
+          label: `${label()}の${name}`, emptyZero: true, wheel: true, ...(signed ? OTHER_POINTS_RANGE : { min: 0 }),
         });
         if (signed) input.inputMode = "text";
         // 戸鈴の回避・隠れる・忍び歩きの「その他」は +15 で固定。欄をグレーアウトして変えられないことを示す（夏目さんの指定）。
@@ -866,7 +866,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         const ordered = [...inCat.filter((row) => row.std), ...inCat.filter((row) => !row.std)];
         list.replaceChildren(head(), ...ordered.map(rowEl));
         const count = h("span", { className: "sk-count" });
-        const add = button("+追加", () => addCustom(cat), "ce-add");
+        const add = button("＋ 技能", () => addCustom(cat), "ce-add");
         add.setAttribute("aria-label", `${name}に技能を追加`);
         const wrap = h("details", { className: "ce-section ce-fold", open: foldState.get(`skills:${cat}`) ?? true },
           h("summary", {}, h("h3", { textContent: name }), count), list, add);
@@ -992,12 +992,12 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
       rows("遭遇した神話生物", () => D().mythosEncounters, (v) => { D().mythosEncounters = v; }, (): MythosEncounter => ({ id: newId(), scenario: "", creature: "" }), [
         { label: "シナリオ", render: (x) => text(() => x.scenario, (v) => { x.scenario = v; }) },
         { label: "神話生物", render: (x) => text(() => x.creature, (v) => { x.creature = v; }) },
-      ], "遭遇した神話生物はまだありません。", { foldable: true, rowName: (x) => x.scenario, addLabel: "＋ 遭遇記録を追加", rowLabel: "遭遇記録" }),
+      ], "遭遇した神話生物はまだありません。", { foldable: true, rowName: (x) => x.scenario, addLabel: "遭遇記録", rowLabel: "遭遇記録" }),
       rows("魔導書・アーティファクト", () => D().mythosItems, (v) => { D().mythosItems = v; }, (): MythosItem => ({ id: newId(), name: "", type: "spellbook", memo: "" }), [
         { label: "名前", render: (x) => text(() => x.name, (v) => { x.name = v; }) },
         { label: "種類", render: (x) => select<"spellbook" | "artifact">([["spellbook", "魔導書"], ["artifact", "アーティファクト"]], () => x.type, (v) => { x.type = v; }) },
         { label: "メモ", wide: true, render: (x) => text(() => x.memo, (v) => { x.memo = v; }) },
-      ], "魔導書・アーティファクトはまだありません。", { foldable: true, rowName: (x) => x.name }),
+      ], "魔導書・アーティファクトはまだありません。", { foldable: true, rowName: (x) => x.name, addLabel: "魔導書・AF" }),
       rows("傷跡", () => D().scars, (v) => { D().scars = v; }, () => ({ id: newId(), description: "", createdAt: null, memo: "" }), [
         { label: "内容", wide: true, render: (x) => text(() => x.description, (v) => { x.description = v; }) },
         { label: "いつ", render: (x) => nullableText(() => x.createdAt, (v) => { x.createdAt = v; }, "例: シナリオ名、日付") },
@@ -1181,7 +1181,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         const box = h("input", { type: "checkbox", id: "ia-adjust-ok", checked: adjustmentChecked });
         box.onchange = () => { adjustmentChecked = box.checked; if (box.checked) adjustLeft.hidden = true; };
         parts.push(h("p", { className: "sk-ia-note warn", textContent: "初期値がこちらより小さい技能があります。表の「修正値」を確かめ、必要なら直してください。" }),
-          h("p", { className: "sk-help" }, h("span", { textContent: "修正値とは？" }), infoButton("修正値", [SKILL_BASE_ADJUST_HINT])),
+          h("p", { className: "sk-help" }, h("span", { textContent: "修正値" }), infoButton("修正値", [SKILL_BASE_ADJUST_HINT])),
           h("label", { className: "ce-check" }, box, "初期値の修正値を確認しました"), adjustLeft);
       }
       const unknown = items.map((item, index) => [item, index] as const).filter(([item]) => !item.key);

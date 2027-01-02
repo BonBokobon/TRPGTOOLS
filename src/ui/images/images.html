@@ -8,14 +8,15 @@
 </head>
 <body>
 <form id="login" class="ce-login">
+  <a class="ce-logo" href="../index.html" aria-label="Cheese Nan のTOPページ" lang="en">Cheese Nan</a>
   <div class="ce-head-title"><p class="ce-kicker">画像ライブラリ</p><h1 class="ce-title ce-title-en" lang="en">IMAGE LIBRARY</h1></div>
   <label for="token">招待コードまたは招待リンク</label>
   <!-- 招待コードは目のマークで中身を確かめられる（夏目 12-28、見直し7-3。盤面・キャラクター管理画面と同じ）。 -->
   <span class="login-secret"><input id="token" type="password" required autocomplete="off"><button type="button" class="ce-small login-reveal" aria-controls="token" aria-pressed="false" aria-label="入力した内容を表示" title="入力した内容を表示"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
-  <details id="room-field"><summary>部屋を指定する（複数の部屋に参加している場合）</summary>
+  <details id="room-field"><summary>部屋を指定する</summary>
     <label>部屋ID<input id="room" type="text" autocomplete="off"></label></details>
   <details id="api-field"><summary>詳しい設定</summary>
-    <label>APIのURL<input id="api" type="url" required></label></details>
+    <label>接続先のURL<input id="api" type="url" required></label></details>
   <button id="enter" class="ce-primary">入室</button>
   <p id="message" role="alert"></p>
   <!-- Googleで入れるのは連携が済んだ人なので、招待の下に区切って置く（夏目 2027-01-01）。設定がないビルドでは出さない。 -->
@@ -28,10 +29,17 @@
 <div id="app" hidden>
   <!-- 上の帯はキャラクター管理画面・盤面と同じ形。キャラ編集から開いたときは、キャラクター管理画面へのリンクが「キャラ編集に戻る」になる。 -->
   <nav class="ce-nav" aria-label="ページ">
-    <a href="board.html">盤面</a>
-    <a id="nav-characters" href="characters.html">キャラクター管理画面</a>
-    <span id="who" class="ce-who"></span>
-    <button type="button" id="logout" class="ce-small">退出</button>
+    <a class="ce-logo" href="../index.html" aria-label="Cheese Nan のTOPページ" lang="en">Cheese Nan</a>
+    <a href="board.html" data-menu="">盤面</a>
+    <a id="nav-characters" href="characters.html" data-menu="">キャラクター管理画面</a>
+    <div class="ce-menu">
+        <button type="button" id="menu-open" class="ce-menu-open" aria-expanded="false" aria-controls="menu-list"><span class="ce-menu-word">メニュー</span><span id="who" class="ce-who"></span><svg class="ce-menu-arrow" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 4l4 4 4-4"/></svg></button>
+        <div id="menu-list" class="ce-menu-list" hidden>
+          <div id="menu-copies" class="ce-menu-copies"></div>
+          <a href="images.html" aria-current="page">画像ライブラリ</a>
+          <button type="button" id="logout">ログアウト</button>
+        </div>
+      </div>
   </nav>
   <main class="ip-page">
     <div class="ce-head-title"><p class="ce-kicker">画像ライブラリ</p><h1 class="ce-title ce-title-en" lang="en">IMAGE LIBRARY</h1></div>

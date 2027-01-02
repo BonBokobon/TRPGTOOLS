@@ -5,7 +5,7 @@ const css = readFileSync("src/ui/board/board.css", "utf8");
 const html = readFileSync("src/ui/board/board.html", "utf8");
 
 it("スマホのズームは盤面の上端から64pxに留め、284pxより低い盤面でだけスライダーを縮める（2027-01-01 閑決定）", () => {
-  const sp = css.slice(css.indexOf("@media (max-width:760px){\n  .bd-header"));
+  const sp = css.slice(css.indexOf("  .bd-header{flex-wrap:nowrap"));
   expect(sp).toContain(".bd-zoom{top:64px;display:flex;flex-direction:column;align-items:center;max-height:calc(100% - 72px)}");
   expect(sp).toContain(".bd-zoom .bd-zoom-range{flex:0 1 96px;height:auto;min-height:24px}");
   // 中身の高さ: ＋36・－36・100%28・スライダー96＋余白4・すき間4×3 = 212。上64と下8を足すと284。

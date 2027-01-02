@@ -74,12 +74,34 @@ describe("ほかの人からの見え方のプレビュー", () => {
     expect(skills?.table?.rows).toContainEqual(["目星", "25", "50", "", "", "", "75"]);
     expect(skills?.table?.rows).toContainEqual(["料理", "5", "", "20", "3", "", "28"]);
   });
-  it("取得した技能がなければ表は作らず「なし」と出す", () => {
+  it("何も書いていない行は出さず、能力値と派生値だけは空でも行を残す（夏目 2027-01-02）", () => {
+    const d = data();
+    d.abilities.str.base = null;
+    d.freeFields.push({ id: "f3", label: "空の項目", value: "" });
+    const r = rows(character(d));
+    for (const label of ["性別", "体重", "誕生日", "性格", "武器", "資産", "呪文", "容姿", "メモ", "空の項目"]) expect(r, label).not.toHaveProperty(label);
+    expect(r[ABILITY_LABELS.str]).toBe("—");
+    expect(r["HP"]).toMatch(/^— \//);
+    expect(titles(character(d))).toEqual(["基本情報", "能力値", "派生値", "技能", "所持品・資産", "追記事項"]);
+  });
+  it("武器と呪文は編集画面と同じ言葉で、耐久力・弾数・故障ナンバー・射程・必要ラウンド数も出す。メモは出さない（夏目 2027-01-02）", () => {
+    const d = data();
+    const none = { current: null, max: null };
+    d.weapons = [
+      { id: "w1", name: "拳銃", skill: "拳銃", damage: "1D10", range: "15m", attacksPerRound: "2", durability: { current: 8, max: 10 }, ammunition: { current: 0, max: 6 }, malfunctionNumber: "00", memo: "秘密" },
+      { id: "w2", name: "杖", skill: "", damage: "", range: "", attacksPerRound: "", durability: none, ammunition: none, malfunctionNumber: "", memo: "仕込み杖" },
+    ];
+    d.spells = [{ id: "p1", name: "門の創造", rulebookPage: "p.1", cost: "MP5", range: "接触", rounds: "3ラウンド", effect: "門を作る" }];
+    d.realEstate = [{ id: "r1", name: "別荘", address: "葉山", memo: "地下室あり" }];
+    const r = rows(character(d));
+    expect(r["武器"]).toBe("拳銃（使う技能 拳銃、ダメージ 1D10、射程 15m、攻撃回数 2、耐久力 8 / 10、弾数 0 / 6、故障ナンバー 00）\n杖");
+    expect(r["呪文"]).toBe("門の創造（コスト MP5、射程 接触、必要ラウンド数 3ラウンド、門を作る）");
+    expect(r["不動産"]).toBe("別荘、葉山");
+  });
+  it("取得した技能がなければ、技能のまとまりごと出さない", () => {
     const d = data();
     d.skills = [];
-    const skills = viewerPreview(character(d)).sections.find((s) => s.title === "技能");
-    expect(skills?.table).toBeUndefined();
-    expect(skills?.rows).toEqual([{ label: "取得技能", value: "なし" }]);
+    expect(titles(character(d))).not.toContain("技能");
   });
 });
 
