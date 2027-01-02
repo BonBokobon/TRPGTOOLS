@@ -12,7 +12,8 @@ vi.mock("../src/ui/images/crop", () => ({
 }));
 vi.mock("../src/ui/images/optimize-client", () => ({ optimizeInWorker: async file => file }));
 
-it.each([false, true])("requires consent and explicit fallback, sends one preview and one patch (image %s)", async present => {
+it.each(["missing", "use", "skip"])("requires an explicit portrait decision, sends one preview and one patch (%s)", async choice => {
+  const present = choice !== "missing";
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; this.onclose?.(); };
   const data = normalizeLegacyCharacterData({}, "test");
@@ -47,13 +48,24 @@ it.each([false, true])("requires consent and explicit fallback, sends one previe
     btn("読み込む").click();
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     const apply = btn("確定して上書き保存");
-    if (!present) {
-      await vi.waitFor(() => expect(btn("立ち絵なしで続ける")).toBeTruthy());
+    await vi.waitFor(() => expect(btn("立ち絵なしで続ける")).toBeTruthy());
+    expect(apply.disabled).toBe(true);
+    if (present) {
+      expect(root.textContent).toContain("画像の権利と利用条件を確認してください。");
+      const use = root.querySelector(".sk-ia-preview .ip input[type=checkbox]");
+      expect(use.checked).toBe(false);
+      use.click();
+      expect(apply.disabled).toBe(false);
+      use.click();
       expect(apply.disabled).toBe(true);
+      if (choice === "use") use.click();
+    }
+    if (choice !== "use") {
       btn("立ち絵なしで続ける").click();
+      expect(root.querySelector(".sk-ia-preview canvas")).toBeNull();
+      expect(root.textContent).toContain("今の立ち絵を保って");
     }
     await vi.waitFor(() => expect(apply.disabled).toBe(false));
-    if (present) expect(root.textContent).toContain("画像の権利と利用条件を確認してください。");
     expect(patchCharacter).not.toHaveBeenCalled();
     agree.click();
     expect(apply.disabled).toBe(true);
@@ -64,6 +76,6 @@ it.each([false, true])("requires consent and explicit fallback, sends one previe
     const [, , patch, file] = patchCharacter.mock.calls[0];
     expect(patch.name).toBe("新");
     expect(patch.data?.portraitAssetId).toBeUndefined();
-    expect(!!file).toBe(present);
+    expect(!!file).toBe(choice === "use");
   } finally { editor.destroy(); root.replaceChildren(); }
 });

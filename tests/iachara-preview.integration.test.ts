@@ -179,7 +179,7 @@ describe("いあきゃら preview API", () => {
 
   it("allows only exact HTTPS render hosts and keeps the preview separate from the character", async () => {
     quickAction.mockResolvedValueOnce(Response.json({
-      success: true, result: viewHtml + '<img src="https://image.iaproject.app/test.png" alt="sample">',
+      success: true, result: viewHtml + '<img src="https://image.iaproject.app/test.png?token=x" alt="sample">',
       meta: { finalUrl: VIEW_URL, status: 200 },
     }));
     const before = await call(`/api/characters/${characterId}`);
