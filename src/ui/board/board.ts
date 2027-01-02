@@ -1441,7 +1441,7 @@ function renderBring() {
     list.appendChild(h("li", { className: "bd-bring-row" },
       h("div", { className: "bd-bring-main" },
         h("b", { className: c.status === "dead" ? "ce-dead-name" : "", textContent: c.name }),
-        h("span", { className: "bd-muted", textContent: [c.visibility === "creator" ? "作成者のみ公開" : "", c.isDraft ? "作成中" : "", ...c.tags].filter(Boolean).join("・") }),
+        h("span", { className: "bd-muted", textContent: [c.visibility === "creator" ? "作成者のみ公開" : c.visibility === "spoiler" ? "ネタバレ回避" : "", c.isDraft ? "作成中" : "", ...c.tags].filter(Boolean).join("・") }),
         otherLabel ? h("span", { className: "bd-other-rooms", textContent: otherLabel }) : null),
       presentation,
       action));
@@ -1608,7 +1608,7 @@ function buildCharacterHead(c: PresentedCharacter) {
   if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開範囲設定", () => openPresentation(c.id), "ce-small"));
   // キャラの画面からも追加パレットを編集できる（DICE_PROCESSING_SPEC §5.1「編集画面」）。観戦者も自分が作ったキャラなら開ける。
   if (canEditPalette(c, viewer())) menu.appendChild(button("追加チャットパレット", () => openCharacterPalette(c.id), "ce-small"));
-  if (valueEvents && canEditValues(c,viewer())) {
+  if (valueEvents && canEditValues(c,viewer()) && (c.libraryVisibility !== "spoiler" || c.creatorPlayerId === viewer().playerId)) {
     const sync = button("キャラクター管理画面へ反映…", () => {
       if (!connection || !canStartSync() || !session || !valuesDialog().open ||
           openCharId !== c.id || !sync.isConnected || !canEditValues(c, viewer())) return;
@@ -1617,7 +1617,7 @@ function buildCharacterHead(c: PresentedCharacter) {
         connection: target, character:c, direction:"to-library",
         current: () => {
           const latest = findBoardCharacter(c.id);
-          return session && latest && canEditValues(latest,viewer()) ? latest : undefined;
+          return session && latest && canEditValues(latest,viewer()) && (latest.libraryVisibility !== "spoiler" || latest.creatorPlayerId === viewer().playerId) ? latest : undefined;
         },
         notify: message => { if (connection === target) notify(message); },
         forbidden: () => {
@@ -1971,6 +1971,11 @@ function refreshValues() {
     editing = null;
     buildCharacter(latest);
     notify("このキャラの値は変えられなくなりました。");
+    return;
+  }
+  if (latest.libraryVisibility === "spoiler" && editing.base.libraryVisibility !== "spoiler" &&
+      latest.creatorPlayerId !== viewer().playerId) {
+    openCharacter(latest.id);
     return;
   }
   // 自分の送った変更が届いたときは閉じる処理（saveValues）に任せる。

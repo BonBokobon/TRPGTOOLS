@@ -1,3 +1,4 @@
+import { sheetVisibility } from "../shared/spoiler";
 import { saveVariable } from "./room-variable";
 import { statusCommand } from "./status-command";
 import { parseBoardPalette } from "../shared/board-palette";
@@ -30,7 +31,7 @@ interface BoardRow extends PlacementRow {
  library_visibility:"everyone"|"creator"; creator_player_id:string; library_revision:number;
  board_revision:number; created_at:string; updated_at:string; is_removed:number; image_color:string|null; sync_baseline_json?:string|null; library_data_json?:string; library_status?:CharacterStatus; library_revision_current?:number;
 }
-type ProfileRow = BoardRow & {library_name:string; library_data_json:string};
+type ProfileRow = BoardRow & {visibility:"everyone"|"creator"; spoiler_guard:number; library_name:string; library_data_json:string};
 interface VariableRow { sort_order:number; id:string; room_id:string; name:string; expression:string; updated_by_player_id:string; updated_at:string; }
 interface LogRow {
  chat_tab_id:string|null;
@@ -39,7 +40,7 @@ interface LogRow {
  visible_to_player_ids_json:string; payload_json:string; created_at:string; speaker_display_name:string; is_anonymous:number;
 }
 interface EditableBoardRow extends BoardRow {
- library_visibility_current: "everyone"|"creator"; library_creator_player_id: string; library_revision_current: number;
+ spoiler_guard:number; library_visibility_current: "everyone"|"creator"; library_creator_player_id: string; library_revision_current: number;
  library_name: string; library_status: CharacterStatus; library_data_json: string;
 }
 interface ReceiptRow { payload_fingerprint:string; result:"changed"|"noop"; revision:number; }
@@ -366,7 +367,13 @@ export class RoomHub {
   await this.state.storage.put("recentCommandIds",nextRecent);
   next.recentCommandIds=nextRecent;
   const eventId=crypto.randomUUID();
-  if(event.kind==="board-character:upsert")event.placement=next.placements?.[event.character.id];
+  if(event.kind==="board-character:upsert"){
+   // A simultaneous library save can restrict access after the insert.
+   const latest=next.boardCharacters[event.character.id] as BoardCharacter|undefined;
+   if(!latest){this.sendSyncRequired(this.state.getWebSockets(),next.revision,command.commandId,next.roomId);return;}
+   event.character.libraryVisibility=latest.libraryVisibility;
+   event.placement=next.placements?.[event.character.id];
+  }
   const tab=event.kind==="log:append"?event.log.chatTabId:null;
   const scope=tab==null?null:await chatScope(this.env.DB,identity.roomId);
   for(const peer of this.state.getWebSockets()){
@@ -390,7 +397,7 @@ export class RoomHub {
    fail("INVALID_SYNC","Invalid synchronization request.");return;
   }
   const direction=event.direction as "to-board"|"to-library";
-  const row=await db.prepare(`SELECT bc.*,lc.visibility AS library_visibility_current,lc.creator_player_id AS library_creator_player_id,
+  const row=await db.prepare(`SELECT bc.*,lc.spoiler_guard,lc.visibility AS library_visibility_current,lc.creator_player_id AS library_creator_player_id,
    lc.revision AS library_revision_current,lc.name AS library_name,lc.status AS library_status,lc.data_json AS library_data_json
    FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id
    JOIN room_players rp ON rp.room_id=bc.room_id AND rp.player_id=? AND rp.role=?
@@ -520,7 +527,7 @@ export class RoomHub {
   }
   // Only the authenticated member and canonical Library record may determine edit permission.
   if(typeof event.boardCharacterId!=="string"||!event.boardCharacterId){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
-  const row=await db.prepare(`SELECT bc.*,lc.visibility AS library_visibility_current,lc.creator_player_id AS library_creator_player_id,lc.revision AS library_revision_current,
+  const row=await db.prepare(`SELECT bc.*,lc.spoiler_guard,lc.visibility AS library_visibility_current,lc.creator_player_id AS library_creator_player_id,lc.revision AS library_revision_current,
     lc.name AS library_name,lc.status AS library_status,lc.data_json AS library_data_json
     FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id
     JOIN room_players rp ON rp.room_id=bc.room_id AND rp.player_id=? AND rp.role=?
@@ -528,7 +535,13 @@ export class RoomHub {
    .bind(identity.playerId,identity.role,event.boardCharacterId,roomId).first<EditableBoardRow>();
   if(!row){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
   const isCreator=row.library_creator_player_id===identity.playerId;
-  const canEditValues=isCreator||(row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait"&&identity.role!=="spectator");
+  const limited=row.spoiler_guard===1&&!isCreator;
+  if(limited&&(event.kind==="board-character:set-palette"||
+    ("patch" in event&&isPlainRecord(event.patch)&&("inventory" in event.patch||"weapons" in event.patch)))){
+   socket.send(this.error("FORBIDDEN","Only the creator can change these fields.",commandId));return;
+  }
+  const publicValues=row.library_visibility_current==="everyone"||row.spoiler_guard===1;
+  const canEditValues=isCreator||(publicValues&&row.secret_presentation==="name-and-portrait"&&identity.role!=="spectator");
   if(!canEditValues){socket.send(this.error("FORBIDDEN","You are not allowed to modify this character.",commandId));return;}
   const invalidCode=event.kind==="board-character:status-command"?"INVALID_STATUS_COMMAND":
    event.kind==="board-character:set-palette"?"INVALID_PALETTE":
@@ -600,7 +613,7 @@ export class RoomHub {
     nextSnapshot=result.snapshot;
     changed=changed||result.changed;
    }
-   if(logValues&&row.library_visibility_current==="everyone"&&row.secret_presentation==="name-and-portrait")
+   if(logValues&&publicValues&&row.secret_presentation==="name-and-portrait")
     log=await this.buildValuesLog(row,snapshot,nextSnapshot,roomId,identity.playerId,timestamp,extraLines);
    if(log&&draws.length)log.content+="（"+draws.join("、")+"）";
    if(log&&memo)log.content+=" "+memo;
@@ -770,10 +783,10 @@ export class RoomHub {
     let speakerDisplayName="？？？";
     let isAnonymous=false;
     if(clientLog.boardCharacterId){
-     const character=await db.prepare("SELECT lc.creator_player_id,lc.visibility AS library_visibility,lc.name,bc.display_name_override,bc.secret_presentation FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0")
-      .bind(clientLog.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string;name:string;display_name_override:string|null;secret_presentation:"name-and-portrait"|"anonymous"}>();
+     const character=await db.prepare("SELECT lc.creator_player_id,lc.spoiler_guard,lc.visibility AS library_visibility,lc.name,bc.display_name_override,bc.secret_presentation FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0")
+      .bind(clientLog.boardCharacterId,roomId).first<{creator_player_id:string;spoiler_guard:number;library_visibility:string;name:string;display_name_override:string|null;secret_presentation:"name-and-portrait"|"anonymous"}>();
      if(!character)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
-     if(character.library_visibility==="creator"&&character.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
+     if(character.library_visibility==="creator"&&!character.spoiler_guard&&character.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
      isAnonymous=character.secret_presentation==="anonymous";
      speakerDisplayName=isAnonymous?"？？？":(character.display_name_override?.trim()||character.name);
     }else{
@@ -803,11 +816,11 @@ export class RoomHub {
    }
    case "board-character:upsert":{
      if(input.character.roomId!==roomId)throw new Error("ROOMHUB:FORBIDDEN");
-     const library=await db.prepare("SELECT id,creator_player_id,visibility,name,status,data_json,revision FROM library_characters WHERE id=?")
+     const library=await db.prepare("SELECT id,creator_player_id,visibility,spoiler_guard,name,status,data_json,revision FROM library_characters WHERE id=?")
       .bind(input.character.libraryCharacterId).first<any>();
      if(!library)throw new Error("ROOMHUB:CHARACTER_NOT_FOUND");
      const isCreator=library.creator_player_id===identity.playerId;
-     if(library.visibility==="creator"&&!isCreator)throw new Error("ROOMHUB:FORBIDDEN");
+     if(library.visibility==="creator"&&!library.spoiler_guard&&!isCreator)throw new Error("ROOMHUB:FORBIDDEN");
      const data=normalizeLegacyCharacterData(parseJson<unknown>(library.data_json,null),library.id);
      if(Number(input.character.revision)!==Number(library.revision))throw new Error("ROOMHUB:CHARACTER_REVISION_CONFLICT");
      const existing=await db.prepare("SELECT * FROM board_characters WHERE room_id=? AND library_character_id=?")
@@ -838,7 +851,7 @@ export class RoomHub {
       statusSettings:preserveExisting?parseJson(existing!.status_settings_json,defaultSettings()):entrySettings(data.derived),
       portraitAssetId:preserveExisting?existing!.portrait_asset_id:portraitAssetId,imageColor:typeof data.imageColor==="string"&&/^#[0-9A-F]{6}$/.test(data.imageColor)?data.imageColor:null,
       displayNameOverride:input.character.displayNameOverride,secretPresentation,
-      libraryVisibility:library.visibility,creatorPlayerId:library.creator_player_id,
+      libraryVisibility:sheetVisibility(library.visibility,library.spoiler_guard),creatorPlayerId:library.creator_player_id,
       libraryRevision:preserveExisting?Number(existing!.library_revision):Number(library.revision),
       boardRevision:Number(existing?.board_revision??0)+1,createdAt:existing?.created_at??timestamp,updatedAt:timestamp
      };
@@ -848,14 +861,14 @@ export class RoomHub {
        existing.portrait_asset_id===character.portraitAssetId&&
        existing.display_name_override===character.displayNameOverride&&
        existing.secret_presentation===character.secretPresentation&&
-       existing.library_visibility===character.libraryVisibility&&
+       existing.library_visibility===library.visibility&&
        existing.creator_player_id===character.creatorPlayerId&&
        Number(existing.library_revision)===character.libraryRevision;
       if(unchanged)return null;
      }
      const insertSql="INSERT INTO board_characters(id,room_id,library_character_id,name,snapshot_json,portrait_asset_id,display_name_override,secret_presentation,library_visibility,creator_player_id,library_revision,board_revision,created_at,updated_at,status_settings_json,is_removed,entry_revision)";
      const insertValues="SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,(SELECT revision+1 FROM rooms WHERE id=?)";
-     const values:any[]=[character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,character.libraryVisibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt,JSON.stringify(character.statusSettings),roomId];
+     const values:any[]=[character.id,roomId,library.id,character.name,JSON.stringify(character.snapshot),character.portraitAssetId,character.displayNameOverride,character.secretPresentation,library.visibility,character.creatorPlayerId,character.libraryRevision,character.boardRevision,character.createdAt,character.updatedAt,JSON.stringify(character.statusSettings),roomId];
      let upsertSql:string;
      let bindings:any[];
      if(existing){
@@ -909,15 +922,17 @@ export class RoomHub {
      return {kind:"board-character:upsert",character,actorPlayerId:identity.playerId};
     }
     case "board-character:remove":{
-    const row=await db.prepare("SELECT creator_player_id,library_visibility,secret_presentation FROM board_characters WHERE id=? AND room_id=? AND is_removed=0")
-     .bind(input.boardCharacterId,roomId).first<{creator_player_id:string;library_visibility:string;secret_presentation:"name-and-portrait"|"anonymous"}>();
+    const row=await db.prepare("SELECT lc.creator_player_id,lc.visibility AS library_visibility,bc.secret_presentation,lc.spoiler_guard,bc.board_revision FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0")
+     .bind(input.boardCharacterId,roomId).first<{board_revision:number;creator_player_id:string;spoiler_guard:number;library_visibility:"everyone"|"creator";secret_presentation:"name-and-portrait"|"anonymous"}>();
     if(!row)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
-    if(row.library_visibility==="creator"&&row.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
-    await db.batch([
-     db.prepare("UPDATE board_characters SET is_removed=1,updated_at=? WHERE id=? AND room_id=? AND is_removed=0").bind(timestamp,input.boardCharacterId,roomId),
-     db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=?").bind(timestamp,roomId)
+    if(row.library_visibility==="creator"&&!row.spoiler_guard&&row.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
+    const [removed]=await db.batch([
+     db.prepare("UPDATE board_characters SET is_removed=1,updated_at=? WHERE id=? AND room_id=? AND is_removed=0 AND board_revision=? RETURNING id")
+      .bind(timestamp,input.boardCharacterId,roomId,row.board_revision),
+     db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND changes()=1").bind(timestamp,roomId)
     ]);
-    return {kind:"board-character:remove",boardCharacterId:input.boardCharacterId,actorPlayerId:identity.playerId,secretPresentation:row.secret_presentation,libraryVisibility:row.library_visibility as "everyone"|"creator",creatorPlayerId:row.creator_player_id};
+    if(removed.results.length!==1)throw new Error("ROOMHUB:CHARACTER_REVISION_CONFLICT");
+    return {kind:"board-character:remove",boardCharacterId:input.boardCharacterId,actorPlayerId:identity.playerId,secretPresentation:row.secret_presentation,libraryVisibility:sheetVisibility(row.library_visibility,row.spoiler_guard),creatorPlayerId:row.creator_player_id};
    }
    case "room:patch":{
     const patch=await saveScene(db,identity,room.revision,readScene(room.scene,true),input.patch,timestamp);
@@ -945,7 +960,7 @@ export class RoomHub {
   const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json,scene_validated FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,recent]=await Promise.all([
-   this.env.DB.prepare("SELECT bc.*,lc.name AS library_name,bp.x,bp.y,bp.z_index,bp.position_revision,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc LEFT JOIN board_placements bp ON bp.board_id=bc.id JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<ProfileRow>(),
+   this.env.DB.prepare("SELECT bc.*,lc.visibility,lc.spoiler_guard,lc.name AS library_name,bp.x,bp.y,bp.z_index,bp.position_revision,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc LEFT JOIN board_placements bp ON bp.board_id=bc.id JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<ProfileRow>(),
    this.env.DB.prepare("SELECT * FROM room_variables WHERE room_id=? ORDER BY sort_order,rowid").bind(roomId).all<VariableRow>(),
    this.state.storage.get<string[]>("recentCommandIds")
   ]);
@@ -958,6 +973,7 @@ export class RoomHub {
    // Read through to the Library even for old rows whose copied name is stale.
    const data=normalizeLegacyCharacterData(parseJson(row.library_data_json,{}),row.library_character_id);
    const character=boardFromRow({...row,name:row.library_name},data.occupation);
+   character.libraryVisibility=sheetVisibility(row.visibility,row.spoiler_guard);
    if(row.library_status&&row.library_revision_current!==undefined){
     const baseline=parseJson<BoardCharacter["snapshot"]>(row.sync_baseline_json,character.snapshot);
     if(!isSyncSnapshot(character.snapshot)||!isSyncSnapshot(baseline)){state.boardCharacters[character.id]=character;continue;}

@@ -4,7 +4,7 @@ export type Id = string;
 export type ISODateTime = string;
 export type PlayerRole = "kp" | "pl";
 export type CharacterStatus = "alive" | "dead" | "retired" | "missing";
-export type Visibility = "everyone" | "creator";
+export type Visibility = "everyone" | "spoiler" | "creator";
 export type RoomRole = "kp" | "player" | "spectator";
 
 export interface Player {

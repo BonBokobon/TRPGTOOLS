@@ -436,7 +436,7 @@ interface BoardHistoryListEntry {
 
 - 認証済みの `GET /api/characters/:id/other-rooms` を提供し、応答は `{ count: number | null }` とする。room ID・room name・参加者情報は返さない。
 - 対象キャラの閲覧権限がない場合は通常のキャラ取得と同じく `404 CHARACTER_NOT_FOUND` とする。
-- `visibility="creator"` のキャラは作成者本人にも他の部屋の存在・件数を返さず、 `count: null` とする。
+- `visibility="creator"` と `visibility="spoiler"` のキャラは作成者本人にも他の部屋の存在・件数を返さず、 `count: null` とする。
 - `visibility="everyone"` のキャラについて、現在のセッションのroomを除外し、他roomの `board_characters` のうち `is_removed=0`、 `library_visibility="everyone"`、 `secret_presentation="name-and-portrait"` を満たすroomのdistinct件数だけを返す。
 - anonymous presentation、creator-only presentation、removed/tombstoneは件数に含めない。room名・room IDを返さず、個々の部屋の存在を特定できない形にする。
 - UIは `count=null` または取得失敗時には表示しない。creator-onlyキャラについてはAPIを呼ばず、画面にも表示しない。
@@ -506,10 +506,13 @@ interface ClientBoardCharacterUpdateValues {
 |---|---|---|
 | everyone | name-and-portrait | 同室のKP/PL（spectatorを除く） |
 | everyone | anonymous | creator本人のみ |
+| spoiler | name-and-portrait | 同室のKP/PL。所持品・武器は作成者のみ |
+| spoiler | anonymous | creator本人のみ |
 | creator | name-and-portrait | creator本人のみ |
 | creator | anonymous | creator本人のみ |
 | いずれも | いずれも | spectatorは不可 |
 
+- spoilerの通常表示では、投入、取り外し、移動、公開値の変更、発言、ダイス参照はeveryoneと同じ。作成者以外にはsnapshotと追加イベントの両方でinventory・weapons・scars・insanityRecordsを空配列で渡し、syncSummaryを除く。手動反映とそのプレビューは両方向とも作成者限定。追加パレットは観戦者にも配信し、編集だけ作成者に限る（本人の観戦時も可）。anonymousの秘匿はこれらに優先する。
 - KPに他PLのキャラクターを編集する追加特権はない。creator本人であってもroom roleがspectatorなら書き込み不可。
 - 値更新・見せ方変更・表示ステータス設定commandの処理順序は§13.1に定める。spectator拒否→receipt照合→Library正本による認可→command固有payload検証→expectedBoardRevision比較とする。room envelopeのexpectedRevisionはこれらcommandでは競合判定に使わない。
 - command receiptは `room_command_receipts` 等のD1永続テーブルで管理し、少なくとも `roomId`、`actorPlayerId`、`commandId`、正規化payload fingerprint、結果種別、確定revision、作成時刻を保持する。UNIQUE(roomId, actorPlayerId, commandId)を設ける。期限切れreceiptのcleanupは30日より古い行に限定する。
@@ -519,7 +522,7 @@ interface ClientBoardCharacterUpdateValues {
 ### 13.3 値変更ログ
 
 - UIの「値変更をチャットに残す」チェック状態はlogValuesで送る。UIは既定ONとし、利用者がOFFにできる。
-- ログ作成可否はサーバーが更新前のLibraryVisibility / secretPresentationを使って判定する。logValues=true、libraryVisibility="everyone"、secretPresentation="name-and-portrait" のすべてを満たす場合だけ、値更新と同一transaction内でログを作成する。
+- ログ作成可否はサーバーが更新前のLibraryVisibility / secretPresentationを使って判定する。logValues=true、libraryVisibilityがeveryoneまたはspoiler、secretPresentation="name-and-portrait" のすべてを満たす場合だけ、値更新と同一transaction内でログを作成する。
 - creator-onlyまたはanonymousでは、logValuesの値にかかわらず値変更ログ自体を作成しない。作成者だけに見える値ログも作らない。ログの存在・件数から秘匿キャラの値編集を推測できないようにする。
 - ログ対象はHP/MP/SAN現在値とCharacterStatusのみ。技能成長チェック、所持品数量、武器装弾数・耐久度の変更はログ対象外。これらだけの変更ではstatus logを作らない。
 - ログ本文はサーバーが更新前後の値から生成する。1回の値更新につき最大1件のstatus logとし、複数項目の変更を1件にまとめる。表示順はHP、MP、SAN、状態の固定順とする。各行は「項目名: 変更前 → 変更後」とし、数値の増減差分は付記しない。nullは「未設定」と表示する。状態は既存CharacterStatusの日本語表示ラベルを使う。値が変わった項目だけを含め、対象項目が1つもなければログを作らない。speaker / player / boardCharacter / visibility / anonymous等のserver-owned fieldsもサーバーが確定する。クライアントにログID、本文、発言者名、公開範囲、playerId等を指定させない。

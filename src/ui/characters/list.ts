@@ -238,7 +238,7 @@ export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void }
           // 作成中と死亡の札はカードに出さない（夏目さんの指定）。死亡は赤い縁と赤い名前で示し、読み上げ用の文字だけ残す。
           h("span", { className: "ce-badges cl-flags" },
             character.isDraft ? h("span", { className: "ce-visually-hidden", textContent: "作成中" }) : null,
-            character.visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
+            character.visibility === "spoiler" ? h("span", { className: "ce-badge", textContent: "ネタバレ回避" }) : character.visibility === "creator" ? h("span", { className: "ce-badge", textContent: "作成者のみ" }) : null,
             character.status === "dead" ? h("span", { className: "ce-visually-hidden", textContent: STATUS_LABELS.dead }) : null,
             character.status !== "alive" && character.status !== "dead" ? h("span", { className: statusBadgeClass(character.status), textContent: STATUS_LABELS[character.status] }) : null),
           h("span", { className: "cl-age" },

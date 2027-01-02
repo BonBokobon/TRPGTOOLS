@@ -60,6 +60,47 @@ describe("character read API", () => {
 
   afterEach(async () => { await miniflare.dispose(); });
 
+  it("creates a spoiler sheet without exposing the private tabs to other members", async () => {
+    const response=await worker.fetch(new Request(BASE+"/api/characters",{
+      method:"POST", headers:{authorization:"Bearer "+kpToken,"content-type":"application/json",Origin:ORIGIN},
+      body:JSON.stringify({name:"test",visibility:"spoiler",data:{backstory:"private-canary"}})
+    }),env,{} as ExecutionContext);
+    expect(response.status).toBe(201);
+    const {data}=await response.json() as {data:{id:string}};
+    expect(data).toMatchObject({visibility:"spoiler",data:{backstory:"private-canary"}});
+    const detail=await request("/api/characters/"+data.id,plToken);
+    expect(await detail.json()).toMatchObject({data:{visibility:"spoiler",data:{backstory:""}}});
+  });
+
+  it("projects spoiler sheets on list and detail, retaining the creator's private data across mode changes", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const path = "/api/characters/" + id;
+    const patch = (token:string, revision:number, visibility:string) => worker.fetch(new Request(BASE + path, {
+      method:"PATCH", headers:{authorization:"Bearer "+token, "content-type":"application/json", Origin:ORIGIN},
+      body:JSON.stringify({revision,patch:{visibility}}),
+    }),env,{} as ExecutionContext);
+    await env.DB.prepare("UPDATE library_characters SET data_json=? WHERE id=?")
+      .bind(JSON.stringify({occupation:"public",memo:"private-canary",personality:"private-canary",
+        inventory:[{id:"item",name:"private-canary",quantity:1,memo:""}]}),id).run();
+    expect((await patch(plToken,1,"spoiler")).status).toBe(403);
+    expect((await patch(kpToken,1,"spoiler")).status).toBe(200);
+    for(const endpoint of [path,"/api/characters"]) {
+      const response = await request(endpoint,plToken);
+      expect(response.status).toBe(200);
+      const body = await response.json() as {data:unknown};
+      expect(JSON.stringify(body)).not.toContain("private-canary");
+      expect(Array.isArray(body.data)?body.data[0]:body.data).toMatchObject({
+        visibility:"spoiler",data:{occupation:"public",memo:"",inventory:[]}
+      });
+    }
+    expect((await patch(plToken,2,"everyone")).status).toBe(403);
+    expect(await (await request(path,kpToken)).text()).toContain("private-canary");
+    expect((await patch(kpToken,2,"creator")).status).toBe(200);
+    expect((await request(path,plToken)).status).toBe(404);
+    expect((await patch(kpToken,3,"everyone")).status).toBe(200);
+    expect(await (await request(path,plToken)).text()).toContain("private-canary");
+  });
+
   it("requires authentication", async () => {
     const response = await request("/api/characters");
     expect(response.status).toBe(401);

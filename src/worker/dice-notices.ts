@@ -40,7 +40,7 @@ export function diceAudience(ctx: DiceContext) {
   for (const id of members) {
     if (secret && id !== actor.playerId) continue;
     if (references.every(c => c.roomId === roomId && (c.creatorPlayerId === id ||
-      (c.libraryVisibility === "everyone" && c.secretPresentation === "name-and-portrait")))) {
+      ((c.libraryVisibility === "everyone" || c.libraryVisibility === "spoiler") && c.secretPresentation === "name-and-portrait")))) {
       viewers.add(id);
     }
   }

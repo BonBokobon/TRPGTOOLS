@@ -13,6 +13,7 @@ const NAV = [
   ] },
   { group: "PL向けの基本機能", items: [
     { title: "キャラクター作成", href: "manual/pl/character-create.html" },
+    { title: "公開範囲", href: "manual/pl/character-create.html#visibility", part: true },
     { title: "いあきゃらから取り込む", href: "manual/pl/iachara.html" },
     { title: "ココフォリア形式でコピー", href: "manual/pl/ccfolia-copy.html" },
     { title: "盤面にキャラを連れてくる", href: "manual/pl/bring.html" },

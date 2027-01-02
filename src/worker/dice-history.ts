@@ -40,7 +40,7 @@ export interface Receipt {
 
 // Use the library authority, not the cached visibility on a board row.
 export const selectRoll = `SELECT d.*,bc.is_removed AS removed,lc.creator_player_id AS creator,
- (bc.is_removed=0 AND lc.visibility='everyone' AND bc.secret_presentation='name-and-portrait') AS open_values,
+ (bc.is_removed=0 AND (lc.visibility='everyone' OR lc.spoiler_guard=1) AND bc.secret_presentation='name-and-portrait') AS open_values,
  (SELECT json_group_array(m.player_id) FROM chat_tabs t
     JOIN json_each(t.viewers) v JOIN room_players m ON m.room_id=t.room_id AND m.player_id=v.value
     WHERE t.room_id=d.room_id AND t.id=d.chat_tab_id AND t.deleted=0 AND m.role!='spectator') AS tab_viewers

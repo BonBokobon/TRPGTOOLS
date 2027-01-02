@@ -73,6 +73,55 @@ describe("RoomHub character protocol against D1",()=>{
     return payload.data;
   }
 
+  it("projects spoiler events and snapshots but keeps public board operations and palette reading",async()=>{
+    const library=await createLibraryCharacter(),id=crypto.randomUUID();
+    const creator=socket(creatorId,roomId,"kp"),peer=socket("guest",roomId,"player");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO players VALUES('guest','guest',0,'now','now')"),
+      env.DB.prepare("INSERT INTO room_players VALUES(?,'guest','player','now')").bind(roomId),
+      env.DB.prepare("UPDATE library_characters SET visibility='creator',spoiler_guard=1,data_json=json_set(data_json,'$.inventory',json(?)) WHERE id=?")
+        .bind(JSON.stringify([{id:"item",quantity:1,name:"private-canary",memo:""}]),library.id)
+    ]);
+    const hub=new RoomHub({storage:{get:async()=>undefined,put:async()=>{}},
+      getWebSockets:()=>[creator,peer]} as unknown as DurableObjectState,env);
+    const send=async(commandId:string,event:object)=>{
+      const revision=(await hub["getRoom"](roomId)).revision;
+      await hub.webSocketMessage(peer as unknown as WebSocket,JSON.stringify({type:"room:command",commandId,expectedRevision:revision,event}));
+    };
+    await send("bring",{kind:"board-character:upsert",character:{id,roomId,libraryCharacterId:library.id,
+      revision:library.revision,displayNameOverride:null}});
+    expect(JSON.stringify(creator.messages)).toContain("private-canary");
+    expect(JSON.stringify(peer.messages)).not.toContain("private-canary");
+    expect(peer.messages.at(-1)?.event.character).toMatchObject({libraryVisibility:"spoiler",snapshot:{inventory:[]}});
+    await env.DB.prepare("UPDATE board_characters SET additional_palette_json=? WHERE id=?")
+      .bind(JSON.stringify([{name:"公開",expression:"1D6"}]),id).run();
+    const room=await hub["getRoom"](roomId);
+    for(const role of ["player","kp","spectator"] as const){
+      const view=await hub["snapshot"](room,"guest",role);
+      expect(JSON.stringify(view)).not.toContain("private-canary");
+      expect(view.boardCharacters[id]).toMatchObject({additionalPalette:[{name:"公開"}],snapshot:{inventory:[]}});
+      expect(view.boardCharacters[id]).not.toHaveProperty("syncSummary");
+    }
+    const target={boardCharacterId:id,expectedBoardRevision:1};
+    for(const [index,event] of [
+      {kind:"board-character:set-palette",text:"New 1D6"},
+      {kind:"board-character:update-values",patch:{inventory:[{id:"item",quantity:2}]},logValues:false},
+      {kind:"board-character:update-values",patch:{weapons:[]},logValues:false},
+      {kind:"board-character:sync-preview",direction:"to-library"}
+    ].entries()){
+      await send("blocked-"+index,{...target,...event});
+      expect(peer.messages.at(-1)).toMatchObject({code:"FORBIDDEN"});
+    }
+    await send("hp",{...target,kind:"board-character:update-values",patch:{currentValues:{hp:5}},logValues:true});
+    const updated=await hub["getRoom"](roomId);
+    expect(updated.boardCharacters[id]).toMatchObject({snapshot:{derived:{hp:{current:5}},inventory:[{quantity:1}]}});
+    expect(JSON.stringify(peer.messages)).not.toContain("private-canary");
+    await send("remove",{kind:"board-character:remove",boardCharacterId:id});
+    const removed=await hub["getRoom"](roomId);
+    expect(removed.boardCharacters[id]).toBeUndefined();
+    expect(removed.revision).toBe(updated.revision+1);
+  });
+
   it("isolates #96 chat and dice across delivery, refresh, audience changes, publication and deletion",async()=>{
     async function api(path:string,session:string,body?:object){
       const response=await worker.fetch(new Request("https://api.example.test/api/"+path,{

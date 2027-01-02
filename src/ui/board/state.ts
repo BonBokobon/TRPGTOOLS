@@ -253,7 +253,7 @@ export function cardView(c: PresentedCharacter, viewer: Viewer, library: Library
     imageColor: concealed ? null : imageColor,
     dead: c.snapshot.status === "dead",
     mine,
-    removable: canWrite(viewer) && (c.libraryVisibility === "everyone" || mine),
+    removable: canWrite(viewer) && ((c.libraryVisibility === "everyone" || c.libraryVisibility === "spoiler") || mine),
     libraryCharacterId: concealed ? null : c.libraryCharacterId,
     note: anonymous && mine ? "ほかの人には「？？？」で見えます（名前・立ち絵・色も隠れます）。発言のログは、あなたの画面でも「？？？」です。" : null,
   };
@@ -367,7 +367,7 @@ export function bringRows(library: LibraryCharacter[], state: BoardState, viewer
   const onBoard = new Set(state.characters.filter((c): c is BoardCharacter => !isHidden(c)).map((c) => c.libraryCharacterId));
   return library
     // creator-only は作成者だけに届くが、念のため画面でも作成者以外には出さない。
-    .filter((c) => c.visibility === "everyone" || c.creatorPlayerId === viewer.playerId)
+    .filter((c) => c.visibility === "everyone" || c.visibility === "spoiler" || c.creatorPlayerId === viewer.playerId)
     .map((character) => ({
       character,
       onBoard: onBoard.has(character.id),

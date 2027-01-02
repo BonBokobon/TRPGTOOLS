@@ -4,7 +4,7 @@ import { isHidden, type PresentedCharacter, type Viewer } from "./state";
 
 function canSeeDex(c: PresentedCharacter, viewer: Viewer): c is BoardCharacter {
   return !isHidden(c) && (c.creatorPlayerId === viewer.playerId ||
-    (c.secretPresentation === "name-and-portrait" && c.libraryVisibility === "everyone"));
+    (c.secretPresentation === "name-and-portrait" && (c.libraryVisibility === "everyone" || c.libraryVisibility === "spoiler")));
 }
 
 export function initiativeDex(c: PresentedCharacter, viewer: Viewer): number | null {

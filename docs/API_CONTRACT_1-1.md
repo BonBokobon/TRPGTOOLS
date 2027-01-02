@@ -291,7 +291,7 @@ interface LibraryCharacter {
   id: string; ownerPlayerId: string; creatorPlayerId: string;
   name: string; status: CharacterStatus; tags: string[];
   template: CharacterTemplate;
-  visibility: "everyone" | "creator";
+  visibility: "everyone" | "spoiler" | "creator";
   isDraft: boolean; data: LibraryCharacterData;
   revision: number; createdAt: string; updatedAt: string; lastUsedAt: string | null;
 }
@@ -403,7 +403,7 @@ BoardCharacterは独立したrevisionを持つ。snapshot作成時は初期revis
 - 最小payloadは `{ name: string }`。data等は省略可能。任意の `template` を受け付け、省略時は `{ type: "general" }`。
 - 戸鈴作成時のpayloadは `{ name, template: { type: "tosuzu", grade: 1 | 2 | 3, class: "A" | "B" | "C" | "D" | "E" } }`。サーバーは一つのD1トランザクションでtemplate、occupation="学生"、初期タグ「戸鈴高校」と「{grade}年{class}組」、回避・隠れる・忍び歩きのotherPoints=15を初期化する。部分的な作成状態を公開しない。
 - サーバーは3.6の正規形と3.7の既定値に従い全フィールドを初期化する。
-- ownerPlayerId / creatorPlayerIdは認証済みプレイヤーから設定する。revisionは1。visibilityはeveryone、isDraftはtrue、statusはalive。
+- ownerPlayerId / creatorPlayerIdは認証済みプレイヤーから設定する。revisionは1。visibilityの既定はeveryone、isDraftはtrue、statusはalive。
 - 作成者・所有者のIDをクライアント入力から受け取らない。
 - 盤面投入時のsecretPresentationは本APIではなく4.1のBoardCharacter作成payloadで指定する。
 - 成功時 `ApiResponse<LibraryCharacter>`。
@@ -412,6 +412,10 @@ BoardCharacterは独立したrevisionを持つ。snapshot作成時は初期revis
 
 - `GET /api/characters`
 - `GET /api/characters/:id`
+
+ネタバレ回避（`visibility="spoiler"`）は作成時または作成者のPATCHで指定する。観戦者の書き込み禁止は維持する。以降の通常のowner権限に優先し、編集・公開範囲の再変更・削除は作成者だけに許可する。作成者以外は一覧・詳細とも「基本」「能力値・派生」「技能」のみ閲覧可能で、立ち絵も取得できる。人物・経歴（性格と追記事項を含む）、所持品・資産、呪文・狂気はサーバーが空文字・空配列に置き換え、非公開部分の非表示設定やIDも返さない。保存値は保持する。非表示項目の一時表示は閲覧権限を変更しない。
+
+D1では0023から、spoilerをvisibility=creatorとspoiler_guard=1の組で表す。既存行は0。盤面の複製はcreatorで保持し、配信時に正本のフラグを読む。旧Workerでは非公開扱いとなる。
 
 creator-onlyキャラクターはcreator以外の一覧に含めない。個別取得も不存在と同じ404 `CHARACTER_NOT_FOUND` とし、存在の有無を漏らさない。spectatorは読み取り可能。画像配信もLibrary閲覧権限に従う。
 
@@ -431,7 +435,7 @@ interface PatchCharacterRequest {
     name?: string;
     status?: CharacterStatus;
     tags?: string[];
-    visibility?: "everyone" | "creator";
+    visibility?: "everyone" | "spoiler" | "creator";
     isDraft?: boolean;
     data?: LibraryCharacterDataPatch;
   };

@@ -1,3 +1,4 @@
+import { publicSheet, sheetVisibility, storedVisibility } from "../shared/spoiler";
 import { imageForm, insertImage, prepareImage, putImage, type PreparedImage } from "./assets";
 import { CHARACTER_CHANGE_PATH } from "./room-protocol";
 import { validResourceCurrent } from "../shared/resource-current";
@@ -13,10 +14,10 @@ import { authenticate, type Env } from "./auth";
 
 type Row = {
   id:string; owner_player_id:string; creator_player_id:string; name:string; status:CharacterStatus;
-  tags_json:string; template_json:string; visibility:"everyone"|"creator"; data_json:string; is_draft:number;
+  tags_json:string; template_json:string; spoiler_guard:number; visibility:"everyone"|"creator"; data_json:string; is_draft:number;
   revision:number; created_at:string; updated_at:string; last_used_at:string|null;
 };
-const columns = "id,owner_player_id,creator_player_id,name,status,tags_json,template_json,visibility,data_json,is_draft,revision,created_at,updated_at,last_used_at";
+const columns = "id,owner_player_id,creator_player_id,name,status,tags_json,template_json,visibility,spoiler_guard,data_json,is_draft,revision,created_at,updated_at,last_used_at";
 const ok = <T>(data:T,status=200,meta?:unknown) => Response.json({ok:true,data,...(meta?{meta}:{})},{status});
 const fail = (status:number,code:string,message:string,fields?:unknown) =>
   Response.json({ok:false,error:{code,message,...(fields?{fields}:{})}},{status});
@@ -307,8 +308,13 @@ function categoriesValid(value:unknown):value is SkillCategory{
 export function normalizeLegacyCharacterData(raw:unknown,stableKey:string):LibraryCharacterData{
  return normalizeLegacy(raw,stableKey);
 }
+function readSheet(row:Row, viewer:string):LibraryCharacter{
+ const sheet=fromRow(row);
+ if(sheet.visibility==="spoiler" && sheet.creatorPlayerId!==viewer) sheet.data=publicSheet(sheet.data);
+ return sheet;
+}
 function fromRow(r:Row):LibraryCharacter{
- return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),template:JSON.parse(r.template_json) as CharacterTemplate,visibility:r.visibility,data:normalizeLegacy(JSON.parse(r.data_json),r.id),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
+ return {id:r.id,ownerPlayerId:r.owner_player_id,creatorPlayerId:r.creator_player_id,name:r.name,status:r.status,tags:JSON.parse(r.tags_json),template:JSON.parse(r.template_json) as CharacterTemplate,visibility:sheetVisibility(r.visibility,r.spoiler_guard),data:normalizeLegacy(JSON.parse(r.data_json),r.id),isDraft:!!r.is_draft,revision:r.revision,createdAt:r.created_at,updatedAt:r.updated_at,lastUsedAt:r.last_used_at};
 }
 function parseCharacterTemplate(value:unknown):CharacterTemplate|null{
  if(!isObject(value))return null;
@@ -581,7 +587,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   if(!idPattern.test(assetId))return fail(400,"INVALID_INPUT","Asset ID is invalid.");
   const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(assetId,auth.player.id).first();
   if(!asset)return fail(404,"ASSET_REFERENCE_NOT_FOUND","No removable reference was found.");
-  const rows=await env.DB.prepare("SELECT id,revision FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>?")
+  const rows=await env.DB.prepare("SELECT id,revision FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND spoiler_guard=0 AND creator_player_id<>?")
    .bind(assetId,auth.player.id).all<{id:string;revision:number}>();
   const targets=rows.results??[];
   if(!targets.length)return fail(404,"ASSET_REFERENCE_NOT_FOUND","No removable reference was found.");
@@ -592,8 +598,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const libraryRevisionMatches=targets.map(()=>"(id=? AND revision=?)").join(" OR ");
   const boardRevisionMatches=boards.length?boards.map(()=>"(id=? AND board_revision=?)").join(" OR "):"0";
   const guardSql=`UPDATE player_assets SET filename=CASE WHEN
-   (SELECT COUNT(*) FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>?)=?
-   AND (SELECT COUNT(*) FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND creator_player_id<>? AND (${libraryRevisionMatches}))=?
+   (SELECT COUNT(*) FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND spoiler_guard=0 AND creator_player_id<>?)=?
+   AND (SELECT COUNT(*) FROM library_characters WHERE json_extract(data_json,'$.portraitAssetId')=? AND visibility='creator' AND spoiler_guard=0 AND creator_player_id<>? AND (${libraryRevisionMatches}))=?
    AND (SELECT COUNT(*) FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders}))=?
    AND (SELECT COUNT(*) FROM board_characters WHERE portrait_asset_id=? AND library_character_id IN (${placeholders}) AND (${boardRevisionMatches}))=?
    THEN filename ELSE NULL END WHERE id=? AND owner_player_id=?`;
@@ -606,7 +612,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   ];
   const statements:any[]=[env.DB.prepare(guardSql).bind(...guardBindings)];
   for(const target of targets)statements.push(env.DB.prepare(
-   "UPDATE library_characters SET data_json=json_set(data_json,'$.portraitAssetId',NULL),revision=revision+1,updated_at=? WHERE id=? AND revision=? AND visibility='creator' AND creator_player_id<>? AND json_extract(data_json,'$.portraitAssetId')=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?)"
+   "UPDATE library_characters SET data_json=json_set(data_json,'$.portraitAssetId',NULL),revision=revision+1,updated_at=? WHERE id=? AND revision=? AND visibility='creator' AND spoiler_guard=0 AND creator_player_id<>? AND json_extract(data_json,'$.portraitAssetId')=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?)"
   ).bind(timestamp,target.id,target.revision,auth.player.id,assetId,assetId,auth.player.id));
   for(const board of boards)statements.push(env.DB.prepare(
    "UPDATE board_characters SET portrait_asset_id=NULL,board_revision=board_revision+1,updated_at=? WHERE id=? AND portrait_asset_id=? AND board_revision=? AND library_character_id=? AND EXISTS (SELECT 1 FROM player_assets WHERE id=? AND owner_player_id=?)"
@@ -639,8 +645,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(auth.claims.role==="spectator"&&request.method!=="GET")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
  if(collection){
   if(request.method==="GET"){
-   const rows=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE visibility='everyone' OR creator_player_id=? ORDER BY updated_at DESC,id ASC`).bind(auth.player.id).all<Row>();
-   const data=(rows.results??[]).map(fromRow);return ok(data);
+   const rows=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE visibility='everyone' OR spoiler_guard=1 OR creator_player_id=? ORDER BY updated_at DESC,id ASC`).bind(auth.player.id).all<Row>();
+   const data=(rows.results??[]).map(row=>readSheet(row,auth.player.id));return ok(data);
   }
   const body=await request.json().catch(()=>null);
   if(!isObject(body))return fail(400,"INVALID_INPUT","A JSON object is required.");
@@ -679,12 +685,12 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
    const skillError=normalizeSkillData(data);if(skillError)return fail(422,skillError==="skills.identity"?"INVALID_SKILL_IDENTITY":skillError==="skills.specialty"?"INVALID_SKILL_SPECIALTY":skillError==="skills.adjustment"?"INVALID_SKILL_ADJUSTMENT":skillError==="skills.duplicate"?"DUPLICATE_SKILL_KEY":skillError==="skills.duplicateCustom"?"DUPLICATE_CUSTOM_SKILL":"VALIDATION_ERROR","Skill data is invalid.");
   }
   const status=body.status??"alive",tags=body.tags??[],visibility=body.visibility??"everyone",isDraft=body.isDraft??true;
-  if(!["alive","dead","retired","missing"].includes(status as string)||!Array.isArray(tags)||!tags.every(t=>typeof t==="string")||!["everyone","creator"].includes(visibility as string)||typeof isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","Character metadata is invalid.");
+  if(!["alive","dead","retired","missing"].includes(status as string)||!Array.isArray(tags)||!tags.every(t=>typeof t==="string")||!["everyone","spoiler","creator"].includes(visibility as string)||typeof isDraft!=="boolean")return fail(422,"VALIDATION_ERROR","Character metadata is invalid.");
   const initialTags=template.type==="tosuzu"?[...new Set([...tags,"戸鈴高校",`${template.grade}年${template.class}組`])]:tags;
   const dup=validateIds(data);if(dup)return fail(422,dup.code,"Character contains duplicate or invalid item IDs.",[{path:dup.path,code:dup.code,message:"Invalid or duplicate item ID.",...(dup.itemId?{itemId:dup.itemId}:{})}]);
   if(data.portraitAssetId){const asset=await env.DB.prepare("SELECT id FROM player_assets WHERE id=? AND owner_player_id=?").bind(data.portraitAssetId,auth.player.id).first();if(!asset)return fail(404,"ASSET_NOT_FOUND","Image not found in your image library.");}
-  await env.DB.prepare(`INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,template_json,visibility,data_json,is_draft,revision,created_at,updated_at,last_used_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?)`)
-   .bind(id,auth.player.id,auth.player.id,name,status,JSON.stringify(initialTags),JSON.stringify(template),visibility,JSON.stringify(data),isDraft?1:0,timestamp,timestamp,timestamp).run();
+  await env.DB.prepare(`INSERT INTO library_characters(id,owner_player_id,creator_player_id,name,status,tags_json,template_json,visibility,spoiler_guard,data_json,is_draft,revision,created_at,updated_at,last_used_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`)
+   .bind(id,auth.player.id,auth.player.id,name,status,JSON.stringify(initialTags),JSON.stringify(template),storedVisibility(visibility as LibraryCharacter["visibility"]),visibility==="spoiler"?1:0,JSON.stringify(data),isDraft?1:0,timestamp,timestamp,timestamp).run();
   const row=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(id).first<Row>();
   return row?ok(fromRow(row),201):fail(500,"INTERNAL_ERROR","Character could not be loaded after creation.");
  }
@@ -692,8 +698,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  try{characterId=decodeURIComponent((otherRooms??item)![1]);}catch{return fail(400,"INVALID_INPUT","Character ID encoding is invalid.");}
  if(!idPattern.test(characterId))return fail(400,"INVALID_INPUT","Character ID is invalid.");
  if(otherRooms){
-  const library=await env.DB.prepare("SELECT id,visibility,creator_player_id FROM library_characters WHERE id=?").bind(characterId).first<{id:string;visibility:"everyone"|"creator";creator_player_id:string}>();
-  if(!library||library.visibility!=="everyone"&&library.creator_player_id!==auth.player.id)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+  const library=await env.DB.prepare("SELECT id,visibility,spoiler_guard,creator_player_id FROM library_characters WHERE id=?").bind(characterId).first<{id:string;visibility:"everyone"|"creator";spoiler_guard:number;creator_player_id:string}>();
+  if(!library||library.visibility!=="everyone"&&!library.spoiler_guard&&library.creator_player_id!==auth.player.id)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
   if(library.visibility!=="everyone")return ok({count:null});
   const result=await env.DB.prepare("SELECT COUNT(DISTINCT room_id) AS count FROM board_characters WHERE library_character_id=? AND room_id<>? AND is_removed=0 AND library_visibility='everyone' AND secret_presentation='name-and-portrait'").bind(characterId,auth.claims.roomId).first<{count:number}>();
   return ok({count:Number(result?.count??0)});
@@ -701,7 +707,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const existing=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
  if(!existing)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
  const visible=existing.visibility==="everyone"||existing.creator_player_id===auth.player.id;
- if(request.method==="GET")return visible?ok(fromRow(existing)):fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+ if(request.method==="GET")return visible||existing.spoiler_guard===1?ok(readSheet(existing,auth.player.id)):fail(404,"CHARACTER_NOT_FOUND","Character not found.");
+ if(existing.spoiler_guard===1&&existing.creator_player_id!==auth.player.id)return fail(403,"FORBIDDEN","Only the creator can modify this character.");
  if(request.method==="DELETE"){
   if(existing.owner_player_id!==auth.player.id&&existing.creator_player_id!==auth.player.id)return fail(403,"FORBIDDEN","Only the owner or creator can delete this character.");
   const timestamp=uniqueTimestamp();
@@ -755,7 +762,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const scan=(v:unknown,p="data"):string|null=>{if(!isObject(v))return null;for(const [k,x] of Object.entries(v)){if(k==="automatic"||k==="legacyPendingValue"||k==="legacyOverride"||k==="manualOverride")return `${p}.${k}`;const n=scan(x,`${p}.${k}`);if(n)return n;}return null;};
   const forbiddenPath=scan(body.patch.data);if(forbiddenPath)return fail(400,"UNKNOWN_FIELD",`${forbiddenPath} is server-managed.`);
  }
- if(body.patch.visibility!==undefined&&!["everyone","creator"].includes(body.patch.visibility))return fail(422,"VALIDATION_ERROR","visibility is invalid.");
+ if(body.patch.visibility!==undefined&&!["everyone","spoiler","creator"].includes(body.patch.visibility))return fail(422,"VALIDATION_ERROR","visibility is invalid.");
+ if(body.patch.visibility==="spoiler"&&existing.creator_player_id!==auth.player.id)return fail(403,"FORBIDDEN","Only the creator can enable spoiler protection.");
  const before=fromRow(existing);
  if(Number(body.revision)!==existing.revision)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed. Reload and retry.");
  const patchedName=body.patch.name===undefined?undefined:normalizedCharacterName(body.patch.name);
@@ -809,14 +817,14 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const liveFilter=liveRowsOnly?" AND is_removed=0":"";
   const statements:any[]=[
    env.DB.prepare(`SELECT DISTINCT room_id FROM board_characters WHERE library_character_id=?${liveFilter}`).bind(characterId),
-   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)${imported ? ' AND EXISTS(SELECT 1 FROM player_assets WHERE id=?)' : ''} RETURNING ${columns}`)
-    .bind(next.name,next.status,JSON.stringify(next.tags),next.visibility,JSON.stringify(next.data),next.isDraft?1:0,timestamp,timestamp,characterId,Number(body.revision),auth.player.id,...(imported?[imported.id]:[]))
+   env.DB.prepare(`UPDATE library_characters SET name=?,status=?,tags_json=?,visibility=?,spoiler_guard=?,data_json=?,is_draft=?,revision=revision+1,updated_at=?,last_used_at=? WHERE id=? AND revision=? AND (visibility='everyone' OR creator_player_id=?)${imported ? ' AND EXISTS(SELECT 1 FROM player_assets WHERE id=?)' : ''} RETURNING ${columns}`)
+    .bind(next.name,next.status,JSON.stringify(next.tags),storedVisibility(next.visibility),next.visibility==="spoiler"?1:0,JSON.stringify(next.data),next.isDraft?1:0,timestamp,timestamp,characterId,Number(body.revision),auth.player.id,...(imported?[imported.id]:[]))
   ];
   if(boardPresentationChanged){
    const assignments:string[]=[];
    const bindings:any[]=[];
    if(nameChanged){assignments.push("name=?");bindings.push(next.name);}
-   if(visibilityChanged){assignments.push("library_visibility=?");bindings.push(nextVisibility);}
+   if(visibilityChanged){assignments.push("library_visibility=?");bindings.push(storedVisibility(nextVisibility));}
    if(portraitChanged){assignments.push("portrait_asset_id=?");bindings.push(next.data.portraitAssetId as string|null);}
    assignments.push("board_revision=board_revision+1","updated_at=?");
    bindings.push(timestamp,characterId,characterId,Number(body.revision)+1,timestamp);

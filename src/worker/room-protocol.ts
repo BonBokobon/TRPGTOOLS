@@ -1,3 +1,4 @@
+import { publicSnapshot } from "../shared/spoiler";
 import type { BoardMove, BoardPlacement } from "../shared/placement";
 import { reorderedVariables } from "../shared/room-variable";
 import type { BoardCharacter, Log, RoomVariable } from "../shared/models";
@@ -30,7 +31,7 @@ export type RoomEvent =
  | { kind:"board-character:move"; boardCharacterId:string; placement:BoardPlacement }
  | { kind:"log:append"; log:Log; actorPlayerId:string }
  | { kind:"board-character:upsert"; character:BoardCharacter; placement?:BoardPlacement; actorPlayerId:string }
- | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string; secretPresentation:"name-and-portrait"|"anonymous"; libraryVisibility:"everyone"|"creator"; creatorPlayerId:string }
+ | { kind:"board-character:remove"; boardCharacterId:string; actorPlayerId:string; secretPresentation:"name-and-portrait"|"anonymous"; libraryVisibility:BoardCharacter["libraryVisibility"]; creatorPlayerId:string }
  | { kind:"room:patch"; patch:Record<string,unknown>; actorPlayerId:string }
  | { kind:"room-variable:upsert"; variable:RoomVariable; systemLog?:Log; actorPlayerId:string }
  | { kind:"room-variable:remove"; variableId:string; systemLog?:Log; actorPlayerId:string }
@@ -184,6 +185,10 @@ function presentCharacter(c:BoardCharacter,playerId:string):unknown{
  if(c.secretPresentation==="anonymous")return {id:c.id,secret:true,displayName:"？？？"};
  // creator-only: other players still see the name and portrait, so they also get the image color (SPEC 3.11). Nothing else.
  if(c.libraryVisibility==="creator")return {id:c.id,secret:true,displayName:c.displayNameOverride?.trim()||c.name,portraitAssetId:c.portraitAssetId,imageColor:c.imageColor};
+ if(c.libraryVisibility==="spoiler"){
+  const {syncSummary,...publicCharacter}=c;
+  return {...publicCharacter,snapshot:publicSnapshot(c.snapshot)};
+ }
  return c;
 }
 export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"player"|"spectator",tabs:ReadonlySet<string>=new Set()):RoomSnapshot{
