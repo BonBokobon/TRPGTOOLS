@@ -718,7 +718,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
     .bind(characterId,existing.revision,existing.owner_player_id,existing.creator_player_id)
   ];
   const results=await env.DB.batch(statements);
-  if(results[results.length-1]?.meta?.changes!==1)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed while it was being deleted. Reload and retry.");
+  // meta.changes also counts rows deleted by triggers (portrait references), so only 0 means the guard failed.
+  if(!results[results.length-1]?.meta?.changes)return fail(409,"CHARACTER_REVISION_CONFLICT","Character changed while it was being deleted. Reload and retry.");
   const roomRows=(results[0]?.results??[]) as Array<{room_id:string}>;
   const rooms=[...new Set(roomRows.map(row=>row.room_id))];
   const revisions:Record<string,number>={};

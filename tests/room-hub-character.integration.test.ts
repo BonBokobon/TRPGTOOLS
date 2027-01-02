@@ -1596,6 +1596,94 @@ describe("RoomHub character protocol against D1",()=>{
     expect(await send("same",{...repeat,direction:"to-board"})).toMatchObject({code:"COMMAND_ID_REUSE"});
   });
 
+  describe("trigger writes do not turn a committed change into a conflict",()=>{
+    async function portraitBoard(){
+      const library=await createLibraryCharacter(),assetId=crypto.randomUUID(),id=crypto.randomUUID();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO player_assets(id,owner_player_id,object_key,filename,content_type,size_bytes,original_size_bytes,created_at) VALUES(?,?,?,'portrait.png','image/png',1,1,'now')")
+          .bind(assetId,creatorId,assetId),
+        env.DB.prepare("UPDATE library_characters SET data_json=json_set(data_json,'$.portraitAssetId',?) WHERE id=?").bind(assetId,library.id),
+      ]);
+      const kp=socket(creatorId,roomId,"kp"),pl=socket("pl",roomId,"player");
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO players VALUES('pl','PL',0,'now','now')"),
+        env.DB.prepare("INSERT INTO room_players VALUES(?,'pl','player','now')").bind(roomId),
+      ]);
+      const hub=new RoomHub({storage:{get:async()=>[],put:async()=>{}},getWebSockets:()=>[kp,pl]} as unknown as DurableObjectState,env);
+      const send=async(event:object)=>{
+        kp.messages.length=pl.messages.length=0;
+        await hub.webSocketMessage(kp as unknown as WebSocket,JSON.stringify({
+          type:"room:command",commandId:crypto.randomUUID(),expectedRevision:(await hub["getRoom"](roomId)).revision,event}));
+        return kp.messages[0];
+      };
+      const upsert={kind:"board-character:upsert",character:{id,roomId,libraryCharacterId:library.id,displayNameOverride:null as string|null,revision:library.revision}};
+      const placed={type:"room:event",event:{kind:"board-character:upsert",character:{id,portraitAssetId:assetId}}};
+      const references=()=>env.DB.prepare("SELECT asset_id FROM asset_references WHERE target_type='board_character' AND target_id=?").bind(id).all();
+      return {library,assetId,id,pl,hub,send,upsert,placed,references};
+    }
+
+    it("delivers a portrait character on first entry, rename and re-entry",async()=>{
+      const {assetId,id,pl,send,upsert,placed,references}=await portraitBoard();
+      expect(await send(upsert)).toMatchObject(placed);
+      expect(pl.messages[0]).toMatchObject(placed);
+      expect((await references()).results).toEqual([{asset_id:assetId}]);
+
+      const renamed={...upsert,character:{...upsert.character,displayNameOverride:"別名"}};
+      expect(await send(renamed)).toMatchObject(placed);
+      expect(pl.messages[0]).toMatchObject(placed);
+
+      expect(await send({kind:"board-character:remove",boardCharacterId:id})).toMatchObject({type:"room:event"});
+      expect((await references()).results).toEqual([]);
+      expect(await send(upsert)).toMatchObject(placed);
+      expect(pl.messages[0]).toMatchObject(placed);
+      expect((await references()).results).toEqual([{asset_id:assetId}]);
+    });
+
+    it("still rejects an entry when the Library changes before the write",async()=>{
+      const {library,id,pl,hub,send,upsert}=await portraitBoard();
+      const db=env.DB,revision=(await hub["getRoom"](roomId)).revision;
+      env.DB=new Proxy(db,{get(target,key){
+        if(key==="batch")return async(statements:D1PreparedStatement[])=>{
+          await target.prepare("UPDATE library_characters SET revision=revision+1 WHERE id=?").bind(library.id).run();
+          return target.batch(statements);
+        };
+        const value=Reflect.get(target,key);
+        return typeof value==="function"?value.bind(target):value;
+      }});
+      try{expect(await send(upsert)).toMatchObject({type:"room:error",code:"CHARACTER_REVISION_CONFLICT"});}
+      finally{env.DB=db;}
+      expect(pl.messages).toEqual([]);
+      expect(await db.prepare("SELECT id FROM board_characters WHERE id=?").bind(id).first()).toBeNull();
+      expect((await hub["getRoom"](roomId)).revision).toBe(revision);
+    });
+
+    it("changes the presentation while a dice preview is waiting",async()=>{
+      const {id,send,upsert}=await portraitBoard();
+      await send(upsert);
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO dice_commands(id,room_id,actor,command_id,fingerprint,revision,state,data,created_at) VALUES('roll',?,?,'roll','f',0,'noop',?,'now')")
+          .bind(roomId,creatorId,JSON.stringify({characterId:id})),
+        env.DB.prepare("INSERT INTO dice_tokens VALUES('token',?,?,'preview','roll',9999999999999)").bind(roomId,creatorId),
+      ]);
+      expect(await send({kind:"board-character:set-presentation",boardCharacterId:id,expectedBoardRevision:1,secretPresentation:"anonymous"}))
+        .toMatchObject({type:"room:ack",result:"changed"});
+      expect(await env.DB.prepare("SELECT token FROM dice_tokens").first()).toBeNull();
+    });
+
+    it("reports and broadcasts the deletion of a portrait character",async()=>{
+      const {library,send,upsert}=await portraitBoard();
+      await send(upsert);
+      const published:unknown[]=[];
+      env.ROOM_HUB={idFromName:(name:string)=>name,get:()=>({fetch:async(_url:string,init:RequestInit)=>{
+        published.push(JSON.parse(String(init.body)));return new Response(null,{status:204});
+      }})} as unknown as DurableObjectNamespace;
+      const response=await worker.fetch(new Request("https://api.example.test/api/characters/"+library.id,{
+        method:"DELETE",headers:{authorization:`Bearer ${creatorToken}`}}),env,{} as ExecutionContext);
+      expect(await response.json()).toMatchObject({ok:true,data:{id:library.id,deleted:true}});
+      expect(published).toHaveLength(1);
+    });
+  });
+
 });
 
 it("migration 0010 preserves the snapshot of an existing board as its baseline",async()=>{
