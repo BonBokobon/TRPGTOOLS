@@ -343,7 +343,81 @@ describe("D1-backed authentication integration", () => {
     expect((await send("/api/rooms/"+kp.roomId+"/invites",{token})).status).toBe(403);
     await issueInvite(token,room);
   });
+  async function share(token:string,id:string){
+    const path="/api/rooms/"+id+"/room-invites";
+    const res=await send(path,{token,method:"POST",body:{displayName:"guest"}});
+    expect(res.status).toBe(201);
+    const {data}=await res.json() as {data:{url:string;id:string}};
+    const invite=new URLSearchParams(new URL(data.url).hash.slice(1)).get("invite")!;
+    expect(invite).toMatch(/^rm1[.]/);
+    return {invite,path,key:data.id};
+  }
+  const join=(token:string,invite:string)=>send("/api/rooms/join",{token,method:"POST",body:{token:invite}});
+  async function register(google:Awaited<ReturnType<typeof setupGoogle>>,invite:string,sub="first"){
+    const response=await google.post("login",{credential:await google.token(sub,sub+"@gmail.com"),invite});
+    expect(response.status).toBe(200);
+    return (await response.json() as {data:{sessionToken:string;identity:{player:{id:string}}}}).data;
+  }
+  it("binds one Google identity per room invitation and preserves invitations on repeat entry",async()=>{
+    const {kp,google,token}=await googleOwner();
+    const {path,key,invite}=await share(token,kp.roomId);
+    expect((await join(token,invite)).status).toBe(200);
+    expect((await join(kp.token,invite)).status).toBe(403);
+    const credentials=await Promise.all(["first","second"].map(sub=>google.token(sub,sub+"@gmail.com")));
+    const results=await Promise.all(credentials.map(credential=>google.post("login",{credential,invite})));
+    expect(results.map(r=>r.status).sort()).toEqual([200,403]);
+    const guest=(await results.find(x=>x.ok)!.json() as {data:{sessionToken:string}}).data.sessionToken;
+    expect((await join(guest,invite)).status).toBe(200);
+    expect((await send(path,{token:guest})).status).toBe(403);
+    const rotate=await send(path+"/"+key+"/reissue",{token,method:"POST",body:{expectedVersion:1}});
+    expect(await rotate.json()).toMatchObject({error:{code:"INVITE_CLAIMED"}});
+    const spare=await share(token,kp.roomId);
+    await join(guest,spare.invite);
+    const list=await (await send(path,{token})).json() as {data:{status:string}[]};
+    expect(list.data.map(i=>i.status).sort()).toEqual(["active","claimed"]);
+    expect(JSON.stringify(list)).not.toContain("rm1.");
+    expect(await env.DB.prepare("SELECT count(*) n FROM players").first("n")).toBe(2);
+  });
 
+  it("serializes two members joining a second room and guards invitation rotation",async()=>{
+    const {kp,google,token}=await googleOwner();
+    const a=await register(google,(await share(token,kp.roomId)).invite);
+    const b=await register(google,(await share(token,kp.roomId)).invite,"second");
+    const room=(await (await send("/api/rooms",{token,method:"POST",body:{name:"new"}})).json() as {data:{id:string}}).data;
+    const link=await share(token,room.id);
+    const action=(what:string,version:number)=>send(link.path+"/"+link.key+"/"+what,{method:"POST",token,body:{expectedVersion:version}});
+    expect((await action("revoke",1)).status).toBe(200);
+    expect((await join(a.sessionToken,link.invite)).status).toBe(404);
+    expect((await action("reissue",1)).status).toBe(409);
+    const {data}=await (await action("reissue",2)).json() as {data:{url:string}};
+    const invite=new URLSearchParams(new URL(data.url).hash.slice(1)).get("invite")!;
+    const results=await Promise.all([a,b].map(x=>join(x.sessionToken,invite)));
+    expect(results.map(r=>r.status).sort()).toEqual([200,404]);
+    expect((await join([a,b][results.findIndex(x=>x.ok)].sessionToken,invite)).status).toBe(200);
+  });
+
+  it("closes a personal link for good when its player joins a second room",async()=>{
+    const {kp,google,token}=await googleOwner();
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const session=(await (await redeem(pl.token)).json() as {data:{sessionToken:string}}).data.sessionToken;
+    expect((await google.post("link",{credential:await google.token("guest","g@gmail.com",session)},session)).status).toBe(200);
+    const mine=(await (await google.post("login",{credential:await google.token("guest","g@gmail.com")})).json() as {data:{sessionToken:string}}).data.sessionToken;
+    // Entering the same room again changes nothing.
+    await join(mine,(await share(token,kp.roomId)).invite);
+    expect((await send("/api/session",{token:session})).status).toBe(200);
+    const second=(await (await send("/api/rooms",{token,method:"POST",body:{name:"second"}})).json() as {data:{id:string}}).data.id;
+    expect((await join(mine,(await share(token,second)).invite)).status).toBe(200);
+    const closed=async()=>{
+      expect((await send("/api/session",{token:session})).status).toBe(401);
+      expect((await redeem(pl.token)).status).toBe(401);
+      for(const action of ["reissue","revoke"])
+        expect((await send(`/api/invites/${pl.invite.id}/${action}`,{token,method:"POST",body:{roomId:kp.roomId}})).status).toBe(404);
+    };
+    await closed();
+    await env.DB.prepare("DELETE FROM room_players WHERE room_id=? AND player_id=?").bind(second,pl.invite.playerId).run();
+    await closed();
+    expect((await send("/api/session?roomId="+kp.roomId,{token:mine})).status).toBe(200);
+  });
   it("lets a KP revoke, but not reissue, the link of someone in several rooms",async()=>{
     const {kp,token}=await googleOwner();
     const pl=await issueInvite(kp.token,kp.roomId);

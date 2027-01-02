@@ -17,6 +17,7 @@ type Login = {sub:string;roomId:string;role:"kp"|"player"|"spectator";googleLink
 type Row = {is_kp:number;id:string;role:Login["role"];room_id:string;player_id:string;display_name:string;created_at:string;updated_at:string};
 type Helpers = {
   authenticate:()=>Promise<Invited|undefined>;
+  notify:(room:string)=>Promise<void>;
   sign:(claims:Login)=>Promise<string>;
   digest:(text:string)=>Promise<string>;
   mac:(text:string)=>Promise<string>;
@@ -36,7 +37,7 @@ export async function googleLogin(request:Request,env:Env,action:string,h:Helper
   // No writes for anonymous challenges. Only verified attempts consume storage.
   const mac=(seed:string)=>h.mac(JSON.stringify(["google-v1",action,link?request.headers.get("Authorization"):null,seed]));
   const now=Math.floor(Date.now()/1000);
-  const body=await request.json().catch(()=>null) as {credential?:unknown;challenge?:boolean}|null;
+  const body=await request.json().catch(()=>null) as {credential?:unknown;challenge?:boolean;invite?:unknown}|null;
   if(body?.challenge===true) {
     const seed=now+"."+crypto.randomUUID();
     return reply({nonce:seed+"."+await mac(seed)});
@@ -73,7 +74,27 @@ export async function googleLogin(request:Request,env:Env,action:string,h:Helper
       SELECT ?,?,player_id,room_id,'kp' FROM kp_recovery_owner WHERE TRUE ON CONFLICT DO NOTHING`)
       .bind(crypto.randomUUID(),subject).run();
   }
-  const row=await db.prepare(activeGoogleLink).bind(subject).first<Row>();
+  const find=()=>db.prepare(activeGoogleLink).bind(subject).first<Row>();
+  let row=await find();
+  if(!row && google.email!==owner && typeof body.invite==="string" && /^rm1\.[A-Za-z0-9_-]{43}$/.test(body.invite)){
+    const hash=await h.digest(body.invite),player=crypto.randomUUID(),stamp=new Date().toISOString();
+    const open=`token_hash=? AND claimed_at IS NULL AND revoked_at IS NULL
+      AND EXISTS(SELECT 1 FROM rooms WHERE id=room_invites.room_id AND is_archived=0)
+      AND NOT EXISTS(SELECT 1 FROM google_links WHERE subject_hash=?)`;
+    const [,claimed]=await db.batch([
+      db.prepare(`INSERT INTO players(id,display_name,is_kp,created_at,updated_at)
+        SELECT ?,display_name,0,?,? FROM room_invites WHERE ${open}`).bind(player,stamp,stamp,hash,subject),
+      db.prepare(`UPDATE room_invites SET claimed_by_player_id=?,claimed_at=?,updated_at=? WHERE ${open} RETURNING room_id`)
+        .bind(player,stamp,stamp,hash,subject),
+      db.prepare(`INSERT INTO room_players(room_id,player_id,role,joined_at)
+        SELECT room_id,?,'player',? FROM room_invites WHERE token_hash=? AND claimed_by_player_id=?`).bind(player,stamp,hash,player),
+      db.prepare(`INSERT INTO google_links(id,subject_hash,player_id,room_id,role)
+        SELECT ?,?,?,room_id,'player' FROM room_invites WHERE token_hash=? AND claimed_by_player_id=?`)
+        .bind(crypto.randomUUID(),subject,player,hash,player)
+    ]);
+    row=await find();
+    if(claimed.results.length && row)await h.notify(row.room_id);
+  }
   if(!row)return reply("NOT_LINKED",403);
   const identity:SessionIdentity={roomId:row.room_id,role:row.role,player:{id:row.player_id,
     displayName:row.display_name,isKp:!!row.is_kp,createdAt:row.created_at,updatedAt:row.updated_at}};
