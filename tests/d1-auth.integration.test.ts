@@ -168,6 +168,7 @@ describe("D1-backed authentication integration", () => {
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
+    if (/\/(private-notes|dice\/history)$/.test(path)) return worker.fetch(request, env, {} as ExecutionContext);
     const response = await handleAuth(request, env);
     if (!response) throw new Error(`No auth handler for ${path}`);
     return response;
@@ -277,8 +278,8 @@ describe("D1-backed authentication integration", () => {
     }
     expect((await send("/api/rooms/"+kp.roomId+"/socket-ticket",{method:"POST",token:data.sessionToken})).status).toBe(200);
     await env.DB.prepare("UPDATE room_players SET role='spectator' WHERE player_id=?").bind(pl.invite.playerId).run();
-    expect((await send("/api/session",{token:data.sessionToken})).status).toBe(401);
-    expect((await login()).status).toBe(403);
+    expect(await (await send("/api/session",{token:data.sessionToken})).json()).toMatchObject({data:{role:"spectator"}});
+    expect(await (await login()).json()).toMatchObject({data:{identity:{role:"spectator"}}});
   });
 
   async function recovery(token:string) {
@@ -287,6 +288,28 @@ describe("D1-backed authentication integration", () => {
     return env.DB.prepare(readFileSync("scripts/kp-recovery.sql","utf8").replace("__HASH__",hex)).first();
   }
   const redeem = (token:string,roomId?:string)=>send("/api/invites/consume",{method:"POST",body:{token,roomId}});
+
+  async function googleOwner(){
+    const kp=await bootstrap(),google=await setupGoogle();
+    const login=await google.post("login",{credential:await google.token("owner","owner@gmail.com")});
+    const token=(await login.json() as {data:{sessionToken:string}}).data.sessionToken;
+    return {kp,google,token};
+  }
+
+  it("checks each room independently with one Google session",async()=>{
+    const {kp,token}=await googleOwner();
+    await env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES('other','Other',?,'now','now')").bind(kp.playerId).run();
+    await env.DB.prepare("INSERT INTO room_players VALUES('other',?,'player','now')").bind(kp.playerId).run();
+    for(const room of [kp.roomId,"other","unknown"]){
+      for(const path of ["private-notes","dice/history","socket-ticket","invites"]){
+        const method=path==="socket-ticket"?"POST":"GET";
+        const response=await send("/api/rooms/"+room+"/"+path,{method,token});
+        expect(response.status,path).toBe(room==="unknown"||room==="other"&&path==="invites"?403:200);
+      }
+    }
+    expect((await send("/api/rooms/other/private-notes",{token:kp.token})).status).toBe(403);
+    expect((await send("/api/session",{token})).status).toBe(200);
+  });
 
   it("recovers the original KP exactly once, retaining room membership and ordinary invites",async()=>{
     const kp=await bootstrap();

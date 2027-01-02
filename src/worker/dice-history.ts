@@ -1,7 +1,7 @@
 import type { Log } from "../shared/models";
 import type { DiceFailure } from "../shared/dice-notices";
 import type { Detail } from "./dice-engine";
-import { authenticate, type Env } from "./auth";
+import { authenticateRoom, type Env } from "./auth";
 
 export interface RollData {
   members:string[];
@@ -138,8 +138,8 @@ export async function handleDice(request:Request,env:Env) {
   const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
   const denied=()=>reply({ok:false,error:{code:"FORBIDDEN"}},403);
   const invalid=()=>reply({ok:false,error:{code:"INVALID_INPUT"}},400);
-  const auth=await authenticate(request,env);
-  if (!auth || auth.claims.roomId!==match[1]) return denied();
+  const auth=await authenticateRoom(request,env,match[1]);
+  if(auth instanceof Response)return auth;
   const {roomId,sub,role}=auth.claims;
   const db=env.DB;
   const member=await db.prepare("SELECT role FROM room_players WHERE room_id=? AND player_id=?").bind(roomId,sub).first();

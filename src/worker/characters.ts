@@ -10,7 +10,7 @@ import type {
 import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../shared/derived-values";
 import { isValidDamageBonusModifier } from "../shared/damage-bonus";
 import { STANDARD_SKILL_BY_KEY, STANDARD_SKILL_BY_NAME, normalizeSkillName, skillCurrentValue, standardSkillBaseValue } from "../shared/skills";
-import { authenticate, type Env } from "./auth";
+import { authenticate, authenticateRoom, type Env } from "./auth";
 
 type Row = {
   id:string; owner_player_id:string; creator_player_id:string; name:string; status:CharacterStatus;
@@ -640,7 +640,9 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(collection&&request.method!=="GET"&&request.method!=="POST")return null;
  if(item&&!["GET","PATCH","DELETE"].includes(request.method))return null;
  if(otherRooms&&request.method!=="GET")return null;
- const auth=await authenticate(request,env);
+ const requested=otherRooms?new URL(request.url).searchParams.get("roomId"):null;
+ const auth=requested===null?await authenticate(request,env):await authenticateRoom(request,env,requested);
+ if(auth instanceof Response)return auth;
  if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
  if(auth.claims.role==="spectator"&&request.method!=="GET")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
  if(collection){
@@ -701,7 +703,7 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
   const library=await env.DB.prepare("SELECT id,visibility,spoiler_guard,creator_player_id FROM library_characters WHERE id=?").bind(characterId).first<{id:string;visibility:"everyone"|"creator";spoiler_guard:number;creator_player_id:string}>();
   if(!library||library.visibility!=="everyone"&&!library.spoiler_guard&&library.creator_player_id!==auth.player.id)return fail(404,"CHARACTER_NOT_FOUND","Character not found.");
   if(library.visibility!=="everyone")return ok({count:null});
-  const result=await env.DB.prepare("SELECT COUNT(DISTINCT room_id) AS count FROM board_characters WHERE library_character_id=? AND room_id<>? AND is_removed=0 AND library_visibility='everyone' AND secret_presentation='name-and-portrait'").bind(characterId,auth.claims.roomId).first<{count:number}>();
+  const result=await env.DB.prepare("SELECT COUNT(DISTINCT room_id) AS count FROM board_characters JOIN rooms r ON r.id=room_id AND r.is_archived=0 WHERE library_character_id=? AND room_id<>? AND is_removed=0 AND library_visibility='everyone' AND secret_presentation='name-and-portrait'").bind(characterId,auth.claims.roomId).first<{count:number}>();
   return ok({count:Number(result?.count??0)});
  }
  const existing=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE id=?`).bind(characterId).first<Row>();
