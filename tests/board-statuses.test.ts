@@ -1,7 +1,7 @@
 // 盤面表示ステータス（TASKS 2-3、Issue #65、API_CONTRACT_M2 13.7）の画面側。
 import { describe, expect, it } from "vitest";
 import type { AbilityKey, AbilityScores, BoardCharacter, BoardCharacterStatusSettings, CoC6Derived, LibraryCharacter } from "../src/shared/models";
-import { allStatuses, barRatio, isLow, removalWarning, resourceValues, statusText } from "../src/ui/board/state";
+import { allStatuses, barRatio, isLow, needsWideBar, removalWarning, resourceValues, statusText } from "../src/ui/board/state";
 import {
   addExtra, diffValues, displayEdited, draftOf, extraLabelProblem, extraLabelWarning, hasNewExtras, maxValues, moveDisplayed, newExtraProblem, removeExtra,
   saveEvents, statusCommandCandidates, statusRows, toggleDisplayed,
@@ -58,6 +58,15 @@ describe("bar colour and red at 4/5 (Issue #65)", () => {
     expect(statusText({ current: 3200, max: null })).toBe("3200");
     expect(statusText({ current: null, max: 12 })).toBe("— / 12");
   });
+});
+
+describe("桁の多い値の帯は2列ぶんの幅で出す (Issue #65)", () => {
+  it.each([
+    [{ current: 10, max: 13 }, false], [{ current: 9999, max: 9999 }, false], [{ current: -999, max: 9999 }, false],
+    [{ current: null, max: 99 }, false], [{ current: 99999, max: null }, false],
+    [{ current: 1, max: 999999 }, true], [{ current: 12345, max: 12345 }, true], [{ current: -1234, max: 9999 }, true],
+    [{ current: -123456, max: null }, true], [{ current: -1000000000, max: 1000000000 }, true],
+  ])("%o → %s", (value, wide) => expect(needsWideBar(value)).toBe(wide));
 });
 
 describe("board-only statuses (13.7)", () => {

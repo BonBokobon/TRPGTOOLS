@@ -34,7 +34,7 @@ import { scaleToSlider, sliderToScale, zoomPercent } from "./zoom-slider";
 import { diceIcon } from "./dice-icons";
 import { addShortcutDie, shortcutDieCounts, diceInput, readDiceLog, splitDiceResult, historyResult, historyTime, SHORTCUT_SIDES } from "./dice";
 import {
-  ANONYMOUS_NAME, allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, noOtherRooms, otherRoomsLabel,
+  ANONYMOUS_NAME, allStatuses, barRatio, bringRows, canWrite, cardView, isBuiltinStatus, isHidden, isLow, latestSpeakerId, libraryMaxes, logSpeaker, logView, needsWideBar, noOtherRooms, otherRoomsLabel,
   matchSpeakers, removalWarning, resolveSpeaker, roomErrorMessage, speakerCandidates, speakerKey, speakerNameField, statusText, upsertEvent, MAX_ADDITIONAL_STATUSES, MAX_DISPLAYED_STATUSES,
   type BoardState, type CardView, type OtherRoomsSource, type PresentedCharacter, type ResourceValue, type SpeakerCandidate, type Viewer,
 } from "./state";
@@ -389,6 +389,7 @@ function statusBar(v: ResourceValue): HTMLButtonElement {
     fill.setAttribute("aria-hidden", "true");
     bar.appendChild(fill);
   }
+  bar.classList.toggle("bd-bar-wide", needsWideBar(v));
   bar.setAttribute("aria-haspopup", "dialog");
   // 帯は2列で狭いので、長い名前は「…」で省略する（CSS の text-overflow）。マウスを載せると名前と値を全部出す（夏目 12-24「省略をかける形式でいいよ」）。
   bar.title = `${v.label} ${text}`;
@@ -1434,6 +1435,8 @@ function renderBring() {
       ? h("span", { className: "bd-muted", textContent: "盤面にいます" })
       : button("▶︎", () => {
         const picked = list.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`);
+        // 結果が出るまで同じキャラをもう一度押せないようにする。済んでも失敗しても renderBring が作り直す。
+        (action as HTMLButtonElement).disabled = true;
         void bring(c, row.canChoosePresentation ? (picked?.value as "name-and-portrait" | "anonymous" | undefined) ?? "name-and-portrait" : null);
       }, "ce-primary ce-small bd-bring-go");
     // ボタンは「▶︎」だけ（夏目 12-28）。読み上げとツールチップでは何をするボタンか分かるようにする。
@@ -1528,6 +1531,11 @@ function wheelStep(input: HTMLInputElement, step: (delta: 1 | -1) => void) {
   }, { passive: false });
 }
 
+/** 数の欄の幅を、入っている桁数に合わせる（Issue #65。±1,000,000,000 まで入るので、決まった幅では長い数の端が隠れる）。 */
+function fitNumber(input: HTMLInputElement) {
+  input.style.setProperty("--bd-num-len", String((input.value || input.placeholder).length));
+}
+
 /** 数の欄（± のボタン付き）。空欄は nullable のとき「—」（値なし）、そうでなければ 0。 */
 function numberField(label: string, get: () => number | null, set: (v: number | null) => void, opts: { nullable: boolean; steps: number[]; max?: number | null; kind?: string; current?: boolean; /** 名前を出さない（ステータスの欄では1行目に名前がある）。 */ hideLabel?: boolean }) {
   // 現在値（HP・MP・SAN）はマイナスも最大値超えも入れられる。所持品の数・装弾数・耐久は 0 以上。どちらも ±1,000,000,000 まで（13.2）。
@@ -1536,8 +1544,10 @@ function numberField(label: string, get: () => number | null, set: (v: number | 
   const input = h("input", { type: "text", inputMode: "numeric", className: "ce-num bd-num", value: get() === null ? "" : String(get()) });
   input.setAttribute("aria-label", label);
   const error = h("span", { className: "bd-field-error", role: "alert" });
-  const write = (v: number | null) => { set(v); input.value = v === null ? "" : String(v); input.removeAttribute("aria-invalid"); error.textContent = ""; updateValuesSummary(); };
+  fitNumber(input);
+  const write = (v: number | null) => { set(v); input.value = v === null ? "" : String(v); fitNumber(input); input.removeAttribute("aria-invalid"); error.textContent = ""; updateValuesSummary(); };
   input.oninput = () => {
+    fitNumber(input);
     const parsed = parseInteger(input.value, { nullable: opts.nullable, ...range });
     if (parsed.ok) { set(parsed.value); input.removeAttribute("aria-invalid"); error.textContent = ""; }
     else { input.setAttribute("aria-invalid", "true"); error.textContent = parsed.message; }
@@ -1874,6 +1884,7 @@ function builtinMaxField(key: "hp" | "mp" | "san", label: string, library: numbe
   const draft = editing!.draft;
   const shown = draft.maxOverrides[key] ?? library;
   const input = h("input", { type: "text", inputMode: "numeric", className: "ce-num bd-num", value: shown === null ? "" : String(shown), placeholder: library === null ? "なし" : String(library) });
+  fitNumber(input);
   input.setAttribute("aria-label", `${label}の最大値`);
   input.dataset.focusKey = `${key}:max`;
   const error = h("span", { className: "bd-field-error", role: "alert" });
@@ -1887,6 +1898,7 @@ function builtinMaxField(key: "hp" | "mp" | "san", label: string, library: numbe
     note.hidden = back.hidden = !changed;
   };
   input.oninput = () => {
+    fitNumber(input);
     const parsed = parseInteger(input.value, { nullable: true, min: 1, max: CURRENT_VALUE_LIMIT });
     if (!parsed.ok) { input.setAttribute("aria-invalid", "true"); error.textContent = parsed.message; updateValuesSummary(); return; }
     input.removeAttribute("aria-invalid"); error.textContent = "";
@@ -1906,10 +1918,12 @@ function extraMaxField(extra: ValuesDraft["extras"][number], rebuild: () => void
     return h("div", { className: "bd-max-row" }, h("span", { className: "bd-max-slash", textContent: "最大値なし" }), on);
   }
   const input = h("input", { type: "text", inputMode: "numeric", className: "ce-num bd-num", value: String(extra.max) });
+  fitNumber(input);
   input.setAttribute("aria-label", `${extra.label.trim() || "ステータス"}の最大値`);
   input.dataset.focusKey = `${extra.key}:max`;
   const error = h("span", { className: "bd-field-error", role: "alert" });
   input.oninput = () => {
+    fitNumber(input);
     const parsed = parseInteger(input.value, { nullable: false, min: 1, max: CURRENT_VALUE_LIMIT });
     if (!parsed.ok || parsed.value === null) { input.setAttribute("aria-invalid", "true"); error.textContent = parsed.ok ? "1以上を入れてください。" : parsed.message; updateValuesSummary(); return; }
     input.removeAttribute("aria-invalid"); error.textContent = "";
@@ -3020,6 +3034,10 @@ export function boot(options: BoardBoot = {}) {
     try { localStorage.setItem(DICE_SOUND_KEY, diceSoundOn() ? "off" : "on"); } catch { /* 覚えられなくても切り替えはする */ }
     renderDiceSoundToggle();
   };
+  // 音の設定は同じブラウザのタブで共有する。ほかのタブで切り替えたら、こちらのボタンの表示もそろえる。
+  window.addEventListener("storage", (event) => {
+    if (event.key === null || event.key === DICE_SOUND_KEY) renderDiceSoundToggle();
+  });
   byId("growth-close").onclick = () => growthDialog().close();
   byId("growth-excluded").oninput = () => {
     try { localStorage.setItem(GROWTH_EXCLUDED_KEY, byId<HTMLTextAreaElement>("growth-excluded").value); } catch { /* 保存できなくても集計はできる */ }

@@ -95,6 +95,8 @@ main.bd-main{max-width:none;margin:0;padding:0;flex:1;min-height:0;display:grid;
    文字は2枚重ね。下の段は暗い地の上の文字（赤のときの数字は赤）。上の段（.bd-bar-fill）は塗った幅だけ切り抜いて、
    白い帯の上は黒、赤い帯の上は白の文字にする。最大値なし・0以下・現在値が空は帯なし（data-tone=none）で数字だけ。 */
 .bd-bar{position:relative;display:block;height:19px;background:#282726;font-size:11px;line-height:19px;font-weight:700;overflow:hidden}
+/* 桁の多い値は、項目名や数字が欠けないよう2列ぶんの幅で出す（Issue #65）。 */
+.bd-bar-wide{grid-column:1/-1}
 .bd-bar-words{display:flex;justify-content:space-between;align-items:center;gap:4px;box-sizing:border-box;height:100%;padding:0 4px;line-height:19px;color:#FFFCF0;white-space:nowrap}
 .bd-bar-words>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .bd-bar-value{flex:none;display:flex;gap:.3em}
@@ -344,7 +346,7 @@ button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
 .bd-move{min-width:32px;padding-inline:4px}
 .bd-max-row [hidden]{display:none}
 .bd-max-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.bd-max-row .bd-num{width:6.5em}
+.bd-max-row .bd-num{width:max(6.5em,var(--bd-num-w))}
 .bd-max-slash{font-size:13px;color:var(--ce-sub)}
 .bd-max-note{font-size:12px;color:var(--ce-sub)}
 .bd-field-warn{font-size:12px;color:var(--ce-warn)}
@@ -356,7 +358,8 @@ button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
 .bd-readonly .bd-low{color:var(--bd-bar-red-text)}
 .bd-value-controls{display:flex;align-items:center;gap:4px;flex-wrap:nowrap}
 .bd-step{min-width:40px;padding-inline:4px;font-weight:700;--ce-btn-cut:5px}
-.bd-num{width:4.5em;text-align:center}
+/* 桁が増えたら欄を広げる（--bd-num-len は入っている文字数。Issue #65）。 */
+.bd-num{--bd-num-w:calc(var(--bd-num-len,0)*1ch + 24px);width:max(4.5em,var(--bd-num-w));flex:none;text-align:center}
 .bd-value-max{min-width:3.5em;font-size:13px;color:var(--ce-sub);white-space:nowrap}
 .bd-field-error{grid-column:2;font-size:12px;color:var(--ce-bad)}
 .bd-field-error:empty{display:none}
@@ -581,8 +584,23 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   .bd-value-row,.bd-items .bd-value-row{grid-template-columns:minmax(0,1fr)}
   .bd-field-error{grid-column:1}
   .bd-step{min-width:36px}
+  .bd-value-controls{flex-wrap:wrap} /* 10桁の値で欄が広がったときだけ、± のボタンが次の行へ回る */
   .bd-values input,.bd-values select{font-size:16px}
   .bd-growth{grid-template-columns:minmax(0,1fr)}
+}
+/* 背の低いスマホ（320×340 など）: 発言欄と送信ボタンが画面の下へはみ出さないよう、上の帯を詰め、
+   「ダイスコマンド」をつまみの行の右へ移す。チャットの道具（ダイス履歴・成長チェック・ログ保存）は、発言欄をしまうと出る。 */
+@media (max-width:760px) and (max-height:430px){
+  .bd-header{padding-block:2px}
+  .bd-tabs button{min-height:34px}
+  body:not(.bd-composer-closed):not(.bd-spectator) .bd-chat-head{display:none}
+  .bd-chat-tab-info{flex-wrap:nowrap;min-width:0}
+  .bd-chat-tab-info .bd-chat-tab-viewers{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bd-chat-tab-info .bd-chat-tab-edit{flex:none}
+  .bd-log{padding-block:4px}
+  .bd-chat-tabs{padding-top:2px}
+  .bd-composer{gap:3px}
+  .bd-composer > .bd-dice-examples-link{grid-area:1/1;align-self:center;justify-self:end}
 }
 
 /* 成長チェック */
