@@ -332,8 +332,11 @@ describe("RoomHub character protocol against D1",()=>{
       }),env,{} as ExecutionContext);
       return (await response.json() as SocketMessage).data;
     };
-    const invite=await request("rooms/"+roomId+"/invites",{playerId:"joining",role:"player"});
-    const token=new URLSearchParams(new URL(invite.url).hash.slice(1)).get("invite");
+    // This fixture is already a spectator. New invitations create a new player.
+    const token=crypto.randomUUID();
+    const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token));
+    const hash=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
+    await db.prepare("INSERT INTO invites(id,player_id,token_hash,created_at,updated_at) VALUES('fixture','joining',?,'now','now')").bind(hash).run();
     const guest=await request("invites/consume",{token});
     const history=await request("rooms/"+roomId+"/dice/history",undefined,guest.sessionToken);
     expect(history.items[0]).toEqual({code:"DICE_ROLL_FAILED"});

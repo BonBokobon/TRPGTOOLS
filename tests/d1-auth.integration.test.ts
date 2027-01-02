@@ -311,6 +311,38 @@ describe("D1-backed authentication integration", () => {
     expect((await send("/api/session",{token})).status).toBe(200);
   });
 
+  it("limits active rooms atomically and scopes personal login",async()=>{
+    const {kp,token}=await googleOwner();
+    const create=(name:string,session=token)=>send("/api/rooms",{method:"POST",token:session,body:{name}});
+    expect((await create("demo",kp.token)).status).toBe(403);
+    expect((await create(" ")).status).toBe(400);
+    for(let i=0;i<8;i++)expect((await create(String(i))).status).toBe(201);
+    const pair=await Promise.all([create("last"),create("extra")]);
+    expect(pair.map(x=>x.status).sort()).toEqual([201,409]);
+    const {data}=await pair.find(x=>x.ok)!.json() as {data:{id:string}};
+    expect(await (await send("/api/session?roomId="+data.id,{token})).json()).toMatchObject({data:{role:"kp",roomId:data.id}});
+    expect((await send("/api/rooms/unknown/enter",{token,method:"POST"})).status).toBe(404);
+    const list=await (await send("/api/rooms",{token})).json() as {data:unknown[]};
+    expect(list.data).toHaveLength(10);
+    expect((await send("/api/rooms/"+kp.roomId+"/invites",{token,method:"POST",body:{role:"player",playerId:kp.playerId}})).status).toBe(400);
+  });
+
+  it("keeps player identity while creating an independent room",async()=>{
+    const {kp,google}=await googleOwner();
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const invite=(await (await redeem(pl.token)).json() as {data:{sessionToken:string}}).data.sessionToken;
+    expect((await google.post("link",{credential:await google.token("guest","g@gmail.com",invite)},invite)).status).toBe(200);
+    const token=(await (await google.post("login",{credential:await google.token("guest","g@gmail.com")})).json() as {data:{sessionToken:string}}).data.sessionToken;
+    const res=await send("/api/rooms",{method:"POST",body:{name:" second "},token});
+    expect(res.status).toBe(201);
+    const room=(await res.json() as {data:{id:string}}).data.id;
+    expect((await send("/api/session",{token:invite})).status).toBe(401);
+    expect((await redeem(pl.token)).status).toBe(401);
+    expect((await send("/api/invites/"+pl.invite.id+"/reissue",{token:kp.token,method:"POST"})).status).toBe(404);
+    expect(await (await send("/api/session?roomId="+room,{token})).json()).toMatchObject({data:{roomName:"second",role:"kp",player:{id:pl.invite.playerId,isKp:false}}});
+    expect((await send("/api/rooms/"+kp.roomId+"/invites",{token})).status).toBe(403);
+    await issueInvite(token,room);
+  });
   it("recovers the original KP exactly once, retaining room membership and ordinary invites",async()=>{
     const kp=await bootstrap();
     const pl=await issueInvite(kp.token,kp.roomId);
