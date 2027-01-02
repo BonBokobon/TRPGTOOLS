@@ -1622,11 +1622,18 @@ function buildCharacterHead(c: PresentedCharacter) {
   const detail = byId<HTMLAnchorElement>("values-detail");
   detail.hidden = !(view.libraryCharacterId && !view.secretArt);
   if (!detail.hidden) detail.href = `characters.html#/c/${view.libraryCharacterId}`;
+  // 編集できない参加者には配信された原文だけを表示。送信用の秘匿記号を補わない。
+  const paletteEditable = Boolean(canEditPalette(c, viewer()));
+  const lines = !isHidden(c) && c.secretPresentation === "name-and-portrait" &&
+    c.libraryVisibility !== "creator" && !paletteEditable ? c.additionalPalette ?? [] : [];
+  byId("values-palette").hidden = !lines.length;
+  byId("values-palette-lines").replaceChildren(...lines.map(({name,expression}) =>
+    h("li", {}, name ? h("strong", {textContent:name}) : null, h("code", {textContent:expression}))));
   const menu = byId("values-menu");
   menu.replaceChildren();
   if (valueEvents && !isHidden(c) && canSwitchPresentation(c, viewer())) menu.appendChild(button("公開範囲設定", () => openPresentation(c.id), "ce-small"));
   // キャラの画面からも追加パレットを編集できる（DICE_PROCESSING_SPEC §5.1「編集画面」）。観戦者も自分が作ったキャラなら開ける。
-  if (canEditPalette(c, viewer())) menu.appendChild(button("追加チャットパレット", () => openCharacterPalette(c.id), "ce-small"));
+  if (paletteEditable) menu.appendChild(button("追加チャットパレット", () => openCharacterPalette(c.id), "ce-small"));
   if (valueEvents && canEditValues(c,viewer()) && (c.libraryVisibility !== "spoiler" || c.creatorPlayerId === viewer().playerId)) {
     const sync = button("キャラクター管理画面へ反映…", () => {
       if (!connection || !canStartSync() || !session || !valuesDialog().open ||
@@ -2018,6 +2025,7 @@ function refreshValues() {
 function closeCharacter() {
   openCharId = null;
   editing = null;
+  byId("values-palette-lines").replaceChildren();
   if (valuesDialog().open) valuesDialog().close();
 }
 

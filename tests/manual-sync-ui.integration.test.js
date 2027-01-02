@@ -1741,3 +1741,20 @@ it("投入の応答待ちに検索で一覧を描き直しても二度押しで�
   board.transport.socket.send(JSON.stringify(pending));
   await wait(()=>expect(board("#bring-list").textContent).toContain("盤面にいます"));
 }),15000);
+
+it("ネタバレ回避の他人の追加パレットは詳細で読むだけ、匿名化したら消える",()=>withRoom(async({page,wait,invitePlayer,DB,id,boardId,send})=>{
+  const rows=[{name:"確認",expression:"1D6 + 2"},{name:"",expression:"<b>本文</b>  続き"}];
+  await DB.prepare("UPDATE library_characters SET visibility='creator',spoiler_guard=1 WHERE id=?").bind(id).run();
+  await DB.prepare("UPDATE board_characters SET library_visibility='creator',additional_palette_json=? WHERE id=?").bind(JSON.stringify(rows),boardId).run();
+  const board=page("board",await invitePlayer());
+  await wait(()=>expect(board(".bd-st-icon")).toBeTruthy());
+  board(".bd-st-icon").click();
+  const list=()=>board("#values-palette");
+  expect(list().hidden).toBe(false);
+  expect([...list().querySelectorAll("li")].map(li=>li.textContent)).toEqual(["確認1D6 + 2",rows[1].expression]);
+  expect(list().querySelector("b,button,input,textarea")).toBeNull();
+  expect(board("#values-menu").textContent).not.toContain("追加チャットパレット");
+  await send("hide",{kind:"board-character:set-presentation",boardCharacterId:boardId,expectedBoardRevision:1,secretPresentation:"anonymous"});
+  await wait(()=>expect(list().hidden).toBe(true));
+  expect(list().textContent).not.toContain("本文");
+}),15000);

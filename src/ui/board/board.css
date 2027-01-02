@@ -331,6 +331,9 @@ button.bd-bar-edit:hover{outline:1px solid var(--ce-sub);outline-offset:-1px}
 .bd-values-body{display:grid;gap:12px;margin-bottom:12px}
 .bd-values-section{display:grid;gap:6px;margin:0}
 .bd-values-section h3{margin:0;font-size:14px}
+#values-palette-lines{list-style:none;margin:0 0 12px;padding:0}
+#values-palette-lines li{display:flex;flex-wrap:wrap;gap:2px 12px;padding-block:5px;border-top:1px solid var(--ce-line);overflow-wrap:anywhere}
+#values-palette-lines code{white-space:pre-wrap}
 .bd-values-section select{justify-self:start;min-width:10em}
 .bd-value-row{display:grid;grid-template-columns:4.5em minmax(0,1fr);align-items:center;gap:2px 8px}
 .bd-value-label{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
