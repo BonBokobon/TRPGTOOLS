@@ -344,6 +344,25 @@ describe("D1-backed authentication integration", () => {
     await issueInvite(token,room);
   });
 
+  it("lets a KP revoke, but not reissue, the link of someone in several rooms",async()=>{
+    const {kp,token}=await googleOwner();
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const session=(await (await redeem(pl.token)).json() as {data:{sessionToken:string}}).data.sessionToken;
+    // Joined a second room without creating it, so the link was not closed.
+    await env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES('other','Other',?,'now','now')").bind(kp.playerId).run();
+    await env.DB.prepare("INSERT INTO room_players VALUES('other',?,'player','now')").bind(pl.invite.playerId).run();
+    const change=(action:string,body:object={roomId:kp.roomId})=>send(`/api/invites/${pl.invite.id}/${action}`,{token,method:"POST",body});
+    expect((await change("reissue")).status).toBe(404);
+    expect((await send("/api/session",{token:session})).status).toBe(200);
+    // Only a KP of a room this person is in.
+    expect((await change("revoke",{roomId:"other"})).status).toBe(403);
+    expect((await change("revoke",{roomId:kp.roomId,expectedVersion:9})).status).toBe(409);
+    expect((await change("revoke",{roomId:kp.roomId,expectedVersion:1})).status).toBe(200);
+    expect((await send("/api/session",{token:session})).status).toBe(401);
+    expect((await redeem(pl.token)).status).toBe(401);
+    expect((await change("reissue")).status).toBe(404);
+  });
+
   it("lets the current room decide whether characters and images can be changed",async()=>{
     const {kp,token}=await googleOwner();
     const edit=async(room:string|null,session=token)=>{

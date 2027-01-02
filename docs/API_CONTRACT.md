@@ -17,7 +17,7 @@ Not implemented yet: `GET /api/rooms/:roomId`, `POST /api/rooms/:roomId/board-ch
 
 ## Authentication and invites
 - Initial KP/room bootstrap is protected by a singleton D1 lock; concurrent first-time requests cannot create multiple initial rooms.
-- Invite reissue/revoke is restricted to a KP managing an invitee who is a member of that KP's room.
+- Invite reissue/revoke is restricted to a KP managing an invitee who is a member of that KP's room. If the invitee is in several rooms, reissue returns `404 NOT_FOUND`, but revoke still works so that a leaked link can be closed.
 - `POST /api/invites/consume` — `{ token: string; roomId?: string }` → `{ sessionToken; identity }`. If roomId is omitted, the server may select the sole membership; when multiple memberships exist the client must select a room.
 - `GET /api/session` → `SessionIdentity`; `PATCH /api/me` — `{ displayName }` → `Player`.
 - `PATCH /api/me` changes only the authenticated player's display name across all memberships. Trim whitespace, require 1–40 UTF-16 code units and reject embedded ASCII controls, DEL and Unicode line/paragraph separators with `400 INVALID_INPUT`. Ignore any supplied player ID. The server keeps the player ID, invite, room revisions and historical speaker names unchanged.

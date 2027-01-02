@@ -331,8 +331,10 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
   if(auth.claims.role!=="kp")return fail(403,"FORBIDDEN","Only the KP can manage invites.");
   const inviteId=inviteAction[1],action=inviteAction[2];
-  const current=await env.DB.prepare("SELECT i.id,i.player_id,i.version,i.expires_at,i.created_at FROM invites i JOIN room_players rp ON rp.player_id=i.player_id AND rp.room_id=? JOIN players p ON p.id=i.player_id WHERE i.id=? AND p.is_kp=0 AND rp.role='player' AND NOT EXISTS(SELECT 1 FROM room_players o WHERE o.player_id=i.player_id AND o.room_id<>rp.room_id)").bind(auth.claims.roomId,inviteId).first<any>();
-  if(!current)return fail(404,"NOT_FOUND","Invite not found.");
+  const current=await env.DB.prepare("SELECT i.id,i.player_id,i.version,i.expires_at,i.created_at FROM invites i JOIN room_players rp ON rp.player_id=i.player_id AND rp.room_id=? JOIN players p ON p.id=i.player_id WHERE i.id=? AND p.is_kp=0 AND rp.role='player'").bind(auth.claims.roomId,inviteId).first<any>();
+  // A leaked link of someone in several rooms can still be revoked, but no KP can issue it again.
+  const several=action==="reissue"&&current&&await env.DB.prepare("SELECT 1 FROM room_players WHERE player_id=? AND room_id<>? LIMIT 1").bind(current.player_id,auth.claims.roomId).first();
+  if(!current||several)return fail(404,"NOT_FOUND","Invite not found.");
   const conflict=()=>fail(409,"INVITE_CHANGED","This invitation has changed.");
   if("expectedVersion" in body && body.expectedVersion!==current.version)return conflict();
   const timestamp=now();
