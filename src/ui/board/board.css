@@ -8,6 +8,8 @@ body{--bd-chat-w:clamp(320px,26vw,380px);--bd-chat:var(--bd-chat-w);--bd-bar-whi
 .bd-app[hidden]{display:none}
 .bd-header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px max(16px,2vw);border-bottom:1px solid var(--ce-line)}
 .bd-room{margin:0;font-size:18px}
+/* 今いる部屋の名前。長くても1行で、全部は上に重ねたときの説明で読める。 */
+.bd-room-name{max-width:16em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ce-sub);font-size:13px}.bd-room-name[hidden]{display:none}
 .bd-status{font-size:13px;color:var(--ce-sub)}
 .bd-status::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--ce-sub);vertical-align:1px}
 .bd-status[data-state=open]::before{background:var(--ce-accent)}
@@ -512,6 +514,7 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
 @media (max-width:760px){
   /* 帯は1行: 場面名・つながり・「メニュー」。リンクと、場面設定・変数は「メニュー」の中（夏目 2027-01-02）。 */
   .bd-header{flex-wrap:nowrap;gap:10px;padding:6px 12px}
+  .bd-room-name{display:none}
   .bd-room{flex:1 1 auto;max-width:none;font-size:16px}
   .bd-status{flex:0 1 auto;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .bd-nav{flex:none;margin-left:0}
@@ -701,6 +704,8 @@ button.bd-token:focus-visible{outline:3px solid white;outline-offset:3px}
 .bd-invites{width:min(540px,calc(100vw - 24px));overflow-wrap:anywhere}
 .bd-invites fieldset{min-width:0;margin:16px 0 0;padding:0;border:0;border-top:1px solid var(--ce-line)}
 .bd-invites small{display:block;color:var(--ce-sub)}
+.bd-invite-kinds{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.bd-invite-kinds button[aria-pressed=true]{background:var(--ce-accent);border-color:var(--ce-accent);color:var(--ce-on);font-weight:700;--ce-btn-line:var(--ce-accent)}
 .bd-invites h3{margin:8px 0;font-size:16px}
 .bd-invites [role=status]:empty{display:none}
 .bd-invite-line,.bd-invite-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0}

@@ -16,7 +16,9 @@ export { noOtherRooms, otherRoomsLabel, type OtherRoomsSource } from "../other-r
  * 作成者以外に送られる、中身を隠した盤面キャラ（presentCharacter の戻り値）。
  * creator-only キャラは名前・立ち絵・イメージカラーが届く（SPEC 3.11）。匿名キャラは displayName（「？？？」）だけ。
  */
-export interface HiddenBoardCharacter { id: string; secret: true; displayName: string; portraitAssetId?: string | null; imageColor?: string | null }
+export interface HiddenBoardCharacter { id: string; secret: true; displayName: string; portraitAssetId?: string | null; imageColor?: string | null;
+  /** 作成者が部屋を抜けているあいだ、KPにだけ付く。盤面から外せる（中身は隠れたまま）。 */
+  removable?: true }
 export type PresentedCharacter = BoardCharacter | HiddenBoardCharacter;
 export const isHidden = (c: PresentedCharacter): c is HiddenBoardCharacter => "secret" in c && c.secret === true;
 
@@ -235,7 +237,7 @@ export function cardView(c: PresentedCharacter, viewer: Viewer, library: Library
     return {
       id: c.id, name: displayNameOf(c, viewer), secretArt: anonymous, portraitAssetId: anonymous ? null : c.portraitAssetId ?? null,
       // creator-only（名前・立ち絵が見える形）では色も出す（SPEC 3.11）。匿名は色も隠す。
-      values: null, imageColor: anonymous ? null : validColor(c.imageColor), dead: false, mine: false, removable: false, libraryCharacterId: null, note: null,
+      values: null, imageColor: anonymous ? null : validColor(c.imageColor), dead: false, mine: false, removable: viewer.role === "kp" && c.removable === true, libraryCharacterId: null, note: null,
     };
   }
   const mine = c.creatorPlayerId === viewer.playerId;

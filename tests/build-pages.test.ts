@@ -17,6 +17,7 @@ describe("Pages build", () => {
     // トップページ（入室の案内）とマニュアル。参照するファイルがそろい、招待リンクは盤面へ送ること（夏目 12-28）。
     const top = readFileSync("dist/index.html", "utf8");
     expect(top).toContain('location.replace("images/board.html"');
+    expect(top).toContain('if(location.hash.startsWith("#invite=rm1."))location.replace("images/rooms.html"');
     expect(top).toContain("Cheese Nan Ver4.0");
     for (const page of ["index.html", ...readdirSync("manual", { recursive: true }).map(String).filter((f) => f.endsWith(".html")).map((f) => `manual/${f}`)]) {
       const html = readFileSync(`dist/${page}`, "utf8");
@@ -30,7 +31,7 @@ describe("Pages build", () => {
       expect(existsSync(`dist/manual/assets/${font}`), font).toBe(true);
     }
     // 画像ライブラリとキャラ庫の画面が参照するファイルがそろっていること。
-    for (const page of ["images.html", "characters.html", "board.html"]) {
+    for (const page of ["images.html", "characters.html", "board.html", "rooms.html"]) {
       const html = readFileSync(`dist/images/${page}`, "utf8");
       for (const [, reference] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
         expect(existsSync(`dist/images/${reference}`), `${page}: ${reference}`).toBe(true);
@@ -62,7 +63,7 @@ describe("Pages build", () => {
       expect(existsSync(`dist/images/${asset}`), asset).toBe(true);
     }
     // 画面側のバンドルには WASM を読み込むコードを入れない。
-    for (const bundle of ["main.js", "characters.js", "board.js"]) {
+    for (const bundle of ["main.js", "characters.js", "board.js", "rooms.js"]) {
       expect(readFileSync(`dist/images/${bundle}`, "utf8"), bundle).not.toMatch(/\.wasm|oxipng_bg|gifsicle\.js|_run_gifsicle|jpegtran-static|WebAssembly\.instantiate/);
     }
   });

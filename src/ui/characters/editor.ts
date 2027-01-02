@@ -1,3 +1,4 @@
+import { isViewOnly } from "../current-room";
 import { portraitPanel } from "./iachara-portrait";
 import { connectRoom } from "../board/connection";
 import { canEditValues } from "../board/values";
@@ -5,7 +6,7 @@ import { createSyncDialog, syncBadge } from "../board/sync-dialog";
 import type { BoardCharacter } from "../../shared/models";
 import { resourceCurrentOptions } from "../../shared/resource-current";
 import type {
-  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosEncounter, MythosItem, OccupationPointsFormula, SessionIdentity, Skill, SkillCategory, Spell,
+  AbilityKey, CharacterFieldKey, CharacterStatus, LibraryCharacter, MythosEncounter, MythosItem, OccupationPointsFormula, AccountIdentity, Skill, SkillCategory, Spell,
 } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { Lock } from "../images/lock";
@@ -30,6 +31,7 @@ import {
 } from "./iachara";
 import { accentFor, normalizeImageColor } from "./image-color";
 import { viewerPreview, type ViewerSection, type ViewerTable } from "./viewer";
+import { roomHref } from "../current-room";
 import { fetchOtherRooms, noOtherRooms, otherRoomsCount, otherRoomsLabel, type OtherRoomsSource } from "../other-rooms";
 
 /** トラックパッドの細かい動きをこれだけためたら1つ動かす（マウスの1ノッチはおよそ100）。 */
@@ -37,7 +39,7 @@ const WHEEL_NOTCH = 40;
 
 export interface EditorDeps {
   base: string;
-  api: Api; identity: SessionIdentity; urls: UrlCache; lock: Lock;
+  api: Api; identity: AccountIdentity; urls: UrlCache; lock: Lock;
   /** 一覧へ戻る。message があれば一覧に表示する。 */
   back(message?: string): void;
   /**
@@ -62,7 +64,7 @@ type TabId = typeof TABS[number]["id"];
 export function openEditor(root: HTMLElement, characterId: string, deps: EditorDeps): Editor {
   const { api, identity, urls, lock } = deps;
   const protectedReader = (c: LibraryCharacter) => c.visibility === "spoiler" && c.creatorPlayerId !== identity.player.id;
-  let readOnly = identity.role === "spectator";
+  let readOnly = isViewOnly(identity);
   let base: LibraryCharacter | null = null;
   let work: LibraryCharacter | null = null;
   let tab: TabId = "basic";
@@ -324,7 +326,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     choose.setAttribute("aria-label", "立ち絵を選ぶ");
     choose.title = "立ち絵を選ぶ";
     // 画像ライブラリをこのキャラの立ち絵を変える画面として開く（夏目さんの案 2026-12-24）。同じタブで開く。
-    const library = h("a", { className: "ce-portrait-library", href: `images.html?character=${encodeURIComponent(characterId)}`,
+    const library = h("a", { className: "ce-portrait-library", href: roomHref("images.html", { character: characterId }),
       textContent: "画像ライブラリで変える", hidden: readOnly });
     // 保存していない変更があるときは、部屋の中の移動と同じ確認を出す（iPhone の Safari は離れる前の確認を出さないため）。
     library.onclick = (event) => {
@@ -1332,9 +1334,11 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   let fetchedRooms: OtherRoomsSource | null = null;
   let roomsRequested = false;
   function loadOtherRooms(character: LibraryCharacter) {
-    if (deps.otherRooms || roomsRequested || character.visibility !== "everyone") return;
+    // 「他の部屋」は今いる部屋から見た数なので、部屋を開いていないときは出さない。
+    const roomId = identity.roomId;
+    if (!roomId || deps.otherRooms || roomsRequested || character.visibility !== "everyone") return;
     roomsRequested = true;
-    void fetchOtherRooms([character], (id) => api.otherRooms(id)).then((source) => {
+    void fetchOtherRooms([character], (id) => api.otherRooms(id, roomId)).then((source) => {
       if (destroyed) return;
       fetchedRooms = source;
       changed();
@@ -1352,7 +1356,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   const syncEntry = h("div", {className:"sync-entry", hidden:true});
   let onBoard: BoardCharacter | undefined;
   let refreshing = false;
-  const player = {playerId:identity.player.id, role:identity.role};
+  const player = {playerId:identity.player.id, role:identity.role ?? "player"};
   function staleLibrary(c: BoardCharacter) {
     return !base || conflict || (c.syncSummary?.libraryRevision ?? 0) > base.revision;
   }
@@ -1366,7 +1370,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     const dirty = (hasChanges ?? !!buildPatch(base,work)) || badInput;
     const stale = staleLibrary(c);
     const sync = button("盤面へ反映…", () => {
-      if (destroyed || !sync.isConnected || onBoard !== c || !base || !work || staleLibrary(c) || saving || refreshing || buildPatch(base,work) ||
+      if (!room || destroyed || !sync.isConnected || onBoard !== c || !base || !work || staleLibrary(c) || saving || refreshing || buildPatch(base,work) ||
           [...invalid].some(element => element.isConnected)) return;
       syncDialog.open({
         character:c, connection:room, direction:"to-board",
@@ -1377,7 +1381,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
         forbidden: () => {
           if (destroyed) return;
           setStatus("このキャラは反映できません。","error");
-          room.refreshSnapshot();
+          room?.refreshSnapshot();
           void checkAccess();
         },
         saved: direction => {
@@ -1433,7 +1437,9 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
   window.addEventListener("focus",checkAccess);
   let snapshot = false;
   // キャラのページを開いている間だけ、現在の部屋の編集可能な駒を参照する。
-  const room = connectRoom(deps.base,identity.roomId,async()=> (await api.socketTicket(identity.roomId)).ticket,{
+  // 部屋を開いていないとき・途中で部屋から外れたときは、盤面との反映だけが出なくなり、キャラの編集は続けられる。
+  const roomId = identity.roomId;
+  const room = roomId === null ? null : connectRoom(deps.base,roomId,async()=> (await api.socketTicket(roomId)).ticket,{
     onState(state) {
       if (destroyed) return;
       const previous = onBoard;
@@ -1465,7 +1471,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
 
   function renderAll() {
     const limited = protectedReader(W());
-    readOnly = identity.role === "spectator" || limited;
+    readOnly = isViewOnly(identity) || limited;
     fieldset.disabled = readOnly;
     saveButton.hidden = limited;
     ccfoliaButton.hidden = limited;
@@ -1714,7 +1720,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
     destroyed = true;
     window.removeEventListener("focus",checkAccess);
     syncDialog.close();
-    room.close();
+    room?.close();
     picker?.destroy();
     for (const modal of [dialog,iaDialog,infoDialog,viewerDialog]) if (modal.open) modal.close();
     document.documentElement.style.removeProperty("--ce-accent");

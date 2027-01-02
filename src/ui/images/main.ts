@@ -1,5 +1,6 @@
 import { forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
+import { isRoomInvite, isViewOnly, openAccount, routeRoomInvite, setCurrentRoom, toRoomInvite } from "../current-room";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import { setupMenu } from "../menu";
 import { ApiFailure, consumeInvite, createApi } from "./api";
@@ -40,10 +41,13 @@ async function open(base: string, session: string) {
     expired = true;
     showLogin(serverMessage("UNAUTHENTICATED", ""));
   });
+  let readOnly = false;
   try {
-    const identity = await api.session();
+    const { identity } = await openAccount(api);
     if (!tabs.enter(base,session,identity)) return;
-    byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : ""}`; // キャラクター管理画面と同じ
+    setCurrentRoom(identity.roomId);
+    readOnly = isViewOnly(identity);
+    byId("who").textContent = `${identity.player.displayName}${readOnly ? "（観戦中）" : ""}`; // キャラクター管理画面と同じ
   } catch (error) {
     if (!expired) {
       byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
@@ -58,10 +62,11 @@ async function open(base: string, session: string) {
   // キャラ編集の「画像ライブラリで変える」から開いたときだけ、そのキャラの立ち絵を付け替えられる（夏目さんの案 2026-12-24）。
   // キャラIDを手で打つ欄は出さない。新しく追加する画像は、キャラ編集と同じく 1:2 に切り抜く。
   if (!characterId) {
-    const picker = createImagePicker(byId("picker"), { api, urls, lock });
+    const picker = createImagePicker(byId("picker"), { api, urls, lock, readOnly });
     close = () => picker.destroy();
     return;
   }
+  byId("portrait-clear").hidden = readOnly;
   let portrait: Portrait;
   const view = createPortraitView(urls, () => portrait, characterId);
   let picker: ReturnType<typeof createImagePicker> | null = null;
@@ -69,7 +74,7 @@ async function open(base: string, session: string) {
   portrait = createPortrait(api, lock, render);
   const unsubscribe = lock.subscribe(render);
   picker = createImagePicker(byId("picker"), {
-    api, urls, lock, cropAspect: 1 / 2,
+    api, urls, lock, readOnly, cropAspect: 1 / 2,
     canSelect: () => portrait.canSave(),
     onSelect: (asset) => void portrait.save(asset.id),
   });
@@ -85,7 +90,6 @@ setupReveal(document.getElementById("token") as HTMLInputElement, document.query
 setupApiField(byId<HTMLInputElement>("api"), byId<HTMLDetailsElement>("api-field"), initialApiUrl(location.search, location.hash));
 if (location.hash) history.replaceState(null, "", location.pathname + location.search);
 const query = new URLSearchParams(location.search);
-byId("room").value = query.get("room") ?? "";
 /** キャラ編集から開いたときの対象キャラ。 */
 const characterId = query.get("character")?.trim() ?? "";
 
@@ -97,11 +101,13 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
   const base = byId("api").value.replace(/\/$/, "");
   byId("message").textContent = "確認しています…";
   try {
+    if (routeRoomInvite(byId("token").value, base)) return;
     const { sessionToken } = await consumeInvite(base, byId("token").value.trim(), byId("room").value.trim() || undefined);
     sessionStorage.setItem(SESSION_KEY, JSON.stringify({ api: base, session: sessionToken }));
     rememberApiUrl(base);
     byId("token").value = "";
     byId("message").textContent = "";
+    setCurrentRoom(null); // 前に開いていた部屋ではなく、この招待の部屋にする
     await open(base, sessionToken);
   } catch (error) {
     const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "もう一度お試しください。");
@@ -124,8 +130,9 @@ byId<HTMLButtonElement>("logout").onclick = async () => {
   if (ok === true || await ok) logoutSession();
 };
 
-if (byId("room").value) byId<HTMLDetailsElement>("room-field").open = true;
-if (invite) {
+// 部屋の招待（rm1.）は部屋一覧で受ける。ここのログインはそのまま残す。
+if (isRoomInvite(invite)) toRoomInvite(invite);
+else if (invite) {
   // 新しい招待を開いたときは、前のログインを引き継がない。
   forgetSession();
   byId("token").value = invite;

@@ -7,9 +7,11 @@ import { ApiFailure, consumeInvite, createApi } from "./images/api";
 import { serverMessage } from "./images/logic";
 import { rememberApiUrl, revealField } from "./login-api";
 import { h } from "./characters/dom";
-import { forgetSession, SESSION_KEY } from "./session-tabs";
+import { forgetSession, SESSION_KEY, sessionTabs } from "./session-tabs";
+import { routeRoomInvite } from "./current-room";
 
-const BOARD = "images/board.html";
+const BOARD = "images/board.html", ROOMS = "images/rooms.html";
+// 盤面は、入る部屋が1つに決まらないとき、自分で部屋一覧へ移る。
 const enterBoard = () => location.assign(BOARD);
 
 function openLogin() {
@@ -74,6 +76,7 @@ function openLogin() {
     next.disabled = true;
     notice.textContent = "";
     try {
+      if (routeRoomInvite(token.value, googleApi, ROOMS)) return;
       const { sessionToken, identity } = await consumeInvite(googleApi, token.value);
       const session = identity.role === "kp" ? identity : await createApi(googleApi, sessionToken).session();
       if (!dialog.open) return;
@@ -99,8 +102,26 @@ function openLogin() {
 }
 
 const login = document.getElementById("top-login") as HTMLButtonElement | null;
-if (login && googleEnabled && !location.hash.startsWith("#invite=")) {
-  login.hidden = false;
-  // このタブでもう入室しているときは、そのまま盤面へ戻る。
-  login.onclick = () => { if (sessionStorage.getItem(SESSION_KEY)) enterBoard(); else openLogin(); };
+if (login && !location.hash.startsWith("#invite=")) {
+  const signedOut = () => {
+    login.hidden = !googleEnabled;
+    login.textContent = "Login";
+    login.setAttribute("aria-haspopup", "dialog");
+    login.onclick = openLogin;
+  };
+  const tabs = sessionTabs(() => { forget(); });
+  const forget = () => { tabs.clear(); forgetSession(); signedOut(); };
+  signedOut();
+  // このタブでもうログインしているときは、部屋一覧へのボタンにする。まだ部屋がなくてもログインは有効。
+  let saved: { api: string; session: string } | null = null;
+  try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null"); } catch { forgetSession(); }
+  if (saved) {
+    const { api, session } = saved;
+    login.hidden = false;
+    login.textContent = "部屋一覧";
+    login.removeAttribute("aria-haspopup");
+    login.onclick = () => location.assign(ROOMS);
+    // 期限切れや、別のタブでのログアウトなら「Login」に戻す。つながらないだけなら、そのままにする。
+    createApi(api, session, forget).session().then((identity) => { tabs.enter(api, session, identity); }, () => { /* 部屋一覧でもう一度確かめる */ });
+  }
 }

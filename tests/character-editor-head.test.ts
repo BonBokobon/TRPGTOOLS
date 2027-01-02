@@ -17,8 +17,8 @@ describe("キャラのページの「他の部屋にもいます」（#63 の残
     expect(editor).toMatch(/renderAll\(\);\s*loadOtherRooms\(fresh\);/);
     // 作成者のみから全体公開に変えて保存したときも取りに行く（ぼんさんのレビュー #67）
     expect(editor).toMatch(/base = data;[\s\S]{0,200}?renderAll\(\);\s*\/\/[^\n]*\n\s*loadOtherRooms\(data\);/);
-    expect(editor).toMatch(/if \(deps\.otherRooms \|\| roomsRequested \|\| character\.visibility !== "everyone"\) return;/);
-    expect(editor).toContain("fetchOtherRooms([character], (id) => api.otherRooms(id))");
+    expect(editor).toMatch(/if \(!roomId \|\| deps\.otherRooms \|\| roomsRequested \|\| character\.visibility !== "everyone"\) return;/);
+    expect(editor).toContain("fetchOtherRooms([character], (id) => api.otherRooms(id, roomId))");
     expect(editor).toContain("deps.otherRooms ?? fetchedRooms ?? noOtherRooms");
   });
   it("取れた件数は札の文字になり、作成者のみのキャラと失敗時は何も出さない", async () => {

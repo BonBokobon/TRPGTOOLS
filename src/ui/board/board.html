@@ -31,11 +31,14 @@
   <header class="bd-header">
     <!-- ロゴはどの画面でもTOPへ（夏目 2027-01-02）。スマホの盤面だけは幅が足りないので、「メニュー」の一番上に入れる。 -->
     <a class="ce-logo" data-menu="TOPページ" href="../index.html" aria-label="Cheese Nan のTOPページ" lang="en">Cheese Nan</a>
+    <!-- 今いる部屋の名前。場面名（h1）の左に小さく出す。スマホでは「メニュー」の「部屋一覧」に添える。 -->
+    <span id="room-name" class="bd-room-name" hidden></span>
     <h1 class="bd-room">盤面</h1>
     <!-- 「場面設定」（scene-panel.ts が場面名のすぐ右に入れる）と「変数」は、部屋の設定なので並べる（夏目 2027-01-02）。 -->
     <button type="button" id="room-variables" class="ce-small" aria-label="ルーム変数" data-menu="変数">変数</button>
     <span id="status" class="bd-status" role="status">接続しています…</span>
     <nav class="bd-nav" aria-label="ページ">
+      <a id="rooms-link" href="rooms.html" data-menu="">部屋一覧</a>
       <a href="characters.html" data-menu="">キャラクター管理画面</a>
       <button type="button" id="invite-open" class="ce-link-btn" data-menu="" aria-haspopup="dialog" hidden>PLを招待</button>
       <div class="ce-menu">
@@ -44,6 +47,9 @@
           <div id="menu-copies" class="ce-menu-copies"></div>
           <a href="images.html">画像ライブラリ</a>
           <button type="button" id="rename-open" aria-haspopup="dialog">表示名を変更</button>
+          <!-- 部屋を抜ける（PL・観戦者）と部屋の削除（GoogleのKP）は、ログアウトとは別の操作。 -->
+          <button type="button" id="room-leave" aria-haspopup="dialog" hidden>部屋を抜ける</button>
+          <button type="button" id="room-delete" aria-haspopup="dialog" hidden>部屋を削除</button>
           <button type="button" id="logout">ログアウト</button>
         </div>
       </div>

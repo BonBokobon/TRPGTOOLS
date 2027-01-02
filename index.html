@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><script>/* 招待リンク（#invite=）は盤面へ（Issue #55） */if(location.hash.startsWith("#invite="))location.replace("images/board.html"+location.search+location.hash)</script><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><script>/* 招待リンク（#invite=）は盤面へ（Issue #55）。Googleで参加する部屋の招待（rm1.）は部屋一覧へ */if(location.hash.startsWith("#invite=rm1."))location.replace("images/rooms.html"+location.search+location.hash);else if(location.hash.startsWith("#invite="))location.replace("images/board.html"+location.search+location.hash)</script><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cheese Nan Ver4.0.0β</title><link rel="stylesheet" href="manual/assets/manual.css"></head>
 <body class="tp">
 <style>
@@ -99,7 +99,7 @@ if (!location.hash.startsWith("#invite=")) {
 <li><span><b>盤面の入室画面で「入室」を押す</b></span></li>
 <li><span><b>キャラクター管理画面で探索者を用意する</b>同じ招待コードで入れます。作った探索者は、盤面の「＋ 連れてくる」から連れてきます。</span></li></ol>
 <!-- 盤面は部屋ごと、キャラクター管理画面は全員で共通、画像ライブラリは自分だけのもの（夏目 2027-01-02）。画像ライブラリは、中のページでは自分の名前のメニューにある。 -->
-<div class="go"><section><h3>部屋ごと</h3><a class="main" href="images/board.html">盤面に入る<small>セッションの部屋</small></a></section><section><h3>みんなで共通</h3><a href="images/characters.html">キャラクター管理画面<small>探索者を作る・取り込む</small></a></section><section><h3>自分だけ</h3><a href="images/images.html">画像ライブラリ<small>立ち絵・背景・マップ</small></a></section></div></section>
+<div class="go"><section><h3>部屋ごと</h3><a class="main" href="images/board.html">盤面に入る<small>セッションの部屋</small></a><a href="images/rooms.html">部屋一覧<small>部屋を選ぶ・作る</small></a></section><section><h3>みんなで共通</h3><a href="images/characters.html">キャラクター管理画面<small>探索者を作る・取り込む</small></a></section><section><h3>自分だけ</h3><a href="images/images.html">画像ライブラリ<small>立ち絵・背景・マップ</small></a></section></div></section>
 <section class="tp-sec tp-about" aria-labelledby="about"><header><p>概要</p><h2 class="en" id="about">About</h2></header>
 <div class="tp-text"><p>“Hi, users.”</p><p>クトゥルフ神話TRPGプレイヤーグループ、チーズナン卓へようこそ。</p><p>主な舞台は東京都、２３区内。<br>卓内でプレイしたシナリオーーその間に発生した事件、展開される舞台、ランドマーク。</p><p>あらゆるものを共通の世界に落とし込み続けるマジックポットのような環境で遊んでいます。</p>
 <p class="tp-more"><a href="manual/index.html">マニュアルはこちら</a></p></div></section>
