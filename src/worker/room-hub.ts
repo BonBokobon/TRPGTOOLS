@@ -674,7 +674,8 @@ export class RoomHub {
   statements.push(db.prepare("INSERT INTO room_command_receipts(room_id,actor_player_id,command_id,payload_fingerprint,result,revision,created_at) SELECT ?,?,?,?,'changed',?,? WHERE EXISTS(SELECT 1 FROM board_characters WHERE id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
    .bind(roomId,identity.playerId,commandId,digest,nextRoomRevision,timestamp,row.id,nextBoardRevision,timestamp));
   const results=await db.batch(statements);
-  if(results[0]?.meta?.changes!==1||results[1]?.meta?.changes!==1){
+  // meta.changes also counts rows written by triggers (waiting dice previews), so only 0 means the guard failed.
+  if(!results[0]?.meta?.changes||!results[1]?.meta?.changes){
    const latest=await db.prepare(`SELECT bc.board_revision,lc.visibility,lc.creator_player_id,lc.revision AS library_revision
      FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id
      WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0`).bind(row.id,roomId).first<{board_revision:number;visibility:string;creator_player_id:string;library_revision:number}>();
@@ -918,7 +919,8 @@ export class RoomHub {
       db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM board_characters WHERE room_id=? AND library_character_id=? AND board_revision=? AND updated_at=? AND is_removed=0)")
        .bind(timestamp,roomId,roomId,library.id,expectedBoardRevision,timestamp)
      ]);
-     if(batchResults[0]?.meta?.changes!==1)throw new Error("ROOMHUB:CHARACTER_REVISION_CONFLICT");
+     // meta.changes also counts rows written by triggers (portrait references), so only 0 means the guard failed.
+     if(!batchResults[0]?.meta?.changes)throw new Error("ROOMHUB:CHARACTER_REVISION_CONFLICT");
      return {kind:"board-character:upsert",character,actorPlayerId:identity.playerId};
     }
     case "board-character:remove":{
