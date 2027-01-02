@@ -191,12 +191,15 @@ function presentCharacter(c:BoardCharacter,playerId:string):unknown{
  }
  return c;
 }
-export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"player"|"spectator",tabs:ReadonlySet<string>=new Set()):RoomSnapshot{
+export function snapshotOf(state:StoredRoomState,playerId:string,role:"kp"|"player"|"spectator",tabs:ReadonlySet<string>=new Set(),departed:ReadonlySet<string>=new Set()):RoomSnapshot{
  const boardCharacters:Record<string,unknown>={};
  const placements:Record<string,BoardPlacement>={};
  for(const [id,value] of Object.entries(state.boardCharacters)){
   const c=value as BoardCharacter;
-  boardCharacters[id]=presentCharacter(c,playerId);
+  const presented=presentCharacter(c,playerId);
+  boardCharacters[id]=role==="kp" && c.creatorPlayerId!==playerId && departed.has(c.creatorPlayerId) &&
+    (c.secretPresentation==="anonymous"||c.libraryVisibility==="creator")
+    ? Object.assign({},presented,{removable:true}) : presented;
   const placement=state.placements?.[id];
   if(placement&&(c.secretPresentation!=="anonymous"||c.creatorPlayerId===playerId))placements[id]=placement;
  }

@@ -1,3 +1,4 @@
+import { purgeExpiredRoom } from "./room-lifecycle";
 import { hasGoogleLink } from "./google-login";
 import {handleDice} from "./dice-history";
 import { handlePrivateNotes } from "./private-notes";
@@ -24,6 +25,7 @@ async function sha256(value:string):Promise<string>{
 }
 const jsonError=(status:number,code:string,message:string)=>Response.json({ok:false,error:{code,message}},{status});
 export default {
+ async scheduled(_controller:ScheduledController,env:Env){await purgeExpiredRoom(env);},
  async fetch(request:Request,env:Env,ctx:ExecutionContext):Promise<Response>{
   const origin=request.headers.get("Origin");
   if(request.method==="OPTIONS"){

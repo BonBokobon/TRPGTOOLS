@@ -128,7 +128,7 @@ export class RoomHub {
    const lines=await this.env.DB.prepare(`SELECT * FROM (SELECT * ${windowSql}) ORDER BY sequence`)
      .bind(room.roomId,tabIds).all<LogRow>();
    const logs=lines.results.map(logFromRow);
-   const view=snapshotOf({...room,logs},playerId,role,visible);
+   const view=snapshotOf({...room,logs},playerId,role,visible,audience.departed);
    if(logs.some(log=>log.type==="dice")){
      const rows=await this.env.DB.prepare(selectRoll+
        ` WHERE d.room_id=? AND d.state='success' AND d.id IN (SELECT id ${windowSql})`)
@@ -197,13 +197,24 @@ export class RoomHub {
    });
    return new Response(null,{status:204});
   }
+  if((url.pathname==="/internal/close-room"||url.pathname==="/internal/purge-room")&&request.method==="POST"){
+   if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
+   await this.enqueue(async()=>{
+    for(const socket of this.state.getWebSockets())try{socket.close(4003,"Room closed");}catch{}
+    if(url.pathname==="/internal/purge-room"){
+     await this.state.storage.deleteAlarm();
+     await this.state.storage.deleteAll();
+    }
+   });
+   return new Response(null,{status:204});
+  }
   if(url.pathname==="/internal/revoke-player"&&request.method==="POST"){
    if(request.headers.get("x-internal-secret")!==this.env.SESSION_SECRET)return new Response("Forbidden",{status:403});
    const body=await request.json().catch(()=>null) as {playerId?:string;inviteId?:string}|null;
-   if(!body?.playerId||!body.inviteId)return new Response("Bad request",{status:400});
+   if(!body?.playerId||(!body.inviteId&&!request.headers.get("x-room-id")))return new Response("Bad request",{status:400});
    for(const socket of this.state.getWebSockets()){
     const identity=this.identity(socket);
-    if(identity?.playerId===body.playerId&&identity.inviteId===body.inviteId){try{socket.close(4001,"Invite revoked or reissued");}catch{}}
+    if(identity?.playerId===body.playerId&&(body.inviteId?identity.inviteId===body.inviteId:identity.roomId===request.headers.get("x-room-id"))){try{socket.close(body.inviteId?4001:4003,body.inviteId?"Invite revoked or reissued":"Left room");}catch{}}
    }
    await this.broadcastPresence();return new Response(null,{status:204});
   }
@@ -214,6 +225,7 @@ export class RoomHub {
   try{
    client=await this.enqueue(async()=>{
     const room=await this.getRoom(roomId);
+    if(!await this.env.DB.prepare("SELECT 1 FROM room_players WHERE room_id=? AND player_id=? AND role=?").bind(roomId,playerId,role).first())throw new Error("No membership");
     const pair=new WebSocketPair(),socketClient=pair[0],server=pair[1];
     this.state.acceptWebSocket(server);
     server.serializeAttachment({v:ATTACHMENT_VERSION,roomId,playerId,role:role as RoomRole,inviteId:request.headers.get("x-invite-id")} satisfies SocketIdentity & {v:number});
@@ -247,6 +259,11 @@ export class RoomHub {
  private async processMessage(socket:WebSocket,message:string|ArrayBuffer):Promise<void>{
   const identity=this.identity(socket);
   if(!identity){socket.close(1008,"Invalid session");return;}
+  // A departing client can still have queued frames when the close signal arrives.
+  const unavailable=await this.env.DB.prepare(`SELECT 1 FROM rooms r WHERE r.id=? AND
+   (r.is_archived=1 OR EXISTS(SELECT 1 FROM room_departures d WHERE d.room_id=r.id AND d.player_id=?))`)
+   .bind(identity.roomId,identity.playerId).first();
+  if(unavailable){socket.close(4003,"Room unavailable");return;}
   if(typeof message!=="string"){socket.send(this.error("INVALID_MESSAGE","Binary messages are not supported."));return;}
   if(message.length<=65536){
     let input:unknown;
@@ -347,7 +364,7 @@ export class RoomHub {
    // Replace the whole projection, including on sockets that just lost access.
    const snapshots=new Map<string,string>();
    for(const [peer,who] of this.dicePeers()){
-    if(who.roomId!==identity.roomId||!affected.has(who.playerId))continue;
+    if(who.roomId!==identity.roomId||scope.departed.has(who.playerId)||!affected.has(who.playerId))continue;
     const key=who.role+":"+who.playerId;
     if(!snapshots.has(key))snapshots.set(key,JSON.stringify({type:"room:snapshot",revision:next.revision,
       state:await this.snapshot(next,who.playerId,who.role,scope)}));
@@ -375,10 +392,10 @@ export class RoomHub {
    event.placement=next.placements?.[event.character.id];
   }
   const tab=event.kind==="log:append"?event.log.chatTabId:null;
-  const scope=tab==null?null:await chatScope(this.env.DB,identity.roomId);
+  const scope=await chatScope(this.env.DB,identity.roomId);
   for(const peer of this.state.getWebSockets()){
    const recipient=this.identity(peer);
-   if(!recipient||recipient.roomId!==identity.roomId||
+   if(!recipient||scope.departed.has(recipient.playerId)||recipient.roomId!==identity.roomId||
       !eventVisibleTo(event,recipient.playerId,recipient.role,!!scope&&tabAccess(scope,tab,recipient)))continue;
    if(event.kind==="board-character:move"){
     const c=next.boardCharacters[event.boardCharacterId] as BoardCharacter|undefined;
@@ -688,7 +705,8 @@ export class RoomHub {
   socket.send(JSON.stringify({type:"room:ack",commandId,revision:nextRoomRevision,result:"changed"}));
   if(log){
    const stored={...log,roomId,boardCharacterId:row.id,visibility:"everyone" as const,visibleToPlayerIds:[],payload:{},createdAt:timestamp,type:"status" as const,isAnonymous:false};
-   for(const peer of this.state.getWebSockets())try{peer.send(JSON.stringify({type:"room:event",revision:nextRoomRevision,commandId,event:{kind:"log:append",log:{...stored,sequence:0}}}));}catch{}
+   const active=await chatScope(db,roomId);
+   for(const [peer,who] of this.dicePeers())if(active.members.some(m=>m.id===who.playerId))try{peer.send(JSON.stringify({type:"room:event",revision:nextRoomRevision,commandId,event:{kind:"log:append",log:{...stored,sequence:0}}}));}catch{}
   }
   this.sendSyncRequired(this.state.getWebSockets(),nextRoomRevision,commandId,roomId);
  }
@@ -927,13 +945,20 @@ export class RoomHub {
     const row=await db.prepare("SELECT lc.creator_player_id,lc.visibility AS library_visibility,bc.secret_presentation,lc.spoiler_guard,bc.board_revision FROM board_characters bc JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.id=? AND bc.room_id=? AND bc.is_removed=0")
      .bind(input.boardCharacterId,roomId).first<{board_revision:number;creator_player_id:string;spoiler_guard:number;library_visibility:"everyone"|"creator";secret_presentation:"name-and-portrait"|"anonymous"}>();
     if(!row)throw new Error("ROOMHUB:BOARD_CHARACTER_NOT_FOUND");
-    if(row.library_visibility==="creator"&&!row.spoiler_guard&&row.creator_player_id!==identity.playerId)throw new Error("ROOMHUB:FORBIDDEN");
     const [removed]=await db.batch([
-     db.prepare("UPDATE board_characters SET is_removed=1,updated_at=? WHERE id=? AND room_id=? AND is_removed=0 AND board_revision=? RETURNING id")
-      .bind(timestamp,input.boardCharacterId,roomId,row.board_revision),
+     db.prepare(`UPDATE board_characters SET is_removed=1,updated_at=?1
+       WHERE id=?2 AND room_id=?3 AND is_removed=0 AND board_revision=?4
+       AND EXISTS(SELECT 1 FROM room_players m JOIN rooms r ON r.id=m.room_id
+        WHERE m.room_id=?3 AND m.player_id=?5 AND m.role!='spectator' AND r.is_archived=0 AND (
+         board_characters.creator_player_id=?5 OR
+         (secret_presentation='name-and-portrait' AND EXISTS(SELECT 1 FROM library_characters lc
+           WHERE lc.id=board_characters.library_character_id AND (lc.visibility='everyone' OR lc.spoiler_guard=1))) OR
+         (m.role='kp' AND EXISTS(SELECT 1 FROM room_departures d WHERE d.room_id=?3
+           AND d.player_id=board_characters.creator_player_id)))) RETURNING id`)
+      .bind(timestamp,input.boardCharacterId,roomId,row.board_revision,identity.playerId),
      db.prepare("UPDATE rooms SET revision=revision+1,updated_at=? WHERE id=? AND changes()=1").bind(timestamp,roomId)
     ]);
-    if(removed.results.length!==1)throw new Error("ROOMHUB:CHARACTER_REVISION_CONFLICT");
+    if(removed.results.length!==1)throw new Error("ROOMHUB:FORBIDDEN");
     return {kind:"board-character:remove",boardCharacterId:input.boardCharacterId,actorPlayerId:identity.playerId,secretPresentation:row.secret_presentation,libraryVisibility:sheetVisibility(row.library_visibility,row.spoiler_guard),creatorPlayerId:row.creator_player_id};
    }
    case "room:patch":{
@@ -959,7 +984,7 @@ export class RoomHub {
   }catch{return null;}
  }
  private async getRoom(roomId:string):Promise<StoredRoomState>{
-  const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json,scene_validated FROM rooms WHERE id=?").bind(roomId).first<RoomRow>();
+  const roomRow=await this.env.DB.prepare("SELECT id,revision,scene_json,scene_validated FROM rooms WHERE id=? AND is_archived=0").bind(roomId).first<RoomRow>();
   if(!roomRow)throw new Error("ROOMHUB:ROOM_NOT_FOUND");
   const [boardRows,variableRows,recent]=await Promise.all([
    this.env.DB.prepare("SELECT bc.*,lc.visibility,lc.spoiler_guard,lc.name AS library_name,bp.x,bp.y,bp.z_index,bp.position_revision,json_extract(lc.data_json,'$.imageColor') AS image_color,lc.data_json AS library_data_json,lc.status AS library_status,lc.revision AS library_revision_current FROM board_characters bc LEFT JOIN board_placements bp ON bp.board_id=bc.id JOIN library_characters lc ON lc.id=bc.library_character_id WHERE bc.room_id=? AND bc.is_removed=0 ORDER BY bc.entry_revision,bc.created_at,bc.id").bind(roomId).all<ProfileRow>(),

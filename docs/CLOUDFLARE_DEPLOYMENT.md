@@ -131,3 +131,10 @@ Record the result, browser pair, and any console/network errors before treating 
 - Wrangler D1 commands: https://developers.cloudflare.com/d1/cli-commands/
 - D1 migrations: https://developers.cloudflare.com/d1/reference/migrations/
 - Wrangler Pages commands: https://developers.cloudflare.com/workers/wrangler/commands/pages/
+
+## 複数部屋の導入時の注意
+
+- 本番反映は別承認。部屋一覧と復帰導線、部屋未所属時の画面が接続されるまで、0026に対応する退出・削除機能と定期削除を本番に入れない。
+- 既存の退避と停止手順に従い、0023適用済みから0024、0025、0026の順で必要な段階まで適用し、対応するWorker、Pagesの順に更新する。0024でGoogleの未使用接続券は消えるため再取得する。Google連携件数、初期設定のロック、外部キー整合性を確認する。
+- 0026ではCronの空きと既存設定を事前確認。毎日19時UTC（日本時間翌4時）に期限切れの最古の1部屋を処理する。RoomHubのアラームと保存内容の削除後にログとダイスを合計最大5,000件ずつ消し、残りは翌日以降に処理する。本人の画像は消さない。初回実行前に対象件数と期限を確認する。
+- 部屋を抜けた人や複数所属の人がいる状態では、旧画面や単一部屋前提のWorkerに戻すと入室できない場合がある。異常時は定期削除を止め、利用を止めたまま互換性を確認する。D1復元は別途承認が必要。

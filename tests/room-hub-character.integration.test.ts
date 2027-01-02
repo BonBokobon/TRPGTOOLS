@@ -1,3 +1,5 @@
+import { chatScope, tabAccess } from "../src/worker/chat-tabs";
+import { returnToRoom } from "../src/worker/room-lifecycle";
 import { legacyFighting } from "./helpers/fighting";
 import { previewCcfoliaPalette } from "../src/ui/board/palette-paste";
 import { __test as iachara } from "../src/worker/iachara";
@@ -72,6 +74,46 @@ describe("RoomHub character protocol against D1",()=>{
     const payload=await response.json() as {data:{id:string;revision:number}};
     return payload.data;
   }
+
+  it("limits anonymous removal to a KP during absence and restores limited tab access on return",async()=>{
+    const library=await createLibraryCharacter(),id=crypto.randomUUID(),tab=crypto.randomUUID();
+    const kp=socket(creatorId,roomId,"kp"),pl=socket("guest",roomId,"player");
+    const db=env.DB;
+    await db.batch([
+      db.prepare("INSERT INTO players VALUES('guest','guest',0,'now','now')"),
+      db.prepare("INSERT INTO room_players VALUES(?,'guest','player','now')").bind(roomId),
+      db.prepare("UPDATE library_characters SET visibility='creator',creator_player_id='guest',owner_player_id='guest' WHERE id=?").bind(library.id),
+      db.prepare("INSERT INTO chat_tabs(room_id,id,name,creator,viewers) VALUES(?,?,'limited','guest',?)")
+        .bind(roomId,tab,JSON.stringify([creatorId,"guest"]))
+    ]);
+    const hub=new RoomHub({storage:{get:async()=>undefined,put:async()=>{}},
+      getWebSockets:()=>[kp,pl]} as unknown as DurableObjectState,env);
+    const send=async(s:typeof pl,event:object)=>{
+      const revision=(await hub["getRoom"](roomId)).revision;
+      await hub.webSocketMessage(s as unknown as WebSocket,JSON.stringify({type:"room:command",commandId:crypto.randomUUID(),expectedRevision:revision,event}));
+    };
+    const view=async()=> (await hub["snapshot"](await hub["getRoom"](roomId),creatorId,"kp")).boardCharacters[id];
+    const leave=()=>db.batch([
+      db.prepare("INSERT INTO room_departures SELECT room_id,player_id,role,joined_at,'now' FROM room_players WHERE room_id=? AND player_id='guest'").bind(roomId),
+      db.prepare("DELETE FROM room_players WHERE room_id=? AND player_id='guest'").bind(roomId)
+    ]);
+    const access=async()=>tabAccess(await chatScope(db,roomId),tab,{playerId:"guest",role:"player"});
+    await send(pl,{kind:"board-character:upsert",character:{id,roomId,libraryCharacterId:library.id,
+      revision:library.revision,displayNameOverride:null,secretPresentation:"anonymous"}});
+    const remove={kind:"board-character:remove",boardCharacterId:id};
+    const hidden={id,secret:true,displayName:"？？？"};
+    expect(await view()).toEqual(hidden);
+    await leave();
+    expect(await access()).toBe(false);
+    expect(await view()).toEqual({...hidden,removable:true});
+    await returnToRoom(env,roomId,"guest",async()=>{});
+    expect(await access()).toBe(true);
+    await send(kp,remove);
+    expect(await view()).toEqual(hidden);
+    await leave();
+    await send(kp,remove);
+    expect(await view()).toBeUndefined();
+  });
 
   it("projects spoiler events and snapshots but keeps public board operations and palette reading",async()=>{
     const library=await createLibraryCharacter(),id=crypto.randomUUID();
