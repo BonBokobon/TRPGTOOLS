@@ -51,3 +51,5 @@ RETURNING id;
 - 最初に同じエンドポイントへ `{"challenge":true}` を送る。返された data.nonce をGoogle Identity Servicesの初期化に使い、ボタンのコールバックから `{credential}` をPOSTする。nonce は操作別かつ連携時はセッション別。期限は1時間で、検証後の使用は1回限り。
 - [Googleの検証手順](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) に基づき、公開鍵、署名、発行元、クライアントID、有効期限、発行から5分以内であることを確認する。初代KPの初回紐付けに限り確認済みGmailを照合する。連携先の特定には Google の sub のハッシュを使用する。メールアドレス・GoogleのIDトークンはD1に保存しない。
 - ログイン成功時は招待と同じ sessionToken と identity、連携時は linked が true。未連携は403 NOT_LINKED、割り当ての競合は409 LINK_CONFLICT。Googleセッションは30日間有効でタブ内にのみ保存する。
+- キャラと画像は部屋ではなくプレイヤーに属する。作成・更新・削除・画像の追加・参照の取り外し・いあきゃらの読み込みは、今いる部屋を `?roomId=` で付けて送り、その部屋での役割で可否を決める。観戦者なら403 FORBIDDEN、KPとPLなら変更できる。部屋を付けないとき、または所属していない部屋を付けたときは、所属する部屋がすべて観戦者の人だけを拒否する。本人用の招待によるセッションは、その招待の部屋の役割だけを使う。
+- `GET /api/session` は、返した部屋の役割（部屋を付けないときは上の規則）でキャラと画像を変えられない人にだけ `viewOnly: true` を返す。
