@@ -2,11 +2,16 @@
 // 部屋はこのタブの URL（?room=）だけで決める。localStorage などには置かないので、ほかのタブの部屋選びとは混ざらず、再読み込みでも変わらない。
 // 部屋での役割は、必ず GET /api/session?roomId=… の role を使う（player.isKp では決めない）。
 import type { AccountIdentity, SessionIdentity } from "../shared/models";
-import { ApiFailure, inviteCode, type Api } from "./images/api";
+import { ApiFailure, inviteCode, requestedRoom, type Api } from "./images/api";
 import { ROOMS_NOTICE_KEY } from "./session-tabs";
 
-export const requestedRoom = (): string | null => new URLSearchParams(location.search).get("room")?.trim() || null;
 export const isInRoom = (identity: AccountIdentity): identity is SessionIdentity => !!identity.roomId && !!identity.role;
+
+/**
+ * キャラと画像を変えられないか。今いる部屋で観戦中なら変えられない。
+ * 部屋が決まっていないときは、観戦者としてしか部屋に入っていない人だけ（サーバーが viewOnly で返す）。
+ */
+export const isViewOnly = (identity: AccountIdentity): boolean => identity.viewOnly === true || identity.role === "spectator";
 
 /** 今の部屋のまま別の画面へ移るリンク。 */
 export function roomHref(page: string, params: Record<string, string> = {}, hash = ""): string {
@@ -63,16 +68,16 @@ export function toRooms(notice?: RoomsNotice) {
 
 /** 部屋の招待（rm1.）は、本人用の招待と違って部屋一覧で受ける。 */
 export const isRoomInvite = (token: string | null): token is `rm1.${string}` => !!token && token.startsWith("rm1.");
-export function toRoomInvite(token: string, page = "rooms.html") {
+export function toRoomInvite(token: string, page = "rooms.html", base?: string) {
   // 招待はフラグメントだけで渡す。サーバーへは送られず、受け取った画面がすぐ消す。
-  // リンクに書かれた接続先は、受け取った画面が照合する。
-  const api = new URLSearchParams(location.hash.slice(1)).get("api");
+  // リンクに書かれた接続先、または貼り付けた画面の接続先も渡し、受け取った画面が照合する。違う接続先へは招待を送らない。
+  const api = base || new URLSearchParams(location.hash.slice(1)).get("api");
   location.replace(page + "#" + new URLSearchParams({ invite: token, ...(api ? { api } : {}) }));
 }
 /** 入室画面に貼られたのが部屋の招待なら、部屋一覧へ送る。 */
 export function routeRoomInvite(input: string, base: string, page?: string): boolean {
   const code = inviteCode(input, base);
   if (!isRoomInvite(code)) return false;
-  toRoomInvite(code, page);
+  toRoomInvite(code, page, base);
   return true;
 }

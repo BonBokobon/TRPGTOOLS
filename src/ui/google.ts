@@ -38,6 +38,8 @@ export interface GooglePlace {
   token?:string;
   /** 部屋の招待（rm1.）。認証情報といっしょに送る。初めての人は、これで登録できる。 */
   invite?:string;
+  /** 付けると、この人としてログインできたときだけ進む。ほかの人のアカウントなら、ログインせずに選び直してもらう。 */
+  expected?:{playerId:string;mismatch:string};
   /** ログインか連携が済んだあと。ログインのときは、先にセッションをこのタブへ残してある。 */
   done:()=>void;
   /** まだ連携していないアカウントを選んだときの文。なければ、入室画面向けの文。 */
@@ -76,13 +78,15 @@ export async function renderGoogle(place:GooglePlace) {
         const result=await post({credential,...(!token&&place.invite?{invite:place.invite}:{})});
         if(!current())return;
         if(token && result.data?.linked){place.done();return;}
-        if(!token && result.data?.sessionToken && result.data.identity?.player.id){
-          saveGoogleSession(googleApi,result.data.sessionToken,result.data.identity.player.id);
+        const player=result.data?.identity?.player.id;
+        const other=!!player&&!!place.expected&&player!==place.expected.playerId;
+        if(!token && !other && result.data?.sessionToken && player){
+          saveGoogleSession(googleApi,result.data.sessionToken,player);
           rememberApiUrl(googleApi);
           place.done();
           return;
         }
-        notice.textContent=result.error?.code==="NOT_LINKED"?place.notLinked??"未連携のアカウントです。PLは招待で入室し、盤面でGoogleと連携してください。":
+        notice.textContent=other?place.expected!.mismatch:result.error?.code==="NOT_LINKED"?place.notLinked??"未連携のアカウントです。PLは招待で入室し、盤面でGoogleと連携してください。":
           result.error?.code==="LINK_CONFLICT"?"この組み合わせでは連携できません。連携済みのアカウントは上書きできません。":
           "Googleの確認ができませんでした。もう一度お試しください。";
         // 一度使った確認は使い回せないので、新しいボタンに替える。

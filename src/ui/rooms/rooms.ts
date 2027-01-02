@@ -24,6 +24,8 @@ const NOTICES: Record<RoomsNotice, string> = {
 };
 const MULTI_ROOM = "2つ目の部屋に入ると、本人用の招待リンクは使えなくなります。次からもGoogleで入ってください。";
 
+const WRONG_API = "招待の接続先が違うようです。KPに招待リンクを確認してください。";
+
 interface Session { base: string; token: string; api: Api; identity: AccountIdentity }
 let session: Session | null = null;
 /** 受け取った部屋の招待。このページの中だけで持ち、保存はしない。 */
@@ -210,23 +212,37 @@ function showJoin(): void {
     if (session) void showRooms(); else showLogin("");
   }, "ce-link-btn");
 
-  /** Googleでログインして（初めてなら登録もして）、続けて参加する。 */
-  function google(lead: string, back: boolean) {
+  /**
+   * Googleでログインして、続けて参加する。初めての人は、いっしょに送る招待で登録する。
+   * もう登録がある人（person か registered）には招待を送らない。違うアカウントを選んでも、別の人として登録されないようにするため。
+   * person があれば、その人としてログインできたときだけ進む。registered は誰か決まっていないので、ログインのあとで確かめてもらう。
+   */
+  function google(lead: string, { back = false, person, registered = false }: { back?: boolean; person?: AccountIdentity["player"]; registered?: boolean } = {}) {
+    const wrong = person ? `${person.displayName} さんと連携したGoogleアカウントではありません。アカウントを選び直してください。`
+      : "このGoogleアカウントは登録されていません。アカウントを選び直してください。";
     const target = h("div", { className: "login-google-button" });
     fill(h("p", {}, lead), target, back && button("戻る", showJoin, "ce-small"), skip);
     message.textContent = "";
-    void renderGoogle({ target, notice: message, current: () => current() && target.isConnected, invite: pendingInvite ?? undefined,
-      notLinked: "登録できませんでした。この招待は、取り消されたか、ほかの人が使ったようです。KPに確かめてください。",
-      done: () => { void finishLogin(); } });
+    void renderGoogle({ target, notice: message, current: () => current() && target.isConnected, invite: person || registered ? undefined : pendingInvite ?? undefined,
+      expected: person && { playerId: person.id, mismatch: wrong },
+      notLinked: person || registered ? wrong : "登録できませんでした。この招待は、取り消されたか、ほかの人が使ったようです。KPに確かめてください。",
+      done: () => { void finishLogin(!registered); } });
   }
   /** 本人用の招待リンクの本人を、選んだGoogleアカウントと連携する。そのあとGoogleで入り直して参加する。 */
-  function link(name: string, token: string, back: boolean) {
+  function link(person: AccountIdentity["player"], token: string, back: boolean) {
     const target = h("div", { className: "login-google-button" });
-    fill(h("p", {}, `${name} さんとして、Googleと連携します。自分のGoogleアカウントを選んでください。あとから変更はできません。`),
+    fill(h("p", {}, `${person.displayName} さんとして、Googleと連携します。自分のGoogleアカウントを選んでください。あとから変更はできません。`),
       target, back && button("戻る", showJoin, "ce-small"), skip);
     message.textContent = "";
     void renderGoogle({ target, notice: message, current: () => current() && target.isConnected, token,
-      done: () => google("連携しました。もう一度、同じGoogleアカウントを選ぶと、部屋に参加します。", false) });
+      done: () => google("連携しました。もう一度、同じGoogleアカウントを選ぶと、部屋に参加します。", { person }) });
+  }
+  /** 本人用の招待やKPの入室で、誰なのかが分かっている人。 */
+  function known({ player, role, canLinkGoogle }: AccountIdentity, token: string, back: boolean) {
+    if (canLinkGoogle) return link(player, token, back);
+    google(player.isKp ? `${player.displayName} さんが参加するには、KPに決めてあるGoogleアカウントを選んでください。`
+      : role === "spectator" ? `${player.displayName} さんは観戦者です。観戦者の本人用リンクからは、Googleと連携できません。前に連携したことがあれば、そのGoogleアカウントを選んでください。なければ、KPに相談してください。`
+      : `${player.displayName} さんは連携が済んでいます。連携したGoogleアカウントを選んでください。`, { back, person: player });
   }
   function personal() {
     const token = h("input", { id: "join-token", type: "password", required: true, autocomplete: "off" });
@@ -240,12 +256,12 @@ function showJoin(): void {
       try {
         const code = inviteCode(token.value, googleApi);
         if (isRoomInvite(code)) { message.textContent = "これは部屋の招待です。前から使っている、本人用の招待リンクを貼ってください。"; return; }
-        if (code.startsWith("kp1.")) { message.textContent = "KPの再入室用リンクは、ここでは使えません。「戻る」から「Googleで参加する」を選んでください。"; return; }
+        // 再入室用リンクは1回で使い切りなので、ここでは使わない。
+        if (code.startsWith("kp1.")) { google("KPの再入室用リンクは、ここでは使えません。KPに決めてあるGoogleアカウントを選んでください。", { back: true, registered: true }); return; }
         const { sessionToken } = await consumeInvite(googleApi, code);
         const identity = await createApi(googleApi, sessionToken).session();
         if (!current() || !form.isConnected) return;
-        if (identity.canLinkGoogle) link(identity.player.displayName, sessionToken, true);
-        else google(`${identity.player.displayName} さんは連携が済んでいます。連携したGoogleアカウントを選んでください。`, true);
+        known(identity, sessionToken, true);
       } catch (error) {
         if (!current() || !form.isConnected) return;
         const { code, message: text } = failureOf(error);
@@ -261,13 +277,12 @@ function showJoin(): void {
   if (session?.identity.viaGoogle) {
     const go = button("この部屋に参加する", () => void join(go), "ce-primary");
     fill(h("p", {}, `部屋に招待されています。${session.identity.player.displayName} さんとして参加します。`),
+      h("p", { className: "ce-hint" }, "もう入っている部屋の招待なら、今の役割のまま入り、招待は使われません。"),
       h("p", { className: "ce-hint" }, MULTI_ROOM), go, skip);
   } else if (!googleEnabled || session && session.base !== googleApi) {
     fill(h("p", {}, "部屋の招待で参加するには、Googleでのログインが必要です。この接続先では、Googleログインを使えません。"), skip);
-  } else if (session?.identity.canLinkGoogle) {
-    link(session.identity.player.displayName, session.token, false);
   } else if (session) {
-    google("この部屋に参加するには、連携したGoogleアカウントでログインし直してください。", false);
+    known(session.identity, session.token, false);
   } else {
     const choice = (label: string, hint: string, onclick: () => void) => {
       const b = button("", onclick, "rm-choice");
@@ -275,18 +290,18 @@ function showJoin(): void {
       return b;
     };
     fill(h("p", {}, "部屋に招待されています。あてはまるほうを選んでください。"),
-      choice("Googleで参加する", "はじめての人、Googleで入ったことがある人", () => google("自分のGoogleアカウントを選ぶと、部屋に参加します。", true)),
+      choice("Googleで参加する", "はじめての人、Googleで入ったことがある人", () => google("自分のGoogleアカウントを選ぶと、部屋に参加します。", { back: true })),
       choice("本人用の招待リンクで遊んでいた", "先にGoogleと連携します。連携しないと別の人として登録され、前のキャラは引き継げません", personal), skip);
   }
 }
-/** Googleでログインした直後。参加することはもう選んでいるので、そのまま参加まで進む。 */
-async function finishLogin() {
+/** Googleでログインした直後。誰として参加するかまで決まっていれば、そのまま参加まで進む。 */
+async function finishLogin(go: boolean) {
   const saved = readSession();
   if (!saved) return;
   session = null;
   const invite = pendingInvite;
   await open(saved.api, saved.session);
-  if (session && invite && pendingInvite === invite) await join();
+  if (go && session && invite && pendingInvite === invite) await join();
 }
 async function join(trigger?: HTMLButtonElement) {
   const current = session, token = pendingInvite;
@@ -339,6 +354,8 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
   try {
     const code = inviteCode(byId("token").value, base);
     if (isRoomInvite(code)) {
+      // 参加はGoogleでログインする接続先で行う。入力した接続先と違うなら、招待を送らない。
+      if (googleApi && base !== googleApi) { byId("message").textContent = WRONG_API; return; }
       byId("token").value = "";
       pendingInvite = code;
       showJoin();
@@ -381,7 +398,7 @@ const saved = readSession();
 const base = saved?.api ?? googleApi;
 if (isRoomInvite(invite)) {
   // 招待の中の接続先は照合するだけ。違うサーバーへは何も送らない。
-  if (inviteApi && base && inviteApi !== base.replace(/\/$/, "")) showError("招待の接続先が違うようです。KPに招待リンクを確認してください。");
+  if (inviteApi && base && inviteApi !== base.replace(/\/$/, "")) showError(WRONG_API);
   else pendingInvite = invite;
 } else if (invite) {
   // 本人用の招待をここで開いたときは、ほかの画面と同じく、前のログインを引き継がない。

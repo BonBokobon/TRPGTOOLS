@@ -1,3 +1,4 @@
+import { isViewOnly } from "../current-room";
 import { portraitPanel } from "./iachara-portrait";
 import { connectRoom } from "../board/connection";
 import { canEditValues } from "../board/values";
@@ -63,7 +64,7 @@ type TabId = typeof TABS[number]["id"];
 export function openEditor(root: HTMLElement, characterId: string, deps: EditorDeps): Editor {
   const { api, identity, urls, lock } = deps;
   const protectedReader = (c: LibraryCharacter) => c.visibility === "spoiler" && c.creatorPlayerId !== identity.player.id;
-  let readOnly = identity.role === "spectator";
+  let readOnly = isViewOnly(identity);
   let base: LibraryCharacter | null = null;
   let work: LibraryCharacter | null = null;
   let tab: TabId = "basic";
@@ -1470,7 +1471,7 @@ export function openEditor(root: HTMLElement, characterId: string, deps: EditorD
 
   function renderAll() {
     const limited = protectedReader(W());
-    readOnly = identity.role === "spectator" || limited;
+    readOnly = isViewOnly(identity) || limited;
     fieldset.disabled = readOnly;
     saveButton.hidden = limited;
     ccfoliaButton.hidden = limited;

@@ -27,6 +27,8 @@ export interface PickerOptions {
   /** false にすると「削除」を出さない。選ぶだけの画面（背景・マップ・立ち絵を選ぶ）は削除を置かず、
    *  削除は画像ライブラリのページでだけできる（夏目 12-31）。既定は出す。 */
   allowRemove?: boolean;
+  /** 観戦中は見るだけにする。追加・削除・選ぶボタンを出さない。 */
+  readOnly?: boolean;
 }
 
 type Child = Node | string;
@@ -72,9 +74,10 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
   drop.ondrop = (event) => {
     event.preventDefault();
     const file = event.dataTransfer?.files[0];
-    if (file && !abort) void start(file);
+    if (file && !abort && !options.readOnly) void start(file);
   };
   root.classList.add("ip");
+  if (options.readOnly) drop.replaceChildren("観戦中のため閲覧のみ");
   root.replaceChildren(drop, input, status, h("h2", { textContent: "自分の画像" }), grid);
 
   /** 状態表示を差し替える。busy の間は次のファイルを受け付けない。 */
@@ -302,7 +305,7 @@ export function createImagePicker(root: HTMLElement, options: PickerOptions): { 
       });
     });
     remove.dataset.needs = "delete";
-    const buttons = options.allowRemove === false ? selectButtons(asset) : [...selectButtons(asset), remove];
+    const buttons = options.readOnly ? [] : options.allowRemove === false ? selectButtons(asset) : [...selectButtons(asset), remove];
     detail.replaceChildren(preview, h("p", { textContent: asset.filename }), actions(...buttons), note);
     placeDetail(true);
     sync();

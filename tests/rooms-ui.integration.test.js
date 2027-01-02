@@ -361,6 +361,152 @@ it("本人用のリンクで遊んでいた人は、先に連携してから参�
   expect(await DB.prepare("SELECT role FROM room_players WHERE room_id=? AND player_id=?").bind(roomB, data.identity.player.id).first("role")).toBe("player");
 }), 30000);
 
+it("連携が済んでいる人が違うGoogleアカウントを選んでも、別の人として登録も参加もされない", () => withSite(async ({ browser, api, login, createRoom, entered, roomInvite, personal, kp, roomA, tokenOf, wait, DB, requests }) => {
+  const old = await personal(kp.token, roomA);
+  const { data } = await api("/api/invites/consume", null, "POST", { token: tokenOf(old) });
+  const other = await login("other", tokenOf(await roomInvite(kp.token, roomA, "ほかの人")));
+  const roomB = await createRoom(kp.token, "部屋B");
+  const invite = await roomInvite(kp.token, roomB);
+  const count = sql => DB.prepare("SELECT count(*) n FROM " + sql).first("n");
+  const before = await count("players"), start = requests.length;
+  const unused = async () => {
+    expect(await count("players")).toBe(before);
+    expect(await count("room_invites WHERE claimed_at IS NULL")).toBe(1);
+    expect(await count(`room_players WHERE room_id='${roomB}'`)).toBe(1);
+  };
+  const wrongOnes = async (tab, text) => {
+    for (const sub of ["stranger", "other"]) { // 未登録のアカウントと、別の人のアカウント
+      const drawn = tab.drawn;
+      await tab.pick(sub);
+      await tab.buttonDrawn(drawn + 1);
+      expect(tab("#join-message").textContent).toContain(text);
+      await unused();
+    }
+  };
+  // いま連携したばかりの人。
+  const tab = browser().tab("/images/rooms.html" + invite);
+  tab.all("#join-body .rm-choice")[1].click();
+  tab.type("#join-token", tokenOf(old));
+  tab.submit("#join-body form");
+  await tab.buttonDrawn(1);
+  await tab.pick("veteran");
+  await tab.buttonDrawn(2);
+  await wrongOnes(tab, "前からのPL さんと連携したGoogleアカウントではありません");
+  expect(tab.api).toBeUndefined(); // 違う人のログインは残さない
+  // 前に連携が済んでいて、本人用のリンクで入っている人。
+  const back = browser().tab("/images/rooms.html" + invite, { token: data.sessionToken });
+  await back.buttonDrawn(1);
+  expect(back("#join-body").textContent).toContain("連携が済んでいます");
+  await wrongOnes(back, "前からのPL さんと連携したGoogleアカウントではありません");
+  expect(back.api).toBe(data.sessionToken);
+  expect(requests.slice(start).some(r => r.url.endsWith("/login") && JSON.parse(r.body).invite)).toBe(false);
+  await back.pick("veteran");
+  await entered(back, roomB);
+  expect(await DB.prepare("SELECT role FROM room_players WHERE room_id=? AND player_id=?").bind(roomB, data.identity.player.id).first("role")).toBe("player");
+  expect(await count("players")).toBe(before);
+  expect(other.playerId).not.toBe(data.identity.player.id);
+}), 30000);
+
+it("観戦者と初代KPには、部屋の招待を開いたときに別の案内を出す", () => withSite(async ({ browser, api, login, createRoom, entered, roomInvite, personal, kp, roomA, tokenOf, wait, DB }) => {
+  const watcher = tokenOf(await personal(kp.token, roomA, "観戦の人"));
+  const { data } = await api("/api/invites/consume", null, "POST", { token: watcher });
+  await DB.prepare("UPDATE room_players SET role='spectator' WHERE player_id=?").bind(data.identity.player.id).run();
+  const roomB = await createRoom(kp.token, "部屋B");
+  const invite = await roomInvite(kp.token, roomB);
+  const open = async token => {
+    const tab = browser().tab("/images/rooms.html" + invite);
+    tab.all("#join-body .rm-choice")[1].click();
+    tab.type("#join-token", token);
+    tab.submit("#join-body form");
+    await tab.buttonDrawn(1);
+    return tab;
+  };
+  expect((await open(watcher))("#join-body").textContent).toContain("観戦の人 さんは観戦者です");
+  // KPの再入室用リンクは使わずに残し、決まっているアカウントへ案内する。ほかのアカウントは登録しない。
+  const tab = await open("kp1." + "a".repeat(43));
+  expect(tab("#join-body").textContent).toContain("KPに決めてあるGoogleアカウント");
+  const before = await DB.prepare("SELECT count(*) n FROM players").first("n");
+  await tab.pick("stranger");
+  await tab.buttonDrawn(2);
+  expect(tab("#join-message").textContent).toContain("登録されていません");
+  expect(await DB.prepare("SELECT count(*) n FROM players").first("n")).toBe(before);
+  // KPは誰として入るかを確かめてから進む。自分の部屋なのでKPのまま入り、招待は使われない。
+  await tab.pick("owner");
+  await wait(() => expect(tab("#join-body").textContent).toContain("主催 さんとして参加します"));
+  expect(tab("#join-body").textContent).toContain("今の役割のまま入り、招待は使われません");
+  tab.press("この部屋に参加する");
+  await entered(tab, roomB);
+  expect(tab("#room-delete").hidden).toBe(false);
+  // 観戦者がGoogleで入っているときも、観戦者のまま入り、招待は残る。
+  const guest = await login("guest", tokenOf(await roomInvite(kp.token, roomA)));
+  await DB.prepare("UPDATE room_players SET role='spectator' WHERE player_id=?").bind(guest.playerId).run();
+  const again = browser().tab("/images/rooms.html" + await roomInvite(kp.token, roomA), guest);
+  await wait(() => expect(again("#join-body").textContent).toContain("ゲスト さんとして参加します"));
+  again.press("この部屋に参加する");
+  await entered(again, roomA);
+  expect(again("#who").textContent).toContain("（観戦中）");
+  expect(await DB.prepare("SELECT count(*) n FROM room_invites WHERE claimed_at IS NULL").first("n")).toBe(2);
+}), 30000);
+
+it("キャラと画像は、今いる部屋で観戦中なら見るだけ、KPなら変えられる", () => withSite(async ({ browser, api, login, roomInvite, createRoom, kp, roomA, tokenOf, wait, DB, requests }) => {
+  const guest = await login("guest", tokenOf(await roomInvite(kp.token, roomA)));
+  await DB.prepare("UPDATE room_players SET role='spectator' WHERE player_id=?").bind(guest.playerId).run();
+  const see = async (path, canEdit) => {
+    const tab = browser().tab(path, guest);
+    await wait(() => expect(tab("#app").hidden).toBe(false));
+    const images = path.includes("images.html");
+    await wait(() => expect(tab(images ? ".ip-drop" : ".ce-head-actions")).toBeTruthy());
+    const text = tab(images ? ".ip-drop" : ".ce-head-actions").textContent;
+    expect(text.includes("観戦中のため閲覧のみ"), path).toBe(!canEdit);
+    expect(tab("#who").textContent.includes("（観戦中）"), path).toBe(!canEdit);
+    return tab;
+  };
+  const pages = ["/images/characters.html", "/images/images.html"];
+  // 観戦者としてだけ部屋にいる人は、部屋を付けずに開いても変えられない。
+  for (const page of pages) { await see(page, false); await see(`${page}?room=${roomA}`, false); }
+  const second = (await api("/api/rooms/join", guest.token, "POST", { token: tokenOf(await roomInvite(kp.token, await createRoom(kp.token, "部屋C"))) })).data.id;
+  await DB.prepare("UPDATE room_players SET role='spectator' WHERE player_id=?").bind(guest.playerId).run();
+  for (const page of pages) await see(page, false); // 部屋が2つあって決まらないとき
+  // 自分の部屋を作ると、そこではKPなので変えられる。観戦中の部屋では変えられないまま。
+  const own = await createRoom(guest.token, "自分の部屋");
+  for (const page of pages) {
+    await see(`${page}?room=${roomA}`, false);
+    await see(`${page}?room=${second}`, false);
+    await see(`${page}?room=${own}`, true);
+  }
+  const tab = await see(`/images/characters.html?room=${own}`, true);
+  const start = requests.length;
+  tab(".cl-new").click();
+  tab.press("一般探索者を作成");
+  tab.type(".cl-create-form input", "テスト");
+  tab.submit(".cl-create-form");
+  // 書き込みには今いる部屋が付き、サーバーもその部屋の役割で決める。
+  await wait(() => expect(tab.w.location.hash).toMatch(/^#\/c\//));
+  expect(requests.slice(start).some(r => r.url.endsWith(`/api/characters?roomId=${own}`))).toBe(true);
+  expect((await api(`/api/characters?roomId=${roomA}`, guest.token, "POST", { name: "テスト" })).error.code).toBe("FORBIDDEN");
+}), 60000);
+
+it("入室画面に貼り付けた部屋の招待は、その画面の接続先と違うサーバーへは送らない", () => withSite(async ({ browser, roomInvite, kp, roomA, tokenOf, wait, requests }) => {
+  const code = tokenOf(await roomInvite(kp.token, roomA));
+  for (const page of ["board", "characters", "images", "rooms"]) {
+    const tab = browser().tab(`/images/${page}.html`);
+    await tab.buttonDrawn(1);
+    const start = requests.length;
+    tab.type("#api", "https://other.example.test");
+    tab.type("#token", code);
+    tab.submit("#login");
+    await wait(() => { expect(tab.path).toBe("rooms.html"); expect(tab("#message").textContent).toContain("接続先が違うようです"); });
+    expect(tab("#join").hidden).toBe(true);
+    expect(requests.slice(start).every(r => !String(r.body).includes("rm1.") && !r.url.includes("other.example.test")), page).toBe(true);
+    // 接続先が同じなら、そのまま受け取る。
+    const same = browser().tab(`/images/${page}.html`);
+    await same.buttonDrawn(1);
+    same.type("#token", code);
+    same.submit("#login");
+    await wait(() => { expect(same.path).toBe("rooms.html"); expect(same("#join").hidden).toBe(false); });
+  }
+}), 30000);
+
 it("本人用のリンクで入っている間は部屋を作れず、抜ける前に再発行できないことを知らせる", () => withSite(async ({ browser, api, entered, personal, kp, roomA, tokenOf, wait, listed }) => {
   const { data } = await api("/api/invites/consume", null, "POST", { token: tokenOf(await personal(kp.token, roomA)) });
   const tab = browser().tab("/images/board.html", { token: data.sessionToken });

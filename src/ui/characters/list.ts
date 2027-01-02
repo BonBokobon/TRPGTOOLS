@@ -1,3 +1,4 @@
+import { isViewOnly } from "../current-room";
 import type { LibraryCharacter, AccountIdentity } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { UrlCache } from "../images/url-cache";
@@ -35,7 +36,7 @@ const INTRO_MAX_STEP = 12;
 
 export function openList(root: HTMLElement, deps: ListDeps): { destroy(): void } {
   const { api, identity, urls } = deps;
-  const readOnly = identity.role === "spectator";
+  const readOnly = isViewOnly(identity);
   let characters: LibraryCharacter[] = [];
   let destroyed = false;
   let loaded = false;

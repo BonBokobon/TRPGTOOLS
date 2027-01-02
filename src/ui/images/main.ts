@@ -1,6 +1,6 @@
 import { forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
-import { isRoomInvite, openAccount, routeRoomInvite, setCurrentRoom, toRoomInvite } from "../current-room";
+import { isRoomInvite, isViewOnly, openAccount, routeRoomInvite, setCurrentRoom, toRoomInvite } from "../current-room";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import { setupMenu } from "../menu";
 import { ApiFailure, consumeInvite, createApi } from "./api";
@@ -41,11 +41,13 @@ async function open(base: string, session: string) {
     expired = true;
     showLogin(serverMessage("UNAUTHENTICATED", ""));
   });
+  let readOnly = false;
   try {
     const { identity } = await openAccount(api);
     if (!tabs.enter(base,session,identity)) return;
     setCurrentRoom(identity.roomId);
-    byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : ""}`; // キャラクター管理画面と同じ
+    readOnly = isViewOnly(identity);
+    byId("who").textContent = `${identity.player.displayName}${readOnly ? "（観戦中）" : ""}`; // キャラクター管理画面と同じ
   } catch (error) {
     if (!expired) {
       byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
@@ -60,10 +62,11 @@ async function open(base: string, session: string) {
   // キャラ編集の「画像ライブラリで変える」から開いたときだけ、そのキャラの立ち絵を付け替えられる（夏目さんの案 2026-12-24）。
   // キャラIDを手で打つ欄は出さない。新しく追加する画像は、キャラ編集と同じく 1:2 に切り抜く。
   if (!characterId) {
-    const picker = createImagePicker(byId("picker"), { api, urls, lock });
+    const picker = createImagePicker(byId("picker"), { api, urls, lock, readOnly });
     close = () => picker.destroy();
     return;
   }
+  byId("portrait-clear").hidden = readOnly;
   let portrait: Portrait;
   const view = createPortraitView(urls, () => portrait, characterId);
   let picker: ReturnType<typeof createImagePicker> | null = null;
@@ -71,7 +74,7 @@ async function open(base: string, session: string) {
   portrait = createPortrait(api, lock, render);
   const unsubscribe = lock.subscribe(render);
   picker = createImagePicker(byId("picker"), {
-    api, urls, lock, cropAspect: 1 / 2,
+    api, urls, lock, readOnly, cropAspect: 1 / 2,
     canSelect: () => portrait.canSave(),
     onSelect: (asset) => void portrait.save(asset.id),
   });

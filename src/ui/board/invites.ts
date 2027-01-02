@@ -26,7 +26,7 @@ const TEXT: Record<Kind, { tab: string; about: string; name: string; note: strin
 const FAILURES: Record<string, string> = {
   INVITE_CHANGED: "別の操作で招待が変わりました。最新の一覧を確認してください。",
   INVITE_CLAIMED: "この招待は、もう参加に使われました。最新の一覧を確認してください。",
-  NOT_FOUND: "この招待はもう変えられません。相手がGoogleで入るようになったか、部屋を抜けています。",
+  NOT_FOUND: "この操作はできません。ほかの部屋にも入った人の招待は、無効化だけできます。部屋を抜けた人の招待は変えられません。",
 };
 
 export function openInvites(api: Api, roomId: string, base: string) {

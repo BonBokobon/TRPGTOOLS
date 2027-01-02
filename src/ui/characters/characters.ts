@@ -1,6 +1,6 @@
 import { forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
-import { isRoomInvite, openAccount, routeRoomInvite, setCurrentRoom, toRoomInvite } from "../current-room";
+import { isRoomInvite, isViewOnly, openAccount, routeRoomInvite, setCurrentRoom, toRoomInvite } from "../current-room";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import { setupMenu } from "../menu";
 import type { AccountIdentity } from "../../shared/models";
@@ -104,7 +104,7 @@ async function open(base: string, token: string) {
   }
   setCurrentRoom(identity.roomId);
   session = { base, api, identity, urls: createUrlCache(api.content) };
-  byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : ""}`;
+  byId("who").textContent = `${identity.player.displayName}${isViewOnly(identity) ? "（観戦中）" : ""}`;
   byId("login").hidden = true;
   byId("app").hidden = false;
   render();

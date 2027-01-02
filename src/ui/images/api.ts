@@ -38,6 +38,14 @@ async function parseFull<T>(response: Response): Promise<{ data: T; meta: Meta }
   throw new ApiFailure(body?.error.code ?? "HTTP_" + response.status, body?.error.message ?? `エラー（${response.status}）`, body?.error.fields ?? []);
 }
 const parse = async <T>(response: Response): Promise<T> => (await parseFull<T>(response)).data;
+/** 今いる部屋。このタブの URL（?room=）だけで決める。 */
+export const requestedRoom = (): string | null =>
+  typeof location === "undefined" ? null : new URLSearchParams(location.search).get("room")?.trim() || null;
+/** キャラと画像を変えるときは、今いる部屋を付ける。変えられるかは、サーバーがその部屋での役割で決める（観戦中は変えられない）。 */
+const inCurrentRoom = (path: string) => {
+  const room = requestedRoom();
+  return room ? `${path}?roomId=${encodeURIComponent(room)}` : path;
+};
 const trimBase = (url: string) => url.replace(/\/$/, "");
 
 // 貼り付けたリンクからはコードだけを取り出す。送信先はフォームの設定を変えない。
@@ -129,7 +137,7 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     upload: (file: File, signal?: AbortSignal) => {
       const form = new FormData();
       form.append("image", file);
-      return json<AssetMeta>("/api/assets", { method: "POST", body: form, signal });
+      return json<AssetMeta>(inCurrentRoom("/api/assets"), { method: "POST", body: form, signal });
     },
     /** 配信には認証ヘッダーが要るので <img src> に直接指定できない。 */
     content: async (id: string) => {
@@ -140,7 +148,7 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
       }
       return response.blob();
     },
-    remove: (id: string) => json<unknown>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    remove: (id: string) => json<unknown>(inCurrentRoom(`/api/assets/${encodeURIComponent(id)}`), { method: "DELETE" }),
     character: (id: string) => json<LibraryCharacter>(characterPath(id)),
     /** 今いる部屋のほかに、そのキャラがいる部屋の数。 */
     otherRooms: (id: string, roomId: string) =>
@@ -148,10 +156,10 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     characters: () => json<LibraryCharacter[]>("/api/characters"),
     /** template を付けると、その種類で作る（契約 5.1。戸鈴は学年・クラスを付ける。サーバーが職業・タグ・固定の +15 を同時に入れる）。 */
     createCharacter: (name: string, template?: CharacterTemplate) =>
-      json<LibraryCharacter>("/api/characters", sendJson("POST", template ? { name, template } : { name })),
+      json<LibraryCharacter>(inCurrentRoom("/api/characters"), sendJson("POST", template ? { name, template } : { name })),
     /** いあきゃらの閲覧リンクを読んだ結果だけ返す。キャラは変えない（契約 5.7）。返ってくる形は画面側の案（IacharaSheet）。 */
     iacharaPreview: (id: string, url: string, includePortrait: boolean) =>
-      json<IacharaSheet>(`${characterPath(id)}/iachara-preview`, sendJson("POST", { url, includePortrait })),
+      json<IacharaSheet>(inCurrentRoom(`${characterPath(id)}/iachara-preview`), sendJson("POST", { url, includePortrait })),
     /** creator 以外が「作成者のみ」へ切り替えたときは data が { id, visibility } だけになる（契約 5.6）。 */
     patchCharacter: (id: string, revision: number, patch: unknown, portrait?: File) => {
       let init = sendJson("PATCH", { revision, patch });
@@ -161,11 +169,11 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
         form.append("image", portrait);
         init = { method: "PATCH", body: form };
       }
-      return full<LibraryCharacter | { id: string; visibility: "creator" }>(characterPath(id), init);
+      return full<LibraryCharacter | { id: string; visibility: "creator" }>(inCurrentRoom(characterPath(id)), init);
     },
-    deleteCharacter: (id: string) => json<{ id: string; deleted: true }>(characterPath(id), { method: "DELETE" }),
+    deleteCharacter: (id: string) => json<{ id: string; deleted: true }>(inCurrentRoom(characterPath(id)), { method: "DELETE" }),
     setPortrait: async (id: string, portraitAssetId: string | null, revision: number) => {
-      return json<LibraryCharacter>(characterPath(id), {
+      return json<LibraryCharacter>(inCurrentRoom(characterPath(id)), {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ revision, patch: { data: { portraitAssetId } } }),
       });
