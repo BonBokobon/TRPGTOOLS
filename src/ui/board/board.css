@@ -488,6 +488,8 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   main.bd-main{transition:grid-template-columns .22s ease-out}
   .bd-chat{position:relative;width:var(--bd-chat-w)}
   body.bd-chat-closed{--bd-chat:0px}
+  /* しまったチャットは右の画面の外に残る。hidden だと、端のタブを見せるときに画面ごと横へ送られるので、しまっている間だけ送れない clip にする。 */
+  body.bd-chat-closed .bd-app{overflow:clip}
   .bd-chat-fold{position:absolute;z-index:6;right:100%;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
     width:24px;min-height:72px;padding:8px 0;border-right:0;background:var(--ce-soft);color:var(--ce-sub);font-size:12px;
     --ce-btn-cut:6px;clip-path:polygon(var(--ce-btn-cut) 0,100% 0,100% 100%,var(--ce-btn-cut) 100%,0 calc(100% - var(--ce-btn-cut)),0 var(--ce-btn-cut))}

@@ -973,8 +973,8 @@ export class RoomHub {
   }
  }
 
- async webSocketClose(_socket:WebSocket):Promise<void>{await this.broadcastPresence();}
- async webSocketError(_socket:WebSocket):Promise<void>{await this.broadcastPresence();}
+ async webSocketClose(socket:WebSocket):Promise<void>{await this.broadcastPresence(undefined,socket);}
+ async webSocketError(socket:WebSocket):Promise<void>{await this.broadcastPresence(undefined,socket);}
 
  private identity(socket:WebSocket):SocketIdentity|null{
   try{
@@ -1014,8 +1014,9 @@ export class RoomHub {
   state.recentCommandIds=recent??[];
   return state;
  }
- private async broadcastPresence(participants?:ChatScope["participants"]):Promise<void>{
-  const peers=this.dicePeers();
+ private async broadcastPresence(participants?:ChatScope["participants"],gone?:WebSocket):Promise<void>{
+  // getWebSockets() may still return a socket that is closing, so leave those out of the count.
+  const peers=new Map([...this.dicePeers()].filter(([socket])=>socket!==gone&&!(socket.readyState>1)));
   const first=peers.values().next().value;
   if(!first)return;
   const playerIds=[...new Set([...peers.values()].map(p=>p.playerId))];

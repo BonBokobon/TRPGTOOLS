@@ -44,3 +44,10 @@ it("背の低いスマホでは、発言欄を開いている間だけチャッ�
   expect(low).toContain("body:not(.bd-composer-closed):not(.bd-spectator) .bd-chat-head{display:none}");
   expect(low).toContain(".bd-composer > .bd-dice-examples-link{grid-area:1/1;align-self:center;justify-self:end}");
 });
+it("PCでチャットをしまっている間は、画面の外のタブへ画面ごと横に送られない", () => {
+  // 位置は実ブラウザでしか出ないので、指定だけを守る。開いている間は、背の低い画面で発言欄まで送れるように hidden のまま。
+  const fold = css.slice(css.indexOf(".bd-chat-fold{display:none}"), css.indexOf("body.bd-chat-closed .bd-chat-fold-arrow"));
+  expect(fold).toContain("@media (min-width:761px){");
+  expect(fold).toContain("body.bd-chat-closed .bd-app{overflow:clip}");
+  expect(css.match(/overflow:clip/g)).toHaveLength(1);
+});
