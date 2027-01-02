@@ -78,13 +78,13 @@ export function sessionTabs(onExit: () => void) {
     /** 退出してよいか。確かめることがなければすぐ true。Googleで入ったときは他のタブも退出するので、いつも確かめる。 */
     confirmLogout(dirty = false): true | Promise<boolean> {
       if (!current?.google) {
-        return !dirty || askConfirm({ title: "保存していない変更があります。", cancel: "編集に戻る", ok: "保存せずに退出" });
+        return !dirty || askConfirm({ title: "保存していない変更があります。", cancel: "編集に戻る", ok: "保存せずにログアウト" });
       }
       return askConfirm({
-        title: "退出しますか？",
-        body: dirty ? "Googleで入った他のタブも退出します。この画面と他のタブの未保存の編集は消えます。"
-          : "Googleで入った他のタブも退出し、未保存の編集は消えます。",
-        cancel: "やめる", ok: "退出",
+        title: "ログアウトしますか？",
+        body: dirty ? "Googleで入った他のタブもログアウトします。この画面と他のタブの未保存の編集は消えます。"
+          : "Googleで入った他のタブもログアウトし、未保存の編集は消えます。",
+        cancel: "やめる", ok: "ログアウト",
       });
     },
     logout() {

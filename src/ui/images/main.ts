@@ -1,6 +1,7 @@
 import { forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
+import { setupMenu } from "../menu";
 import { ApiFailure, consumeInvite, createApi } from "./api";
 import { serverMessage } from "./logic";
 import { createLock } from "./lock";
@@ -15,11 +16,11 @@ const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.
 /** タブを閉じると消える。招待トークンは保存しない。 */
 const tabs = sessionTabs(() => {
   document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach(dialog => dialog.close());
-  showLogin("別のタブで退出しました。");
+  showLogin("別のタブでログアウトしました。");
 });
 function logoutSession() {
   tabs.logout();
-  showLogin("退出しました。");
+  showLogin("ログアウトしました。");
 }
 let close: (() => void) | null = null;
 
@@ -117,6 +118,7 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
     submit.disabled = false;
   }
 };
+setupMenu();
 byId<HTMLButtonElement>("logout").onclick = async () => {
   const ok = tabs.confirmLogout();
   if (ok === true || await ok) logoutSession();

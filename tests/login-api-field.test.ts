@@ -49,7 +49,7 @@ describe("入室フォームの APIのURL", () => {
     for (const file of ["src/ui/characters/characters.html", "src/ui/board/board.html", "src/ui/images/images.html"]) {
       const html = readFileSync(file, "utf8");
       expect(html).not.toContain("より後ろを入力します");
-      expect(html).toMatch(/<details id="api-field"><summary>詳しい設定<\/summary>\s*<label>APIのURL<input id="api"/);
+      expect(html).toMatch(/<details id="api-field"><summary>詳しい設定<\/summary>\s*<label>接続先のURL<input id="api"/);
     }
   });
 });

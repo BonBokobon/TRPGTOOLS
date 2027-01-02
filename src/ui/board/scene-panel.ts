@@ -29,6 +29,7 @@ export function createScenePanel(api: Api, writable: boolean, send: (patch: Patc
   const title = document.querySelector<HTMLElement>(".bd-room")!;
   const open = button("場面設定", edit, "ce-small");
   open.id = "scene-open";
+  open.dataset.menu = ""; // スマホでは「メニュー」の中に出す
   open.hidden = true;
   if (writable) title.parentElement!.insertBefore(open, title.nextSibling);
   const urls = createUrlCache(api.content);

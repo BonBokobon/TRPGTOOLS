@@ -53,6 +53,40 @@ input[type=checkbox],input[type=radio]{width:20px;min-height:20px;margin:0;accen
 /* 上の帯は盤面の帯と同じ形にそろえる（夏目さんの指定 2026-12-19）: 小さめの文字を右に寄せ、退出は小さいボタン。 */
 .ce-nav{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px 14px;padding:8px max(16px,3vw);border-bottom:1px solid var(--ce-line)}
 .ce-nav a{color:var(--ce-accent);font-weight:700;text-decoration:none;font-size:13px;padding:8px 0}
+/* ロゴはTOPページへのリンク（夏目 2027-01-02）。TOPとマニュアルの帯と同じ Blanka。 */
+a.ce-logo{justify-self:start;color:var(--ce-ink);font-family:"Blanka",var(--ce-font);font-size:16px;font-weight:400;letter-spacing:.144em;text-decoration:none;white-space:nowrap}
+.ce-nav a.ce-logo{margin-right:auto}
+a.ce-logo:hover{color:var(--ce-accent)}
+/* 自分の名前のメニュー（src/ui/menu.ts、夏目 2027-01-02）。スマホでは「メニュー」になり、帯のほかのリンクもこの中に並ぶ。 */
+.ce-menu{position:relative}
+.ce-menu-open{display:flex;align-items:center;gap:6px;padding:3px 0;border:0;background:none;clip-path:none;font-size:13px}
+.ce-menu-open::after{content:none}
+.ce-menu-open .ce-who{max-width:min(18em,40vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ce-menu-open:hover .ce-who{color:var(--ce-ink);text-decoration:underline}
+.ce-menu-open[aria-expanded=true] .ce-menu-arrow{transform:rotate(180deg)}
+.ce-menu-word{display:none}
+.ce-menu-list{position:absolute;z-index:30;right:0;top:calc(100% + 4px);width:max-content;min-width:180px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 72px);overflow-y:auto;
+  border:1px solid var(--ce-line);background:var(--ce-bg);box-shadow:0 8px 24px rgb(0 0 0 / .5)}
+.ce-menu-list :is(a,button){display:flex;align-items:center;width:100%;min-height:44px;margin:0;padding:4px 16px;border:0;background:none;clip-path:none;color:var(--ce-ink);font-size:14px;font-weight:400;text-align:left;text-decoration:none;white-space:nowrap}
+.ce-menu-list button::after{content:none}
+.ce-menu-list :is(a,button)+:is(a,button){border-top:1px solid var(--ce-line)}
+.ce-menu-list :is(a,button):hover:not(:disabled){background:var(--ce-soft)}
+.ce-menu-list a[aria-current=page]{color:var(--ce-accent);font-weight:700}
+.ce-menu-copies{display:none}
+@media (max-width:760px){
+  .ce-nav{flex-wrap:nowrap;gap:12px;padding:6px 16px}
+  .ce-nav a{white-space:nowrap}
+  a.ce-logo{font-size:14px}
+  .ce-nav [data-menu],.bd-header [data-menu]{display:none}
+  .ce-menu{flex:none}
+  .ce-menu-open{min-height:36px;padding:3px 12px;border:1px solid var(--ce-line);font-weight:700}
+  .ce-menu-open .ce-who{display:none}
+  .ce-menu-word{display:inline}
+  .ce-menu-copies{display:block}
+  .ce-menu-copies:not(:empty){border-bottom:2px solid var(--ce-line)}
+  .ce-login .ce-logo{font-size:16px}
+}
+@media (max-width:340px){.ce-nav{gap:8px;padding-inline:12px}}
 .ce-who{color:var(--ce-sub);font-size:13px;overflow-wrap:anywhere}
 main{max-width:1080px;margin:0 auto;padding:16px max(16px,3vw) 96px}
 
@@ -269,8 +303,11 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-head-actions[data-dirty] .ce-primary{min-height:36px;padding-inline:28px}
 .ce-foot[data-dirty]{padding-bottom:96px}
 .ce-missing{display:grid;gap:10px;justify-items:start;padding:24px 0}
-.ce-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);border:1px solid var(--ce-line);border-radius:var(--ce-radius);padding:16px;background:var(--ce-bg);color:var(--ce-ink)}
+.ce-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);border:1px solid var(--ce-line);border-radius:var(--ce-radius);padding:16px;background:var(--ce-bg);color:var(--ce-ink)}
+/* 高さの上限は、スマホのツールバーを除いた「今見えている高さ」（dvh）で決める。vh だと上下が画面の外へ出る（夏目 2027-01-02）。 */
 .ce-dialog::backdrop{background:rgba(0,0,0,.45)}
+/* スマホ: ダイアログを開いている間は、なぞっても後ろのページを動かさない。閉じると元の位置のまま動かせる（夏目 2027-01-02）。 */
+@media (max-width:760px){html:has(dialog[open]){overflow:hidden}.ce-dialog{overscroll-behavior:contain}}
 /* 確認のダイアログ（src/ui/confirm.ts）。3つの画面で同じ形。枠はカードと同じく四隅を斜めに落とす。 */
 .ce-confirm{width:min(400px,calc(100vw - 24px));padding:20px;overflow-wrap:anywhere;
   border:0;border-radius:0;
@@ -280,7 +317,7 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
   background-image:linear-gradient(to bottom right,var(--ce-sub) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--ce-sub) calc(50% + 1px),transparent 0),
     linear-gradient(to top left,var(--ce-sub) calc(50% + 1px),transparent 0),linear-gradient(to top right,var(--ce-sub) calc(50% + 1px),transparent 0)}
 .ce-confirm h2{margin:0 0 8px;font-size:17px;line-height:1.5}
-.ce-confirm p{margin:0;max-height:40vh;overflow:auto;font-size:14px;color:var(--ce-ink);white-space:pre-line}
+.ce-confirm p{margin:0;max-height:40dvh;overflow:auto;font-size:14px;color:var(--ce-ink);white-space:pre-line}
 .ce-confirm-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
 .ce-confirm-actions button{min-height:40px}
 .ce-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
@@ -298,8 +335,7 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-viewer-banner h2{margin:0;font-size:16px;color:var(--ce-accent)}
 .ce-viewer-banner p{margin:2px 0 0;font-size:13px;color:var(--ce-sub)}
 .ce-viewer-body{padding:16px}
-.ce-viewer-note,.ce-viewer-closed{margin:0 0 12px;font-size:13px;color:var(--ce-sub)}
-.ce-viewer-closed{color:var(--ce-ink)}
+.ce-viewer-closed{margin:0 0 12px;font-size:13px;color:var(--ce-ink)}
 .ce-viewer-sheet{display:grid;grid-template-columns:minmax(120px,200px) 1fr;gap:16px;align-items:start}
 .ce-viewer-portrait{aspect-ratio:1/2;border:1px solid var(--ce-line);display:flex;align-items:center;justify-content:center;overflow:hidden}
 .ce-viewer-portrait img{width:100%;height:100%;object-fit:cover}
@@ -395,6 +431,7 @@ input:not([type=checkbox]):not([type=radio]):focus-visible,select:focus-visible,
 /* イメージカラー（夏目さんの指定 2026-12-15・試作）: 色の見本・#RRGGBB の欄・「なし」を1行に並べる。 */
 .ce-color-row{display:flex;align-items:center;gap:8px}
 .ce-color-row .ce-color-hex{flex:1 1 auto;min-width:0;font-variant-numeric:tabular-nums}
+.ce-color-row .ce-small{flex:none;white-space:nowrap}
 input[type=color].ce-color-swatch{flex:none;width:44px;min-height:44px;height:44px;padding:0;cursor:pointer} /* 枠は元の大きさ（44px） */
 /* 中の色の四角は24px（夏目さんの指定 2026-12-15：枠は元の大きさ、色の四角は16pxの1.5倍） */
 input[type=color].ce-color-swatch::-webkit-color-swatch-wrapper{padding:9px}
@@ -552,6 +589,12 @@ input[type=color].ce-color-swatch.ce-color-unset{opacity:.45}
   .sk-cell input,.sk-base input{min-height:34px;height:34px;font-size:16px;padding:2px 4px}
   .sk-spec input{font-size:16px;height:28px;min-height:28px}
   .sk-name input.sk-custom-name{font-size:16px}
+}
+
+/* 幅の狭いスマホ: 絞り込みを開いているあいだは「＋」だけにして、絞り込みのボタンに重ねない（夏目 2027-01-02）。読み上げの名前はそのまま。 */
+@media (max-width:400px){
+  body:has(.cl-filter-toggle[aria-expanded=true]) .cl-new{width:48px;padding:0;font-size:0}
+  body:has(.cl-filter-toggle[aria-expanded=true]) .cl-new .cl-plus{margin:0;font-size:20px}
 }
 
 /* 盤面とキャラ庫の手動反映 */

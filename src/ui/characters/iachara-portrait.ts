@@ -11,25 +11,32 @@ export function portraitPanel(source: PortraitPreview, refresh: () => void) {
   const { signal } = controller;
   let crop: Cropper | undefined;
   let ready = source.kind === "none";
+  let use = false;
 
-  function skipButton() {
-    return button("立ち絵なしで続ける", () => {
-      crop?.destroy();
-      crop = undefined;
-      ready = true;
-      element.replaceChildren(h("p", { role: "status", textContent: "今の立ち絵を保って、キャラクター情報だけを取り込みます。" }));
-      refresh();
+  /** 「この画像を使う」「立ち絵なし」のどちらかを選ぶ。はじめはどちらも選ばず、選び直しもできる。画像は出したまま（夏目 2027-01-02）。 */
+  function choices(...options: [string, boolean][]) {
+    const buttons = options.map(([label, value]) => {
+      const choice = button(label, () => {
+        use = value;
+        ready = true;
+        for (const b of buttons) b.setAttribute("aria-pressed", String(b === choice));
+        refresh();
+      });
+      choice.setAttribute("aria-pressed", "false");
+      return choice;
     });
+    const group = h("div", { className: "ip-actions ip-choice", role: "group", ariaLabel: "立ち絵の選択" }, ...buttons);
+    return group;
   }
 
   function unavailable() {
     if (signal.aborted) return;
-    ready = false;
+    ready = use = false;
     crop?.destroy();
     crop = undefined;
     element.replaceChildren(
-      h("p", { role: "alert", className: "sk-ia-note warn", textContent: "立ち絵がないか、安全に処理できませんでした。立ち絵なしで続けると、今の立ち絵は変わりません。" }),
-      skipButton());
+      h("p", { role: "alert", className: "sk-ia-note warn", textContent: "立ち絵がないか、安全に処理できませんでした。「立ち絵なし」を選ぶと、今の立ち絵は変わりません。" }),
+      choices(["立ち絵なし", false]));
     refresh();
   }
 
@@ -45,14 +52,10 @@ export function portraitPanel(source: PortraitPreview, refresh: () => void) {
       const result = await createCropper(file, 1 / 2);
       if (signal.aborted) return result.destroy();
       crop = result;
-      const use = h("input", { type: "checkbox" });
-      use.onchange = () => { ready = use.checked; refresh(); };
-      element.replaceChildren(
-        h("p", { textContent: "画像が複数ある場合は先頭の1枚を表示します。違う画像なら「立ち絵なしで続ける」を選んでください。" }),
-        result.element, h("p", { textContent:
-          "画像の権利と利用条件を確認してください。確定すると、この範囲を静止画で画像ライブラリに追加し、立ち絵に設定します。" }),
-        h("label", { className: "ce-check" }, use, "この画像を立ち絵に使う"),
-        skipButton());
+      // 先頭の1枚を出すことと、画像ライブラリに追加することは、マニュアル（pl/iachara.html）に書く（夏目 2027-01-02）。
+      element.replaceChildren(result.element,
+        h("p", { textContent: "画像の権利と利用条件を確認してください。" }),
+        choices(["この画像を使う", true], ["立ち絵なし", false]));
       refresh();
     } catch { unavailable(); }
   }
@@ -63,7 +66,7 @@ export function portraitPanel(source: PortraitPreview, refresh: () => void) {
     element,
     get ready() { return ready; },
     async exportFile() {
-      if (!crop) return undefined;
+      if (!crop || !use) return undefined;
       try {
         return await optimizeWithinLimit(await crop.toFile(), file => optimizeInWorker(file, signal));
       } catch {

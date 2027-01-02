@@ -1,6 +1,7 @@
 import { forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
+import { setupMenu } from "../menu";
 import type { SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { createLock } from "../images/lock";
@@ -16,11 +17,11 @@ const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.
 /** 画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。タブを閉じると消える。 */
 const tabs = sessionTabs(() => {
   document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach(dialog => dialog.close());
-  showLogin("別のタブで退出しました。");
+  showLogin("別のタブでログアウトしました。");
 });
 function logoutSession() {
   tabs.logout();
-  showLogin("退出しました。");
+  showLogin("ログアウトしました。");
 }
 
 interface Session { base: string; api: Api; identity: SessionIdentity; urls: UrlCache }
@@ -145,6 +146,7 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
     submit.disabled = false;
   }
 };
+setupMenu();
 byId<HTMLButtonElement>("logout").onclick = async () => {
   const ok = tabs.confirmLogout(editor?.dirty);
   if (ok !== true && !await ok) return;

@@ -14,6 +14,7 @@ import { tokenElement } from "./tokens";
 // 盤面の値の変更と見せ方の切り替え（TASKS 2-5）と盤面表示ステータス（2-3）。サーバー側（#72・#77）ができたので本番でも出す（boot の valueEvents）。
 import { playerName } from "../../shared/player-name";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
+import { setupMenu } from "../menu";
 import type { BoardCharacter, CharacterStatus, LibraryCharacter, SessionIdentity } from "../../shared/models";
 import { ApiFailure, consumeInvite, createApi, type Api } from "../images/api";
 import { serverMessage } from "../images/logic";
@@ -64,11 +65,11 @@ const byId = <T = HTMLElement>(id: string) => document.getElementById(id) as unk
 /** キャラ庫・画像ライブラリと同じ保存先。同じタブなら行き来してもログインを引き継ぐ。 */
 const tabs = sessionTabs(() => {
   document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach(dialog => dialog.close());
-  showLogin("別のタブで退出しました。");
+  showLogin("別のタブでログアウトしました。");
 });
 function logoutSession() {
   tabs.logout();
-  showLogin("退出しました。");
+  showLogin("ログアウトしました。");
 }
 // 保存済みの発言者は最初の部屋データで一度だけ照合する。他タブの変更で発言者を切り替えない。
 let speakerStorageKey = "";
@@ -130,7 +131,6 @@ function showLogin(text: string) {
   byId<HTMLDialogElement>("rename").close();
   byId<HTMLInputElement>("rename-input").value = "";
   byId("who").textContent = "";
-  byId("rename-open").title = "自分の表示名を変更";
   scenePanel?.destroy(); scenePanel = null;
   exportDialog().close();
   orderDialog().close();
@@ -915,7 +915,6 @@ function renderSpeakerIcon() {
 
 function renderPlayerName(identity: SessionIdentity) {
   byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : identity.role === "kp" ? "（KP）" : ""}`;
-  byId("rename-open").title = `${identity.player.displayName} の表示名を変更`;
 }
 
 function setupPlayerName() {
@@ -1126,9 +1125,8 @@ function renderSpeakerHint() {
   const hint = byId("speaker-hint");
   const id = speakerId();
   const c = id ? myCandidates().find(x => x.id === id) : undefined;
-  let text = "";
-  if (c?.anonymous) text = `ログでは「${ANONYMOUS_NAME}」で出ます。`;
-  else if (!id && speakerKey(speakerInput().value)) text = "自分のキャラに同じ名前がないので、キャラなしでこの名前のまま発言します。";
+  // 自分のキャラにない名前を打ったときは何も出さない。左のアイコンが変わらないので分かる（夏目 2027-01-02）。
+  const text = c?.anonymous ? `ログでは「${ANONYMOUS_NAME}」で出ます。` : "";
   hint.textContent = text;
   hint.hidden = !text;
 }
@@ -2659,6 +2657,7 @@ function renderChatTabs() {
   target.dataset.main = String(!current);
   const preparing = pendingTabName ? `（新しいタブ「${pendingTabName}」を準備しています）` : "";
   const lost = lostTabName !== null ? `（タブ${lostTabName ? `「${lostTabName}」` : ""}は見られなくなりました）` : "";
+  target.dataset.note = String(!!(unsetTab || (!current && (preparing || lost)))); // 知らせの文が付くときは、スマホでも自分の行に出す
   target.dataset.lost = String(!current && (lostTabName !== null || unsetTab !== null));
   target.textContent = unsetTab ? "送り先: 未選択（チャットのタブを選んでください）" : current ? `送り先: ${current.name}` : `送り先: メイン${preparing || lost}`;
   renderSendable();
@@ -2904,6 +2903,14 @@ function setupComposerFold() {
   setComposerOpen((() => { try { return localStorage.getItem(COMPOSER_KEY) !== "closed"; } catch { return true; } })());
 }
 
+/** スマホのお知らせを発言欄のすぐ上に出すため、発言欄の今の高さを CSS に渡す（夏目 2027-01-02、送り先に重なっていた）。 */
+function setupComposerHeight() {
+  const composer = byId("composer");
+  const measure = () => document.body.style.setProperty("--bd-composer-h", `${Math.round(composer.getBoundingClientRect().height)}px`);
+  if (typeof ResizeObserver === "function") new ResizeObserver(measure).observe(composer);
+  measure();
+}
+
 // ---------- 自分だけのメモ ----------
 /** PC: 盤面とチャットの間にメモの列を開く・閉じる。 */
 function setMemoOpen(open: boolean, focus = true) {
@@ -3023,6 +3030,8 @@ export function boot(options: BoardBoot = {}) {
   presentationDialog().addEventListener("close", () => { if (switching && !switching.sending) switching = null; });
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>(".bd-tabs button"))) b.onclick = () => selectTab(b.dataset.tab!);
   selectTab("stage");
+  setupMenu();
+  setupComposerHeight();
   byId("logout").onclick = () => void leave();
   byId("memo-toggle").onclick = () => setMemoOpen(!document.body.classList.contains("bd-memo-open"));
   byId("memo-close").onclick = () => { setMemoOpen(false); byId("memo-toggle").focus(); };

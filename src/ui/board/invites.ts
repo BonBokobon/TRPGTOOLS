@@ -60,7 +60,7 @@ export function openInvites(api: Api, roomId: string) {
     const change = async (action: "reissue"|"revoke") => {
       const verb = action==="revoke"?"無効化":"再発行";
       if (busy || !await askConfirm({ title: label+" さんの招待を"+verb+"しますか？",
-        body: "今のリンクで入室中の人は退出します。Google連携は残ります。", cancel: "やめる", ok: verb })) return;
+        body: "今のリンクで入室中の人はログアウトします。Google連携は残ります。", cancel: "やめる", ok: verb })) return;
       if (busy || !dialog.open || !dialog.isConnected) return;
       void run(async () => {
         const changed = await api.changeInvite(invite,action);

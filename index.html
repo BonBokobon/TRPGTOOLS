@@ -4,7 +4,9 @@
 <style>
 .tp{--w0:#F2F0E5;--w3:#B7B5AC;--box:#111010;--title:var(--w0)}
 .tp-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;height:64px;padding:0 max(16px,3vw);border-bottom:1px solid var(--line);background:var(--bg)}
-.tp-logo{display:flex;align-items:baseline;gap:10px;color:var(--ink);font-weight:700}
+.tp-logo{display:flex;align-items:baseline;gap:10px;color:var(--ink);font-weight:700;white-space:nowrap}
+/* スマホ: ロゴを短くして1行に収める（夏目 2027-01-02） */
+@media (max-width:480px){.tp-logo .ver{display:none}}@media (max-width:340px){.tp-logo .en.en{font-size:16px}}
 .tp-logo .en{font-size:20px}.tp-manual{color:var(--sub);font-size:13px;font-weight:400;text-decoration:none}.tp-manual:hover{color:var(--acc);text-decoration:underline}
 .tp-login{display:flex;align-items:center;min-height:40px;padding:0 16px;border:1px solid var(--acc);background:none;color:#fff;font:inherit;font-size:16px;line-height:1;white-space:nowrap;cursor:pointer}
 .tp-login[hidden]{display:none}.tp-login:hover{background:var(--acc);color:#100F0F}
@@ -12,6 +14,7 @@
 .tp-dialog{--cut:12px;width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto;padding:20px;border:0;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.6;
   clip-path:polygon(var(--cut) 0,calc(100% - var(--cut)) 0,100% var(--cut),100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,var(--cut) 100%,0 calc(100% - var(--cut)),0 var(--cut))}
 .tp-dialog::backdrop{background:rgba(0,0,0,.6)}
+@media (max-width:760px){html:has(dialog[open]){overflow:hidden}.tp-dialog{overscroll-behavior:contain}}
 .tp-dialog::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px var(--sub);background-repeat:no-repeat;background-size:var(--cut) var(--cut);background-position:0 0,100% 0,100% 100%,0 100%;
   background-image:linear-gradient(to bottom right,var(--sub) calc(50% + 1px),transparent 0),linear-gradient(to bottom left,var(--sub) calc(50% + 1px),transparent 0),linear-gradient(to top left,var(--sub) calc(50% + 1px),transparent 0),linear-gradient(to top right,var(--sub) calc(50% + 1px),transparent 0)}
 .tp-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}.tp-dialog-head h2{margin:0;font-size:18px}
@@ -43,7 +46,8 @@
 .tp .steps li::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;background:var(--ink);color:var(--bg);font-weight:700}
 .tp .steps b{display:block}
 .tp .go{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;max-width:880px;margin-top:12px;font-weight:400;line-height:1.75}
-.tp .go a{display:block;padding:16px;border:1px solid var(--line);color:var(--ink);text-decoration:none}.tp .go a:hover{border-color:var(--acc)}
+.tp .go section{display:flex;flex-direction:column;gap:6px}.tp .go h3{margin:0;font-size:13px;font-weight:700;color:var(--w3)}
+.tp .go a{flex:1;display:block;padding:16px;border:1px solid var(--line);color:var(--ink);text-decoration:none}.tp .go a:hover{border-color:var(--acc)}
 .tp .go a.main{background:var(--acc);border-color:var(--acc);color:#100F0F;font-weight:700}.tp .go small{display:block;font-size:13px;opacity:.8;font-weight:400}
 .tp-about p+p{margin-top:0}.tp-more{margin-top:24px!important}.tp-more a{color:var(--w0)}.tp-more a:hover{color:var(--acc)}
 .tp-foot{position:relative;overflow:hidden;background:#9F9D96;color:#111010}
@@ -58,7 +62,7 @@
 .tp-bgm[aria-pressed=true]::before{border:solid var(--acc);border-width:0 3px;width:4px;height:12px;box-sizing:content-box}
 @media(max-width:760px){.tp-hero{padding-bottom:68px}.tp-bgm{right:16px;bottom:12px}}
 </style>
-<header class="tp-bar"><div class="tp-logo"><span class="en">Cheese Nan Ver4.0.0β</span><a class="tp-manual" href="manual/index.html">マニュアル</a></div><button type="button" id="top-login" class="tp-login" aria-haspopup="dialog" hidden>Login</button></header>
+<header class="tp-bar"><div class="tp-logo"><span class="en">Cheese Nan<span class="ver"> Ver4.0.0β</span></span><a class="tp-manual" href="manual/index.html">マニュアル</a></div><button type="button" id="top-login" class="tp-login" aria-haspopup="dialog" hidden>Login</button></header>
 <section class="tp-hero"><img src="manual/assets/top-hero.jpg" alt=""><h1 class="tp-titles"><span class="s">Table talk Role Playing Game’s Session Tools</span><span class="s">Call of Cthulhu 6th Edition</span><span class="l">Cheese Nan Ver4.0.0β</span></h1>
 <audio id="top-music" loop preload="none" src="manual/assets/baeb-steps.mp3"></audio>
 <button class="tp-bgm" type="button" aria-pressed="false" title="Baeb Steps — Noir Et Blanc Vie">BGMを再生</button>
@@ -94,7 +98,8 @@ if (!location.hash.startsWith("#invite=")) {
 <ol class="steps"><li><span><b>KPから招待リンクか招待コードを受け取る</b>招待リンクなら、開くだけで入室画面にコードが入ります。招待コードは人に渡さないでください。</span></li>
 <li><span><b>盤面の入室画面で「入室」を押す</b></span></li>
 <li><span><b>キャラクター管理画面で探索者を用意する</b>同じ招待コードで入れます。作った探索者は、盤面の「＋ 連れてくる」から連れてきます。</span></li></ol>
-<div class="go"><a class="main" href="images/board.html">盤面に入る<small>セッションの部屋</small></a><a href="images/characters.html">キャラクター管理画面<small>探索者を作る・取り込む</small></a><a href="images/images.html">画像ライブラリ<small>立ち絵・背景・マップ</small></a></div></section>
+<!-- 盤面は部屋ごと、キャラクター管理画面は全員で共通、画像ライブラリは自分だけのもの（夏目 2027-01-02）。画像ライブラリは、中のページでは自分の名前のメニューにある。 -->
+<div class="go"><section><h3>部屋ごと</h3><a class="main" href="images/board.html">盤面に入る<small>セッションの部屋</small></a></section><section><h3>みんなで共通</h3><a href="images/characters.html">キャラクター管理画面<small>探索者を作る・取り込む</small></a></section><section><h3>自分だけ</h3><a href="images/images.html">画像ライブラリ<small>立ち絵・背景・マップ</small></a></section></div></section>
 <section class="tp-sec tp-about" aria-labelledby="about"><header><p>概要</p><h2 class="en" id="about">About</h2></header>
 <div class="tp-text"><p>“Hi, users.”</p><p>クトゥルフ神話TRPGプレイヤーグループ、チーズナン卓へようこそ。</p><p>主な舞台は東京都、２３区内。<br>卓内でプレイしたシナリオーーその間に発生した事件、展開される舞台、ランドマーク。</p><p>あらゆるものを共通の世界に落とし込み続けるマジックポットのような環境で遊んでいます。</p>
 <p class="tp-more"><a href="manual/index.html">マニュアルはこちら</a></p></div></section>

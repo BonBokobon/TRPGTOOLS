@@ -32,9 +32,14 @@ describe("画面の名前", () => {
     // 画像ライブラリの上の帯は、盤面の帯と同じ「キャラクター管理画面」（夏目さんの指定 2026-12-24）。
     expect(readFileSync("src/ui/images/images.html", "utf8")).toContain(">キャラクター管理画面</a>");
   });
-  it("上の帯は盤面へのリンクと画像ライブラリ、退出は小さいボタン（盤面の帯にそろえる。夏目さんの指定 2026-12-19）", () => {
-    const html = readFileSync("src/ui/characters/characters.html", "utf8");
-    expect(html).toContain('<a href="board.html">盤面</a>');
-    expect(html).toContain('<button type="button" id="logout" class="ce-small">退出</button>');
+  it("3つの画面の帯は、TOPへのロゴと、画像ライブラリ・ログアウトの入った自分の名前のメニュー（夏目 2027-01-02）", () => {
+    expect(readFileSync("src/ui/characters/characters.html", "utf8")).toContain('<a href="board.html" data-menu="">盤面</a>');
+    for (const file of ["src/ui/characters/characters.html", "src/ui/images/images.html", "src/ui/board/board.html"]) {
+      const html = readFileSync(file, "utf8");
+      expect(html.match(/class="ce-logo"[^>]* href="\.\.\/index\.html"/g), file).toHaveLength(2); // 入室画面と帯
+      const menu = html.slice(html.indexOf('id="menu-list"'), html.indexOf("</nav>", html.indexOf('id="menu-list"')));
+      expect(menu, file).toMatch(/<a href="images\.html"[^>]*>画像ライブラリ<\/a>/);
+      expect(menu, file).toContain('<button type="button" id="logout">ログアウト</button>');
+    }
   });
 });
