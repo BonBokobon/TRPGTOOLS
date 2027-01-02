@@ -279,3 +279,42 @@ it("passes every palette line error to the editor for the matching command",asyn
   await expect(done).rejects.toMatchObject({code:"INVALID_PALETTE",errors});
   connection.close();
 });
+
+describe("ダイスのログがある部屋で駒を出し入れしたとき", () => {
+  const snapshot = (revision: number, boardCharacters = {}) => ({ type: "room:snapshot", revision, state: {
+    roomId: "room-1", revision, scene: {}, boardCharacters, variables: {},
+    logs: [{ id: "d-1", roomId: "room-1", sequence: 1, type: "dice", payload: {} }],
+  } });
+  const character = { id: "bc-1", libraryCharacterId: "lc-1" };
+  const removed = () => ({ kind: "board-character:remove" as const, boardCharacterId: "bc-1" });
+
+  it("新しいスナップショットを渡してから完了にし、操作は送り直さない", async () => {
+    const order: string[] = [];
+    const onState = vi.fn((state: { characters: unknown[] }) => { order.push(`state:${state.characters.length}`); });
+    const { connection, socket } = await open(vi.fn(), onState);
+    socket.receive(snapshot(1, { "bc-1": character }));
+    order.length = 0;
+    const done = connection.send(removed()).then(() => { order.push("done"); });
+    const { commandId } = JSON.parse(socket.sent[0]!) as { commandId: string };
+    socket.receive({ type: "room:event", revision: 2, commandId, event: removed() });
+    await vi.waitFor(() => expect(FakeSocket.last).not.toBe(socket));
+    expect(order).toEqual([]);
+    const next = FakeSocket.last!;
+    next.readyState = FakeSocket.OPEN;
+    next.receive(snapshot(2));
+    await done;
+    expect(order).toEqual(["state:0", "done"]);
+    expect(next.sent).toHaveLength(0);
+    connection.close();
+  });
+
+  it("つなぎ直しを待つ間に退出しても、サーバーで済んだ操作は失敗にしない", async () => {
+    const { connection, socket } = await open();
+    socket.receive(snapshot(1, { "bc-1": character }));
+    const done = connection.send(removed());
+    const { commandId } = JSON.parse(socket.sent[0]!) as { commandId: string };
+    socket.receive({ type: "room:event", revision: 2, commandId, event: removed() });
+    connection.close();
+    await expect(done).resolves.toBeUndefined();
+  });
+});

@@ -32,3 +32,15 @@ it("TOPとマニュアルの名前・バージョンをそろえ、目次の使�
     expect(readFileSync(file, "utf8")).toContain(`id="${id}"`);
   }
 });
+
+it("数の欄は入っている桁数に合わせて広がり、縮まない（Issue #65）", () => {
+  expect(css).toContain(".bd-num{--bd-num-w:calc(var(--bd-num-len,0)*1ch + 24px);width:max(4.5em,var(--bd-num-w));flex:none;text-align:center}");
+  expect(css).toContain(".bd-max-row .bd-num{width:max(6.5em,var(--bd-num-w))}");
+  // 欄を作るとき（3か所）・打ったとき（3か所）・± を押したとき（1か所）のどれでも幅を合わせる。
+  expect(readFileSync("src/ui/board/board.ts", "utf8").match(/fitNumber\(input\);/g)).toHaveLength(7);
+});
+it("背の低いスマホでは、発言欄を開いている間だけチャットの道具を畳み、「ダイスコマンド」をつまみの行へ移す", () => {
+  const low = css.slice(css.indexOf("@media (max-width:760px) and (max-height:430px){"));
+  expect(low).toContain("body:not(.bd-composer-closed):not(.bd-spectator) .bd-chat-head{display:none}");
+  expect(low).toContain(".bd-composer > .bd-dice-examples-link{grid-area:1/1;align-self:center;justify-self:end}");
+});

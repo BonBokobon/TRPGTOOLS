@@ -57,6 +57,9 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
   let timer: ReturnType<typeof setTimeout> | null = null;
   const queue: Pending[] = [];
   let inFlight: Pending | null = null;
+  /** サーバーでは済んだが、画面の状態は次のスナップショットで新しくなる操作。送り直さず、スナップショットを渡してから完了にする。 */
+  let awaitingSnapshot: Pending[] = [];
+  const settleAwaiting = () => { for (const p of awaitingSnapshot.splice(0)) p.resolve(); };
 
   const wsUrl = (t: string) => `${baseUrl.replace(/^http/, "ws")}/api/rooms/${encodeURIComponent(roomId)}/socket?ticket=${encodeURIComponent(t)}`;
 
@@ -129,6 +132,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
           state = fromSnapshot(data.state as SnapshotMessage, Number(data.revision));
           handlers.onStatus("open");
           handlers.onState(state);
+          settleAwaiting();
           // 送り直し待ち（REVISION_CONFLICT のあと）があれば、新しい revision で送る。
           pump();
           break;
@@ -159,8 +163,9 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
           if (result.kind === "resync") { reconnectNow(); return; }
           if (dice?.kind==="board-character:remove" || dice?.kind==="board-character:upsert") {
             if (state.logs.some(log=>log.type==="dice")) {
+              // ここで完了にすると、呼んだ側がまだ古い状態で描き直してしまう（「連れてくる」の「▶」が残る）。
               if (inFlight && data.commandId===inFlight.commandId) {
-                inFlight.resolve();
+                awaitingSnapshot.push(inFlight);
                 inFlight=null;
               }
               reconnectNow();
@@ -303,6 +308,7 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
       try { socket?.close(1000, "leave"); } catch { /* 閉じ済み */ }
       socket = null;
       handlers.onStatus("closed");
+      settleAwaiting();
       for (const p of [inFlight, ...queue.splice(0)]) p?.reject(new RoomCommandError("CLOSED", "ログアウトしました。"));
       inFlight = null;
     },

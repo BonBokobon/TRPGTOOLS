@@ -444,6 +444,14 @@ export function isLow(value: Pick<ResourceValue, "current" | "max">): boolean {
 }
 /** 帯の右側の文字（「10 / 13」、最大値なしは「3200」、空は「—」）。 */
 export const statusText = (value: Pick<ResourceValue, "current" | "max">) => `${value.current ?? "—"}${value.max !== null ? ` / ${value.max}` : ""}`;
+/**
+ * 2列の帯1本ぶんの幅では項目名や数字が欠ける長い値か（Issue #65）。欠けるときは帯を2列ぶんの幅で出す。
+ * 「9999 / 9999」までは1本ぶんに収まる。現在値は3文字ぶん、最大値なしでも「/ 最大値」の枠（3文字ぶん）は空けてある（board.css）。
+ */
+export function needsWideBar(value: Pick<ResourceValue, "current" | "max">): boolean {
+  const current = value.current === null ? 1 : String(value.current).length;
+  return Math.max(3, current) + (value.max === null ? 3 : String(value.max).length) > 8;
+}
 
 /** ログの発言者のアイコンと名前の色。 */
 export interface LogSpeaker {
