@@ -1,5 +1,5 @@
 import type { PrivateNotesWrite, PrivateRoomNotes } from "../shared/models";
-import { authenticate, type Env } from "./auth";
+import { authenticateRoom, type Env } from "./auth";
 import { isRecord } from "./room-protocol";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -22,8 +22,8 @@ function validNotes(v:unknown):v is PrivateNotesWrite {
 export async function handlePrivateNotes(request:Request,env:Env):Promise<Response|null>{
   const match=new URL(request.url).pathname.match(/^\/api\/rooms\/([^/]+)\/private-notes$/);
   if(!match)return null;
-  const auth=await authenticate(request,env);
-  if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+  const auth=await authenticateRoom(request,env,match[1]);
+  if(auth instanceof Response)return auth;
   const {roomId,role,sub}=auth.claims;
   if(match[1]!==roomId || role==="spectator")return fail(403,"FORBIDDEN","Notes are unavailable.");
   if(request.method==="GET"){

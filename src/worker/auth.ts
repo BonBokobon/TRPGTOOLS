@@ -55,7 +55,7 @@ async function verifySession(env:Env,token:string):Promise<SessionClaims|null>{
   return c;
  }catch{return null;}
 }
-export async function authenticate(request:Request,env:Env):Promise<{claims:SessionClaims;player:Player}|null>{
+async function principal(request:Request,env:Env):Promise<{claims:SessionClaims;player:Player}|null>{
  const token=request.headers.get("authorization")?.replace(/^Bearer\s+/i,"");if(!token)return null;
  const claims=await verifySession(env,token);if(!claims)return null;
  const row=await env.DB.prepare("SELECT id,display_name,is_kp,created_at,updated_at FROM players WHERE id=?").bind(claims.sub).first<any>();
@@ -64,11 +64,53 @@ export async function authenticate(request:Request,env:Env):Promise<{claims:Sess
   const invite=await env.DB.prepare("SELECT version,revoked_at,expires_at,player_id FROM invites WHERE id=?").bind(claims.inviteId).first<any>();
   if(!invite||invite.revoked_at||invite.version!==claims.inviteVersion||invite.player_id!==claims.sub||(invite.expires_at&&invite.expires_at<=now()))return null;
  }else if(claims.googleLinkId){
-  if(!await hasGoogleLink(env,claims.googleLinkId,claims.sub,claims.roomId,claims.role))return null;
+  if(!await hasGoogleLink(env,claims.googleLinkId,claims.sub))return null;
  }else if(!row.is_kp)return null;
- const membership=await env.DB.prepare("SELECT role FROM room_players WHERE room_id=? AND player_id=?").bind(claims.roomId,claims.sub).first<{role:RoomRole}>();
- if(!membership||membership.role!==claims.role)return null;
  return {claims,player:{id:row.id,displayName:row.display_name,isKp:!!row.is_kp,createdAt:row.created_at,updatedAt:row.updated_at}};
+}
+type Principal = NonNullable<Awaited<ReturnType<typeof principal>>>;
+async function inRoom(env:Env,actor:Principal,roomId:string){
+ const {claims}=actor;
+ if(!claims.googleLinkId && claims.roomId!==roomId)return null;
+ const room=await env.DB.prepare(`SELECT m.role,r.name FROM room_players m JOIN rooms r ON r.id=m.room_id
+  WHERE m.room_id=? AND m.player_id=? AND r.is_archived=0`).bind(roomId,claims.sub).first<{role:RoomRole;name:string}>();
+ if(!room || (!claims.googleLinkId && room.role!==claims.role))return null;
+ return {...actor,claims:{...claims,roomId,role:room.role},roomName:room.name};
+}
+export async function authenticateRoom(request:Request,env:Env,roomId:string){
+ const actor=await principal(request,env);
+ if(!actor)return fail(401,"UNAUTHENTICATED","Session expired.");
+ return await inRoom(env,actor,roomId) ?? fail(403,"FORBIDDEN","Room access denied.");
+}
+export async function authenticate(request:Request,env:Env){
+ const actor=await principal(request,env);
+ return actor&&defaultRoom(env,actor);
+}
+async function defaultRoom(env:Env,actor:Principal){
+ const current=await inRoom(env,actor,actor.claims.roomId);
+ if(current||!actor.claims.googleLinkId)return current;
+ const next=await env.DB.prepare(`SELECT m.room_id FROM room_players m JOIN rooms r ON r.id=m.room_id
+  WHERE m.player_id=? AND r.is_archived=0 ORDER BY m.joined_at,m.room_id LIMIT 1`).bind(actor.player.id).first<string>("room_id");
+ return next?inRoom(env,actor,next):null;
+}
+// Characters and images belong to the player, not to a room. The room the player
+// is in now (?roomId=) decides whether they may be changed. Without a room, or
+// with one the player is no longer in, only people who just watch are refused.
+async function isViewOnly(env:Env,auth:Pick<Principal,"claims">,chosen:boolean){
+ if(auth.claims.role!=="spectator")return false;
+ if(chosen||!auth.claims.googleLinkId)return true;
+ return !await env.DB.prepare(`SELECT 1 FROM room_players m JOIN rooms r ON r.id=m.room_id
+  WHERE m.player_id=? AND m.role<>'spectator' AND r.is_archived=0 LIMIT 1`).bind(auth.claims.sub).first();
+}
+export async function authenticateEditor(request:Request,env:Env){
+ const actor=await principal(request,env);
+ if(!actor)return fail(401,"UNAUTHENTICATED","Session expired.");
+ const room=new URL(request.url).searchParams.get("roomId");
+ const chosen=room===null?null:await inRoom(env,actor,room);
+ const auth=chosen??await defaultRoom(env,actor);
+ if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+ if(await isViewOnly(env,auth,!!chosen))return fail(403,"FORBIDDEN","Spectators cannot modify characters or images.");
+ return auth;
 }
 // A player name is shared by every room the player belongs to. Hubs read
 // current names inside their queue so late notifications cannot undo a rename.
@@ -179,7 +221,8 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Please open a valid invite link.");
   const canLinkGoogle=env.GOOGLE_CLIENT_ID && env.GOOGLE_KP_EMAIL && auth.claims.role==="player" &&
    auth.claims.inviteId && !auth.player.isKp && !await env.DB.prepare("SELECT 1 FROM google_links WHERE player_id=?").bind(auth.player.id).first();
-  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role,...(canLinkGoogle?{canLinkGoogle:true}:{}),...(auth.claims.googleLinkId?{viaGoogle:true}:{})} satisfies SessionIdentity);
+  const viewOnly=await isViewOnly(env,auth,false);
+  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role,...(viewOnly?{viewOnly:true}:{}),...(canLinkGoogle?{canLinkGoogle:true}:{}),...(auth.claims.googleLinkId?{viaGoogle:true}:{})} satisfies SessionIdentity);
  }
  if(path==="/api/me"&&method==="PATCH"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
@@ -196,7 +239,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
  }
  const roomInvites=path.match(/^\/api\/rooms\/([^/]+)\/invites$/);
  if(roomInvites&&(method==="GET"||method==="POST")){
-  const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+  const auth=await authenticateRoom(request,env,roomInvites[1]);if(auth instanceof Response)return auth;
   if(auth.claims.role!=="kp"||roomInvites[1]!==auth.claims.roomId)return fail(403,"FORBIDDEN","Only the KP of this room can issue invites.");
   if(method==="GET"){
    const rows=await env.DB.prepare(`SELECT i.id,p.display_name AS displayName,i.version,i.created_at AS createdAt,
@@ -222,7 +265,7 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
  }
  const socketTicket=path.match(/^\/api\/rooms\/([^/]+)\/socket-ticket$/);
  if(socketTicket&&method==="POST"){
-  const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+  const auth=await authenticateRoom(request,env,socketTicket[1]);if(auth instanceof Response)return auth;
   if(socketTicket[1]!==auth.claims.roomId)return fail(403,"FORBIDDEN","Room access denied.");
   const token=randomToken(),ticketHash=await digest(token),expiresAt=new Date(Date.now()+30_000).toISOString();
   await env.DB.prepare("INSERT INTO socket_tickets(token_hash,room_id,player_id,role,invite_id,invite_version,expires_at,google_link_id) VALUES(?,?,?,?,?,?,?,?)").bind(ticketHash,auth.claims.roomId,auth.player.id,auth.claims.role,auth.claims.inviteId??null,auth.claims.inviteVersion??null,expiresAt,auth.claims.googleLinkId??null).run();

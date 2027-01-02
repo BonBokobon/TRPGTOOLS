@@ -2,22 +2,19 @@ import type { Env } from "./auth";
 import { verifyGoogleId } from "./google-id";
 import type { SessionIdentity } from "../shared/models";
 
-export const activeGoogleLink = `
-  SELECT g.id,g.role,g.room_id,g.player_id,p.display_name,p.created_at,p.updated_at
+const activeGoogleLink = `
+  SELECT g.id,m.role,m.room_id,g.player_id,p.display_name,p.is_kp,p.created_at,p.updated_at
   FROM google_links g JOIN players p ON p.id=g.player_id
-  JOIN room_players m ON m.room_id=g.room_id AND m.player_id=p.id AND m.role=g.role
-  JOIN rooms r ON r.id=m.room_id AND r.is_archived=0
-  WHERE ((g.role='player' AND p.is_kp=0) OR (g.role='kp' AND EXISTS (
-    SELECT 1 FROM kp_recovery_owner k WHERE k.room_id=g.room_id AND k.player_id=g.player_id)))`;
+  JOIN room_players m ON m.player_id=p.id JOIN rooms r ON r.id=m.room_id AND r.is_archived=0
+  WHERE g.subject_hash=? ORDER BY (m.room_id IS g.room_id) DESC,m.joined_at,m.room_id LIMIT 1`;
 
-export async function hasGoogleLink(env:Env,id:string,player:string,room:string,role:string) {
-  return !!await env.DB.prepare(activeGoogleLink+" AND g.id=? AND g.player_id=? AND g.room_id=? AND g.role=?")
-    .bind(id,player,room,role).first();
+export async function hasGoogleLink(env:Env,id:string,player:string) {
+  return !!await env.DB.prepare("SELECT 1 FROM google_links WHERE id=? AND player_id=?").bind(id,player).first();
 }
 
 type Invited = {sub:string;roomId:string;role:string;inviteId?:string;inviteVersion?:number};
-type Login = {sub:string;roomId:string;role:"kp"|"player";googleLinkId:string};
-type Row = {id:string;role:Login["role"];room_id:string;player_id:string;display_name:string;created_at:string;updated_at:string};
+type Login = {sub:string;roomId:string;role:"kp"|"player"|"spectator";googleLinkId:string};
+type Row = {is_kp:number;id:string;role:Login["role"];room_id:string;player_id:string;display_name:string;created_at:string;updated_at:string};
 type Helpers = {
   authenticate:()=>Promise<Invited|undefined>;
   sign:(claims:Login)=>Promise<string>;
@@ -76,10 +73,10 @@ export async function googleLogin(request:Request,env:Env,action:string,h:Helper
       SELECT ?,?,player_id,room_id,'kp' FROM kp_recovery_owner WHERE TRUE ON CONFLICT DO NOTHING`)
       .bind(crypto.randomUUID(),subject).run();
   }
-  const row=await db.prepare(activeGoogleLink+" AND g.subject_hash=?").bind(subject).first<Row>();
+  const row=await db.prepare(activeGoogleLink).bind(subject).first<Row>();
   if(!row)return reply("NOT_LINKED",403);
   const identity:SessionIdentity={roomId:row.room_id,role:row.role,player:{id:row.player_id,
-    displayName:row.display_name,isKp:row.role==="kp",createdAt:row.created_at,updatedAt:row.updated_at}};
+    displayName:row.display_name,isKp:!!row.is_kp,createdAt:row.created_at,updatedAt:row.updated_at}};
   const sessionToken=await h.sign({sub:row.player_id,roomId:row.room_id,role:row.role,googleLinkId:row.id});
   return reply({sessionToken,identity});
 }

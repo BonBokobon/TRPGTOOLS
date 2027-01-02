@@ -1,4 +1,4 @@
-import { authenticate, type Env } from "./auth";
+import { authenticate, authenticateEditor, type Env } from "./auth";
 
 export const MAX_BYTES = 10_000_000;
 const MAX_MULTIPART_BYTES = MAX_BYTES + 1024 * 1024;
@@ -209,9 +209,8 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
   }
 
   if (path === "/api/assets" && method === "POST") {
-    const auth = await authenticate(request, env);
-    if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
-    if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
+    const auth = await authenticateEditor(request, env);
+    if (auth instanceof Response) return auth;
     const form = await imageForm(request);
     if (form instanceof Response) return form;
     const image = await prepareImage(env, auth.player.id, form.get("image"));
@@ -240,6 +239,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
     if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
     const assetId = decodeAssetId(contentMatch[1]);
     if (!assetId) return fail(400, "INVALID_INPUT", "Asset ID is invalid.");
+    const scope=auth.claims.googleLinkId?null:auth.claims.roomId;
     const row = await env.DB.prepare(
       `SELECT pa.object_key, pa.filename, pa.content_type, pa.size_bytes
        FROM player_assets pa
@@ -248,7 +248,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
          OR EXISTS (
            SELECT 1 FROM rooms r JOIN room_players rp ON rp.room_id=r.id
            JOIN asset_references ar ON ar.target_type='room' AND ar.target_id=r.id
-           WHERE r.id=? AND rp.player_id=? AND r.scene_validated=1
+           WHERE r.is_archived=0 AND rp.player_id=? AND (? IS NULL OR r.id=?) AND r.scene_validated=1
              AND ar.asset_id=pa.id AND ar.owner_player_id=pa.owner_player_id
              AND pa.id IN (json_extract(r.scene_json,'$.backgroundAssetId'),
                json_extract(r.scene_json,'$.foregroundAssetId'),json_extract(r.scene_json,'$.mapAssetId'))
@@ -256,7 +256,8 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
          OR EXISTS (
            SELECT 1 FROM board_characters bc
            JOIN room_players rp ON rp.room_id=bc.room_id
-           WHERE bc.room_id=? AND rp.player_id=? AND bc.is_removed=0
+           JOIN rooms r ON r.id=bc.room_id AND r.is_archived=0
+           WHERE rp.player_id=? AND (? IS NULL OR bc.room_id=?) AND bc.is_removed=0
              AND bc.portrait_asset_id=pa.id
              AND (
                bc.creator_player_id=?
@@ -270,7 +271,7 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
              AND (lc.visibility='everyone' OR lc.spoiler_guard=1 OR lc.creator_player_id=?)
          )
        )`
-    ).bind(assetId, auth.player.id, auth.claims.roomId, auth.player.id, auth.claims.roomId, auth.player.id, auth.player.id, auth.player.id)
+    ).bind(assetId, auth.player.id, auth.player.id, scope, scope, auth.player.id, scope, scope, auth.player.id, auth.player.id)
       .first<{ object_key: string; filename: string; content_type: AssetType; size_bytes: number }>();
     if (!row) return fail(404, "ASSET_NOT_FOUND", "Image not found.");
     const object = await env.ASSETS.get(row.object_key);
@@ -286,9 +287,8 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
 
   const assetMatch = path.match(/^\/api\/assets\/([^/]+)$/);
   if (assetMatch && method === "DELETE") {
-    const auth = await authenticate(request, env);
-    if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
-    if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
+    const auth = await authenticateEditor(request, env);
+    if (auth instanceof Response) return auth;
     const assetId = decodeAssetId(assetMatch[1]);
     if (!assetId) return fail(400, "INVALID_INPUT", "Asset ID is invalid.");
     const row = await env.DB.prepare(

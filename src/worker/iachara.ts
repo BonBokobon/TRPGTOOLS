@@ -1,6 +1,6 @@
 import { readIacharaView } from "./iachara-view";
 import { readIacharaPortrait } from "./iachara-portrait";
-import { authenticate, type Env } from "./auth";
+import { authenticateEditor, type Env } from "./auth";
 
 type BrowserContentResult = {
   success?: boolean;
@@ -305,9 +305,8 @@ export async function handleIacharaPreview(request: Request, env: Env): Promise<
   if (!match) return null;
   if (request.method !== "POST") return fail(405, "METHOD_NOT_ALLOWED", "Use POST for an iAchara preview.");
 
-  const auth = await authenticate(request, env);
-  if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
-  if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot import character data.");
+  const auth = await authenticateEditor(request, env);
+  if (auth instanceof Response) return auth;
 
   let characterId: string;
   try { characterId = decodeURIComponent(match[1]); }
