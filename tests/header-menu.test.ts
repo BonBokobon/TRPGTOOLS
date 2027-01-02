@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// @ts-expect-error 型は入れていない
+import { JSDOM } from "jsdom";
 import { setupMenu } from "../src/ui/menu";
 
 // 上の帯のメニュー（夏目 2027-01-02）。
@@ -71,6 +73,44 @@ describe("スマホの表示崩れ（夏目 2027-01-02）", () => {
   });
   it("お知らせは発言欄の今の高さの上に出す", () => {
     expect(css("src/ui/board/board.css")).toContain(".bd-notice{top:auto;bottom:calc(var(--bd-composer-h,200px) + 8px)}");
+  });
+  it("ログを広げる: 見出しは見せず、送り先はつまみの行。ダイスコマンドは発言欄のいちばん下のまま", () => {
+    const c = css("src/ui/board/board.css");
+    expect(c).toContain(".bd-composer > .bd-composer-fold{grid-area:1/1}");
+    expect(c).toMatch(/\.bd-composer-target:not\(\[data-note=true\]\)\{grid-area:1\/1;/);
+    const html = readFileSync("src/ui/board/board.html", "utf8"), form = html.slice(html.indexOf('<form id="composer"'), html.indexOf("</form>", html.indexOf('<form id="composer"')));
+    expect(form.trimEnd().endsWith(">ダイスコマンド</button>")).toBe(true);
+  });
+  it("ダイアログや目次を開いている間は、後ろのページを止める", () => {
+    for (const f of ["index.html", "src/ui/characters/characters.css"]) expect(css(f), f).toContain("html:has(dialog[open]){overflow:hidden}");
+    expect(css("manual/assets/manual.css")).toMatch(/\.side\{position:fixed;[^}]*height:calc\(100dvh - 64px\);[^}]*overscroll-behavior:contain/);
+    expect(css("manual/assets/manual.css")).toContain("html:has(body.menu-open){overflow:hidden}");
+  });
+  it("マニュアルの目次は、開いている間だけ外をなぞる動きを止め、中は動かせる。選ぶと閉じる", () => {
+    const w = new JSDOM(readFileSync("manual/pl/chat.html", "utf8").replace(/<script src[^>]*><\/script>/, ""), { runScripts: "outside-only" }).window;
+    const doc = w.document, side = doc.getElementById("side")!;
+    w.eval(readFileSync("manual/assets/nav.js", "utf8"));
+    let fixed = true, tall = true;
+    w.getComputedStyle = (() => ({ position: fixed ? "fixed" : "sticky" })) as never;
+    Object.defineProperty(side, "scrollHeight", { get: () => tall ? 2000 : 100 });
+    Object.defineProperty(side, "clientHeight", { get: () => 500 });
+    const stopped = (target: Element, fingers = 1) => {
+      const e = new w.Event("touchmove", { bubbles: true, cancelable: true });
+      Object.assign(e, { touches: { length: fingers } });
+      target.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const main = doc.querySelector("main")!, link = side.querySelector("a")!;
+    expect(stopped(main)).toBe(false);
+    doc.getElementById("menu")!.click();
+    expect([stopped(main), stopped(link), stopped(main, 2)]).toEqual([true, false, false]);
+    tall = false; expect(stopped(link)).toBe(true);
+    fixed = false; expect(stopped(main)).toBe(false); // PC では目次がいつも出ているので、止めない
+    fixed = true;
+    side.addEventListener("click", (e: Event) => e.preventDefault());
+    link.click();
+    expect(doc.body.classList.contains("menu-open")).toBe(false);
+    expect(stopped(main)).toBe(false);
   });
   it("マニュアルの帯は、版の数字だけを分けて書く（スマホで省く）", () => {
     for (const f of ["index.html", "manual/index.html", "manual/pl/chat.html"]) expect(readFileSync(f, "utf8"), f).toContain('<span class="en">Cheese Nan<span class="ver"> Ver4.0.0β</span></span>');

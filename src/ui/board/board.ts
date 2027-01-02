@@ -2657,6 +2657,7 @@ function renderChatTabs() {
   target.dataset.main = String(!current);
   const preparing = pendingTabName ? `（新しいタブ「${pendingTabName}」を準備しています）` : "";
   const lost = lostTabName !== null ? `（タブ${lostTabName ? `「${lostTabName}」` : ""}は見られなくなりました）` : "";
+  target.dataset.note = String(!!(unsetTab || (!current && (preparing || lost)))); // 知らせの文が付くときは、スマホでも自分の行に出す
   target.dataset.lost = String(!current && (lostTabName !== null || unsetTab !== null));
   target.textContent = unsetTab ? "送り先: 未選択（チャットのタブを選んでください）" : current ? `送り先: ${current.name}` : `送り先: メイン${preparing || lost}`;
   renderSendable();

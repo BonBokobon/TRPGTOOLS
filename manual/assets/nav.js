@@ -73,6 +73,13 @@ const NAV = [
   });
   addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); q?.focus(); } });
   document.getElementById("menu")?.addEventListener("click", () => document.body.classList.toggle("menu-open"));
+  // スマホ: 目次で選んだら閉じる（同じページの中の項目へ動くときに、目次が上に残らないように）。
+  side.addEventListener("click", (e) => { if (e.target.closest("a")) document.body.classList.remove("menu-open"); });
+  // スマホで目次が開いている間は、目次の外や、短くて動かない目次をなぞっても、後ろのページを動かさない（夏目 2027-01-02）。2本指の拡大は止めない。
+  document.addEventListener("touchmove", (e) => {
+    if (!document.body.classList.contains("menu-open") || getComputedStyle(side).position !== "fixed" || e.touches.length > 1) return;
+    if (!side.contains(e.target) || side.scrollHeight <= side.clientHeight) e.preventDefault();
+  }, { passive: false });
   // 前へ・次へ
   const at = flat.findIndex((i) => i.href === here);
   const pager = document.getElementById("pager");

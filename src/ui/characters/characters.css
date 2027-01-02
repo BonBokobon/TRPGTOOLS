@@ -306,6 +306,8 @@ input[type=checkbox].ce-hide-toggle:disabled{cursor:default;opacity:.6}
 .ce-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);border:1px solid var(--ce-line);border-radius:var(--ce-radius);padding:16px;background:var(--ce-bg);color:var(--ce-ink)}
 /* 高さの上限は、スマホのツールバーを除いた「今見えている高さ」（dvh）で決める。vh だと上下が画面の外へ出る（夏目 2027-01-02）。 */
 .ce-dialog::backdrop{background:rgba(0,0,0,.45)}
+/* スマホ: ダイアログを開いている間は、なぞっても後ろのページを動かさない。閉じると元の位置のまま動かせる（夏目 2027-01-02）。 */
+@media (max-width:760px){html:has(dialog[open]){overflow:hidden}.ce-dialog{overscroll-behavior:contain}}
 /* 確認のダイアログ（src/ui/confirm.ts）。3つの画面で同じ形。枠はカードと同じく四隅を斜めに落とす。 */
 .ce-confirm{width:min(400px,calc(100vw - 24px));padding:20px;overflow-wrap:anywhere;
   border:0;border-radius:0;

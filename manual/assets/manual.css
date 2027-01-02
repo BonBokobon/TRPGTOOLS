@@ -57,7 +57,9 @@ td:first-child{white-space:nowrap}
 .toc .h3 a{padding-left:24px}
 @media(max-width:1100px){.wrap{grid-template-columns:260px minmax(0,1fr)}.toc{display:none}}
 @media(max-width:800px){.wrap{grid-template-columns:minmax(0,1fr);gap:0}.menu-btn{display:block}
-  .side{position:fixed;inset:64px 0 0 0;z-index:4;max-height:none;background:var(--bg);padding:16px;display:none}
+  /* 目次は画面いっぱいの高さにし、中だけをスクロールする。開いている間は後ろのページを止める（夏目 2027-01-02） */
+  .side{position:fixed;inset:64px 0 auto 0;z-index:4;height:calc(100vh - 64px);height:calc(100dvh - 64px);max-height:none;overscroll-behavior:contain;background:var(--bg);padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:none}
+  html:has(body.menu-open){overflow:hidden}
   body.menu-open .side{display:block}.search{width:auto;flex:1}}
 /* スマホ: ロゴを短くして、目次・ロゴ・検索欄を1行に収める（夏目 2027-01-02） */
 @media(max-width:640px){.menu-btn,.top .logo{flex:none}.top .logo .ver{display:none}}

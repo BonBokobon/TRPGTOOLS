@@ -561,6 +561,11 @@ body.bd-has-memo.bd-memo-open .bd-memo{display:flex}
   .bd-composer-fold{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:28px;margin:0 0 -2px;padding:4px 0 2px;
     border:0;background:none;clip-path:none;color:var(--ce-sub);font-size:12px;touch-action:none;cursor:grab}
   .bd-composer-fold::after{content:none}
+  /* ログを広げる: 「チャット」の見出しは上のタブと同じなので見せず、送り先はつまみと同じ行の左に置く。つまみは行のどこからでも動かせる（夏目 2027-01-02）。
+     未選択などの知らせが付くときは、文が切れないよう自分の行に出す。「ダイスコマンド」はいちばん下のまま。 */
+  .bd-chat-head h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .bd-composer > .bd-composer-fold{grid-area:1/1}
+  .bd-composer > .bd-composer-target:not([data-note=true]){grid-area:1/1;align-self:center;justify-self:start;max-width:calc(50% - 32px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
   .bd-composer-fold:focus-visible{outline-offset:-2px}
   .bd-fold-grip{display:block;width:40px;height:4px;border-radius:2px;background:#575653}
   .bd-fold-label{line-height:1.2}
