@@ -84,12 +84,33 @@ export async function authenticateRoom(request:Request,env:Env,roomId:string){
 }
 export async function authenticate(request:Request,env:Env){
  const actor=await principal(request,env);
- if(!actor)return null;
+ return actor&&defaultRoom(env,actor);
+}
+async function defaultRoom(env:Env,actor:Principal){
  const current=await inRoom(env,actor,actor.claims.roomId);
  if(current||!actor.claims.googleLinkId)return current;
  const next=await env.DB.prepare(`SELECT m.room_id FROM room_players m JOIN rooms r ON r.id=m.room_id
   WHERE m.player_id=? AND r.is_archived=0 ORDER BY m.joined_at,m.room_id LIMIT 1`).bind(actor.player.id).first<string>("room_id");
  return next?inRoom(env,actor,next):null;
+}
+// Characters and images belong to the player, not to a room. The room the player
+// is in now (?roomId=) decides whether they may be changed. Without a room, or
+// with one the player is no longer in, only people who just watch are refused.
+async function isViewOnly(env:Env,auth:Pick<Principal,"claims">,chosen:boolean){
+ if(auth.claims.role!=="spectator")return false;
+ if(chosen||!auth.claims.googleLinkId)return true;
+ return !await env.DB.prepare(`SELECT 1 FROM room_players m JOIN rooms r ON r.id=m.room_id
+  WHERE m.player_id=? AND m.role<>'spectator' AND r.is_archived=0 LIMIT 1`).bind(auth.claims.sub).first();
+}
+export async function authenticateEditor(request:Request,env:Env){
+ const actor=await principal(request,env);
+ if(!actor)return fail(401,"UNAUTHENTICATED","Session expired.");
+ const room=new URL(request.url).searchParams.get("roomId");
+ const chosen=room===null?null:await inRoom(env,actor,room);
+ const auth=chosen??await defaultRoom(env,actor);
+ if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
+ if(await isViewOnly(env,auth,!!chosen))return fail(403,"FORBIDDEN","Spectators cannot modify characters or images.");
+ return auth;
 }
 // A player name is shared by every room the player belongs to. Hubs read
 // current names inside their queue so late notifications cannot undo a rename.
@@ -200,7 +221,8 @@ export async function handleAuth(request:Request,env:Env):Promise<Response|null>
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Please open a valid invite link.");
   const canLinkGoogle=env.GOOGLE_CLIENT_ID && env.GOOGLE_KP_EMAIL && auth.claims.role==="player" &&
    auth.claims.inviteId && !auth.player.isKp && !await env.DB.prepare("SELECT 1 FROM google_links WHERE player_id=?").bind(auth.player.id).first();
-  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role,...(canLinkGoogle?{canLinkGoogle:true}:{}),...(auth.claims.googleLinkId?{viaGoogle:true}:{})} satisfies SessionIdentity);
+  const viewOnly=await isViewOnly(env,auth,false);
+  return ok({player:auth.player,roomId:auth.claims.roomId,role:auth.claims.role,...(viewOnly?{viewOnly:true}:{}),...(canLinkGoogle?{canLinkGoogle:true}:{}),...(auth.claims.googleLinkId?{viaGoogle:true}:{})} satisfies SessionIdentity);
  }
  if(path==="/api/me"&&method==="PATCH"){
   const auth=await authenticate(request,env);if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");

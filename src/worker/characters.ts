@@ -10,7 +10,7 @@ import type {
 import { calculateDerivedEffective, calculateKnowledgeAutomatic } from "../shared/derived-values";
 import { isValidDamageBonusModifier } from "../shared/damage-bonus";
 import { STANDARD_SKILL_BY_KEY, STANDARD_SKILL_BY_NAME, normalizeSkillName, skillCurrentValue, standardSkillBaseValue } from "../shared/skills";
-import { authenticate, authenticateRoom, type Env } from "./auth";
+import { authenticate, authenticateEditor, authenticateRoom, type Env } from "./auth";
 
 type Row = {
   id:string; owner_player_id:string; creator_player_id:string; name:string; status:CharacterStatus;
@@ -579,9 +579,8 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  const url=new URL(request.url),path=url.pathname;
  const detachMatch=path.match(/^\/api\/assets\/([^/]+)\/references$/);
  if(detachMatch&&request.method==="DELETE"){
-  const auth=await authenticate(request,env);
-  if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
-  if(auth.claims.role==="spectator")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
+  const auth=await authenticateEditor(request,env);
+  if(auth instanceof Response)return auth;
   let assetId:string;
   try{assetId=decodeURIComponent(detachMatch[1]);}catch{return fail(400,"INVALID_INPUT","Asset ID encoding is invalid.");}
   if(!idPattern.test(assetId))return fail(400,"INVALID_INPUT","Asset ID is invalid.");
@@ -641,10 +640,10 @@ export async function handleCharacters(request:Request,env:Env):Promise<Response
  if(item&&!["GET","PATCH","DELETE"].includes(request.method))return null;
  if(otherRooms&&request.method!=="GET")return null;
  const requested=otherRooms?new URL(request.url).searchParams.get("roomId"):null;
- const auth=requested===null?await authenticate(request,env):await authenticateRoom(request,env,requested);
+ const auth=request.method!=="GET"?await authenticateEditor(request,env):
+  requested===null?await authenticate(request,env):await authenticateRoom(request,env,requested);
  if(auth instanceof Response)return auth;
  if(!auth)return fail(401,"UNAUTHENTICATED","Session expired.");
- if(auth.claims.role==="spectator"&&request.method!=="GET")return fail(403,"FORBIDDEN","Spectators cannot modify characters.");
  if(collection){
   if(request.method==="GET"){
    const rows=await env.DB.prepare(`SELECT ${columns} FROM library_characters WHERE visibility='everyone' OR spoiler_guard=1 OR creator_player_id=? ORDER BY updated_at DESC,id ASC`).bind(auth.player.id).all<Row>();
