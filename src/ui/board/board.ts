@@ -142,7 +142,7 @@ function showLogin(text: string) {
   manualSync.close();
   closeCharacter();
   document.querySelectorAll<HTMLDialogElement>(".bd-dice-dialog").forEach(dialog=>dialog.close());
-  connection?.close(); connection = null; state = null;
+  connection?.close(); connection = null; state = null; bringing.clear();
   session?.urls.clear(); session = null;
   // 前のセッションのメモは画面に残さず、保存待ちも新しいセッションでは送らない（契約 §15）。
   notes?.dispose(); notes = null;
@@ -1404,6 +1404,7 @@ function notify(text: string, commandId?: string) {
 }
 
 // ---------- 連れてくる ----------
+const bringing = new Set<string>();
 const bringDialog = () => byId<HTMLDialogElement>("bring");
 function openBring() {
   void loadLibrary().then(renderBring).then(loadOtherRooms).then(renderBring);
@@ -1440,7 +1441,7 @@ function renderBring() {
         void bring(c, row.canChoosePresentation ? (picked?.value as "name-and-portrait" | "anonymous" | undefined) ?? "name-and-portrait" : null);
       }, "ce-primary ce-small bd-bring-go");
     // ボタンは「▶︎」だけ（夏目 12-28）。読み上げとツールチップでは何をするボタンか分かるようにする。
-    if (action instanceof HTMLButtonElement) { action.setAttribute("aria-label", `${c.name}を連れてくる`); action.title = "連れてくる"; }
+    if (action instanceof HTMLButtonElement) { action.disabled = bringing.has(c.id); action.setAttribute("aria-label", `${c.name}を連れてくる`); action.title = "連れてくる"; }
     list.appendChild(h("li", { className: "bd-bring-row" },
       h("div", { className: "bd-bring-main" },
         h("b", { className: c.status === "dead" ? "ce-dead-name" : "", textContent: c.name }),
@@ -1451,25 +1452,33 @@ function renderBring() {
   }
 }
 async function bring(character: LibraryCharacter, presentation: "name-and-portrait" | "anonymous" | null) {
-  if (!state || !connection) return;
-  const send = (p: typeof presentation) => connection!.send(upsertEvent(character, state!.roomId, p, crypto.randomUUID()));
+  const target = connection;
+  if (!state || !target || bringing.has(character.id)) return;
+  const roomId = state.roomId;
+  bringing.add(character.id);
+  const send = (p: typeof presentation) => target.send(upsertEvent(character, roomId, p, crypto.randomUUID()));
   // 初回と通常再投入の最大値はサーバーが upsert と同時に確定する（契約§13.7）。
   try {
     try {
       await send(presentation);
     } catch (error) {
       // 前に盤面へ出して外したキャラは、前の見せ方のまま戻る（見せ方の切り替えは 2-5 の専用操作）。
+      if (connection !== target) return;
       if (!(error instanceof RoomCommandError && error.code === "SECRET_PRESENTATION_CONFLICT")) throw error;
       await send(null);
       notify(valueEvents
         ? "前に出したときの公開範囲設定のまま、盤面へ戻しました。アイコンを押して開く画面の「公開範囲設定」から変えられます。"
         : "前に出したときの公開範囲設定のまま、盤面へ戻しました。");
     }
-    renderBring();
   } catch (error) {
+    if (connection !== target) return;
     if (error instanceof RoomCommandError && error.code === "CHARACTER_REVISION_CONFLICT") await loadLibrary();
     notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "連れてこられませんでした。");
-    renderBring();
+  } finally {
+    if (connection === target) {
+      bringing.delete(character.id);
+      renderBring();
+    }
   }
 }
 

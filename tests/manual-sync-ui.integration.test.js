@@ -1718,3 +1718,26 @@ it("キャラの編集を離れる・削除するときは、アプリの確認�
   await wait(()=>expect(win.location.hash).toBe("#/"));
   await wait(()=>expect(name()).toBeUndefined());
 }),20000);
+
+it("投入の応答待ちに検索で一覧を描き直しても二度押しできない",()=>withRoom(async({page,wait,edit,fetch,headers})=>{
+  const response=await fetch("/api/characters",{method:"POST",headers,body:JSON.stringify({name:"待機中"})});
+  expect(response.status).toBe(201);
+  const board=page("board");
+  await wait(()=>expect(board(".bd-st-icon")).toBeTruthy());
+  board("#bring-open").click();
+  const go=()=>board(".bd-bring-go");
+  await wait(()=>expect(go()).toBeTruthy());
+  let pending;
+  board.transport.intercept=message=>{
+    if(message.event?.kind!=="board-character:upsert")return false;
+    pending=message;
+    return true;
+  };
+  go().click();
+  await wait(()=>expect(pending).toBeTruthy());
+  edit(board("#bring-search"),"待機");
+  expect(go().disabled).toBe(true);
+  board.transport.intercept=undefined;
+  board.transport.socket.send(JSON.stringify(pending));
+  await wait(()=>expect(board("#bring-list").textContent).toContain("盤面にいます"));
+}),15000);
