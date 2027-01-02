@@ -3,26 +3,30 @@
 This contract is the UI/backend boundary. JSON uses camelCase and ISO-8601 UTC timestamps. All endpoints return `ApiResponse<T>`.
 
 ## Identity and room membership
-Not implemented yet: `GET /api/rooms`, `POST /api/rooms`, `GET /api/rooms/:roomId`, `POST /api/rooms/:roomId/board-characters` and `sync-preview` / `sync`. Board characters are currently added through realtime commands.
+Not implemented yet: `GET /api/rooms/:roomId`, `POST /api/rooms/:roomId/board-characters` and `sync-preview` / `sync`. Board characters are currently added through realtime commands.
 
 - A `Player` is the durable identity and owns the character library across rooms.
-- An `Invite` belongs to a Player only. It has no room foreign key.
+- A personal `Invite` belongs to a Player only. It has no room foreign key.
 - `room_players` independently records which players belong to which rooms and their room-specific role.
-- `GET /api/rooms` lists rooms available to the authenticated player; `POST /api/rooms` creates a room (KP only).
+- `GET /api/rooms` lists rooms available to the authenticated player; `POST /api/rooms` creates a room (Google session only).
 - `GET /api/rooms/:roomId` requires membership in that room.
+
+- `GET /api/rooms` returns visible rooms as `{id,name,role,kpName,updatedAt}[]` in descending update order. A personal session is scoped to one room.
+- `POST /api/rooms` accepts `{name}` (trimmed, 1–40, same rules as display names). Google login is required. The creator becomes KP only here. At most ten active owned rooms. Errors include GOOGLE_REQUIRED and ROOM_LIMIT_REACHED.
+- `POST /api/rooms/:roomId/enter` returns `{id,name,role}` or 404 ROOM_NOT_FOUND. Use `GET /api/session?roomId=…` for that room's identity and roomName, and pass the same query to other-rooms. A valid session with no access receives 403 on room resources.
 
 ## Authentication and invites
 - Initial KP/room bootstrap is protected by a singleton D1 lock; concurrent first-time requests cannot create multiple initial rooms.
-- Invite reissue/revoke is restricted to a KP managing an invitee who is a member of that KP's room.
+- Invite reissue/revoke is restricted to a KP managing an invitee who is a member of that KP's room. If the invitee is in several rooms, reissue returns `404 NOT_FOUND`, but revoke still works so that a leaked link can be closed.
 - `POST /api/invites/consume` — `{ token: string; roomId?: string }` → `{ sessionToken; identity }`. If roomId is omitted, the server may select the sole membership; when multiple memberships exist the client must select a room.
 - `GET /api/session` → `SessionIdentity`; `PATCH /api/me` — `{ displayName }` → `Player`.
 - `PATCH /api/me` changes only the authenticated player's display name across all memberships. Trim whitespace, require 1–40 UTF-16 code units and reject embedded ASCII controls, DEL and Unicode line/paragraph separators with `400 INVALID_INPUT`. Ignore any supplied player ID. The server keeps the player ID, invite, room revisions and historical speaker names unchanged.
 - After the write, each joined RoomHub refreshes its own participant list from D1 and sends `room:presence` with `participants`. Clients use their own player ID to refresh the session display name and speaker option. Tab access and selection remain keyed by ID. If delivery fails, the write stands and the next snapshot restores the current name.
 - `GET /api/rooms/:roomId/invites` returns one row per invitation for current PL members of the authenticated KP's room. Each row contains only `id`, `displayName`, `createdAt`, `version` and `status` (active, revoked or expired). No token, token hash, URL or Google identity is returned. The invitation belongs to the player, so rotating or revoking that link affects its sessions in every room.
 - The board creates invitations without an expiry and shows the new URL only on issuance. New invitations create new players. To retain the same player, use reissue on the corresponding row. Google login remains available after reissue or revocation.
-- `POST /api/rooms/:roomId/invites` — `{ displayName?: string; playerId?: string; role: "player" }` creates a new Player when playerId is omitted, or issues another invite to an existing Player when playerId is supplied. The room membership is inserted independently in `room_players`.
+- `POST /api/rooms/:roomId/invites` accepts `{displayName,role:"player"}` for a new player.
 - `POST /api/invites/:inviteId/reissue` rotates the token/version and clears expiry; `POST /api/invites/:inviteId/revoke` invalidates outstanding sessions for that invite.
-- For reissue and revoke the board sends `{ expectedVersion: number }`. A stale version returns `409 INVITE_CHANGED` without modifying the invite or closing connections. Legacy requests without a version still work.
+- For reissue and revoke the board sends `{ expectedVersion: number, roomId?: string }`. A stale version returns `409 INVITE_CHANGED` without modifying the invite or closing connections. Legacy requests without a version still work.
 - New and reissued invite URLs use `APP_ORIGIN/#invite=<token>&api=<encoded API origin>`. The API origin comes from the issuing request URL and includes any non-default port. Both values stay in the fragment. Read the token with `URLSearchParams` and POST only the token and optional room ID to the consume endpoint.
 - The board, character library and image library use the API hint to prefill the login form. An unfamiliar origin opens the settings and shows a warning. Joining still requires an explicit action. Older links without the hint continue to use the existing login defaults.
 

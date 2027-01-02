@@ -311,6 +311,58 @@ describe("D1-backed authentication integration", () => {
     expect((await send("/api/session",{token})).status).toBe(200);
   });
 
+  it("limits active rooms atomically and scopes personal login",async()=>{
+    const {kp,token}=await googleOwner();
+    const create=(name:string,session=token)=>send("/api/rooms",{method:"POST",token:session,body:{name}});
+    expect((await create("demo",kp.token)).status).toBe(403);
+    expect((await create(" ")).status).toBe(400);
+    for(let i=0;i<8;i++)expect((await create(String(i))).status).toBe(201);
+    const pair=await Promise.all([create("last"),create("extra")]);
+    expect(pair.map(x=>x.status).sort()).toEqual([201,409]);
+    const {data}=await pair.find(x=>x.ok)!.json() as {data:{id:string}};
+    expect(await (await send("/api/session?roomId="+data.id,{token})).json()).toMatchObject({data:{role:"kp",roomId:data.id}});
+    expect((await send("/api/rooms/unknown/enter",{token,method:"POST"})).status).toBe(404);
+    const list=await (await send("/api/rooms",{token})).json() as {data:unknown[]};
+    expect(list.data).toHaveLength(10);
+    expect((await send("/api/rooms/"+kp.roomId+"/invites",{token,method:"POST",body:{role:"player",playerId:kp.playerId}})).status).toBe(400);
+  });
+
+  it("keeps player identity while creating an independent room",async()=>{
+    const {kp,google}=await googleOwner();
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const invite=(await (await redeem(pl.token)).json() as {data:{sessionToken:string}}).data.sessionToken;
+    expect((await google.post("link",{credential:await google.token("guest","g@gmail.com",invite)},invite)).status).toBe(200);
+    const token=(await (await google.post("login",{credential:await google.token("guest","g@gmail.com")})).json() as {data:{sessionToken:string}}).data.sessionToken;
+    const res=await send("/api/rooms",{method:"POST",body:{name:" second "},token});
+    expect(res.status).toBe(201);
+    const room=(await res.json() as {data:{id:string}}).data.id;
+    expect((await send("/api/session",{token:invite})).status).toBe(401);
+    expect((await redeem(pl.token)).status).toBe(401);
+    expect((await send("/api/invites/"+pl.invite.id+"/reissue",{token:kp.token,method:"POST"})).status).toBe(404);
+    expect(await (await send("/api/session?roomId="+room,{token})).json()).toMatchObject({data:{roomName:"second",role:"kp",player:{id:pl.invite.playerId,isKp:false}}});
+    expect((await send("/api/rooms/"+kp.roomId+"/invites",{token})).status).toBe(403);
+    await issueInvite(token,room);
+  });
+
+  it("lets a KP revoke, but not reissue, the link of someone in several rooms",async()=>{
+    const {kp,token}=await googleOwner();
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const session=(await (await redeem(pl.token)).json() as {data:{sessionToken:string}}).data.sessionToken;
+    // Joined a second room without creating it, so the link was not closed.
+    await env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES('other','Other',?,'now','now')").bind(kp.playerId).run();
+    await env.DB.prepare("INSERT INTO room_players VALUES('other',?,'player','now')").bind(pl.invite.playerId).run();
+    const change=(action:string,body:object={roomId:kp.roomId})=>send(`/api/invites/${pl.invite.id}/${action}`,{token,method:"POST",body});
+    expect((await change("reissue")).status).toBe(404);
+    expect((await send("/api/session",{token:session})).status).toBe(200);
+    // Only a KP of a room this person is in.
+    expect((await change("revoke",{roomId:"other"})).status).toBe(403);
+    expect((await change("revoke",{roomId:kp.roomId,expectedVersion:9})).status).toBe(409);
+    expect((await change("revoke",{roomId:kp.roomId,expectedVersion:1})).status).toBe(200);
+    expect((await send("/api/session",{token:session})).status).toBe(401);
+    expect((await redeem(pl.token)).status).toBe(401);
+    expect((await change("reissue")).status).toBe(404);
+  });
+
   it("lets the current room decide whether characters and images can be changed",async()=>{
     const {kp,token}=await googleOwner();
     const edit=async(room:string|null,session=token)=>{
@@ -328,13 +380,13 @@ describe("D1-backed authentication integration", () => {
       expect(writes).not.toContain(401);
       return writes[0]!==403;
     };
-    const viewOnly=async()=>(await (await send("/api/session",{token})).json() as {data:{viewOnly?:boolean}}).data.viewOnly;
+    const viewOnly=async(room?:string)=>(await (await send("/api/session"+(room?"?roomId="+room:""),{token})).json() as {data:{viewOnly?:boolean}}).data.viewOnly;
     const role=(room:string,value:string)=>env.DB.prepare("UPDATE room_players SET role=? WHERE room_id=? AND player_id=?").bind(value,room,kp.playerId).run();
     await env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES('other','Other',?,'now','now')").bind(kp.playerId).run();
     await env.DB.prepare("INSERT INTO room_players VALUES('other',?,'spectator','now')").bind(kp.playerId).run();
     // KP in the room of the session, spectator in the other one.
     expect([await edit(kp.roomId),await edit("other"),await edit(null),await edit("unknown")]).toEqual([true,false,true,true]);
-    expect(await viewOnly()).toBeUndefined();
+    expect([await viewOnly(),await viewOnly(kp.roomId),await viewOnly("other")]).toEqual([undefined,undefined,true]);
     // The other way round, with the same session.
     await role(kp.roomId,"spectator");await role("other","player");
     expect([await edit(kp.roomId),await edit("other"),await edit(null),await edit("unknown")]).toEqual([false,true,true,true]);

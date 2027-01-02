@@ -136,7 +136,7 @@ export interface ParticipationHistory {
 export interface ApiFieldError { path: string; code: string; message: string; itemId?: string; }
 export interface ApiError { code: string; message: string; fields?: ApiFieldError[]; }
 export type ApiResponse<T> = { ok: true; data: T; meta?: { visibilityUpdate?: { visibility: "creator"; warning?: "FOREIGN_ASSET_WILL_BE_HIDDEN" } } } | { ok: false; error: ApiError };
-export interface SessionIdentity { viaGoogle?: boolean; canLinkGoogle?:boolean; /** キャラと画像を変えられない（観戦中）。 */ viewOnly?:boolean; player: Player; roomId: Id; role: RoomRole; }
+export interface SessionIdentity { roomName?:string; viaGoogle?: boolean; canLinkGoogle?:boolean; /** キャラと画像を変えられない（観戦中）。 */ viewOnly?:boolean; player: Player; roomId: Id; role: RoomRole; }
 export interface SyncPreview {
   sourceRevision: number; targetRevision: number;
   categories: Record<SyncCategory, { changed: boolean; before: unknown; after: unknown }>;
