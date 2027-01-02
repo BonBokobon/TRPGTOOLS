@@ -503,6 +503,24 @@ describe("D1-backed authentication integration", () => {
     await closed();
     expect((await send("/api/session?roomId="+kp.roomId,{token:mine})).status).toBe(200);
   });
+  it("keeps the library editable outside a room and a link revocable after a departure",async()=>{
+    const {kp,token}=await googleOwner();
+    const save=(session:string,room:string)=>worker.fetch(new Request("https://api.example.test/api/characters?roomId="+room,
+      {method:"POST",body:"{}",headers:{authorization:"Bearer "+session,"content-type":"application/json"}}),env,{} as ExecutionContext);
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const session=(await (await redeem(pl.token)).json() as {data:{sessionToken:string}}).data.sessionToken;
+    expect((await send(`/api/rooms/${kp.roomId}/leave`,{token:session,method:"POST"})).status).toBe(200);
+    // An editor left open on the old room can still save: 422 is about the empty body.
+    expect((await save(session,kp.roomId)).status).toBe(422);
+    // Someone who left another room before has a link that can only be revoked.
+    const away=await issueInvite(kp.token,kp.roomId);
+    await env.DB.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES('other','Other',?,'now','now')").bind(kp.playerId).run();
+    await env.DB.prepare("INSERT INTO room_departures(room_id,player_id,role,joined_at,left_at) VALUES('other',?,'player','now','now')").bind(away.invite.playerId).run();
+    const change=(action:string)=>send(`/api/invites/${away.invite.id}/${action}`,{token,method:"POST",body:{roomId:kp.roomId}});
+    expect((await change("reissue")).status).toBe(404);
+    expect((await change("revoke")).status).toBe(200);
+    expect((await redeem(away.token)).status).toBe(401);
+  });
   it("lets a KP revoke, but not reissue, the link of someone in several rooms",async()=>{
     const {kp,token}=await googleOwner();
     const pl=await issueInvite(kp.token,kp.roomId);
