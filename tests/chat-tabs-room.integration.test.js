@@ -188,3 +188,18 @@ it("途中参加・離脱・再参加で未読と送り先を切り替え、誤�
     expect(kp("#log").textContent).not.toContain("不在中");
   });
 }),20000);
+
+it("ダイスの音をほかのタブで切り替えたら、こちらのボタンの表示もそろう",()=>withRoom(async({page,wait})=>{
+  const kp=page();
+  const sound=()=>kp("#dice-sound");
+  await wait(()=>expect(sound().getAttribute("aria-pressed")).toBe("true"));
+  const w=sound().ownerDocument.defaultView, key="trpgtools.board.diceSound";
+  w.localStorage.setItem(key,"off");
+  w.dispatchEvent(new w.StorageEvent("storage",{key:"other"}));
+  expect(sound().getAttribute("aria-pressed")).toBe("true");
+  w.dispatchEvent(new w.StorageEvent("storage",{key}));
+  expect(sound().getAttribute("aria-pressed")).toBe("false");
+  sound().click();
+  expect(w.localStorage.getItem(key)).toBe("on");
+  expect(sound().getAttribute("aria-pressed")).toBe("true");
+}),20000);
