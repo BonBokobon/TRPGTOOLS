@@ -25,3 +25,6 @@ bucket_name = "trpgtools-assets"
 
 [browser]
 binding = "BROWSER"
+
+[triggers]
+crons = ["0 19 * * *"]

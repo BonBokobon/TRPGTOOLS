@@ -7,6 +7,7 @@ import { Miniflare } from "miniflare";
 import { handleAuth, type Env } from "../src/worker/auth";
 import { initialApiUrl } from "../src/ui/login-api";
 import worker from "../src/worker/index";
+import { purgeExpiredRoom } from "../src/worker/room-lifecycle";
 import { RoomHub } from "../src/worker/room-hub";
 import { handleAssets } from "../src/worker/assets";
 
@@ -78,21 +79,12 @@ describe("D1-backed authentication integration", () => {
   let failRoomHubNotifications = false;
   let closedSockets: string[];
 
-  beforeEach(async () => {
-    miniflare = new Miniflare({
-      modules: true,
-      script: "export default { fetch() { return new Response('ok'); } };",
-      d1Databases: { DB: "trpgtools-integration-test" },
-      r2Buckets: { ASSETS: "trpgtools-assets-integration-test" },
-    });
-
-    const DB = await miniflare.getD1Database("DB");
-    const ASSETS = await miniflare.getR2Bucket("ASSETS");
+  async function migrate(DB:D1Database,accept:(name:string)=>boolean=()=>true){
     const migrationsDirectory = resolve(process.cwd(), "migrations");
     const migrationFiles = readdirSync(migrationsDirectory)
       .filter((filename) => /^\d+.*\.sql$/.test(filename))
       .sort();
-    for (const filename of migrationFiles) {
+    for (const filename of migrationFiles.filter(accept)) {
       const sql = readFileSync(resolve(migrationsDirectory, filename), "utf8");
       const statements = splitSqlStatements(sql).filter(
         (statement) => !/^PRAGMA\s+foreign_keys\s*=\s*ON\s*$/i.test(statement.trim()),
@@ -101,6 +93,19 @@ describe("D1-backed authentication integration", () => {
         await DB.prepare(statement).run();
       }
     }
+  }
+
+  beforeEach(async () => {
+    miniflare = new Miniflare({
+      modules: true,
+      script: "export default { fetch() { return new Response('ok'); } };",
+      d1Databases: { DB: "trpgtools-integration-test", OLD:"upgrade-test" },
+      r2Buckets: { ASSETS: "trpgtools-assets-integration-test" },
+    });
+
+    const DB = await miniflare.getD1Database("DB");
+    const ASSETS = await miniflare.getR2Bucket("ASSETS");
+    await migrate(DB as unknown as D1Database);
 
     revokeCalls = [];
     revokeStatuses = [];
@@ -130,6 +135,7 @@ describe("D1-backed authentication integration", () => {
           };
           const hub = new RoomHub({
             getWebSockets: () => [socket],
+            storage: {deleteAlarm:async()=>{},deleteAll:async()=>{}},
           } as unknown as DurableObjectState, { SESSION_SECRET: env.SESSION_SECRET } as never);
           const response = await hub.fetch(request);
           revokeStatuses.push(response.status);
@@ -223,7 +229,7 @@ describe("D1-backed authentication integration", () => {
     expect((await login(await google.token("other-id",owner))).status).toBe(403);
     expect((await login(await google.token("owner-id","changed@gmail.com"))).status).toBe(200);
     await env.DB.prepare("UPDATE rooms SET is_archived=1").run();
-    expect((await login(await google.token("owner-id",owner))).status).toBe(403);
+    expect(await (await login(await google.token("owner-id",owner))).json()).toMatchObject({data:{identity:{roomId:null,role:null}}});
   });
 
   async function setupGoogle(){
@@ -324,6 +330,10 @@ describe("D1-backed authentication integration", () => {
     expect((await send("/api/rooms/unknown/enter",{token,method:"POST"})).status).toBe(404);
     const list=await (await send("/api/rooms",{token})).json() as {data:unknown[]};
     expect(list.data).toHaveLength(10);
+    const path="/api/rooms/"+data.id;
+    expect((await send(path,{token,method:"DELETE"})).status).toBe(200);
+    expect((await create("replacement")).status).toBe(201);
+    expect((await send(path+"/restore",{token,method:"POST"})).status).toBe(409);
     expect((await send("/api/rooms/"+kp.roomId+"/invites",{token,method:"POST",body:{role:"player",playerId:kp.playerId}})).status).toBe(400);
   });
 
@@ -394,6 +404,81 @@ describe("D1-backed authentication integration", () => {
     const results=await Promise.all([a,b].map(x=>join(x.sessionToken,invite)));
     expect(results.map(r=>r.status).sort()).toEqual([200,404]);
     expect((await join([a,b][results.findIndex(x=>x.ok)].sessionToken,invite)).status).toBe(200);
+  });
+  it("upgrades a populated 0023 database without losing Google identity or the bootstrap lock",async()=>{
+    const db=await miniflare.getD1Database("OLD") as unknown as D1Database;
+    await migrate(db,name=>name<"0024");
+    await db.batch([
+      db.prepare("INSERT INTO players VALUES('p','owner',1,'now','now')"),
+      db.prepare("INSERT INTO rooms(id,name,created_by_player_id,created_at,updated_at) VALUES('r','room','p','now','now')"),
+      db.prepare("INSERT INTO room_players VALUES('r','p','kp','now')"),
+      db.prepare("INSERT INTO bootstrap_state VALUES(1,'p','r','now')"),
+      db.prepare("INSERT INTO google_links VALUES('g','sub','p','r','kp')"),
+      db.prepare("INSERT INTO socket_tickets(token_hash,room_id,player_id,role,expires_at,google_link_id) VALUES('t','r','p','kp','later','g')")
+    ]);
+    await migrate(db,name=>name>="0024");
+    expect(await db.prepare("SELECT * FROM kp_recovery_owner").first()).toEqual({player_id:"p",room_id:"r"});
+    expect(await db.prepare("SELECT * FROM google_links").first()).toEqual({id:"g",subject_hash:"sub",player_id:"p",room_id:"r",role:"kp"});
+    expect(await db.prepare("SELECT * FROM socket_tickets").first()).toBeNull();
+    expect((await db.prepare("PRAGMA foreign_key_check").all()).results).toEqual([]);
+  });
+
+  it("leaves and re-enters without losing the account, personal notes or room revision",async()=>{
+    const {kp,token,google}=await googleOwner();
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const base="/api/rooms/"+kp.roomId;
+    const consume=async()=> (await (await redeem(pl.token)).json() as {data:{sessionToken:string}}).data.sessionToken;
+    const session=await consume();
+    const post=(op:string,t=session)=>send(base+"/"+op,{method:"POST",token:t});
+    expect((await post("leave",token)).status).toBe(409);
+    await env.DB.prepare("INSERT INTO room_private_notes(room_id,player_id,memo,steps_json,revision) VALUES(?,?,'test','[]',1)").bind(kp.roomId,pl.invite.playerId).run();
+    const before=await env.DB.prepare("SELECT * FROM room_players ORDER BY player_id").all();
+    const revision=await env.DB.prepare("SELECT revision FROM rooms").first();
+    expect((await post("socket-ticket")).status).toBe(200);
+    expect((await post("leave")).status).toBe(200);
+    expect((await post("leave")).status).toBe(200);
+    expect((await post("socket-ticket")).status).toBe(403);
+    expect((await send("/api/session?roomId="+kp.roomId,{token:session})).status).toBe(403);
+    expect(await (await send("/api/session",{token:session})).json()).toMatchObject({data:{roomId:null,role:null}});
+    const again=await consume();
+    expect(await (await send("/api/rooms",{token:again})).json()).toMatchObject({data:[{id:kp.roomId,role:"player"}]});
+    expect((await google.post("link",{credential:await google.token("guest","g@gmail.com",again)},again)).status).toBe(200);
+    const both=await Promise.all([post("enter",again),post("enter",again)]);
+    expect(both.map(r=>r.status)).toEqual([200,200]);
+    expect((await env.DB.prepare("SELECT * FROM room_players ORDER BY player_id").all()).results).toEqual(before.results);
+    expect(await env.DB.prepare("SELECT revision FROM rooms").first()).toEqual(revision);
+    expect(await (await send(base+"/private-notes",{token:again})).json()).toMatchObject({data:{memo:"test"}});
+  });
+
+  it("restores only before the deadline and keeps Google and the bootstrap lock after purge",async()=>{
+    const {kp,google,token}=await googleOwner(),db=env.DB;
+    const base="/api/rooms/"+kp.roomId;
+    const guest=await register(google,(await share(token,kp.roomId)).invite);
+    const remove=(t:string)=>send(base,{method:"DELETE",token:t});
+    const restore=()=>send(base+"/restore",{method:"POST",token});
+    expect((await remove(guest.sessionToken)).status).toBe(403);
+    expect((await remove(kp.token)).status).toBe(403);
+    expect((await remove(token)).status).toBe(200);
+    expect(await (await send("/api/rooms/deleted",{token})).json()).toMatchObject({data:[{id:kp.roomId}]});
+    expect(await (await send("/api/rooms",{token:guest.sessionToken})).json()).toMatchObject({data:[]});
+    expect((await send(base+"/enter",{method:"POST",token})).status).toBe(404);
+    expect((await restore()).status).toBe(200);
+    expect((await send(base+"/enter",{method:"POST",token:guest.sessionToken})).status).toBe(200);
+    await remove(token);
+    await db.prepare("UPDATE rooms SET delete_after='2000-01-01T00:00:00.000Z'").run();
+    expect((await restore()).status).toBe(404);
+    await db.prepare(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<5001)
+      INSERT INTO dice_commands(id,room_id,actor,command_id,fingerprint,revision,state,created_at)
+      SELECT n,?,'a',n,'x',1,'failed','now' FROM seq`).bind(kp.roomId).run();
+    await purgeExpiredRoom(env);
+    expect(await db.prepare("SELECT count(*) n FROM dice_commands").first("n")).toBe(1);
+    await purgeExpiredRoom(env);
+    expect(await db.prepare("SELECT count(*) n FROM rooms").first("n")).toBe(0);
+    expect(await db.prepare("SELECT room_id FROM bootstrap_state").first()).toMatchObject({room_id:null});
+    const login=await google.post("login",{credential:await google.token("owner","owner@gmail.com")});
+    expect(await login.json()).toMatchObject({data:{identity:{roomId:null,player:{id:kp.playerId}}}});
+    expect((await send("/api/bootstrap",{method:"POST",bootstrap:true,body:{roomName:"other",displayName:"owner"}})).status).toBe(409);
+    expect((await send("/api/rooms",{method:"POST",token,body:{name:"again"}})).status).toBe(201);
   });
   it("recovers the original KP exactly once, retaining room membership and ordinary invites",async()=>{
     const kp=await bootstrap();

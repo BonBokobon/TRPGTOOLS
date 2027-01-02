@@ -32,7 +32,7 @@ function allowed(input:Record<string,unknown>,keys:string[]) {
 export async function deliverDice(db:D1Database,peers:Context["peers"],roomId:string,id:string,commandId:string) {
   const [roll,members]=await db.batch([
     db.prepare(selectRoll+" WHERE d.room_id=? AND d.id=?").bind(roomId,id),
-    db.prepare("SELECT player_id,role FROM room_players WHERE room_id=?").bind(roomId)
+    db.prepare("SELECT player_id,role FROM room_players JOIN rooms ON rooms.id=room_id WHERE room_id=? AND is_archived=0").bind(roomId)
   ]);
   const row=roll.results[0] as unknown as Receipt;
   if (!row) throw new Error("Missing dice receipt");
@@ -64,7 +64,7 @@ export async function diceCommand(ctx:Context, message:Record<string,unknown>) {
   const error=(code:string)=>send(sender,{type:"room:error",commandId,code,message:"ダイス操作を確認してください。"});
   if (!validId(commandId)) return error("INVALID_MESSAGE");
   const members=await db.prepare(`SELECT p.id,p.display_name,rp.role,r.dice_system FROM room_players rp
-    JOIN players p ON p.id=rp.player_id JOIN rooms r ON r.id=rp.room_id WHERE rp.room_id=?`)
+    JOIN players p ON p.id=rp.player_id JOIN rooms r ON r.id=rp.room_id WHERE rp.room_id=? AND r.is_archived=0`)
     .bind(roomId).all<{id:string;display_name:string;role:RoomRole;dice_system:string}>();
   const member=members.results.find(m=>m.id===playerId);
   if (!member || member.role!==actor.role || member.role==="spectator") return error("FORBIDDEN");

@@ -166,3 +166,6 @@ export interface PrivateNotesWrite extends PrivateRoomNotes {
   saveId?: string;
   previousSaveId?: string;
 }
+
+/** Identity outside a board. Only enter a board after selecting a room. */
+export type AccountIdentity = Omit<SessionIdentity,"roomId"|"role"> & {roomId:Id|null;role:RoomRole|null};

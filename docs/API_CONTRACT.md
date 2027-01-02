@@ -8,8 +8,6 @@ Not implemented yet: `GET /api/rooms/:roomId`, `POST /api/rooms/:roomId/board-ch
 - A `Player` is the durable identity and owns the character library across rooms.
 - A personal `Invite` belongs to a Player only. It has no room foreign key.
 - `room_players` independently records which players belong to which rooms and their room-specific role.
-- `GET /api/rooms` lists rooms available to the authenticated player; `POST /api/rooms` creates a room (Google session only).
-- `GET /api/rooms/:roomId` requires membership in that room.
 
 - `GET /api/rooms` returns visible rooms as `{id,name,role,kpName,updatedAt}[]` in descending update order. A personal session is scoped to one room.
 - `POST /api/rooms` accepts `{name}` (trimmed, 1–40, same rules as display names). Google login is required. The creator becomes KP only here. At most ten active owned rooms. Errors include GOOGLE_REQUIRED and ROOM_LIMIT_REACHED.
@@ -18,11 +16,11 @@ Not implemented yet: `GET /api/rooms/:roomId`, `POST /api/rooms/:roomId/board-ch
 ## Authentication and invites
 - Initial KP/room bootstrap is protected by a singleton D1 lock; concurrent first-time requests cannot create multiple initial rooms.
 - Invite reissue/revoke is restricted to a KP managing an invitee who is a member of that KP's room.
-- `POST /api/invites/consume` — `{ token: string; roomId?: string }` → `{ sessionToken; identity }`. If roomId is omitted, the server may select the sole membership; when multiple memberships exist the client must select a room.
-- `GET /api/session` → `SessionIdentity`; `PATCH /api/me` — `{ displayName }` → `Player`.
+- `POST /api/invites/consume` — `{ token: string; roomId?: string }` → `{ sessionToken; identity }`. Personal login selects the sole active membership, or returns null roomId and role when none is active.
+- `GET /api/session` → `AccountIdentity`; `PATCH /api/me` — `{ displayName }` → `Player`.
 - `PATCH /api/me` changes only the authenticated player's display name across all memberships. Trim whitespace, require 1–40 UTF-16 code units and reject embedded ASCII controls, DEL and Unicode line/paragraph separators with `400 INVALID_INPUT`. Ignore any supplied player ID. The server keeps the player ID, invite, room revisions and historical speaker names unchanged.
 - After the write, each joined RoomHub refreshes its own participant list from D1 and sends `room:presence` with `participants`. Clients use their own player ID to refresh the session display name and speaker option. Tab access and selection remain keyed by ID. If delivery fails, the write stands and the next snapshot restores the current name.
-- `GET /api/rooms/:roomId/invites` returns one row per invitation for current PL members of the authenticated KP's room. Each row contains only `id`, `displayName`, `createdAt`, `version` and `status` (active, revoked or expired). No token, token hash, URL or Google identity is returned. The invitation belongs to the player, so rotating or revoking that link affects its sessions in every room.
+- `GET /api/rooms/:roomId/invites` returns one row per invitation for current PL members of the authenticated KP's room. Each row contains only `id`, `displayName`, `createdAt`, `version` and `status` (active, revoked or expired). No token, token hash, URL or Google identity is returned. Send {roomId,expectedVersion} on rotation or revocation. A second room permanently retires personal links and their sessions.
 - The board creates invitations without an expiry and shows the new URL only on issuance. New invitations create new players. To retain the same player, use reissue on the corresponding row. Google login remains available after reissue or revocation.
 - `POST /api/rooms/:roomId/invites` accepts `{displayName,role:"player"}` for a new player.
 - `POST /api/invites/:inviteId/reissue` rotates the token/version and clears expiry; `POST /api/invites/:inviteId/revoke` invalidates outstanding sessions for that invite.
@@ -82,3 +80,12 @@ A room invitation grants PL membership to one Google identity. It never authenti
 - KP-only GET/POST /api/rooms/:roomId/room-invites lists invitations or creates one with {displayName}. Creation returns 201 {id,url}. List entries include id, displayName, version, createdAt, status (active, revoked, claimed), and claimedBy ({id,displayName} or null).
 - POST to the same path with /:id/reissue or /:id/revoke and {expectedVersion}. Rotation returns the new URL. Stale versions or claimed invitations return 409 INVITE_CHANGED or INVITE_CLAIMED.
 - POST /api/rooms/join with {token} after Google login. Returns {id,name,role}. Existing members keep their role without consuming an invitation. A missing or unusable invitation returns 404 INVITE_INVALID. Keep the login.
+
+## Leaving, returning and deleting (0026)
+
+- A valid Google or personal session without active membership has null roomId and role. The library and player profile remain available. Never infer room permissions from player.isKp.
+- POST /api/rooms/:roomId/leave returns {left:true}. KP receives 409 KP_CANNOT_LEAVE. Membership and socket access stop. Retain notes, placements, tabs, participant order and history.
+- GET /api/rooms includes former rooms using leftAt as updatedAt. POST enter restores only a voluntary departure under the previous role. Joining by a recognized room link also restores this membership without claiming the link. Opening a board URL or reading the session never restores it.
+- Only the KP sees removable:true on hidden pieces of absent creators in a fresh snapshot. Server checks again on removal. A room close or departure closes sockets with 4003. Return to the directory and retain account login.
+- DELETE /api/rooms/:roomId requires that room's KP via Google. Returns {deleteAfter}. GET /api/rooms/deleted lists {id,name,deleteAfter} for that KP. POST /api/rooms/:roomId/restore returns {id,name,role} before the 30-day deadline, 404 ROOM_NOT_FOUND for unavailable rooms or 409 ROOM_LIMIT_REACHED at capacity. Listing deleted rooms and restoration also require Google.
+- Archived rooms are inaccessible even before purge. Expired rooms cannot be restored. Permanent cleanup retains account data and player-owned assets.
