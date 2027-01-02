@@ -79,6 +79,6 @@ Room-variable write authority is shared by all room participants, as decided in 
 
 A room invitation grants PL membership to one Google identity. It never authenticates the holder as another player.
 
-- KP-only GET/POST /api/rooms/:roomId/room-invites lists invitations or creates one with {displayName}. Creation returns 201 {id,url}. List entries include id, displayName, version, createdAt, status (active, revoked, claimed), and claimedBy ({id,displayName} or null).
+- KP-only GET/POST /api/rooms/:roomId/room-invites lists invitations or creates one with {displayName}. Creation returns 201 {id,url} without a version; a new invitation always starts at version 1. List entries include id, displayName, version, createdAt, status (active, revoked, claimed), and claimedBy ({id,displayName} or null).
 - POST to the same path with /:id/reissue or /:id/revoke and {expectedVersion}. Rotation returns the new URL. Stale versions or claimed invitations return 409 INVITE_CHANGED or INVITE_CLAIMED.
 - POST /api/rooms/join with {token} after Google login. Returns {id,name,role}. Existing members keep their role without consuming an invitation. A missing or unusable invitation returns 404 INVITE_INVALID. Keep the login.

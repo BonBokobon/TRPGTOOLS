@@ -396,6 +396,28 @@ describe("D1-backed authentication integration", () => {
     expect((await join([a,b][results.findIndex(x=>x.ok)].sessionToken,invite)).status).toBe(200);
   });
 
+  it("closes a personal link for good when its player joins a second room",async()=>{
+    const {kp,google,token}=await googleOwner();
+    const pl=await issueInvite(kp.token,kp.roomId);
+    const session=(await (await redeem(pl.token)).json() as {data:{sessionToken:string}}).data.sessionToken;
+    expect((await google.post("link",{credential:await google.token("guest","g@gmail.com",session)},session)).status).toBe(200);
+    const mine=(await (await google.post("login",{credential:await google.token("guest","g@gmail.com")})).json() as {data:{sessionToken:string}}).data.sessionToken;
+    // Entering the same room again changes nothing.
+    await join(mine,(await share(token,kp.roomId)).invite);
+    expect((await send("/api/session",{token:session})).status).toBe(200);
+    const second=(await (await send("/api/rooms",{token,method:"POST",body:{name:"second"}})).json() as {data:{id:string}}).data.id;
+    expect((await join(mine,(await share(token,second)).invite)).status).toBe(200);
+    const closed=async()=>{
+      expect((await send("/api/session",{token:session})).status).toBe(401);
+      expect((await redeem(pl.token)).status).toBe(401);
+      for(const action of ["reissue","revoke"])
+        expect((await send(`/api/invites/${pl.invite.id}/${action}`,{token,method:"POST",body:{roomId:kp.roomId}})).status).toBe(404);
+    };
+    await closed();
+    await env.DB.prepare("DELETE FROM room_players WHERE room_id=? AND player_id=?").bind(second,pl.invite.playerId).run();
+    await closed();
+    expect((await send("/api/session?roomId="+kp.roomId,{token:mine})).status).toBe(200);
+  });
   it("lets a KP revoke, but not reissue, the link of someone in several rooms",async()=>{
     const {kp,token}=await googleOwner();
     const pl=await issueInvite(kp.token,kp.roomId);
