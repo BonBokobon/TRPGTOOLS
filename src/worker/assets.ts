@@ -1,4 +1,4 @@
-import { authenticate, type Env } from "./auth";
+import { authenticate, authenticateEditor, type Env } from "./auth";
 
 export const MAX_BYTES = 10_000_000;
 const MAX_MULTIPART_BYTES = MAX_BYTES + 1024 * 1024;
@@ -209,9 +209,8 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
   }
 
   if (path === "/api/assets" && method === "POST") {
-    const auth = await authenticate(request, env);
-    if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
-    if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
+    const auth = await authenticateEditor(request, env);
+    if (auth instanceof Response) return auth;
     const form = await imageForm(request);
     if (form instanceof Response) return form;
     const image = await prepareImage(env, auth.player.id, form.get("image"));
@@ -288,9 +287,8 @@ export async function handleAssets(request: Request, env: Env): Promise<Response
 
   const assetMatch = path.match(/^\/api\/assets\/([^/]+)$/);
   if (assetMatch && method === "DELETE") {
-    const auth = await authenticate(request, env);
-    if (!auth) return fail(401, "UNAUTHENTICATED", "Session expired.");
-    if (auth.claims.role === "spectator") return fail(403, "FORBIDDEN", "Spectators cannot modify assets.");
+    const auth = await authenticateEditor(request, env);
+    if (auth instanceof Response) return auth;
     const assetId = decodeAssetId(assetMatch[1]);
     if (!assetId) return fail(400, "INVALID_INPUT", "Asset ID is invalid.");
     const row = await env.DB.prepare(
