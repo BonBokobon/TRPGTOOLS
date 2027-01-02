@@ -1,14 +1,17 @@
-import type { SessionIdentity } from "../shared/models";
+import type { AccountIdentity } from "../shared/models";
 import { askConfirm, closeConfirms } from "./confirm";
 
 export const SESSION_KEY = "trpgtools.images.session";
 /** 盤面の送り先と書きかけ。別の画面へ移っても同じタブなら戻せるように、ログインと同じ場所・同じ長さだけ残す。 */
 export const BOARD_DRAFT_KEY = "trpgtools.board.draft";
+/** 部屋一覧へ移ったときに一度だけ出す知らせ（current-room.ts）。 */
+export const ROOMS_NOTICE_KEY = "trpgtools.rooms.notice";
 /** 退出・期限切れ・新しい招待で、このタブに残したログインと盤面の書きかけを消す。 */
 export function forgetSession() {
   closeConfirms();
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(BOARD_DRAFT_KEY);
+  sessionStorage.removeItem(ROOMS_NOTICE_KEY);
 }
 type Stamp = { key: string; epoch: string };
 type Saved = { api: string; session: string; google?: Stamp };
@@ -55,7 +58,7 @@ export function sessionTabs(onExit: () => void) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) validate(); });
   return {
     clear,
-    enter(api: string, session: string, identity: SessionIdentity) {
+    enter(api: string, session: string, identity: AccountIdentity) {
       clear();
       const saved = read();
       if (!saved || saved.api !== api || saved.session !== session) return false;

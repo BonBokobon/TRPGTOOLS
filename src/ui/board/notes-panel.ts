@@ -165,9 +165,9 @@ function showCopyToast(text: string) {
   setTimeout(() => { if (bubble?.isConnected) bubble.remove(); }, TOAST_MS);
 }
 
-/** 退出の確認に出す説明。 */
-export function leaveText(v: NotesView): string {
-  if (v.phase === "conflict") return "別の画面で先に保存された内容とぶつかっていて、手元の編集を保存できていません。ログアウトすると手元の編集は消えます。";
-  if (v.phase === "failed") return `${notesErrorText(v.errorCode)}ログアウトすると、保存できていない編集は消えます。`;
-  return "まだ保存できていない編集があります。ログアウトすると消えます。";
+/** ログアウト・部屋を抜ける・部屋の削除の前に出す説明。 */
+export function leaveText(v: NotesView, act = "ログアウトする"): string {
+  if (v.phase === "conflict") return `別の画面で先に保存された内容とぶつかっていて、手元の編集を保存できていません。${act}と手元の編集は消えます。`;
+  if (v.phase === "failed") return `${notesErrorText(v.errorCode)}${act}と、保存できていない編集は消えます。`;
+  return `まだ保存できていない編集があります。${act}と消えます。`;
 }

@@ -36,6 +36,8 @@ export interface GooglePlace {
   current:()=>boolean;
   /** 付けると、この招待セッションの本人に連携する。なければログイン。 */
   token?:string;
+  /** 部屋の招待（rm1.）。認証情報といっしょに送る。初めての人は、これで登録できる。 */
+  invite?:string;
   /** ログインか連携が済んだあと。ログインのときは、先にセッションをこのタブへ残してある。 */
   done:()=>void;
   /** まだ連携していないアカウントを選んだときの文。なければ、入室画面向けの文。 */
@@ -71,7 +73,7 @@ export async function renderGoogle(place:GooglePlace) {
       busy=true;
       notice.textContent="";
       try{
-        const result=await post({credential});
+        const result=await post({credential,...(!token&&place.invite?{invite:place.invite}:{})});
         if(!current())return;
         if(token && result.data?.linked){place.done();return;}
         if(!token && result.data?.sessionToken && result.data.identity?.player.id){

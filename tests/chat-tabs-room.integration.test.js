@@ -70,7 +70,7 @@ async function withRoom(run) {
         }
       }
       const path = "src/ui/board/board";
-      const dom = new JSDOM(readFileSync(path+".html","utf8"),{url:base+"/board.html",
+      const dom = new JSDOM(readFileSync(path+".html","utf8"),{url:base+"/board.html?room="+roomId,
         runScripts:"outside-only",pretendToBeVisual:true});
       const w = dom.window;
       pages.push(w);

@@ -1,4 +1,4 @@
-import type { RoomInvite, ApiFieldError, ApiResponse, LibraryCharacter, PrivateNotesWrite, PrivateRoomNotes, SessionIdentity } from "../../shared/models";
+import type { AccountIdentity, Id, RoomInvite, RoomRole, ApiFieldError, ApiResponse, LibraryCharacter, PrivateNotesWrite, PrivateRoomNotes, SessionIdentity } from "../../shared/models";
 import type { IacharaSheet } from "../characters/iachara";
 import type { CharacterTemplate } from "../../shared/models";
 
@@ -6,6 +6,17 @@ export interface AssetMeta {
   id: string; filename: string; contentType: string; sizeBytes: number;
   originalSizeBytes: number; optimized: boolean; createdAt: string;
 }
+/** 部屋一覧の1行。自分で抜けた部屋も同じ形で入る。 */
+export interface RoomSummary { id: Id; name: string; role: RoomRole; kpName: string; updatedAt: string }
+export type EnteredRoom = Pick<RoomSummary, "id" | "name" | "role">;
+/** 削除して30日たっていない、自分がKPの部屋。 */
+export interface DeletedRoom { id: Id; name: string; deleteAfter: string }
+/** Googleで参加する部屋の招待（rm1.）。本人用の招待（RoomInvite）とは別のもの。 */
+export interface RoomLink {
+  id: Id; displayName: string; version: number; createdAt: string;
+  status: "active" | "revoked" | "claimed"; claimedBy: { id: Id; displayName: string } | null;
+}
+const ROOM_TIMEOUT_MS = 15000;
 /** ノートの読み込み・保存を打ち切るまでの時間。 */
 export const NOTES_TIMEOUT_MS = 15000;
 export class ApiFailure extends Error {
@@ -30,7 +41,7 @@ const parse = async <T>(response: Response): Promise<T> => (await parseFull<T>(r
 const trimBase = (url: string) => url.replace(/\/$/, "");
 
 // 貼り付けたリンクからはコードだけを取り出す。送信先はフォームの設定を変えない。
-function inviteCode(input: string, baseUrl: string): string {
+export function inviteCode(input: string, baseUrl: string): string {
   const value = input.trim();
   if (/^[A-Za-z0-9_.-]+$/.test(value)) return value;
   const invalid = new ApiFailure("INVALID_TOKEN", "招待コードまたは招待リンクを確認してください。");
@@ -50,7 +61,7 @@ function inviteCode(input: string, baseUrl: string): string {
 /** 招待トークンは本文だけに載せる（URLに入れない）。 */
 export async function consumeInvite(baseUrl: string, input: string, roomId?: string) {
   const token = inviteCode(input, baseUrl);
-  return parse<{ sessionToken: string; identity: SessionIdentity }>(await send(`${trimBase(baseUrl)}/api/invites/consume`, {
+  return parse<{ sessionToken: string; identity: AccountIdentity }>(await send(`${trimBase(baseUrl)}/api/invites/consume`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(roomId ? { token, roomId } : { token }),
   }));
@@ -85,13 +96,34 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
   const sendJson = (method: string, body: unknown): RequestInit =>
     ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const characterPath = (id: string) => `/api/characters/${encodeURIComponent(id)}`;
+  const roomPath = (id: string) => `/api/rooms/${encodeURIComponent(id)}`;
+  /** roomId を付けると、その部屋での本人（roomName と role）。付けなければアカウントだけで、部屋がなくても成功する。 */
+  function session(roomId: string): Promise<SessionIdentity>;
+  function session(): Promise<AccountIdentity>;
+  function session(roomId?: string): Promise<AccountIdentity> {
+    return json<AccountIdentity>("/api/session" + (roomId ? "?roomId=" + encodeURIComponent(roomId) : ""));
+  }
   return {
-    session: () => json<SessionIdentity>("/api/session"),
+    session,
+    rooms: () => timed<RoomSummary[]>("/api/rooms", {}, ROOM_TIMEOUT_MS),
+    createRoom: (name: string) => timed<EnteredRoom>("/api/rooms", sendJson("POST", { name }), ROOM_TIMEOUT_MS),
+    /** 一覧の「入る」。自分で抜けた部屋には、この操作でだけ戻る。 */
+    enterRoom: (id: string) => timed<EnteredRoom>(`${roomPath(id)}/enter`, { method: "POST" }, ROOM_TIMEOUT_MS),
+    joinRoom: (token: string) => timed<EnteredRoom>("/api/rooms/join", sendJson("POST", { token }), ROOM_TIMEOUT_MS),
+    leaveRoom: (id: string) => timed<{ left: true }>(`${roomPath(id)}/leave`, { method: "POST" }, ROOM_TIMEOUT_MS),
+    deleteRoom: (id: string) => timed<{ deleteAfter: string }>(roomPath(id), { method: "DELETE" }, ROOM_TIMEOUT_MS),
+    deletedRooms: () => timed<DeletedRoom[]>("/api/rooms/deleted", {}, ROOM_TIMEOUT_MS),
+    restoreRoom: (id: string) => timed<EnteredRoom>(`${roomPath(id)}/restore`, { method: "POST" }, ROOM_TIMEOUT_MS),
+    roomLinks: (room: string) => timed<RoomLink[]>(`${roomPath(room)}/room-invites`, {}, ROOM_TIMEOUT_MS),
+    createRoomLink: (room: string, displayName: string) =>
+      timed<{ id: string; url: string }>(`${roomPath(room)}/room-invites`, sendJson("POST", { displayName }), ROOM_TIMEOUT_MS),
+    changeRoomLink: (room: string, link: RoomLink, action: "reissue" | "revoke") => timed<{ url?: string }>(
+      `${roomPath(room)}/room-invites/${encodeURIComponent(link.id)}/${action}`, sendJson("POST", { expectedVersion: link.version }), ROOM_TIMEOUT_MS),
     roomInvites: (room: string) => timed<RoomInvite[]>(`/api/rooms/${encodeURIComponent(room)}/invites`, {}, 15000),
     invitePL: (room: string, displayName: string) => timed<{url:string}>(`/api/rooms/${encodeURIComponent(room)}/invites`,
       sendJson("POST", { role:"player", displayName }), 15000),
-    changeInvite: (invite: RoomInvite, action: "reissue"|"revoke") => timed<{url?:string}>(
-      `/api/invites/${encodeURIComponent(invite.id)}/${action}`, sendJson("POST",{expectedVersion:invite.version}),15000),
+    changeInvite: (roomId: string, invite: RoomInvite, action: "reissue"|"revoke") => timed<{url?:string}>(
+      `/api/invites/${encodeURIComponent(invite.id)}/${action}`, sendJson("POST",{roomId,expectedVersion:invite.version}),15000),
     renameMe: (displayName: string) => timed<SessionIdentity["player"]>("/api/me", sendJson("PATCH", { displayName }), 15000),
     list: () => json<AssetMeta[]>("/api/assets"),
     upload: (file: File, signal?: AbortSignal) => {
@@ -110,7 +142,9 @@ export function createApi(baseUrl: string, sessionToken: string, onUnauthenticat
     },
     remove: (id: string) => json<unknown>(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" }),
     character: (id: string) => json<LibraryCharacter>(characterPath(id)),
-    otherRooms: (id: string) => json<{ count: number | null }>(`${characterPath(id)}/other-rooms`),
+    /** 今いる部屋のほかに、そのキャラがいる部屋の数。 */
+    otherRooms: (id: string, roomId: string) =>
+      json<{ count: number | null }>(`${characterPath(id)}/other-rooms?roomId=${encodeURIComponent(roomId)}`),
     characters: () => json<LibraryCharacter[]>("/api/characters"),
     /** template を付けると、その種類で作る（契約 5.1。戸鈴は学年・クラスを付ける。サーバーが職業・タグ・固定の +15 を同時に入れる）。 */
     createCharacter: (name: string, template?: CharacterTemplate) =>

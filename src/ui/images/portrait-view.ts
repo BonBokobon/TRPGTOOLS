@@ -1,5 +1,6 @@
 import type { Portrait, PortraitState } from "./portrait";
 import type { UrlCache } from "./url-cache";
+import { roomHref } from "../current-room";
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -17,7 +18,7 @@ export function createPortraitView(urls: UrlCache, portrait: () => Portrait, cha
   section.hidden = false;
   el("library-note").hidden = true;
   // 戻るリンクは上の帯の1つだけにする（夏目さんの指定 2026-12-24）。
-  back.href = `characters.html#/c/${encodeURIComponent(characterId)}`;
+  back.href = roomHref("characters.html", {}, `#/c/${encodeURIComponent(characterId)}`);
   back.textContent = "キャラ編集に戻る";
   delete back.dataset.menu; // スマホでも、戻るリンクだけは「メニュー」にしまわず帯に出す
   clear.onclick = () => void portrait().save(null);

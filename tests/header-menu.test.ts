@@ -23,12 +23,12 @@ describe("盤面のメニュー", () => {
     expect($("menu-list").hidden).toBe(true);
     $("menu-open").click();
     expect($("menu-open").getAttribute("aria-expanded")).toBe("true");
-    expect(copies()).toEqual(["TOPページ", "変数", "キャラクター管理画面"]);
+    expect(copies()).toEqual(["TOPページ", "変数", "部屋一覧", "キャラクター管理画面"]);
     $("menu-open").click();
     expect($("menu-list").hidden).toBe(true);
     $("invite-open").hidden = false;
     $("menu-open").click();
-    expect(copies()).toEqual(["TOPページ", "変数", "キャラクター管理画面", "PLを招待"]);
+    expect(copies()).toEqual(["TOPページ", "変数", "部屋一覧", "キャラクター管理画面", "PLを招待"]);
   });
   it("写したボタンは元のボタンを押し、押せない状態も元に合わせる", () => {
     const pressed = vi.fn();

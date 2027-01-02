@@ -1,4 +1,4 @@
-import type { LibraryCharacter, SessionIdentity } from "../../shared/models";
+import type { LibraryCharacter, AccountIdentity } from "../../shared/models";
 import { ApiFailure, type Api } from "../images/api";
 import type { UrlCache } from "../images/url-cache";
 import { button, h, uid } from "./dom";
@@ -12,7 +12,7 @@ import noMatchMapUrl from "./images/no-match-map.webp";
 import { KIND_FILTERS, STATUS_FILTERS, activeConditions, conditionSummary, emptyListMessage, filterCharacters, filterToggleLabel, isPicked, listFilterValue, parseListFilter, toggleKind, toggleStatus, withFilter, type ListFilter } from "./filter";
 
 export interface ListDeps {
-  api: Api; identity: SessionIdentity; urls: UrlCache;
+  api: Api; identity: AccountIdentity; urls: UrlCache;
   open(id: string): void;
   /** 編集画面から戻ったときの知らせ。 */
   notice?: string;

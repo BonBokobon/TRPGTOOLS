@@ -1,6 +1,8 @@
 import { BOARD_DRAFT_KEY, forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { openInvites } from "./invites";
 import { googleEntry, googleLink } from "../google";
+import { askConfirm } from "../confirm";
+import { isInRoom, isRoomInvite, openAccount, roomHref, routeRoomInvite, setCurrentRoom, toRoomInvite, toRooms, type RoomsNotice } from "../current-room";
 import { orderedVariables } from "../../shared/room-variable";
 import { variableManager } from "./variable-manager";
 import { prepareVariable } from "./room-variable";
@@ -8,7 +10,7 @@ import { openPalettePaste } from "./palette-dialog";
 import { isStatusCommand, parseStatusCommand } from "../../shared/status-command";
 import { tokenElement } from "./tokens";
 // 盤面の画面（Issue #55 / TASKS 2-1 の初回実装）。
-// 招待リンクで入った部屋をそのまま盤面として出す（当面1部屋。部屋の一覧・作成は 4-1）。
+// 開く部屋は URL の ?room=（current-room.ts）。部屋が決まらない・入れないときは、ログインしたまま部屋一覧へ移る。
 // 並びは CCFOLIA に寄せる（2026-12-18 夏目さん）。PC は 盤面 | チャット の2列で、盤面の左上にキャラのステータス、下に立ち絵。
 // スマホは上のタブで 盤面 / ログ を切り替え、発言欄はどちらでも画面の下に置く（2026-12-15 閑要望）。
 // 盤面の値の変更と見せ方の切り替え（TASKS 2-5）と盤面表示ステータス（2-3）。サーバー側（#72・#77）ができたので本番でも出す（boot の valueEvents）。
@@ -131,6 +133,8 @@ function showLogin(text: string) {
   byId<HTMLDialogElement>("rename").close();
   byId<HTMLInputElement>("rename-input").value = "";
   byId("who").textContent = "";
+  renderRoom(null);
+  exitNotice = null;
   scenePanel?.destroy(); scenePanel = null;
   exportDialog().close();
   orderDialog().close();
@@ -177,8 +181,10 @@ async function open(base: string, token: string) {
   const api = createApi(base, token, () => { expired = true; if (!session || session.api === api) showLogin(serverMessage("UNAUTHENTICATED", "")); });
   let identity: SessionIdentity;
   try {
-    identity = await api.session();
-    if (!tabs.enter(base,token,identity)) return;
+    const account = await openAccount(api);
+    if (!tabs.enter(base,token,account.identity)) return;
+    if (!isInRoom(account.identity)) { toRooms(account.denied ? "denied" : undefined); return; }
+    identity = account.identity;
   } catch (error) {
     if (!expired) byId("message").textContent = `確認できません。${error instanceof Error ? error.message : ""} 再読み込みしてください。`;
     return;
@@ -191,9 +197,11 @@ async function open(base: string, token: string) {
   catch { manualOrder = null; orderStorageError = true; }
   previousOrder = [];
   session = { api, identity, urls: createUrlCache(api.content), base };
+  setCurrentRoom(identity.roomId);
+  renderRoom(identity);
   const inviteButton = byId<HTMLButtonElement>("invite-open");
   inviteButton.hidden = identity.role !== "kp";
-  inviteButton.onclick = identity.role === "kp" ? () => openInvites(api,identity.roomId) : null;
+  inviteButton.onclick = identity.role === "kp" ? () => openInvites(api,identity.roomId,base) : null;
   googleLink(base,token,identity.canLinkGoogle===true);
   renderPlayerName(identity);
   byId("login").hidden = true;
@@ -252,6 +260,7 @@ async function open(base: string, token: string) {
     },
     onPresence: (ids) => { presence = ids; renderStatus(); },
     onRevoked: (message) => showLogin(message),
+    onRoomClosed: () => { if (connection === roomConnection) goToRooms(exitNotice ?? "closed"); },
   });
   connection = roomConnection;
   scenePanel = createScenePanel(api, identity.role !== "spectator", patch =>
@@ -276,8 +285,8 @@ async function loadLibrary() {
 /** 他の部屋にいる数は「連れてくる」画面を開いたときだけ取りに行く（起動時・競合時の再読み込みでは呼ばない）。 */
 async function loadOtherRooms() {
   if (!session || otherRoomsInjected) return;
-  const api = session.api;
-  otherRooms = await fetchOtherRooms(library, (id) => api.otherRooms(id));
+  const { api, identity: { roomId } } = session;
+  otherRooms = await fetchOtherRooms(library, (id) => api.otherRooms(id, roomId));
 }
 
 // ---------- 描画 ----------
@@ -1484,14 +1493,15 @@ async function bring(character: LibraryCharacter, presentation: "name-and-portra
 
 // ---------- 盤面から外す ----------
 function confirmRemove(c: PresentedCharacter) {
-  if (isHidden(c)) return;
-  const dialog = byId<HTMLDialogElement>("remove");
   const view = cardView(c, viewer(), libraryLookup);
+  if (!view.removable) return;
+  const dialog = byId<HTMLDialogElement>("remove");
   byId("remove-name").textContent = view.name;
   const warning = removalWarning(c, libraryLookup);
   const box = byId("remove-warning");
   box.replaceChildren();
-  box.hidden = !warning.length;
+  box.hidden = !warning.length && !isHidden(c);
+  if (isHidden(c)) box.appendChild(h("p", { textContent: "このキャラの作成者は、この部屋を抜けています。" }));
   if (warning.length) {
     box.appendChild(h("p", { textContent: "盤面の値がキャラクター管理画面と違います。外すと、盤面の値は消えます（キャラクター管理画面には入りません）。" }));
     box.appendChild(h("ul", {}, ...warning.map((line) => h("li", { textContent: line }))));
@@ -1503,6 +1513,8 @@ function confirmRemove(c: PresentedCharacter) {
       await connection?.send({ kind: "board-character:remove", boardCharacterId: c.id });
     } catch (error) {
       notify(error instanceof RoomCommandError ? roomErrorMessage(error.code) : "外せませんでした。");
+      // 作成者が部屋に戻ったあとは外せない。古い盤面を見ていたので取り直す。
+      if (error instanceof RoomCommandError && error.code === "FORBIDDEN") connection?.refreshSnapshot();
     }
   };
   dialog.showModal();
@@ -1594,7 +1606,7 @@ function openCharacter(id: string, focus?: CurrentKey, growth: string[] = []) {
   if (!valuesDialog().open) valuesDialog().showModal();
 }
 
-const shownKey = (c: PresentedCharacter) => isHidden(c) ? "hidden" : `${c.boardRevision}|${c.secretPresentation}|${c.libraryVisibility}|${c.syncSummary?.libraryRevision}`;
+const shownKey = (c: PresentedCharacter) => isHidden(c) ? `hidden|${c.removable === true}` : `${c.boardRevision}|${c.secretPresentation}|${c.libraryVisibility}|${c.syncSummary?.libraryRevision}`;
 
 /** 画面の見出し・操作・本文を作り直す。 */
 function buildCharacter(c: PresentedCharacter, focus?: CurrentKey, openGrowth = false) {
@@ -1621,7 +1633,7 @@ function buildCharacterHead(c: PresentedCharacter) {
   // 詳細はキャラの名前の右に置く（夏目 12-18）。
   const detail = byId<HTMLAnchorElement>("values-detail");
   detail.hidden = !(view.libraryCharacterId && !view.secretArt);
-  if (!detail.hidden) detail.href = `characters.html#/c/${view.libraryCharacterId}`;
+  if (!detail.hidden) detail.href = roomHref("characters.html", {}, `#/c/${view.libraryCharacterId}`);
   // 編集できない参加者には配信された原文だけを表示。送信用の秘匿記号を補わない。
   const paletteEditable = Boolean(canEditPalette(c, viewer()));
   const lines = !isHidden(c) && c.secretPresentation === "name-and-portrait" &&
@@ -2962,22 +2974,96 @@ const LEAVE_FLUSH_WAIT_MS = 4000;
 async function leave() {
   const ok = tabs.confirmLogout();
   if (ok !== true && !await ok) return;
+  // 保存するものがなければ待たずに出る。
+  if (!notes?.hasUnsaved() || await settleNotes("logout", "ログアウトする", "保存せずにログアウト", logoutSession)) logoutSession();
+}
+
+/** 保存できていないノートを捨ててでも進むときにすること（memo-leave の「保存せずに…」）。 */
+let discardNotes: (() => void) | null = null;
+/** ノートの保存を待つ。保存できていれば true。できないときは確認を出して false を返し、「保存せずに…」で discard へ進む。 */
+async function settleNotes(trigger: string, act: string, okLabel: string, discard: () => void): Promise<boolean> {
   const current = notes;
-  if (current?.hasUnsaved()) {
-    const logout = byId<HTMLButtonElement>("logout");
-    logout.disabled = true;
-    // 保存が止まっていても退出の確認まで進めるよう、待つのは決まった時間まで。
-    const saved = await Promise.race([
-      current.flush(),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), LEAVE_FLUSH_WAIT_MS)),
-    ]).finally(() => { logout.disabled = false; });
-    if (!saved && notes === current && current.hasUnsaved()) {
-      byId("memo-leave-text").textContent = leaveText(current.view());
-      byId<HTMLDialogElement>("memo-leave").showModal();
-      return;
-    }
+  if (!current?.hasUnsaved()) return true;
+  const control = byId<HTMLButtonElement>(trigger);
+  control.disabled = true;
+  // 保存が止まっていても確認まで進めるよう、待つのは決まった時間まで。
+  const saved = await Promise.race([
+    current.flush(),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), LEAVE_FLUSH_WAIT_MS)),
+  ]).finally(() => { control.disabled = false; });
+  if (saved || notes !== current || !current.hasUnsaved()) return true;
+  byId("memo-leave-text").textContent = leaveText(current.view(), act);
+  byId("memo-leave-ok").textContent = okLabel;
+  discardNotes = discard;
+  byId<HTMLDialogElement>("memo-leave").showModal();
+  return false;
+}
+
+// ---------- 部屋を抜ける・削除する ----------
+/** 自分の操作で部屋を出るときの知らせ。サーバーが先に接続を閉じても、同じ知らせで部屋一覧へ移る。 */
+let exitNotice: RoomsNotice | null = null;
+function renderRoom(identity: SessionIdentity | null) {
+  const name = identity?.roomName ?? "";
+  const label = byId("room-name");
+  label.textContent = label.title = name;
+  label.hidden = !name;
+  byId("rooms-link").dataset.menu = name ? `部屋一覧（今は「${name}」）` : "";
+  document.title = name ? `${name} | 盤面` : "盤面";
+  byId("room-leave").hidden = !identity || identity.role === "kp";
+  byId("room-delete").hidden = !(identity?.role === "kp" && identity.viaGoogle);
+}
+/** ログインは残したまま、この部屋の接続だけを終えて部屋一覧へ移る。 */
+function goToRooms(notice: RoomsNotice) {
+  const closing = connection;
+  connection = null;
+  closing?.close();
+  // 自分の操作で出るときは、保存できていない分は先に確かめてある。ほかの理由のときは、ページを離れる前の確認に任せる。
+  if (exitNotice) { notes?.dispose(); notes = null; }
+  toRooms(notice);
+}
+async function exitRoom(current: Session, notice: "left" | "deleted", run: () => Promise<unknown>) {
+  if (session !== current || exitNotice) return;
+  exitNotice = notice;
+  try {
+    await run();
+    if (session !== current) return;
+    goToRooms(notice);
+  } catch (error) {
+    if (session !== current) return;
+    exitNotice = null;
+    const code = error instanceof ApiFailure ? error.code : "";
+    if (code === "FORBIDDEN") goToRooms("denied");
+    else notify(code === "KP_CANNOT_LEAVE" ? "KPは部屋を抜けられません。"
+      : code === "GOOGLE_REQUIRED" ? "部屋の削除は、Googleでログインしたときだけできます。"
+      : "結果を確認できませんでした。くり返さず、部屋一覧で確かめてください。");
   }
-  logoutSession();
+}
+async function leaveRoom() {
+  const current = session;
+  if (!current) return;
+  const name = current.identity.roomName ?? "この部屋";
+  const ok = await askConfirm({
+    title: `「${name}」を抜けますか？`,
+    body: "ログインは続きます。部屋一覧の「入る」で、いつでも元の役割で戻れます。ノート・チャットのタブ・盤面のキャラは残ります。" +
+      (current.identity.viaGoogle ? "" : "\n\nGoogleと連携していない人は、本人用の招待リンクを必ず取っておいてください。抜けたあとになくすと、KPにも再発行できず、戻れなくなります。"),
+    cancel: "やめる", ok: "部屋を抜ける",
+  });
+  if (!ok || session !== current) return;
+  const go = () => void exitRoom(current, "left", () => current.api.leaveRoom(current.identity.roomId));
+  if (await settleNotes("room-leave", "部屋を抜ける", "保存せずに抜ける", go)) go();
+}
+async function deleteRoom() {
+  const current = session;
+  if (!current) return;
+  const name = current.identity.roomName ?? "この部屋";
+  const ok = await askConfirm({
+    title: `「${name}」を削除しますか？`,
+    body: "参加している全員が、この部屋に入れなくなります。30日以内なら部屋一覧から元に戻せます。30日を過ぎると、ログ・ダイス・盤面・ノートは消えて戻せません。キャラクター管理画面のキャラと画像ライブラリの画像は残ります。",
+    cancel: "やめる", ok: "部屋を削除",
+  });
+  if (!ok || session !== current) return;
+  const go = () => void exitRoom(current, "deleted", () => current.api.deleteRoom(current.identity.roomId));
+  if (await settleNotes("room-delete", "部屋を削除する", "保存せずに削除", go)) go();
 }
 
 // ---------- スマホのタブ ----------
@@ -3077,7 +3163,9 @@ export function boot(options: BoardBoot = {}) {
   byId("memo-close").onclick = () => { setMemoOpen(false); byId("memo-toggle").focus(); };
   setMemoOpen((() => { try { return localStorage.getItem(MEMO_OPEN_KEY) === "open"; } catch { return false; } })(), false);
   byId("memo-leave-cancel").onclick = () => byId<HTMLDialogElement>("memo-leave").close();
-  byId("memo-leave-ok").onclick = () => logoutSession();
+  byId("memo-leave-ok").onclick = () => { byId<HTMLDialogElement>("memo-leave").close(); discardNotes?.(); };
+  byId("room-leave").onclick = () => void leaveRoom();
+  byId("room-delete").onclick = () => void deleteRoom();
   // ページを離れるときは待たずに送る（keepalive）。送れていない編集があればブラウザの確認を出す。
   addEventListener("pagehide", () => { saveDraft(); void notes?.flush({ keepalive: true }); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void notes?.flush({ keepalive: true }); });
@@ -3085,6 +3173,7 @@ export function boot(options: BoardBoot = {}) {
 
   // 招待トークンはフラグメントから受け取り、すぐ URL から消す。
   const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+  if (isRoomInvite(invite)) { toRoomInvite(invite); return; } // 部屋の招待は部屋一覧で受ける。ログインは残す
   googleEntry(invite);
   setupReveal(document.getElementById("token") as HTMLInputElement, document.querySelector<HTMLButtonElement>(".login-reveal"));
   setupApiField(byId<HTMLInputElement>("api"), byId<HTMLDetailsElement>("api-field"), initialApiUrl(location.search, location.hash));
@@ -3097,13 +3186,14 @@ export function boot(options: BoardBoot = {}) {
     const base = byId<HTMLInputElement>("api").value.replace(/\/$/, "");
     byId("message").textContent = "確認しています…";
     try {
-      // 当面1部屋前提（SPEC 3.11）。複数の部屋に入っているときは、キャラ庫と同じく部屋IDで選ぶ（部屋の一覧は 4-1）。
+      if (routeRoomInvite(byId<HTMLInputElement>("token").value, base)) return;
       const room = byId<HTMLInputElement>("room").value.trim() || undefined;
       const { sessionToken } = await consumeInvite(base, byId<HTMLInputElement>("token").value.trim(), room);
       sessionStorage.setItem(SESSION_KEY, JSON.stringify({ api: base, session: sessionToken }));
       rememberApiUrl(base);
       byId<HTMLInputElement>("token").value = "";
       byId("message").textContent = "";
+      setCurrentRoom(null); // 前に開いていた部屋ではなく、この招待の部屋にする
       await open(base, sessionToken);
     } catch (error) {
       const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "もう一度お試しください。");

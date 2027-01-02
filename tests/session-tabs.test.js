@@ -42,11 +42,11 @@ it("休止中・画面遷移中のタブでも以前のログインを復元し�
   expect(next.exit).not.toHaveBeenCalled();
   for(const t of [a,paused,moving,next])t.w.close();
 });
-it("3画面と盤面からのキャラ詳細は同一タブ。マニュアルは別タブ",()=>{
-  for(const name of ["board","images","characters"]){
+it("4画面と盤面からのキャラ詳細は同一タブ。マニュアルは別タブ",()=>{
+  for(const name of ["board","images","characters","rooms"]){
     const w=new JSDOM(readFileSync(`src/ui/${name}/${name}.html`,"utf8")).window;
-    const links=w.document.querySelectorAll('a[href="board.html"],a[href="images.html"],a[href="characters.html"],#values-detail');
-    expect(links.length).toBe(name==="characters"?2:3);
+    const links=w.document.querySelectorAll('a[href="board.html"],a[href="images.html"],a[href="characters.html"],a[href="rooms.html"],#values-detail');
+    expect(links.length).toBe(name==="characters"?3:name==="rooms"?2:4);
     for(const link of links)expect(link.target).toBe("");
     if(name==="board")expect(w.document.querySelector(".bd-dice-manual a").target).toBe("_blank");
     w.close();

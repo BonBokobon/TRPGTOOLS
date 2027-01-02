@@ -23,6 +23,8 @@ export interface ConnectionHandlers {
   onPresence(playerIds: string[]): void;
   /** 招待が無効になった・ログインが切れたなど、もう入れないとき。 */
   onRevoked(message: string): void;
+  /** この部屋にいられなくなったとき（抜けた・部屋が削除された）。ログインは続いているので、全タブのログアウトにはしない。 */
+  onRoomClosed?(): void;
 }
 export type SyncDirection = "to-board" | "to-library";
 export interface SyncReview {
@@ -115,7 +117,8 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
       t = await ticket();
     } catch (error) {
       if (closed) return;
-      if ((error as { code?: unknown } | null)?.code === "UNAUTHENTICATED") { handlers.onRevoked("ログインが切れました。招待リンクから入り直してください。"); return; }
+      if ((error as { code?: unknown } | null)?.code === "UNAUTHENTICATED") { handlers.onRevoked("ログインが切れました。招待リンクかGoogleで入り直してください。"); return; }
+      if ((error as { code?: unknown } | null)?.code === "FORBIDDEN") { leaveRoom(); return; }
       scheduleReconnect(); return;
     }
     if (closed) return;
@@ -256,10 +259,24 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
       socket = null;
       if (inFlight) { queue.unshift(inFlight); inFlight = null; }
       if (closed) return;
-      if (event.code === 4001) { handlers.onRevoked("招待リンクが無効になりました。KPに新しいリンクをもらってください。"); return; }
+      if (event.code === 4001) { handlers.onRevoked("この招待リンクは使えなくなりました。Googleで入るか、KPに新しいリンクをもらってください。"); return; }
+      if (event.code === 4003) { leaveRoom(); return; }
       scheduleReconnect();
     };
   };
+  const close = () => {
+    closed = true;
+    stopPolling();
+    if (timer) clearTimeout(timer);
+    try { socket?.close(1000, "leave"); } catch { /* 閉じ済み */ }
+    socket = null;
+    handlers.onStatus("closed");
+    settleAwaiting();
+    for (const p of [inFlight, ...queue.splice(0)]) p?.reject(new RoomCommandError("CLOSED", "ログアウトしました。"));
+    inFlight = null;
+  };
+  /** この部屋の接続だけを終える。つなぎ直しもしない。 */
+  const leaveRoom = () => { close(); handlers.onRoomClosed?.(); };
   const scheduleReconnect = () => {
     if (closed) return;
     handlers.onStatus("reconnecting");
@@ -301,16 +318,6 @@ export function connectRoom(baseUrl: string, roomId: string, ticket: () => Promi
         pump();
       });
     },
-    close() {
-      closed = true;
-      stopPolling();
-      if (timer) clearTimeout(timer);
-      try { socket?.close(1000, "leave"); } catch { /* 閉じ済み */ }
-      socket = null;
-      handlers.onStatus("closed");
-      settleAwaiting();
-      for (const p of [inFlight, ...queue.splice(0)]) p?.reject(new RoomCommandError("CLOSED", "ログアウトしました。"));
-      inFlight = null;
-    },
+    close,
   };
 }

@@ -1,5 +1,6 @@
 import { forgetSession, SESSION_KEY, sessionTabs } from "../session-tabs";
 import { googleEntry } from "../google";
+import { isRoomInvite, openAccount, routeRoomInvite, setCurrentRoom, toRoomInvite } from "../current-room";
 import { initialApiUrl, rememberApiUrl, setupApiField, setupReveal } from "../login-api";
 import { setupMenu } from "../menu";
 import { ApiFailure, consumeInvite, createApi } from "./api";
@@ -41,8 +42,9 @@ async function open(base: string, session: string) {
     showLogin(serverMessage("UNAUTHENTICATED", ""));
   });
   try {
-    const identity = await api.session();
+    const { identity } = await openAccount(api);
     if (!tabs.enter(base,session,identity)) return;
+    setCurrentRoom(identity.roomId);
     byId("who").textContent = `${identity.player.displayName}${identity.role === "spectator" ? "（観戦中）" : ""}`; // キャラクター管理画面と同じ
   } catch (error) {
     if (!expired) {
@@ -85,7 +87,6 @@ setupReveal(document.getElementById("token") as HTMLInputElement, document.query
 setupApiField(byId<HTMLInputElement>("api"), byId<HTMLDetailsElement>("api-field"), initialApiUrl(location.search, location.hash));
 if (location.hash) history.replaceState(null, "", location.pathname + location.search);
 const query = new URLSearchParams(location.search);
-byId("room").value = query.get("room") ?? "";
 /** キャラ編集から開いたときの対象キャラ。 */
 const characterId = query.get("character")?.trim() ?? "";
 
@@ -97,11 +98,13 @@ byId<HTMLFormElement>("login").onsubmit = async (event) => {
   const base = byId("api").value.replace(/\/$/, "");
   byId("message").textContent = "確認しています…";
   try {
+    if (routeRoomInvite(byId("token").value, base)) return;
     const { sessionToken } = await consumeInvite(base, byId("token").value.trim(), byId("room").value.trim() || undefined);
     sessionStorage.setItem(SESSION_KEY, JSON.stringify({ api: base, session: sessionToken }));
     rememberApiUrl(base);
     byId("token").value = "";
     byId("message").textContent = "";
+    setCurrentRoom(null); // 前に開いていた部屋ではなく、この招待の部屋にする
     await open(base, sessionToken);
   } catch (error) {
     const failure = error instanceof ApiFailure ? error : new ApiFailure("UNKNOWN", "もう一度お試しください。");
@@ -124,8 +127,9 @@ byId<HTMLButtonElement>("logout").onclick = async () => {
   if (ok === true || await ok) logoutSession();
 };
 
-if (byId("room").value) byId<HTMLDetailsElement>("room-field").open = true;
-if (invite) {
+// 部屋の招待（rm1.）は部屋一覧で受ける。ここのログインはそのまま残す。
+if (isRoomInvite(invite)) toRoomInvite(invite);
+else if (invite) {
   // 新しい招待を開いたときは、前のログインを引き継がない。
   forgetSession();
   byId("token").value = invite;
